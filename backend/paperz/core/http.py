@@ -76,12 +76,48 @@ def user_agent(settings: Settings) -> str:
 def create_http_client(
     settings: Settings, *, timeout: httpx.Timeout = DEFAULT_TIMEOUT
 ) -> httpx.AsyncClient:
-    """The one shared ``httpx.AsyncClient`` factory for all sources."""
+    """The one shared ``httpx.AsyncClient`` factory for all sources.
+
+    Dev/E2E only: when ``settings.http_mock_url`` is set (``PAPERZ_HTTP_MOCK_URL``), every
+    outbound request is rewritten to the T12a mock-sources service via
+    :class:`MockSourcesTransport`, so source clients and PDF downloads alike are served from
+    the recorded fixtures instead of the live network.
+    """
+    transport: httpx.AsyncBaseTransport | None = None
+    if settings.http_mock_url:
+        transport = MockSourcesTransport(settings.http_mock_url)
     return httpx.AsyncClient(
         headers={"User-Agent": user_agent(settings), "Accept": "*/*"},
         timeout=timeout,
         follow_redirects=True,
+        transport=transport,
     )
+
+
+class MockSourcesTransport(httpx.AsyncBaseTransport):
+    """Dev/E2E transport (T12a): rewrite every request to the mock-sources service.
+
+    ``GET https://api.crossref.org/works/10.1038%2Fnature09634?mailto=a@b.c`` becomes
+    ``GET {mock_url}/_/api.crossref.org/works/10.1038%2Fnature09634?mailto=a@b.c`` — the
+    original host is carried as the first path segment and the original path (percent-encoding
+    preserved, via ``URL.raw_path``) plus query follow. ``paperz.devtools.mock_sources`` serves
+    that shape.
+    """
+
+    def __init__(self, mock_url: str, *, inner: httpx.AsyncBaseTransport | None = None) -> None:
+        self._mock_url = mock_url.rstrip("/")
+        self._inner = inner if inner is not None else httpx.AsyncHTTPTransport()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        url = request.url
+        # raw_path is the encoded path *including* the query string, so this carries both.
+        target = f"{self._mock_url}/_/{url.host}{url.raw_path.decode('ascii')}"
+        request.url = httpx.URL(target)
+        request.headers["Host"] = request.url.netloc.decode("ascii")
+        return await self._inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
 
 
 def scrub_url(url: str) -> str:

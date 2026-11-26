@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     s2_api_key: SecretStr | None = None
     ncbi_api_key: SecretStr | None = None
 
+    # Dev/E2E only (T12a): when set, ``create_http_client`` routes EVERY outbound request
+    # (source clients and PDF downloads alike) to this mock-sources service, e.g.
+    # ``http://localhost:8099``. Never set it in production.
+    http_mock_url: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
