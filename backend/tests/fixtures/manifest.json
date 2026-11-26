@@ -1,0 +1,51 @@
+{
+  "recorded_at": "2026-11-26T15:19:09+00:00",
+  "recorded_by": "paperz.devtools.record_fixtures (live network, by hand only)",
+  "cases": {
+    "arxiv_only": {
+      "description": "Attention Is All You Need \u2014 arXiv only (arXiv API + S2 by arXiv id + refs)",
+      "files": [
+        "arxiv/GET_export_arxiv_org_api_query_id_list_1706_03762_max_results_1_a54a8f5a.json",
+        "s2/GET_api_semanticscholar_org_graph_v1_paper_arXiv_1706_03762_fields_title_2Cauthors_2Cyear__7641b661.json",
+        "s2/GET_api_semanticscholar_org_graph_v1_paper_arXiv_1706_03762_references_fields_title_2Cauth_24123190.json"
+      ]
+    },
+    "doi_plus_arxiv": {
+      "description": "Nanometer scale thermometry (Nature 2014) \u2014 Crossref + S2 by DOI, arXiv 1304.1068",
+      "files": [
+        "crossref/GET_api_crossref_org_works_10_1038_2Fnature12373_3073d6de.json",
+        "s2/GET_api_semanticscholar_org_graph_v1_paper_DOI_10_1038_nature12373_fields_title_2Cauthors__002567d9.json",
+        "arxiv/GET_export_arxiv_org_api_query_id_list_1304_1068_max_results_1_b3be4664.json",
+        "s2/POST_api_semanticscholar_org_graph_v1_paper_batch_fields_title_2Cauthors_2Cyear_2Cvenue_2C_181de166.json"
+      ]
+    },
+    "biorxiv_published": {
+      "description": "bioRxiv preprint 10.1101/2020.04.28.066217 later published in eLife",
+      "files": [
+        "biorxiv/GET_api_biorxiv_org_details_biorxiv_10_1101_2020_04_28_066217_4c41b65d.json"
+      ]
+    },
+    "pubmed_pmc_oa": {
+      "description": "SARS-CoV-2 cell entry (Cell 2020) \u2014 PubMed esummary/efetch + PMC OA lookup",
+      "files": [
+        "pubmed/GET_eutils_ncbi_nlm_nih_gov_entrez_eutils_esummary_fcgi_tool_paperz_retmode_json_db_pubmed_566924e2.json",
+        "pubmed/GET_eutils_ncbi_nlm_nih_gov_entrez_eutils_efetch_fcgi_tool_paperz_retmode_xml_db_pubmed_id_499d0a41.json",
+        "pubmed/GET_www_ebi_ac_uk_europepmc_webservices_rest_search_query_7102627_format_json_resultType_c_1d109258.json",
+        "pubmed/GET_eutils_ncbi_nlm_nih_gov_entrez_eutils_esummary_fcgi_tool_paperz_retmode_json_db_pmc_id_eca99bbb.json"
+      ]
+    },
+    "paywalled_no_oa": {
+      "description": "Gene expression hourglass (Nature 2010) \u2014 paywalled, no OA copy",
+      "files": [
+        "crossref/GET_api_crossref_org_works_10_1038_2Fnature09634_965a19cb.json",
+        "s2/GET_api_semanticscholar_org_graph_v1_paper_DOI_10_1038_nature09634_fields_title_2Cauthors__c3dff67e.json"
+      ]
+    },
+    "many_references": {
+      "description": "BERT (arXiv:1810.04805) \u2014 S2 reference list with 40+ entries, paginated",
+      "files": [
+        "s2/GET_api_semanticscholar_org_graph_v1_paper_arXiv_1810_04805_references_fields_title_2Cauth_12d21836.json"
+      ]
+    }
+  }
+}

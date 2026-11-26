@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?tool=paperz&retmode=json&db=pmc&id=7102627"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json; charset=UTF-8",
+    "body": "{\"header\":{\"type\":\"esummary\",\"version\":\"0.3\"},\"result\":{\"uids\":[\"7102627\"],\"7102627\":{\"uid\":\"7102627\",\"pubdate\":\"2020 Apr 16\",\"epubdate\":\"2020 Mar 5\",\"printpubdate\":\"2020 Apr 16\",\"source\":\"Cell\",\"authors\":[{\"name\":\"Hoffmann M\",\"authtype\":\"Author\"},{\"name\":\"Kleine-Weber H\",\"authtype\":\"Author\"},{\"name\":\"Schroeder S\",\"authtype\":\"Author\"},{\"name\":\"Kr\u00fcger N\",\"authtype\":\"Author\"},{\"name\":\"Herrler T\",\"authtype\":\"Author\"},{\"name\":\"Erichsen S\",\"authtype\":\"Author\"},{\"name\":\"Schiergens TS\",\"authtype\":\"Author\"},{\"name\":\"Herrler G\",\"authtype\":\"Author\"},{\"name\":\"Wu NH\",\"authtype\":\"Author\"},{\"name\":\"Nitsche A\",\"authtype\":\"Author\"},{\"name\":\"M\u00fcller MA\",\"authtype\":\"Author\"},{\"name\":\"Drosten C\",\"authtype\":\"Author\"},{\"name\":\"P\u00f6hlmann S\",\"authtype\":\"Author\"}],\"title\":\"SARS-CoV-2 Cell Entry Depends on ACE2 and TMPRSS2 and Is Blocked by a Clinically Proven Protease Inhibitor.\",\"volume\":\"181\",\"issue\":\"2\",\"pages\":\"271-280.e8\",\"articleids\":[{\"idtype\":\"pmid\",\"value\":\"32142651\"},{\"idtype\":\"pmcid\",\"value\":\"PMC7102627\"},{\"idtype\":\"doi\",\"value\":\"10.1016/j.cell.2020.02.052\"},{\"idtype\":\"pii\",\"value\":\"S0092-8674(20)30229-4\"}],\"fulljournalname\":\"Cell\",\"sortdate\":\"2020/04/16 00:00\",\"pmclivedate\":\"2020/03/31\"}}}\n"
+  },
+  "note": "recorded live 2026-11-26T15:19:09+00:00 by paperz.devtools.record_fixtures"
+}

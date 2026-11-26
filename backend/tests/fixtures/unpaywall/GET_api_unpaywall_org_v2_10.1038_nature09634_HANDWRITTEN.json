@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.unpaywall.org/v2/10.1038/nature09634?email=%5Bredacted%5D"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\n  \"doi\": \"10.1038/nature09634\",\n  \"doi_url\": \"https://doi.org/10.1038/nature09634\",\n  \"title\": \"Gene expression divergence recapitulates the developmental hourglass model\",\n  \"genre\": \"journal-article\",\n  \"published_date\": \"2010-11-25\",\n  \"journal_name\": \"Nature\",\n  \"is_oa\": false,\n  \"best_oa_location\": null,\n  \"oa_locations\": [],\n  \"z_authors\": [\n    {\n      \"given\": \"A. A.\",\n      \"family\": \"Nacht\",\n      \"orcid\": null\n    }\n  ]\n}"
+  },
+  "note": "HAND-WRITTEN from Unpaywall's documented v2 response format (https://unpaywall.org/products/api), NOT recorded live: live Unpaywall recording requires a contact email and PAPERZ_CONTACT_EMAIL is unset. Field names/structure follow the documented schema; values are realistic but invented for these two DOIs."
+}

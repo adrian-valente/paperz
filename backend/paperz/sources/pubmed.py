@@ -1,0 +1,332 @@
+"""PubMed E-utilities client plus the PMC open-access PDF lookup (design §6.2, §13.2).
+
+Metadata comes from ``esummary.fcgi?db=pubmed`` (JSON) and ``efetch.fcgi?db=pubmed`` (XML, for
+the abstract and any reference list). Every request carries ``tool=paperz`` and, when
+configured, the contact ``email`` and NCBI ``api_key`` (3 req/s without a key, 10 with one).
+
+For papers with a PMCID, :meth:`PubMedClient.pmc_oa_pdf` looks up the open-access PDF through
+Europe PMC's REST API (``PMC<id>`` search, ``resultType=core``), which mirrors PMC's OA subset
+and reports ``isOpenAccess`` plus a Europe PMC PDF link. NCBI's own ``oa.fcgi`` web service was
+retired in 2026 and the PMC web PDFs sit behind a bot challenge, so Europe PMC is the working
+route to the same PMC OA subset; candidates still go through T5's download validation.
+"""
+
+from datetime import date
+from typing import Any
+
+from lxml import etree
+
+from paperz.contracts.domain import SourceName
+from paperz.contracts.sources import (
+    ExternalIds,
+    Identifier,
+    IdKind,
+    PdfCandidate,
+    SourceAuthor,
+    SourceError,
+    SourcePaper,
+    SourceRef,
+)
+from paperz.core.http import SourceHttpClient
+from paperz.sources.base import BaseSourceClient, element_text
+
+EUTILS_BASE_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+EUROPEPMC_BASE_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov"
+
+
+def _article_ids(record: dict[str, Any]) -> ExternalIds:
+    ids = ExternalIds()
+    for entry in record.get("articleids") or []:
+        if not isinstance(entry, dict):
+            continue
+        idtype, value = entry.get("idtype"), entry.get("value")
+        if not isinstance(value, str):
+            continue
+        if idtype == "doi":
+            ids = ids.model_copy(update={"doi": value.lower()})
+        elif idtype == "pmc":
+            ids = ids.model_copy(update={"pmcid": value.upper()})
+        elif idtype in ("pubmed", "pmid"):
+            ids = ids.model_copy(update={"pmid": value})
+    return ids
+
+
+def _year_from_pubdate(pubdate: str) -> int | None:
+    for token in pubdate.replace(",", " ").split():
+        if token.isdigit() and len(token) == 4:
+            return int(token)
+    return None
+
+
+def _ref_author(author: etree._Element) -> str:
+    """One PubMed reference author: ``LastName ForeName``, or a ``CollectiveName``."""
+    collective = (author.findtext("CollectiveName") or "").strip()
+    if collective:
+        return collective
+    last = (author.findtext("LastName") or "").strip()
+    fore = (author.findtext("ForeName") or author.findtext("Initials") or "").strip()
+    return " ".join(part for part in (last, fore) if part)
+
+
+class PubMedClient(BaseSourceClient):
+    """``SourceClient`` for PubMed. Supports PMID and PMCID identifiers."""
+
+    def __init__(
+        self,
+        http: SourceHttpClient,
+        *,
+        base_url: str = EUTILS_BASE_URL,
+        europepmc_url: str = EUROPEPMC_BASE_URL,
+        tool: str = "paperz",
+        email: str | None = None,
+        api_key: str | None = None,
+    ) -> None:
+        super().__init__(http, name=SourceName.PUBMED)
+        self._base_url = base_url.rstrip("/")
+        self._europepmc_url = europepmc_url.rstrip("/")
+        self._tool = tool
+        self._email = email
+        # Scrubbed from cache keys by core.http; never logged.
+        self._api_key = api_key
+
+    def supports(self, identifier: Identifier) -> bool:
+        return identifier.kind in (IdKind.PMID, IdKind.PMCID)
+
+    def _params(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        params = {"tool": self._tool, "retmode": "json"}
+        if self._email:
+            params["email"] = self._email
+        if self._api_key:
+            params["api_key"] = self._api_key
+        if extra:
+            params.update(extra)
+        return params
+
+    async def get_paper(self, identifier: Identifier) -> SourcePaper | None:
+        self._check_supported(identifier)
+        if identifier.kind == IdKind.PMCID:
+            return await self._get_by_pmcid(identifier.value)
+        return await self._get_by_pmid(identifier.value)
+
+    async def _get_by_pmid(self, pmid: str) -> SourcePaper | None:
+        summary = await self._http.request_json(
+            "GET",
+            f"{self._base_url}/esummary.fcgi",
+            params=self._params({"db": "pubmed", "id": pmid}),
+        )
+        result = summary.get("result") if isinstance(summary, dict) else None
+        uids = result.get("uids") if isinstance(result, dict) else None
+        if not isinstance(uids, list) or not uids:
+            return None
+        record = result.get(str(uids[0])) if isinstance(result, dict) else None
+        if not isinstance(record, dict):
+            return None
+        ids = _article_ids(record)
+        if not ids.pmid:
+            ids = ids.model_copy(update={"pmid": pmid})
+        title = record.get("title")
+        pubdate = record.get("pubdate")
+        year = _year_from_pubdate(pubdate) if isinstance(pubdate, str) else None
+        authors = [
+            SourceAuthor(name=a["name"])
+            for a in record.get("authors") or []
+            if isinstance(a, dict) and isinstance(a.get("name"), str)
+        ]
+        paper = SourcePaper(
+            source=SourceName.PUBMED,
+            ids=ids,
+            title=title if isinstance(title, str) else None,
+            authors=authors,
+            year=year,
+            venue=record.get("source") if isinstance(record.get("source"), str) else None,
+            landing_url=f"{PUBMED_URL}/{pmid}/",
+        )
+        abstract, references = await self._efetch(pmid)
+        paper = paper.model_copy(
+            update={
+                "abstract": abstract,
+                "references": references,
+                "publication_date": self._pubdate_to_date(pubdate),
+            }
+        )
+        if ids.pmcid:
+            candidate = await self.pmc_oa_pdf(ids.pmcid)
+            if candidate is not None:
+                paper = paper.model_copy(
+                    update={"pdf_candidates": [*paper.pdf_candidates, candidate]}
+                )
+        return paper
+
+    async def _get_by_pmcid(self, pmcid: str) -> SourcePaper | None:
+        numeric = pmcid.removeprefix("PMC")
+        summary = await self._http.request_json(
+            "GET",
+            f"{self._base_url}/esummary.fcgi",
+            params=self._params({"db": "pmc", "id": numeric}),
+        )
+        result = summary.get("result") if isinstance(summary, dict) else None
+        uids = result.get("uids") if isinstance(result, dict) else None
+        if not isinstance(uids, list) or not uids:
+            return None
+        record = result.get(str(uids[0])) if isinstance(result, dict) else None
+        if not isinstance(record, dict):
+            return None
+        ids = _article_ids(record)
+        if not ids.pmcid:
+            ids = ids.model_copy(update={"pmcid": pmcid})
+        pmid = ids.pmid
+        if pmid:
+            paper = await self._get_by_pmid(pmid)
+            if paper is not None:
+                if not paper.ids.pmcid:
+                    paper = paper.model_copy(
+                        update={"ids": paper.ids.model_copy(update={"pmcid": pmcid})}
+                    )
+                return paper
+        # No linked PMID: build a minimal record from the PMC summary itself.
+        title = record.get("title")
+        return SourcePaper(
+            source=SourceName.PUBMED,
+            ids=ids,
+            title=title if isinstance(title, str) else None,
+            authors=[
+                SourceAuthor(name=a["name"])
+                for a in record.get("authors") or []
+                if isinstance(a, dict) and isinstance(a.get("name"), str)
+            ],
+            venue=record.get("journal_title")
+            if isinstance(record.get("journal_title"), str)
+            else None,
+            landing_url=f"https://www.ncbi.nlm.nih.gov/pmc/articles/{pmcid}",
+            pdf_candidates=[c for c in [await self.pmc_oa_pdf(pmcid)] if c is not None],
+        )
+
+    @staticmethod
+    def _pubdate_to_date(pubdate: str | None) -> date | None:
+        if not pubdate:
+            return None
+        months = {
+            "jan": 1,
+            "feb": 2,
+            "mar": 3,
+            "apr": 4,
+            "may": 5,
+            "jun": 6,
+            "jul": 7,
+            "aug": 8,
+            "sep": 9,
+            "oct": 10,
+            "nov": 11,
+            "dec": 12,
+        }
+        tokens = pubdate.replace(",", " ").lower().split()
+        year = next((int(t) for t in tokens if t.isdigit() and len(t) == 4), None)
+        if year is None:
+            return None
+        month = next((months[t[:3]] for t in tokens if t[:3] in months), 1)
+        day = next((int(t) for t in tokens if t.isdigit() and len(t) != 4), 1)
+        try:
+            return date(year, month, day)
+        except ValueError:
+            return date(year, 1, 1)
+
+    async def _efetch(self, pmid: str) -> tuple[str | None, list[SourceRef] | None]:
+        """Abstract and reference list from the PubMed XML record (``None`` when absent)."""
+        response = await self._http.request(
+            "GET",
+            f"{self._base_url}/efetch.fcgi",
+            params=self._params({"db": "pubmed", "id": pmid, "retmode": "xml"}),
+        )
+        if response.status_code == 404:
+            return None, None
+        if not 200 <= response.status_code < 300:
+            raise SourceError(
+                SourceName.PUBMED, f"efetch for {pmid} -> HTTP {response.status_code}"
+            )
+        try:
+            root = etree.fromstring(response.content)
+        except etree.XMLSyntaxError as exc:
+            raise SourceError(SourceName.PUBMED, f"efetch for {pmid}: invalid XML ({exc})") from exc
+        abstract_parts = [
+            " ".join(element_text(node).split()) for node in root.iter("AbstractText")
+        ]
+        abstract = " ".join(part for part in abstract_parts if part) or None
+        references: list[SourceRef] | None = None
+        ref_list = next(root.iter("ReferenceList"), None)
+        if ref_list is not None:
+            references = []
+            for ref in ref_list.iter("Reference"):
+                title_node = next(ref.iter("ArticleTitle"), None)
+                citation = next(ref.iter("Citation"), None)
+                if citation is None:
+                    citation = next(ref.iter("CitationText"), None)
+                year_node = next(ref.iter("Year"), None)
+                year_text = year_node.text if year_node is not None else None
+                year = int(year_text) if year_text is not None and year_text.isdigit() else None
+                ids = ExternalIds()
+                for article_id in ref.iter("ArticleId"):
+                    id_type, value = article_id.get("IdType"), article_id.text
+                    if not value:
+                        continue
+                    if id_type == "doi":
+                        ids = ids.model_copy(update={"doi": value.lower()})
+                    elif id_type == "pmc":
+                        ids = ids.model_copy(update={"pmcid": value.upper()})
+                    elif id_type in ("pubmed", "pmid"):
+                        ids = ids.model_copy(update={"pmid": value})
+                references.append(
+                    SourceRef(
+                        ids=ids,
+                        title=element_text(title_node).strip() if title_node is not None else None,
+                        year=year,
+                        authors=[name for name in map(_ref_author, ref.iter("Author")) if name],
+                        raw=element_text(citation).strip() if citation is not None else None,
+                    )
+                )
+        return abstract, references
+
+    async def get_references(self, identifier: Identifier) -> list[SourceRef] | None:
+        self._check_supported(identifier)
+        if identifier.kind == IdKind.PMCID:
+            paper = await self._get_by_pmcid(identifier.value)
+        else:
+            paper = await self._get_by_pmid(identifier.value)
+        return None if paper is None else paper.references
+
+    async def pmc_oa_pdf(self, pmcid: str) -> PdfCandidate | None:
+        """Look up the open-access PDF of ``pmcid`` in PMC's OA subset via Europe PMC.
+
+        Returns the Europe PMC PDF URL when the record is open access and has a PDF,
+        else ``None``. Europe PMC rate limit is generous; we keep it inside the NCBI
+        token bucket (same ``pubmed`` source).
+        """
+        numeric = pmcid.removeprefix("PMC")
+        data = await self._http.request_json(
+            "GET",
+            f"{self._europepmc_url}/search",
+            params={"query": numeric, "format": "json", "resultType": "core"},
+        )
+        if not isinstance(data, dict):
+            raise SourceError(SourceName.PUBMED, "Europe PMC search: expected a JSON object")
+        result_list = data.get("resultList")
+        results = result_list.get("result") if isinstance(result_list, dict) else None
+        if not isinstance(results, list):
+            raise SourceError(SourceName.PUBMED, "Europe PMC search: malformed response")
+        record = next((r for r in results if isinstance(r, dict) and r.get("pmcid") == pmcid), None)
+        if record is None or record.get("isOpenAccess") != "Y":
+            return None
+        url_list = record.get("fullTextUrlList")
+        urls = url_list.get("fullTextUrl") if isinstance(url_list, dict) else None
+        if not isinstance(urls, list):
+            return None
+        for entry in urls:
+            if (
+                isinstance(entry, dict)
+                and entry.get("documentStyle") == "pdf"
+                and entry.get("site") == "Europe_PMC"
+                and isinstance(entry.get("url"), str)
+                and entry["url"]
+            ):
+                return PdfCandidate(url=entry["url"], source=SourceName.PUBMED)
+        return None

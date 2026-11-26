@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.biorxiv.org/details/biorxiv/10.1101/2020.04.28.066217"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"messages\":[{\"status\":\"ok\",\"category\":\"all\"}], \"collection\":[{\"title\":\"Notch and TLR signaling coordinate monocyte cell fate and inflammation\",\"authors\":\"Gamrekelashvili, J.; Kapanadze, T.; Sablotny, S.; Ratiu, C.; Dastagir, K.; Lochner, M.; Karbacher, S.; Wenzel, P.; Sitnow, A.; Fleig, S.; Sparwasser, T.; Kalinke, U.; Haller, H.; Holzmann, B.; Limbourg, F.\",\"author_corresponding\":\"Florian  Limbourg\",\"author_corresponding_institution\":\"Medizinische Hochschule Hannover\",\"doi\":\"10.1101\\/2020.04.28.066217\",\"date\":\"2020-05-01\",\"version\":\"1\",\"type\":\"new results\",\"license\":\"cc_by\",\"category\":\"immunology\",\"jatsxml\":\"https:\\/\\/www.biorxiv.org\\/content\\/early\\/2020\\/05\\/01\\/2020.04.28.066217.source.xml\",\"abstract\":\"Conventional Ly6Chi monocytes have developmental plasticity for a spectrum of differentiated phagocytes. Here we show, using conditional deletion strategies in a mouse model of Toll-like receptor (TLR) 7-induced inflammation, that the spectrum of developmental cell fates of Ly6Chi monocytes, and the resultant inflammation, is coordinately regulated by TLR and Notch signaling. Cell-intrinsic Notch2 and TLR7-Myd88 pathways independently and synergistically promote Ly6Clo patrolling monocyte development from Ly6Chi monocytes under inflammatory conditions, while impairment in either signaling axis impairs Ly6Clo monocyte development. At the same time, TLR7 stimulation in the absence of functional Notch2 signaling promotes resident tissue macrophage gene expression signatures in monocytes and ectopic differentiation of Ly6Chi monocytes into macrophages and dendritic cells, which appear in the blood stream and infiltrate the spleen and major blood vessels, resulting in unrestrained systemic inflammation. Thus, Notch2 is a master regulator of Ly6Chi monocyte cell fate and inflammation in response to TLR signaling.\",\"published\":\"10.7554\\/eLife.57007\",\"server\":\"bioRxiv\"}]}\r\n\r\n\r\n\r\n"
+  },
+  "note": "recorded live 2026-11-26T15:19:09+00:00 by paperz.devtools.record_fixtures"
+}

@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.unpaywall.org/v2/10.1038/nature12373?email=%5Bredacted%5D"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\n  \"doi\": \"10.1038/nature12373\",\n  \"doi_url\": \"https://doi.org/10.1038/nature12373\",\n  \"title\": \"Nanometer scale thermometry in a living cell\",\n  \"genre\": \"journal-article\",\n  \"published_date\": \"2014-08-01\",\n  \"journal_name\": \"Nature\",\n  \"journal_issns\": \"0028-0836\",\n  \"is_oa\": true,\n  \"best_oa_location\": {\n    \"url\": \"https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/\",\n    \"url_for_pdf\": \"https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/pdf/\",\n    \"url_for_landing_page\": \"https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/\",\n    \"license\": null,\n    \"version\": \"publishedVersion\",\n    \"host_type\": \"repository\",\n    \"repository_institution\": \"National Institutes of Health\"\n  },\n  \"oa_locations\": [\n    {\n      \"url\": \"https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/\",\n      \"url_for_pdf\": \"https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/pdf/\",\n      \"url_for_landing_page\": \"https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/\",\n      \"license\": null,\n      \"version\": \"publishedVersion\",\n      \"host_type\": \"repository\"\n    },\n    {\n      \"url\": \"https://doi.org/10.1038/nature12373\",\n      \"url_for_pdf\": \"https://www.nature.com/articles/nature12373.pdf\",\n      \"url_for_landing_page\": \"https://www.nature.com/articles/nature12373\",\n      \"license\": \"publisher-specific\",\n      \"version\": \"publishedVersion\",\n      \"host_type\": \"publisher\"\n    }\n  ],\n  \"z_authors\": [\n    {\n      \"given\": \"G.\",\n      \"family\": \"Kucsko\",\n      \"orcid\": \"0000-0001-0000-0001\"\n    },\n    {\n      \"given\": \"P. C.\",\n      \"family\": \"Ma\",\n      \"orcid\": null\n    }\n  ]\n}"
+  },
+  "note": "HAND-WRITTEN from Unpaywall's documented v2 response format (https://unpaywall.org/products/api), NOT recorded live: live Unpaywall recording requires a contact email and PAPERZ_CONTACT_EMAIL is unset. Field names/structure follow the documented schema; values are realistic but invented for these two DOIs."
+}
