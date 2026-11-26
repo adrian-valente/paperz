@@ -4,9 +4,10 @@
 Unpaywall) onto one shared ``httpx.AsyncClient``, each with its own :class:`SourceHttpClient`
 (rate spec + cache TTL from :mod:`paperz.core.ratelimit`). The storage behind cache, rate
 limiting and the circuit breaker is injected (``CacheRepo`` / ``RateLimitRepo`` /
-``CircuitBreakerRepo``): Postgres-backed implementations once T1 lands, the in-memory fakes
-from ``paperz.contracts.fakes`` until then. When the circuit breaker trips, a
-``source.paused`` event is published through the optional ``publish`` callback so the queue
+``CircuitBreakerRepo``): the Postgres-backed implementations live in
+:mod:`paperz.core.source_repos` (``build_pg_repos(sessionmaker)`` returns the trio), the
+in-memory fakes from ``paperz.contracts.fakes`` are for tests. When the circuit breaker trips,
+a ``source.paused`` event is published through the optional ``publish`` callback so the queue
 view can show the pause (design §6.2).
 """
 
