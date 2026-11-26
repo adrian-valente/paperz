@@ -124,10 +124,15 @@ async def test_indexes_match_models(db_session: AsyncSession) -> None:
 
 @pytest.mark.db
 async def test_pg_enum_values_match_contracts(db_session: AsyncSession) -> None:
+    # Only paperz's own enums (public schema): T6's migration 0005 also installs Procrastinate's
+    # schema (with its own enum types) in the separate "procrastinate" Postgres schema.
     result = await db_session.execute(
         text(
             "SELECT t.typname, e.enumlabel FROM pg_enum e "
-            "JOIN pg_type t ON t.oid = e.enumtypid ORDER BY t.typname, e.enumsortorder"
+            "JOIN pg_type t ON t.oid = e.enumtypid "
+            "JOIN pg_namespace n ON n.oid = t.typnamespace "
+            "WHERE n.nspname = 'public' "
+            "ORDER BY t.typname, e.enumsortorder"
         )
     )
     db_enums: dict[str, list[str]] = {}
