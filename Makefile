@@ -11,7 +11,7 @@ PAPERZ_DB_PORT ?= 5432
 DEV_DATABASE_URL := postgresql+asyncpg://paperz:paperz@localhost:$(PAPERZ_DB_PORT)/paperz
 
 # One throwaway test database per worktree (planning/2026-11-26-sprint.md, parallel-work rules).
-TEST_PROJECT := paperz-test-$(shell basename "$(CURDIR)" | tr -c 'a-z0-9_\n' '-' | tr 'A-Z' 'a-z')
+TEST_PROJECT := paperz-test-$(shell basename "$(CURDIR)" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n' '-')
 TEST_COMPOSE := docker compose -p $(TEST_PROJECT) -f docker-compose.test.yml
 
 .PHONY: help install dev dev-db dev-api dev-web migrate lint lint-backend lint-frontend fmt \
