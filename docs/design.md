@@ -514,6 +514,7 @@ Source: [S2 API License Agreement](https://www.semanticscholar.org/product/api/l
 | Crossref | Polite pool: include a `mailto` contact | Contact email in settings, sent as `mailto` and in the User-Agent. |
 | Unpaywall | `email` parameter required on every request | Same contact email. |
 | NCBI E-utilities | `tool` and `email` parameters; 3 requests/s without a key, 10 with one | `tool=paperz` + contact email. Optional NCBI API key in settings. |
+| Europe PMC REST API | Used for the PMC open-access PDF lookup instead of NCBI's `oa.fcgi`, which T3 found retired. No key required. **Terms of use not yet reviewed.** | Shares the NCBI rate limit. Review the Europe PMC terms before relying on it beyond personal use. |
 
 ## 14. Risks and open issues
 
