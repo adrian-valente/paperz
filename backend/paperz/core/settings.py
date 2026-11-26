@@ -1,0 +1,38 @@
+"""Process configuration, read from ``PAPERZ_*`` environment variables (and ``.env``).
+
+Runtime-tunable settings (exploration depth, queue concurrency, ...) live in the ``settings``
+database table instead; see ``paperz.contracts.domain.SettingKey``.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="PAPERZ_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    env: Literal["dev", "test", "prod"] = "dev"
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+asyncpg://paperz:paperz@localhost:5432/paperz"
+    blob_dir: Path = Path("./data/blobs")
+
+    # Sent to Crossref (polite pool), Unpaywall, NCBI and in the User-Agent (design §13.2).
+    contact_email: str | None = None
+    # Secrets: server-side only, never logged or sent to the frontend (design §13.1).
+    s2_api_key: SecretStr | None = None
+    ncbi_api_key: SecretStr | None = None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

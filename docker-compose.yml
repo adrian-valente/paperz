@@ -1,0 +1,63 @@
+# paperz stack. Runtime: Colima (VZ + Rosetta), not Docker Desktop -- see AGENTS.md.
+# Services reach each other by service name; nothing goes through the host.
+name: paperz
+
+x-backend: &backend
+  build: ./backend
+  image: paperz-backend:dev
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    PAPERZ_DATABASE_URL: postgresql+asyncpg://paperz:paperz@postgres:5432/paperz
+    PAPERZ_BLOB_DIR: /data/blobs
+  volumes:
+    - blobs:/data/blobs
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: paperz
+      POSTGRES_PASSWORD: paperz
+      POSTGRES_DB: paperz
+    ports:
+      - "127.0.0.1:${PAPERZ_DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paperz -d paperz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *backend
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "paperz.worker"]
+    depends_on:
+      api:
+        condition: service_healthy  # the API container runs migrations first
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${PAPERZ_WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  blobs:

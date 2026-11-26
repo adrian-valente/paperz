@@ -1,0 +1,79 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+# backend/uv.lock must stay portable (CI, Docker): resolve against public PyPI even on machines
+# whose global config points uv/pip at a corporate mirror.
+export UV_DEFAULT_INDEX := https://pypi.org/simple
+unexport UV_INDEX_URL PIP_INDEX_URL UV_EXTRA_INDEX_URL
+
+UV := uv run --locked
+PAPERZ_DB_PORT ?= 5432
+DEV_DATABASE_URL := postgresql+asyncpg://paperz:paperz@localhost:$(PAPERZ_DB_PORT)/paperz
+
+# One throwaway test database per worktree (planning/2026-11-26-sprint.md, parallel-work rules).
+TEST_PROJECT := paperz-test-$(shell basename "$(CURDIR)" | tr -c 'a-z0-9_\n' '-' | tr 'A-Z' 'a-z')
+TEST_COMPOSE := docker compose -p $(TEST_PROJECT) -f docker-compose.test.yml
+
+.PHONY: help install dev dev-db dev-api dev-web migrate lint lint-backend lint-frontend fmt \
+	test test-backend test-frontend test-db-up test-db-down openapi openapi-check
+
+help: ## Show targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
+
+install: ## Install backend and frontend dependencies from the lockfiles
+	cd backend && uv sync --locked
+	cd frontend && pnpm install --frozen-lockfile
+
+dev: ## Run the full stack in Docker (http://localhost:8080)
+	docker compose up --build
+
+dev-db: ## Start only Postgres for local development
+	docker compose up -d --wait postgres
+
+dev-api: dev-db ## Run the API locally with autoreload (http://localhost:8000)
+	cd backend && PAPERZ_DATABASE_URL=$(DEV_DATABASE_URL) $(UV) alembic upgrade head
+	cd backend && PAPERZ_DATABASE_URL=$(DEV_DATABASE_URL) $(UV) uvicorn paperz.main:app --reload
+
+dev-web: ## Run the Vite dev server (http://localhost:5173, proxies /api to :8000)
+	cd frontend && pnpm dev
+
+migrate: dev-db ## Apply migrations to the dev database
+	cd backend && PAPERZ_DATABASE_URL=$(DEV_DATABASE_URL) $(UV) alembic upgrade head
+
+lint: lint-backend lint-frontend ## Lint and type-check everything
+
+lint-backend:
+	cd backend && $(UV) ruff check . && $(UV) ruff format --check . && $(UV) mypy
+
+lint-frontend:
+	cd frontend && pnpm -s lint && pnpm -s typecheck
+
+fmt: ## Auto-format
+	cd backend && $(UV) ruff format . && $(UV) ruff check --fix .
+
+test: test-backend test-frontend ## Run all tests (starts this worktree's test database)
+
+# Uses $PAPERZ_DATABASE_URL when set (CI); otherwise this worktree's throwaway Postgres.
+test-backend:
+	@if [ -z "$$PAPERZ_DATABASE_URL" ]; then \
+		$(TEST_COMPOSE) up -d --wait >/dev/null || exit 1; \
+		port=$$($(TEST_COMPOSE) port postgres 5432 | cut -d: -f2); \
+		export PAPERZ_DATABASE_URL=postgresql+asyncpg://paperz:paperz@localhost:$$port/paperz; \
+	fi; \
+	cd backend && $(UV) alembic upgrade head && $(UV) pytest
+
+test-frontend:
+	cd frontend && pnpm -s test
+
+test-db-up: ## Start this worktree's test database
+	$(TEST_COMPOSE) up -d --wait
+
+test-db-down: ## Remove this worktree's test database
+	$(TEST_COMPOSE) down -v
+
+openapi: ## Regenerate backend/openapi.json and the frontend API client
+	cd backend && $(UV) python -m paperz.openapi openapi.json
+	cd frontend && pnpm -s gen:api
+
+openapi-check: openapi ## Fail if the committed API contract is out of date
+	git diff --exit-code -- backend/openapi.json frontend/src/api/schema.d.ts

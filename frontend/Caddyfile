@@ -1,0 +1,16 @@
+:80 {
+	encode gzip
+
+	handle /api/* {
+		# flush_interval -1: stream SSE (/api/v1/events) without buffering.
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
