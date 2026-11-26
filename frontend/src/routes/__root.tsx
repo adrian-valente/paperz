@@ -1,27 +1,52 @@
-/** Root layout placeholder. Owned by T9, which replaces it with the real app shell. */
-import { Link, Outlet } from "@tanstack/react-router";
+/**
+ * Root layout. Owned by T9: decides between the chrome-less auth layout (/login, /setup,
+ * /invite/:token) and the authenticated app shell, gates every app route on the session, and
+ * starts the SSE stream once logged in.
+ *
+ * Redirect rule: an anonymous visitor (the auth API answered 401) is sent to `/login`, or to
+ * `/setup` while no admin account exists yet. Network errors while checking the session are
+ * not treated as "logged out" — the pages render and their own queries surface the failure.
+ */
 
-const NAV = [
-  { to: "/library", label: "Library" },
-  { to: "/queue", label: "Queue" },
-  { to: "/needs-pdf", label: "Needs PDF" },
-  { to: "/settings", label: "Settings" },
-] as const;
+import { Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+
+import { AppShell } from "@/components/layout/AppShell";
+import { AuthLayout } from "@/components/layout/AuthLayout";
+import { useSession, useSetupRequired } from "@/lib/auth";
+import { useEvents } from "@/lib/use-events";
+
+function isAuthPath(pathname: string): boolean {
+  return pathname === "/login" || pathname === "/setup" || pathname.startsWith("/invite/");
+}
 
 export function RootLayout() {
-  return (
-    <div className="flex min-h-screen">
-      <nav className="flex w-48 flex-col gap-2 border-r p-4">
-        <span className="mb-4 text-lg font-bold">paperz</span>
-        {NAV.map((item) => (
-          <Link key={item.to} to={item.to} className="[&.active]:font-semibold">
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-      <main className="flex-1 p-6">
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  if (isAuthPath(pathname)) {
+    return (
+      <AuthLayout>
         <Outlet />
-      </main>
-    </div>
+      </AuthLayout>
+    );
+  }
+  return (
+    <AppGate>
+      <Outlet />
+    </AppGate>
   );
+}
+
+function AppGate({ children }: { children: ReactNode }) {
+  const session = useSession();
+  const setupRequired = useSetupRequired();
+
+  // Live updates for the whole app while signed in (queue, paper status, exploration runs).
+  useEvents({ enabled: session.data != null });
+
+  if (session.data === null) {
+    const target = setupRequired.data?.setup_required ? "/setup" : "/login";
+    return <Navigate to={target} replace />;
+  }
+
+  return <AppShell>{children}</AppShell>;
 }
