@@ -4,6 +4,108 @@
  */
 
 export interface paths {
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Events
+         * @description STUB (T8a): streams the example events, then keep-alive comments forever. T8b forwards
+         *     events from the `paperz_events` NOTIFY channel.
+         */
+        get: operations["stream_events_api_v1_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exploration-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exploration Runs
+         * @description STUB (T8a): the seed's example run. T8b lists ``exploration_runs`` rows.
+         */
+        get: operations["list_exploration_runs_api_v1_exploration_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exploration-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Exploration Run
+         * @description STUB (T8a): the example run cancelled. T8b cancels the run and drops its queued items.
+         */
+        post: operations["cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exploration-runs/{run_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause Exploration Run
+         * @description STUB (T8a): the example run paused. T8b sets the run's state; queued items of the run are
+         *     skipped while paused.
+         */
+        post: operations["pause_exploration_run_api_v1_exploration_runs__run_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exploration-runs/{run_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Exploration Run
+         * @description STUB (T8a): the example run resumed. T8b clears the paused state.
+         */
+        post: operations["resume_exploration_run_api_v1_exploration_runs__run_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -21,10 +123,404 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Papers
+         * @description STUB (T8a): the example library, with the filters applied in memory. T8b queries Postgres
+         *     (ILIKE title search, cursor pagination).
+         */
+        get: operations["list_papers_api_v1_papers_get"];
+        put?: never;
+        /**
+         * Add Paper
+         * @description STUB (T8a): pretend the identifier resolved to a new seed paper. T8b parses the
+         *     identifier, dedups, creates the paper and enqueues it.
+         */
+        post: operations["add_paper_api_v1_papers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Paper
+         * @description STUB (T8a): the example paper, 404 for unknown ids. T8b reads the row plus authors,
+         *     artifacts and live queue status.
+         */
+        get: operations["get_paper_api_v1_papers__paper_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/citations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Citations
+         * @description STUB (T8a): canned edges for the example papers. T8b queries ``citations`` joined with
+         *     ``papers``; unresolved references come back as ``raw_reference``.
+         */
+        get: operations["list_citations_api_v1_papers__paper_id__citations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Pdf
+         * @description STUB (T8a): pretend the upload succeeded and the paper resumed. T8b stores the file via
+         *     the blob store (T5), attaches a ``pdf`` artifact and enqueues ``resume_after_pdf``.
+         */
+        post: operations["upload_pdf_api_v1_papers__paper_id__pdf_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Queue
+         * @description STUB (T8a): a fixed overview. T8b calls the queue service's ``get_overview()`` (T6).
+         */
+        get: operations["get_queue_api_v1_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Queue Item
+         * @description STUB (T8a): bump (``priority``), drop (``state: cancelled``) or retry (empty body)
+         *     applied to the example item. T8b applies the change through the queue service (T6).
+         */
+        patch: operations["patch_queue_item_api_v1_queue_items__item_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/queue/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause Queue
+         * @description STUB (T8a): returns the example overview in the paused state. T8b sets
+         *     ``queue_state.paused``; the running item finishes its current step first.
+         */
+        post: operations["pause_queue_api_v1_queue_pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Queue
+         * @description STUB (T8a): returns the example overview resumed. T8b clears ``queue_state.paused``.
+         */
+        post: operations["resume_queue_api_v1_queue_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AddPaperRequest
+         * @description ``POST /papers`` body: any pasted identifier or URL (DOI, arXiv, PubMed, ...).
+         */
+        AddPaperRequest: {
+            /** Identifier */
+            identifier: string;
+        };
+        /** AddPaperResponse */
+        AddPaperResponse: {
+            /** Created */
+            created: boolean;
+            paper: components["schemas"]["PaperDetail"];
+        };
+        /**
+         * ArtifactKind
+         * @enum {string}
+         */
+        ArtifactKind: "landing_url" | "pdf" | "dataset" | "code" | "supplementary" | "other";
+        /**
+         * ArtifactOut
+         * @description One artifact of a paper (``artifacts`` row, design §4.1): landing URL, stored PDF, ...
+         */
+        ArtifactOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ArtifactKind"];
+            /** Label */
+            label?: string | null;
+            /** Mime */
+            mime?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            source: components["schemas"]["SourceName"];
+            /** Storage Key */
+            storage_key?: string | null;
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * AuthorOut
+         * @description One author of a paper (``authors`` row joined through ``paper_authors``).
+         */
+        AuthorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Orcid */
+            orcid?: string | null;
+            /** S2 Author Id */
+            s2_author_id?: string | null;
+        };
+        /** Body_upload_pdf_api_v1_papers__paper_id__pdf_post */
+        Body_upload_pdf_api_v1_papers__paper_id__pdf_post: {
+            /** File */
+            file: string;
+        };
+        /**
+         * CitationDirection
+         * @enum {string}
+         */
+        CitationDirection: "out" | "in";
+        /**
+         * CitationEdge
+         * @description One ``citations`` row (design §4.3), from the perspective of ``GET
+         *     /papers/{id}/citations?direction=...``: ``citing`` is always in the library, ``cited`` is the
+         *     other side (``direction=out``) or the requested paper itself (``direction=in``).
+         */
+        CitationEdge: {
+            cited?: components["schemas"]["PaperListItem"] | null;
+            citing: components["schemas"]["PaperListItem"];
+            /** Contexts */
+            contexts?: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["CitationTargetKind"];
+            /** Raw Reference */
+            raw_reference?: string | null;
+            /** Sources */
+            sources?: components["schemas"]["SourceName"][];
+        };
+        /**
+         * CitationTargetKind
+         * @enum {string}
+         */
+        CitationTargetKind: "library" | "stub" | "unresolved";
+        /** CitationsResponse */
+        CitationsResponse: {
+            /** Items */
+            items: components["schemas"]["CitationEdge"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * EventEnvelope
+         * @description One SSE frame of ``GET /events``.
+         */
+        EventEnvelope: {
+            /** Data */
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"];
+            /** Event */
+            event: string;
+            /** Id */
+            id: string;
+        };
+        /** ExplorationRunChanged */
+        ExplorationRunChanged: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * Seed Paper Id
+             * Format: uuid
+             */
+            seed_paper_id: string;
+            state: components["schemas"]["ExplorationRunState"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "exploration_run";
+        };
+        /**
+         * ExplorationRunCounts
+         * @description ``exploration_runs.counts`` (design §4.6), kept up to date by the explore step (T7).
+         */
+        ExplorationRunCounts: {
+            /**
+             * Discovered
+             * @default 0
+             */
+            discovered: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Needs Pdf
+             * @default 0
+             */
+            needs_pdf: number;
+            /**
+             * Queued
+             * @default 0
+             */
+            queued: number;
+            /**
+             * Ready
+             * @default 0
+             */
+            ready: number;
+        };
+        /** ExplorationRunListResponse */
+        ExplorationRunListResponse: {
+            /** Items */
+            items: components["schemas"]["ExplorationRunView"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * ExplorationRunState
+         * @enum {string}
+         */
+        ExplorationRunState: "active" | "paused" | "cancelled" | "done";
+        /**
+         * ExplorationRunView
+         * @description One ``exploration_runs`` row: a seed paper's reference exploration.
+         */
+        ExplorationRunView: {
+            counts?: components["schemas"]["ExplorationRunCounts"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Max Depth */
+            max_depth: number;
+            seed_paper: components["schemas"]["PaperListItem"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["ExplorationRunState"];
+        };
+        /**
+         * ExternalIds
+         * @description All known identifiers of one paper. Mirrors the external-id columns of ``papers``.
+         */
+        ExternalIds: {
+            /** Arxiv Id */
+            arxiv_id?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Pmcid */
+            pmcid?: string | null;
+            /** Pmid */
+            pmid?: string | null;
+            /** S2 Id */
+            s2_id?: string | null;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** Health */
         Health: {
             /**
@@ -38,6 +534,386 @@ export interface components {
              */
             status: "ok" | "degraded";
         };
+        /**
+         * PaperDetail
+         * @description Full paper page (``GET /papers/{id}``).
+         */
+        PaperDetail: {
+            /** Abstract */
+            abstract?: string | null;
+            /** Added By */
+            added_by?: string | null;
+            /** Artifacts */
+            artifacts?: components["schemas"]["ArtifactOut"][];
+            /** Authors */
+            authors: components["schemas"]["AuthorOut"][];
+            /** Citation Key */
+            citation_key?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Discovered From */
+            discovered_from?: string | null;
+            /** Field Sources */
+            field_sources?: {
+                [key: string]: components["schemas"]["SourceName"];
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            ids: components["schemas"]["ExternalIds"];
+            /** Is Seed */
+            is_seed: boolean;
+            /** Min Depth */
+            min_depth: number;
+            pdf_status: components["schemas"]["PdfStatus"];
+            /** Publication Date */
+            publication_date?: string | null;
+            queue?: components["schemas"]["PaperQueueStatus"] | null;
+            status: components["schemas"]["PaperStatus"];
+            /** Title */
+            title: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Venue */
+            venue?: string | null;
+            /** Year */
+            year: number | null;
+        };
+        /**
+         * PaperListItem
+         * @description One row of the library list (``GET /papers``). Everything the library table shows.
+         */
+        PaperListItem: {
+            /** Authors */
+            authors: components["schemas"]["AuthorOut"][];
+            /** Citation Key */
+            citation_key: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Seed */
+            is_seed: boolean;
+            /** Min Depth */
+            min_depth: number;
+            pdf_status: components["schemas"]["PdfStatus"];
+            status: components["schemas"]["PaperStatus"];
+            /** Title */
+            title: string | null;
+            /** Venue */
+            venue: string | null;
+            /** Year */
+            year: number | null;
+        };
+        /**
+         * PaperListResponse
+         * @description Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue.
+         */
+        PaperListResponse: {
+            /** Items */
+            items: components["schemas"]["PaperListItem"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * PaperQueueStatus
+         * @description Live queue state of one paper: its non-terminal ``queue_items`` row, if any (§6.7).
+         */
+        PaperQueueStatus: {
+            /**
+             * Attempts
+             * @default 0
+             */
+            attempts: number;
+            /** Current Step */
+            current_step?: string | null;
+            /** Depth */
+            depth: number;
+            /**
+             * Enqueued At
+             * Format: date-time
+             */
+            enqueued_at: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            kind: components["schemas"]["QueueItemKind"];
+            /** Last Error */
+            last_error?: string | null;
+            /** Position */
+            position?: number | null;
+            /** Priority */
+            priority: number;
+            /** Started At */
+            started_at?: string | null;
+            state: components["schemas"]["QueueItemState"];
+        };
+        /**
+         * PaperStatus
+         * @description Lifecycle of a paper (design §5).
+         * @enum {string}
+         */
+        PaperStatus: "queued" | "resolving" | "pdf_search" | "needs_pdf" | "parsing" | "analyzing" | "exploring" | "ready" | "failed";
+        /** PaperStatusChanged */
+        PaperStatusChanged: {
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            status: components["schemas"]["PaperStatus"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "paper.status";
+        };
+        /**
+         * PausedSource
+         * @description A source whose circuit breaker is open (design §6.2); ``until`` is when it closes.
+         */
+        PausedSource: {
+            source: components["schemas"]["SourceName"];
+            /** Until */
+            until?: string | null;
+        };
+        /**
+         * PdfStatus
+         * @enum {string}
+         */
+        PdfStatus: "unknown" | "searching" | "found" | "not_found" | "uploaded";
+        /**
+         * PdfUploadResponse
+         * @description ``POST /papers/{id}/pdf`` result: the stored artifact and the updated paper.
+         */
+        PdfUploadResponse: {
+            artifact: components["schemas"]["ArtifactOut"];
+            paper: components["schemas"]["PaperDetail"];
+        };
+        /**
+         * QueueCounts
+         * @description Non-terminal item counts, by state and by depth (design §6.7 "counts by state and depth").
+         */
+        QueueCounts: {
+            /** By Depth */
+            by_depth?: {
+                [key: string]: number;
+            };
+            /** By State */
+            by_state?: {
+                [key: string]: number;
+            };
+        };
+        /** QueueItemChanged */
+        QueueItemChanged: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Priority */
+            priority: number;
+            state: components["schemas"]["QueueItemState"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "queue.item";
+        };
+        /**
+         * QueueItemKind
+         * @enum {string}
+         */
+        QueueItemKind: "process" | "reprocess" | "resume_after_pdf";
+        /**
+         * QueueItemPatch
+         * @description ``PATCH /queue/items/{id}`` body (design §11).
+         *
+         *     - bump: set ``priority`` above the rest — the item runs next;
+         *     - drop: set ``state: "cancelled"``;
+         *     - retry (for ``failed`` items): send an empty body to re-enqueue at the original priority.
+         */
+        QueueItemPatch: {
+            /** Priority */
+            priority?: number | null;
+            /** State */
+            state?: "cancelled" | null;
+        };
+        /**
+         * QueueItemState
+         * @description State of a ``queue_items`` row (design §6.7).
+         * @enum {string}
+         */
+        QueueItemState: "queued" | "running" | "done" | "failed" | "cancelled" | "parked";
+        /**
+         * QueueItemView
+         * @description One ``queue_items`` row as shown in the queue view.
+         */
+        QueueItemView: {
+            /**
+             * Attempts
+             * @default 0
+             */
+            attempts: number;
+            /** Current Step */
+            current_step?: string | null;
+            /** Depth */
+            depth: number;
+            /**
+             * Enqueued At
+             * Format: date-time
+             */
+            enqueued_at: string;
+            /** Enqueued By */
+            enqueued_by?: string | null;
+            /** Exploration Run Id */
+            exploration_run_id?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["QueueItemKind"];
+            /** Last Error */
+            last_error?: string | null;
+            paper: components["schemas"]["PaperListItem"];
+            /** Position */
+            position?: number | null;
+            /** Priority */
+            priority: number;
+            /** Started At */
+            started_at?: string | null;
+            state: components["schemas"]["QueueItemState"];
+        };
+        /**
+         * QueueOverview
+         * @description ``GET /queue``: global state, running item, counts, next items and ETA.
+         */
+        QueueOverview: {
+            /** Concurrency */
+            concurrency: number;
+            counts?: components["schemas"]["QueueCounts"];
+            /** Eta Seconds */
+            eta_seconds?: number | null;
+            /** Next Items */
+            next_items?: components["schemas"]["QueueItemView"][];
+            /** Paused */
+            paused: boolean;
+            /** Paused Reason */
+            paused_reason?: string | null;
+            /** Paused Sources */
+            paused_sources?: components["schemas"]["PausedSource"][];
+            running?: components["schemas"]["QueueItemView"] | null;
+        };
+        /** QueuePauseRequest */
+        QueuePauseRequest: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * QueueStateChanged
+         * @description Global queue paused/resumed or concurrency changed.
+         */
+        QueueStateChanged: {
+            /** Concurrency */
+            concurrency: number;
+            /** Paused */
+            paused: boolean;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "queue.state";
+        };
+        /**
+         * QueueStepChanged
+         * @description The running item started a new step (``step`` is a ``StepName`` value).
+         */
+        QueueStepChanged: {
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Step */
+            step: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "queue.step";
+        };
+        /**
+         * SourceName
+         * @description Where a piece of data came from. Used for ``papers.field_sources``, ``artifacts.source``
+         *     and ``citations.sources`` (design §4, §13.1).
+         * @enum {string}
+         */
+        SourceName: "s2" | "crossref" | "arxiv" | "biorxiv" | "pubmed" | "unpaywall" | "upload" | "extension" | "regex_extracted" | "llm_extracted" | "human";
+        /**
+         * SourcePaused
+         * @description A source's circuit breaker opened (``until`` set) or closed (``until`` is None).
+         */
+        SourcePaused: {
+            source: components["schemas"]["SourceName"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "source.paused";
+            /** Until */
+            until: string | null;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -47,6 +923,151 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    stream_events_api_v1_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events (`text/event-stream`). Each frame is an `EventEnvelope`: `event:` is `data.type`, `data:` the JSON payload of a `paperz.contracts.events` event. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventEnvelope"];
+                };
+            };
+        };
+    };
+    list_exploration_runs_api_v1_exploration_runs_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorationRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorationRunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_exploration_run_api_v1_exploration_runs__run_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorationRunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_exploration_run_api_v1_exploration_runs__run_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorationRunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -63,6 +1084,287 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    list_papers_api_v1_papers_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PaperStatus"] | null;
+                pdf_status?: components["schemas"]["PdfStatus"] | null;
+                is_seed?: boolean | null;
+                year_from?: number | null;
+                year_to?: number | null;
+                q?: string | null;
+                /** @description Opaque cursor from a previous response. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_paper_api_v1_papers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPaperRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddPaperResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_paper_api_v1_papers__paper_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_citations_api_v1_papers__paper_id__citations_get: {
+        parameters: {
+            query?: {
+                direction?: components["schemas"]["CitationDirection"];
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_pdf_api_v1_papers__paper_id__pdf_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_pdf_api_v1_papers__paper_id__pdf_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_queue_api_v1_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOverview"];
+                };
+            };
+        };
+    };
+    patch_queue_item_api_v1_queue_items__item_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueItemPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItemView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_queue_api_v1_queue_pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueuePauseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_queue_api_v1_queue_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOverview"];
                 };
             };
         };

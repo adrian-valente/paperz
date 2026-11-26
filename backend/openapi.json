@@ -1,6 +1,560 @@
 {
   "components": {
     "schemas": {
+      "AddPaperRequest": {
+        "description": "``POST /papers`` body: any pasted identifier or URL (DOI, arXiv, PubMed, ...).",
+        "properties": {
+          "identifier": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Identifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier"
+        ],
+        "title": "AddPaperRequest",
+        "type": "object"
+      },
+      "AddPaperResponse": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperDetail"
+          }
+        },
+        "required": [
+          "paper",
+          "created"
+        ],
+        "title": "AddPaperResponse",
+        "type": "object"
+      },
+      "ArtifactKind": {
+        "enum": [
+          "landing_url",
+          "pdf",
+          "dataset",
+          "code",
+          "supplementary",
+          "other"
+        ],
+        "title": "ArtifactKind",
+        "type": "string"
+      },
+      "ArtifactOut": {
+        "description": "One artifact of a paper (``artifacts`` row, design \u00a74.1): landing URL, stored PDF, ...",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ArtifactKind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceName"
+          },
+          "storage_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Key"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "source"
+        ],
+        "title": "ArtifactOut",
+        "type": "object"
+      },
+      "AuthorOut": {
+        "description": "One author of a paper (``authors`` row joined through ``paper_authors``).",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "orcid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orcid"
+          },
+          "s2_author_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "S2 Author Id"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AuthorOut",
+        "type": "object"
+      },
+      "Body_upload_pdf_api_v1_papers__paper_id__pdf_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_pdf_api_v1_papers__paper_id__pdf_post",
+        "type": "object"
+      },
+      "CitationDirection": {
+        "enum": [
+          "out",
+          "in"
+        ],
+        "title": "CitationDirection",
+        "type": "string"
+      },
+      "CitationEdge": {
+        "description": "One ``citations`` row (design \u00a74.3), from the perspective of ``GET\n/papers/{id}/citations?direction=...``: ``citing`` is always in the library, ``cited`` is the\nother side (``direction=out``) or the requested paper itself (``direction=in``).",
+        "properties": {
+          "cited": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperListItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "citing": {
+            "$ref": "#/components/schemas/PaperListItem"
+          },
+          "contexts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Contexts",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CitationTargetKind"
+          },
+          "raw_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Reference"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceName"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "citing",
+          "kind"
+        ],
+        "title": "CitationEdge",
+        "type": "object"
+      },
+      "CitationTargetKind": {
+        "enum": [
+          "library",
+          "stub",
+          "unresolved"
+        ],
+        "title": "CitationTargetKind",
+        "type": "string"
+      },
+      "CitationsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CitationEdge"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CitationsResponse",
+        "type": "object"
+      },
+      "EventEnvelope": {
+        "description": "One SSE frame of ``GET /events``.",
+        "properties": {
+          "data": {
+            "discriminator": {
+              "mapping": {
+                "exploration_run": "#/components/schemas/ExplorationRunChanged",
+                "paper.status": "#/components/schemas/PaperStatusChanged",
+                "queue.item": "#/components/schemas/QueueItemChanged",
+                "queue.state": "#/components/schemas/QueueStateChanged",
+                "queue.step": "#/components/schemas/QueueStepChanged",
+                "source.paused": "#/components/schemas/SourcePaused"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueueItemChanged"
+              },
+              {
+                "$ref": "#/components/schemas/QueueStepChanged"
+              },
+              {
+                "$ref": "#/components/schemas/QueueStateChanged"
+              },
+              {
+                "$ref": "#/components/schemas/PaperStatusChanged"
+              },
+              {
+                "$ref": "#/components/schemas/ExplorationRunChanged"
+              },
+              {
+                "$ref": "#/components/schemas/SourcePaused"
+              }
+            ],
+            "title": "Data"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "data"
+        ],
+        "title": "EventEnvelope",
+        "type": "object"
+      },
+      "ExplorationRunChanged": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seed_paper_id": {
+            "format": "uuid",
+            "title": "Seed Paper Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExplorationRunState"
+          },
+          "type": {
+            "const": "exploration_run",
+            "default": "exploration_run",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seed_paper_id",
+          "state",
+          "counts"
+        ],
+        "title": "ExplorationRunChanged",
+        "type": "object"
+      },
+      "ExplorationRunCounts": {
+        "description": "``exploration_runs.counts`` (design \u00a74.6), kept up to date by the explore step (T7).",
+        "properties": {
+          "discovered": {
+            "default": 0,
+            "title": "Discovered",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "needs_pdf": {
+            "default": 0,
+            "title": "Needs Pdf",
+            "type": "integer"
+          },
+          "queued": {
+            "default": 0,
+            "title": "Queued",
+            "type": "integer"
+          },
+          "ready": {
+            "default": 0,
+            "title": "Ready",
+            "type": "integer"
+          }
+        },
+        "title": "ExplorationRunCounts",
+        "type": "object"
+      },
+      "ExplorationRunListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorationRunView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ExplorationRunListResponse",
+        "type": "object"
+      },
+      "ExplorationRunState": {
+        "enum": [
+          "active",
+          "paused",
+          "cancelled",
+          "done"
+        ],
+        "title": "ExplorationRunState",
+        "type": "string"
+      },
+      "ExplorationRunView": {
+        "description": "One ``exploration_runs`` row: a seed paper's reference exploration.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ExplorationRunCounts"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_depth": {
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "seed_paper": {
+            "$ref": "#/components/schemas/PaperListItem"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExplorationRunState"
+          }
+        },
+        "required": [
+          "id",
+          "seed_paper",
+          "max_depth",
+          "state",
+          "started_at"
+        ],
+        "title": "ExplorationRunView",
+        "type": "object"
+      },
+      "ExternalIds": {
+        "description": "All known identifiers of one paper. Mirrors the external-id columns of ``papers``.",
+        "properties": {
+          "arxiv_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arxiv Id"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "pmcid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pmcid"
+          },
+          "pmid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pmid"
+          },
+          "s2_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "S2 Id"
+          }
+        },
+        "title": "ExternalIds",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "database": {
@@ -26,6 +580,985 @@
         ],
         "title": "Health",
         "type": "object"
+      },
+      "PaperDetail": {
+        "description": "Full paper page (``GET /papers/{id}``).",
+        "properties": {
+          "abstract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract"
+          },
+          "added_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added By"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactOut"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "authors": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorOut"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "citation_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Key"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "discovered_from": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovered From"
+          },
+          "field_sources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SourceName"
+            },
+            "title": "Field Sources",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ids": {
+            "$ref": "#/components/schemas/ExternalIds"
+          },
+          "is_seed": {
+            "title": "Is Seed",
+            "type": "boolean"
+          },
+          "min_depth": {
+            "title": "Min Depth",
+            "type": "integer"
+          },
+          "pdf_status": {
+            "$ref": "#/components/schemas/PdfStatus"
+          },
+          "publication_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Date"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperQueueStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaperStatus"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "year",
+          "ids",
+          "is_seed",
+          "min_depth",
+          "status",
+          "pdf_status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PaperDetail",
+        "type": "object"
+      },
+      "PaperListItem": {
+        "description": "One row of the library list (``GET /papers``). Everything the library table shows.",
+        "properties": {
+          "authors": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorOut"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "citation_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Key"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_seed": {
+            "title": "Is Seed",
+            "type": "boolean"
+          },
+          "min_depth": {
+            "title": "Min Depth",
+            "type": "integer"
+          },
+          "pdf_status": {
+            "$ref": "#/components/schemas/PdfStatus"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaperStatus"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "year",
+          "venue",
+          "status",
+          "pdf_status",
+          "is_seed",
+          "min_depth",
+          "citation_key",
+          "created_at"
+        ],
+        "title": "PaperListItem",
+        "type": "object"
+      },
+      "PaperListResponse": {
+        "description": "Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaperListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PaperListResponse",
+        "type": "object"
+      },
+      "PaperQueueStatus": {
+        "description": "Live queue state of one paper: its non-terminal ``queue_items`` row, if any (\u00a76.7).",
+        "properties": {
+          "attempts": {
+            "default": 0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "current_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "enqueued_at": {
+            "format": "date-time",
+            "title": "Enqueued At",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QueueItemKind"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QueueItemState"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "state",
+          "priority",
+          "depth",
+          "enqueued_at"
+        ],
+        "title": "PaperQueueStatus",
+        "type": "object"
+      },
+      "PaperStatus": {
+        "description": "Lifecycle of a paper (design \u00a75).",
+        "enum": [
+          "queued",
+          "resolving",
+          "pdf_search",
+          "needs_pdf",
+          "parsing",
+          "analyzing",
+          "exploring",
+          "ready",
+          "failed"
+        ],
+        "title": "PaperStatus",
+        "type": "string"
+      },
+      "PaperStatusChanged": {
+        "properties": {
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaperStatus"
+          },
+          "type": {
+            "const": "paper.status",
+            "default": "paper.status",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id",
+          "status"
+        ],
+        "title": "PaperStatusChanged",
+        "type": "object"
+      },
+      "PausedSource": {
+        "description": "A source whose circuit breaker is open (design \u00a76.2); ``until`` is when it closes.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SourceName"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "PausedSource",
+        "type": "object"
+      },
+      "PdfStatus": {
+        "enum": [
+          "unknown",
+          "searching",
+          "found",
+          "not_found",
+          "uploaded"
+        ],
+        "title": "PdfStatus",
+        "type": "string"
+      },
+      "PdfUploadResponse": {
+        "description": "``POST /papers/{id}/pdf`` result: the stored artifact and the updated paper.",
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactOut"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperDetail"
+          }
+        },
+        "required": [
+          "paper",
+          "artifact"
+        ],
+        "title": "PdfUploadResponse",
+        "type": "object"
+      },
+      "QueueCounts": {
+        "description": "Non-terminal item counts, by state and by depth (design \u00a76.7 \"counts by state and depth\").",
+        "properties": {
+          "by_depth": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Depth",
+            "type": "object"
+          },
+          "by_state": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/QueueItemState"
+            },
+            "title": "By State",
+            "type": "object"
+          }
+        },
+        "title": "QueueCounts",
+        "type": "object"
+      },
+      "QueueItemChanged": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QueueItemState"
+          },
+          "type": {
+            "const": "queue.item",
+            "default": "queue.item",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "paper_id",
+          "state",
+          "priority"
+        ],
+        "title": "QueueItemChanged",
+        "type": "object"
+      },
+      "QueueItemKind": {
+        "enum": [
+          "process",
+          "reprocess",
+          "resume_after_pdf"
+        ],
+        "title": "QueueItemKind",
+        "type": "string"
+      },
+      "QueueItemPatch": {
+        "description": "``PATCH /queue/items/{id}`` body (design \u00a711).\n\n- bump: set ``priority`` above the rest \u2014 the item runs next;\n- drop: set ``state: \"cancelled\"``;\n- retry (for ``failed`` items): send an empty body to re-enqueue at the original priority.",
+        "properties": {
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "const": "cancelled",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "title": "QueueItemPatch",
+        "type": "object"
+      },
+      "QueueItemState": {
+        "description": "State of a ``queue_items`` row (design \u00a76.7).",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed",
+          "cancelled",
+          "parked"
+        ],
+        "title": "QueueItemState",
+        "type": "string"
+      },
+      "QueueItemView": {
+        "description": "One ``queue_items`` row as shown in the queue view.",
+        "properties": {
+          "attempts": {
+            "default": 0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "current_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "enqueued_at": {
+            "format": "date-time",
+            "title": "Enqueued At",
+            "type": "string"
+          },
+          "enqueued_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enqueued By"
+          },
+          "exploration_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exploration Run Id"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QueueItemKind"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperListItem"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QueueItemState"
+          }
+        },
+        "required": [
+          "id",
+          "paper",
+          "kind",
+          "state",
+          "priority",
+          "depth",
+          "enqueued_at"
+        ],
+        "title": "QueueItemView",
+        "type": "object"
+      },
+      "QueueOverview": {
+        "description": "``GET /queue``: global state, running item, counts, next items and ETA.",
+        "properties": {
+          "concurrency": {
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/QueueCounts"
+          },
+          "eta_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Seconds"
+          },
+          "next_items": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItemView"
+            },
+            "title": "Next Items",
+            "type": "array"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "paused_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Reason"
+          },
+          "paused_sources": {
+            "items": {
+              "$ref": "#/components/schemas/PausedSource"
+            },
+            "title": "Paused Sources",
+            "type": "array"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueItemView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "paused",
+          "concurrency"
+        ],
+        "title": "QueueOverview",
+        "type": "object"
+      },
+      "QueuePauseRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "QueuePauseRequest",
+        "type": "object"
+      },
+      "QueueStateChanged": {
+        "description": "Global queue paused/resumed or concurrency changed.",
+        "properties": {
+          "concurrency": {
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "type": {
+            "const": "queue.state",
+            "default": "queue.state",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paused",
+          "concurrency"
+        ],
+        "title": "QueueStateChanged",
+        "type": "object"
+      },
+      "QueueStepChanged": {
+        "description": "The running item started a new step (``step`` is a ``StepName`` value).",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "type": {
+            "const": "queue.step",
+            "default": "queue.step",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "paper_id",
+          "step",
+          "started_at"
+        ],
+        "title": "QueueStepChanged",
+        "type": "object"
+      },
+      "SourceName": {
+        "description": "Where a piece of data came from. Used for ``papers.field_sources``, ``artifacts.source``\nand ``citations.sources`` (design \u00a74, \u00a713.1).",
+        "enum": [
+          "s2",
+          "crossref",
+          "arxiv",
+          "biorxiv",
+          "pubmed",
+          "unpaywall",
+          "upload",
+          "extension",
+          "regex_extracted",
+          "llm_extracted",
+          "human"
+        ],
+        "title": "SourceName",
+        "type": "string"
+      },
+      "SourcePaused": {
+        "description": "A source's circuit breaker opened (``until`` set) or closed (``until`` is None).",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SourceName"
+          },
+          "type": {
+            "const": "source.paused",
+            "default": "source.paused",
+            "title": "Type",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "source",
+          "until"
+        ],
+        "title": "SourcePaused",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     }
   },
@@ -35,6 +1568,222 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/events": {
+      "get": {
+        "description": "STUB (T8a): streams the example events, then keep-alive comments forever. T8b forwards\nevents from the `paperz_events` NOTIFY channel.",
+        "operationId": "stream_events_api_v1_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventEnvelope"
+                }
+              }
+            },
+            "description": "Server-sent events (`text/event-stream`). Each frame is an `EventEnvelope`: `event:` is `data.type`, `data:` the JSON payload of a `paperz.contracts.events` event."
+          }
+        },
+        "summary": "Stream Events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/v1/exploration-runs": {
+      "get": {
+        "description": "STUB (T8a): the seed's example run. T8b lists ``exploration_runs`` rows.",
+        "operationId": "list_exploration_runs_api_v1_exploration_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorationRunListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exploration Runs",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/api/v1/exploration-runs/{run_id}/cancel": {
+      "post": {
+        "description": "STUB (T8a): the example run cancelled. T8b cancels the run and drops its queued items.",
+        "operationId": "cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorationRunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Exploration Run",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/api/v1/exploration-runs/{run_id}/pause": {
+      "post": {
+        "description": "STUB (T8a): the example run paused. T8b sets the run's state; queued items of the run are\nskipped while paused.",
+        "operationId": "pause_exploration_run_api_v1_exploration_runs__run_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorationRunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Exploration Run",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/api/v1/exploration-runs/{run_id}/resume": {
+      "post": {
+        "description": "STUB (T8a): the example run resumed. T8b clears the paused state.",
+        "operationId": "resume_exploration_run_api_v1_exploration_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorationRunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Exploration Run",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health_api_v1_health_get",
@@ -53,6 +1802,531 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/papers": {
+      "get": {
+        "description": "STUB (T8a): the example library, with the filters applied in memory. T8b queries Postgres\n(ILIKE title search, cursor pagination).",
+        "operationId": "list_papers_api_v1_papers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PaperStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pdf_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PdfStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pdf Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Seed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3000,
+                  "minimum": 1000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3000,
+                  "minimum": 1000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Opaque cursor from a previous response.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor from a previous response.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Papers",
+        "tags": [
+          "papers"
+        ]
+      },
+      "post": {
+        "description": "STUB (T8a): pretend the identifier resolved to a new seed paper. T8b parses the\nidentifier, dedups, creates the paper and enqueues it.",
+        "operationId": "add_paper_api_v1_papers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPaperRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddPaperResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Paper",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}": {
+      "get": {
+        "description": "STUB (T8a): the example paper, 404 for unknown ids. T8b reads the row plus authors,\nartifacts and live queue status.",
+        "operationId": "get_paper_api_v1_papers__paper_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Paper",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/citations": {
+      "get": {
+        "description": "STUB (T8a): canned edges for the example papers. T8b queries ``citations`` joined with\n``papers``; unresolved references come back as ``raw_reference``.",
+        "operationId": "list_citations_api_v1_papers__paper_id__citations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CitationDirection",
+              "default": "out"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Citations",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/pdf": {
+      "post": {
+        "description": "STUB (T8a): pretend the upload succeeded and the paper resumed. T8b stores the file via\nthe blob store (T5), attaches a ``pdf`` artifact and enqueues ``resume_after_pdf``.",
+        "operationId": "upload_pdf_api_v1_papers__paper_id__pdf_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_pdf_api_v1_papers__paper_id__pdf_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Pdf",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/queue": {
+      "get": {
+        "description": "STUB (T8a): a fixed overview. T8b calls the queue service's ``get_overview()`` (T6).",
+        "operationId": "get_queue_api_v1_queue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Queue",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/api/v1/queue/items/{item_id}": {
+      "patch": {
+        "description": "STUB (T8a): bump (``priority``), drop (``state: cancelled``) or retry (empty body)\napplied to the example item. T8b applies the change through the queue service (T6).",
+        "operationId": "patch_queue_item_api_v1_queue_items__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueItemPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueItemView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Queue Item",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/api/v1/queue/pause": {
+      "post": {
+        "description": "STUB (T8a): returns the example overview in the paused state. T8b sets\n``queue_state.paused``; the running item finishes its current step first.",
+        "operationId": "pause_queue_api_v1_queue_pause_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueuePauseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Queue",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/api/v1/queue/resume": {
+      "post": {
+        "description": "STUB (T8a): returns the example overview resumed. T8b clears ``queue_state.paused``.",
+        "operationId": "resume_queue_api_v1_queue_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Resume Queue",
+        "tags": [
+          "queue"
         ]
       }
     }
