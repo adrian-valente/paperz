@@ -1,8 +1,7 @@
-"""Unpaywall client tests against the HAND-WRITTEN fixtures (tests/fixtures/unpaywall).
+"""Unpaywall client tests against fixtures recorded live (tests/fixtures/unpaywall).
 
-Live Unpaywall recording is skipped because the API requires a contact email and
-``PAPERZ_CONTACT_EMAIL`` is unset; the fixtures are hand-written from Unpaywall's documented v2
-response format and marked as such in their ``note`` field.
+Re-record with ``PAPERZ_CONTACT_EMAIL=... python -m paperz.devtools.record_fixtures --only
+unpaywall``; the email is scrubbed from the recorded URLs.
 """
 
 import httpx
@@ -27,22 +26,23 @@ async def test_get_paper_oa_best_location_first() -> None:
     assert paper is not None
     assert paper.source == SourceName.UNPAYWALL
     assert paper.ids.doi == "10.1038/nature12373"
-    assert paper.title == "Nanometer scale thermometry in a living cell"
+    assert paper.title == "Nanometre-scale thermometry in a living cell"
     assert paper.venue == "Nature"
-    assert paper.year == 2014
-    assert paper.publication_date is not None and str(paper.publication_date) == "2014-08-01"
+    assert paper.year == 2013
+    assert paper.publication_date is not None and str(paper.publication_date) == "2013-07-31"
     assert paper.authors[0].name == "G. Kucsko"
     assert paper.landing_url == "https://doi.org/10.1038/nature12373"
     urls = [c.url for c in paper.pdf_candidates]
-    # best_oa_location first, then the remaining oa_locations, deduplicated by url
-    assert urls[0] == "https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/pdf/"
+    # best_oa_location first (PMC only offers a landing page: url_for_pdf is null, so the client
+    # falls back to `url` and T5's download validation decides), then the remaining
+    # oa_locations, deduplicated by url.
     assert urls == [
-        "https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/pdf/",
-        "https://www.nature.com/articles/nature12373.pdf",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC4221854/",
+        "https://arxiv.org/pdf/1304.1068",
     ]
-    assert paper.pdf_candidates[0].source == SourceName.UNPAYWALL
-    assert paper.pdf_candidates[0].is_published_version is True
-    assert paper.pdf_candidates[1].license == "publisher-specific"
+    assert all(c.source == SourceName.UNPAYWALL for c in paper.pdf_candidates)
+    assert paper.pdf_candidates[0].is_published_version is False  # acceptedVersion
+    assert paper.pdf_candidates[1].is_published_version is False  # submittedVersion (arXiv)
     assert paper.references is None
     await h.aclose()
 
@@ -104,6 +104,23 @@ async def test_not_found_returns_none() -> None:
         assert (
             await unpaywall.get_paper(Identifier(kind=IdKind.DOI, value="10.9999/missing")) is None
         )
+    await h.aclose()
+
+
+async def test_authors_in_given_family_format() -> None:
+    h = Harness()
+    unpaywall = UnpaywallClient(h.source_http(SourceName.UNPAYWALL), email="team@example.org")
+    url = f"{V2}/10.1234/old-format?email=team@example.org"
+    body = {
+        "doi": "10.1234/old-format",
+        "title": "Old author format",
+        "z_authors": [{"given": "Ada", "family": "Lovelace"}, {"family": "Babbage"}],
+        "oa_locations": [],
+    }
+    with mocked_sources([], extra={key_for("GET", url): httpx.Response(200, json=body)}):
+        paper = await unpaywall.get_paper(Identifier(kind=IdKind.DOI, value="10.1234/old-format"))
+    assert paper is not None
+    assert [a.name for a in paper.authors] == ["Ada Lovelace", "Babbage"]
     await h.aclose()
 
 

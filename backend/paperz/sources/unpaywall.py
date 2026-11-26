@@ -98,9 +98,15 @@ class UnpaywallClient(BaseSourceClient):
         for z_author in data.get("z_authors") or []:
             if not isinstance(z_author, dict):
                 continue
-            given = z_author.get("given") or ""
-            family = z_author.get("family") or ""
-            name = " ".join(part for part in (given, family) if part)
+            # The live v2 API sends `raw_author_name`; the older documented format (still seen
+            # on some records) splits it into `given`/`family`.
+            raw_name = z_author.get("raw_author_name")
+            if isinstance(raw_name, str) and raw_name.strip():
+                name = raw_name.strip()
+            else:
+                given = z_author.get("given") or ""
+                family = z_author.get("family") or ""
+                name = " ".join(part for part in (given, family) if part)
             if name:
                 authors.append(SourceAuthor(name=name))
         candidates: list[PdfCandidate] = []

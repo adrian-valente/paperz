@@ -20,9 +20,10 @@ Semantic Scholar is used unauthenticated (no key available here); its unauthenti
 are shared per IP, so the shared-IP 429s are absorbed by the normal backoff — the recorder
 raises the circuit-breaker threshold so a burst of 429s does not abort the run.
 
-Unpaywall is deliberately **not** recorded: it requires a contact email, which is not
-configured. Its fixture under ``tests/fixtures/unpaywall/`` is hand-written from Unpaywall's
-documented v2 response format and marked as such.
+Unpaywall requires a contact email: its case runs only when ``PAPERZ_CONTACT_EMAIL`` is set
+(pass it in the environment for the recording run; it is scrubbed from what gets written).
+
+``--only`` re-records some cases and merges them into the existing ``manifest.json``.
 """
 
 import argparse
@@ -120,9 +121,15 @@ class FixtureRecorder:
         digest = hashlib.sha1(raw.encode()).hexdigest()[:8]
         return f"{readable[:90]}_{digest}.json"
 
-    def write_manifest(self) -> None:
+    def write_manifest(self, *, merge: bool = False) -> None:
+        """Write ``manifest.json``; with ``merge``, keep cases recorded by earlier runs."""
         self.out.mkdir(parents=True, exist_ok=True)
-        (self.out / "manifest.json").write_text(json.dumps(self.manifest, indent=2) + "\n")
+        path = self.out / "manifest.json"
+        manifest = self.manifest
+        if merge and path.exists():
+            previous = json.loads(path.read_text())
+            manifest = {**self.manifest, "cases": {**previous["cases"], **self.manifest["cases"]}}
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 class Clients:
@@ -228,6 +235,13 @@ async def case_paywalled_no_oa(c: Clients) -> None:
     print(f"  s2 openAccessPdf candidates: {s2_paper and s2_paper.pdf_candidates}")
 
 
+async def case_unpaywall(c: Clients) -> None:
+    oa = await c.unpaywall.get_paper(_id(IdKind.DOI, DOI_PLUS_ARXIV))
+    print(f"  unpaywall OA candidates: {oa and [p.url for p in oa.pdf_candidates]}")
+    closed = await c.unpaywall.get_paper(_id(IdKind.DOI, DOI_PAYWALLED))
+    print(f"  unpaywall paywalled candidates: {closed and closed.pdf_candidates}")
+
+
 async def case_many_references(c: Clients) -> None:
     refs = await c.s2.get_references(_id(IdKind.ARXIV, ARXIV_BERT))
     print(f"  BERT references: {len(refs or [])}")
@@ -261,6 +275,10 @@ CASES: dict[str, tuple[str, Callable[[Clients], Awaitable[None]]]] = {
     "many_references": (
         "BERT (arXiv:1810.04805) — S2 reference list with 40+ entries, paginated",
         case_many_references,
+    ),
+    "unpaywall": (
+        "Unpaywall v2 for the OA (nature12373) and paywalled (nature09634) DOIs; needs an email",
+        case_unpaywall,
     ),
 }
 
@@ -300,6 +318,9 @@ async def amain(argv: list[str]) -> int:
         for name, (description, fn) in CASES.items():
             if args.only and name not in args.only:
                 continue
+            if name == "unpaywall" and not settings.contact_email:
+                print("case unpaywall: skipped (PAPERZ_CONTACT_EMAIL not set)")
+                continue
             print(f"case {name}: {description}")
             recorder.begin_case(name, description)
 
@@ -309,7 +330,7 @@ async def amain(argv: list[str]) -> int:
             await patient_call(run_case, what=name)
             recorder.end_case()
     finally:
-        recorder.write_manifest()
+        recorder.write_manifest(merge=bool(args.only))
         await clients.http.aclose()
     print(f"fixtures written to {args.out}")
     return 0

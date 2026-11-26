@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-11-26T15:19:09+00:00",
+  "recorded_at": "2026-11-26T15:55:06+00:00",
   "recorded_by": "paperz.devtools.record_fixtures (live network, by hand only)",
   "cases": {
     "arxiv_only": {
@@ -45,6 +45,13 @@
       "description": "BERT (arXiv:1810.04805) \u2014 S2 reference list with 40+ entries, paginated",
       "files": [
         "s2/GET_api_semanticscholar_org_graph_v1_paper_arXiv_1810_04805_references_fields_title_2Cauth_12d21836.json"
+      ]
+    },
+    "unpaywall": {
+      "description": "Unpaywall v2 for the OA (nature12373) and paywalled (nature09634) DOIs; needs an email",
+      "files": [
+        "unpaywall/GET_api_unpaywall_org_v2_10_1038_nature12373_email_5Bredacted_5D_d0b52d5e.json",
+        "unpaywall/GET_api_unpaywall_org_v2_10_1038_nature09634_email_5Bredacted_5D_df8e9dc6.json"
       ]
     }
   }
