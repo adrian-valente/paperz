@@ -6,7 +6,7 @@ table, ``source_breakers``: one row per source holding the consecutive-failure c
 (``paperz.core.source_repos``) keeps it race-free with single-statement upserts.
 
 Revision ID: 0004
-Revises: 0002
+Revises: 0003
 Create Date: 2026-11-26
 """
 
@@ -20,7 +20,7 @@ from paperz.models import NAMING_CONVENTION
 from paperz.models.enums import PG_ENUMS
 
 revision: str = "0004"
-down_revision: str | None = "0002"
+down_revision: str | None = "0003"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

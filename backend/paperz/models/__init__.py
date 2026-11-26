@@ -22,7 +22,7 @@ class Base(DeclarativeBase):
 
 # Import every model module so the tables register on ``Base.metadata`` (Alembic env imports
 # this package).
-from paperz.models import enums, ops, papers, queue, source_breakers, users  # noqa: E402
+from paperz.models import enums, ops, papers, queue, sessions, source_breakers, users  # noqa: E402
 
 __all__ = [
     "NAMING_CONVENTION",
@@ -31,6 +31,7 @@ __all__ = [
     "ops",
     "papers",
     "queue",
+    "sessions",
     "source_breakers",
     "users",
 ]
