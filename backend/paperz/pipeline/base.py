@@ -46,7 +46,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.contracts.domain import PaperStatus, QueueItemState
@@ -72,6 +72,25 @@ from paperz.queue.enqueue import PgEnqueuer
 from paperz.queue.events import PgEventPublisher
 
 DB_NOW_SQL = text("SELECT now()")
+
+#: Paper statuses that only make sense while one of the paper's steps is running.
+IN_STEP_STATUSES: frozenset[PaperStatus] = frozenset(STEP_PAPER_STATUS.values())
+
+
+async def reset_paper_to_queued(
+    session: AsyncSession, paper_id: UUID, publish: Callable[..., Awaitable[None]]
+) -> None:
+    """When an item goes back to ``queued`` (defer, retry, pause, stale reclaim), its paper
+    leaves the in-step status (``resolving``, ``pdf_search``, ...) it was given when the step
+    started. Terminal or parked statuses (``ready``, ``needs_pdf``, ``failed``) are kept."""
+    result = await session.execute(
+        update(Paper)
+        .where(Paper.id == paper_id, Paper.status.in_(IN_STEP_STATUSES))
+        .values(status=PaperStatus.QUEUED)
+        .returning(Paper.id)
+    )
+    if result.first() is not None:
+        await publish(PaperStatusChanged(paper_id=paper_id, status=PaperStatus.QUEUED))
 
 
 def default_retry_backoff_s(attempts: int) -> float:
@@ -380,7 +399,9 @@ class Pipeline:
             item.started_at = None
             item.heartbeat_at = None
             item.last_error = result.reason
-            await PgEventPublisher(session)(
+            publisher = PgEventPublisher(session)
+            await reset_paper_to_queued(session, item.paper_id, publisher)
+            await publisher(
                 QueueItemChanged(
                     item_id=item.id,
                     paper_id=item.paper_id,
@@ -419,6 +440,11 @@ class Pipeline:
             else:
                 item.state = QueueItemState.QUEUED
                 item.not_before = now + timedelta(seconds=self._retry_backoff_s(item.attempts))
+                if paper.status in IN_STEP_STATUSES:
+                    paper.status = PaperStatus.QUEUED
+                    await publisher(
+                        PaperStatusChanged(paper_id=paper.id, status=PaperStatus.QUEUED)
+                    )
             await publisher(
                 QueueItemChanged(
                     item_id=item.id,
@@ -445,7 +471,9 @@ class Pipeline:
             item.started_at = None
             item.heartbeat_at = None
             item.not_before = None
-            await PgEventPublisher(session)(
+            publisher = PgEventPublisher(session)
+            await reset_paper_to_queued(session, item.paper_id, publisher)
+            await publisher(
                 QueueItemChanged(
                     item_id=item.id,
                     paper_id=item.paper_id,

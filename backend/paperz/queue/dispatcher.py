@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from paperz.contracts.domain import QueueItemState
 from paperz.contracts.events import QueueItemChanged
 from paperz.models.queue import QueueItem, QueueState
-from paperz.pipeline.base import Pipeline
+from paperz.pipeline.base import Pipeline, reset_paper_to_queued
 from paperz.queue.events import PgEventPublisher
 
 logger = logging.getLogger("paperz.queue.dispatcher")
@@ -155,6 +155,7 @@ class Dispatcher:
             rows = result.all()
             publisher = PgEventPublisher(session)
             for row in rows:
+                await reset_paper_to_queued(session, row.paper_id, publisher)
                 await publisher(
                     QueueItemChanged(
                         item_id=row.id,

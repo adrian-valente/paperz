@@ -38,7 +38,9 @@ NCBI_RATE_WITHOUT_KEY = RateLimitSpec(rate_per_s=3.0, burst=3)
 NCBI_RATE_WITH_KEY = RateLimitSpec(rate_per_s=10.0, burst=10)
 
 RATE_LIMITS: dict[SourceName, RateLimitSpec] = {
-    SourceName.S2: RateLimitSpec(rate_per_s=1.0, burst=1),
+    # S2 API keys allow 1 request/s; at exactly 1.0 jitter between our clock and theirs made
+    # pairs land in the same second and drew 429s (live run, 2026-11-27). Keep a 20% margin.
+    SourceName.S2: RateLimitSpec(rate_per_s=0.8, burst=1),
     SourceName.ARXIV: RateLimitSpec(rate_per_s=1.0 / 3.0, burst=1),
     SourceName.CROSSREF: RateLimitSpec(rate_per_s=5.0, burst=5),
     SourceName.UNPAYWALL: RateLimitSpec(rate_per_s=5.0, burst=5),
