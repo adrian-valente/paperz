@@ -14,8 +14,14 @@ DEV_DATABASE_URL := postgresql+asyncpg://paperz:paperz@localhost:$(PAPERZ_DB_POR
 TEST_PROJECT := paperz-test-$(shell basename "$(CURDIR)" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n' '-')
 TEST_COMPOSE := docker compose -p $(TEST_PROJECT) -f docker-compose.test.yml
 
+# T12b: isolated E2E stack (own compose project + host port, never collides with `make dev`).
+E2E_PROJECT := paperz-e2e
+E2E_COMPOSE := docker compose -p $(E2E_PROJECT) -f docker-compose.e2e.yml
+E2E_WEB_PORT ?= 18080
+
 .PHONY: help install dev dev-db dev-api dev-web migrate lint lint-backend lint-frontend fmt \
-	test test-backend test-frontend test-db-up test-db-down openapi openapi-check
+	test test-backend test-frontend test-db-up test-db-down openapi openapi-check \
+	e2e e2e-down
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
@@ -77,3 +83,15 @@ openapi: ## Regenerate backend/openapi.json and the frontend API client
 
 openapi-check: openapi ## Fail if the committed API contract is out of date
 	git diff --exit-code -- backend/openapi.json frontend/src/api/schema.d.ts
+
+# Each `make e2e` run starts from a clean stack (volumes wiped), so the suite always exercises
+# the fresh-bootstrap path (admin setup included).
+e2e: ## Build the isolated E2E stack (docker-compose.e2e.yml) and run the Playwright suite
+	$(E2E_COMPOSE) down -v >/dev/null 2>&1 || true
+	$(E2E_COMPOSE) up -d --build --wait --scale worker=2
+	cd frontend && pnpm exec playwright install chromium
+	cd frontend && E2E_BASE_URL=http://127.0.0.1:$(E2E_WEB_PORT) \
+		pnpm exec playwright test -c ../e2e/playwright.config.ts
+
+e2e-down: ## Stop and remove the E2E stack (volumes included)
+	$(E2E_COMPOSE) down -v

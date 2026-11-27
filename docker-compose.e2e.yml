@@ -1,0 +1,101 @@
+# Isolated E2E stack for T12b (planning/2026-11-26-sprint.md). Own compose project
+# (paperz-e2e) and own host port (web on 127.0.0.1:18080 by default), so it never collides
+# with `make dev` or another worktree's test database. Only the web service is published;
+# everything else talks over the compose network by service name.
+#
+# External sources are the T12a/T12b mock-sources service in --synthetic mode: recorded
+# fixtures first, deterministic synthetic papers for everything else, plus a small delay so
+# queue behaviour is observable. api and worker run with PAPERZ_HTTP_MOCK_URL pointed at it,
+# and the worker runs with 2 replicas to prove the one-paper-at-a-time invariant.
+#
+# Runtime: Colima (VZ + Rosetta), not Docker Desktop — see AGENTS.md. All base images ship
+# linux/arm64 builds, so this also works natively on CI's amd64 runners via emulation-free
+# multi-arch pulls.
+name: paperz-e2e
+
+x-backend: &backend
+  build: ./backend
+  image: paperz-e2e-backend:latest
+  environment:
+    PAPERZ_DATABASE_URL: postgresql+asyncpg://paperz:paperz@postgres:5432/paperz
+    PAPERZ_BLOB_DIR: /data/blobs
+    # Dev/E2E only (T12a): every outbound source/PDF request goes to the mock service.
+    PAPERZ_HTTP_MOCK_URL: http://mock:8099
+    # Unpaywall requires a contact email (design §13.2); a fake one is fine against the mock.
+    PAPERZ_CONTACT_EMAIL: e2e@paperz.example
+    # Cookies stay non-Secure so the suite can run over plain http://127.0.0.1.
+    PAPERZ_ENV: dev
+  volumes:
+    - blobs:/data/blobs
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: paperz
+      POSTGRES_PASSWORD: paperz
+      POSTGRES_DB: paperz
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paperz -d paperz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mock:
+    build: ./backend
+    image: paperz-e2e-backend:latest
+    command:
+      [
+        "python", "-m", "paperz.devtools.mock_sources",
+        "--port", "8099", "--synthetic",
+        "--delay-ms", "${E2E_MOCK_DELAY_MS:-150}",
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD", "python", "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8099/healthz')",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *backend
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "paperz.worker"]
+    # Two replicas on purpose: the E2E suite asserts the queue never has more than one
+    # `running` item even with two worker processes claiming work.
+    deploy:
+      replicas: 2
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    image: paperz-e2e-web:latest
+    ports:
+      - "127.0.0.1:${E2E_WEB_PORT:-18080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  blobs:

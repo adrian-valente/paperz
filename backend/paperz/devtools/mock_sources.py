@@ -21,6 +21,32 @@ Behaviour:
 - Any other unknown request returns 404 and is logged loudly (and listed at ``GET /misses``),
   so a missing fixture is easy to spot.
 - ``--delay-ms N`` adds latency to every response, so queue behaviour is observable in E2E.
+- ``--synthetic`` (T12b, opt-in) additionally answers otherwise-unknown lookups with
+  deterministic synthetic papers derived from a hash of the identifier — see
+  :ref:`synthetic mode below <synthetic-mode>`. Recorded fixtures always win.
+
+.. _synthetic-mode:
+
+Synthetic mode
+--------------
+
+The recorded fixtures only cover six papers; once exploration reaches references that have no
+fixture, lookups 404. With ``--synthetic``, any request no fixture covers is answered by a small
+deterministic generator keyed on a hash of the identifier instead:
+
+- S2 ``/paper/{id}``, ``/paper/{id}/references`` and ``POST /paper/batch`` (answered **per
+  requested id**, from the recorded single-paper fixtures when one exists for that id, so batch
+  responses always match the requested length);
+- Crossref ``/works/{doi}``, arXiv ``/api/query``, bioRxiv ``/details/...``, NCBI
+  ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``;
+- any other unknown GET gets a landing page whose ``citation_doi`` meta tag
+  :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
+
+Each synthetic paper has 3-5 references (so a depth-2 exploration stays small — tens of papers,
+not thousands), and whether it is open access is a hash decision, so some papers carry PDF
+candidates (served by the generated-PDF route above) and some are paywalled (no OA candidate, so
+``needs_pdf`` happens). Every reference list is guaranteed to contain at least one paywalled
+DOI. Everything is deterministic: the same identifier always yields the same paper.
 
 This module is a dev tool: it is never imported by the API or the worker.
 """
@@ -30,10 +56,11 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -165,6 +192,476 @@ def make_mock_pdf(url: str) -> bytes:
     return result
 
 
+# --- synthetic mode (T12b, opt-in via --synthetic) -------------------------------
+
+SYNTHETIC_DOI_PREFIX = "10.9999/pz-"
+SYNTHETIC_BIORXIV_DOI_PREFIX = "10.1101/pz-"
+
+S2_HOST = "api.semanticscholar.org"
+CROSSREF_HOST = "api.crossref.org"
+ARXIV_HOST = "export.arxiv.org"
+BIORXIV_HOST = "api.biorxiv.org"
+EUTILS_HOST = "eutils.ncbi.nlm.nih.gov"
+EUROPEPMC_HOST = "www.ebi.ac.uk"
+UNPAYWALL_HOST = "api.unpaywall.org"
+
+S2_GRAPH_PREFIX = "/graph/v1/paper/"
+
+_TITLE_WORDS = (
+    "attention",
+    "diffusion",
+    "retrieval",
+    "graph",
+    "bayesian",
+    "contrastive",
+    "sparse",
+    "multimodal",
+    "causal",
+    "federated",
+    "topological",
+    "adversarial",
+    "self-supervised",
+    "neuromorphic",
+    "quantum",
+    "stochastic",
+    "hierarchical",
+    "online",
+    "robust",
+    "scalable",
+)
+_VENUES = (
+    "Journal of Mock Results",
+    "Transactions on Synthetic Intelligence",
+    "Advances in Imaginary Computing",
+    "Mock Conference on Learning",
+)
+_FIRST_NAMES = ("Ada", "Grace", "Alan", "Edsger", "Barbara", "Donald", "Radia", "Linus")
+_FAMILY_NAMES = ("Venn", "Hopper", "Turing", "Dijkstra", "Liskov", "Knuth", "Perlman", "Torvalds")
+
+
+def _synth_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _synth_int(text: str) -> int:
+    return int(_synth_hash(text)[:16], 16)
+
+
+def synthetic_is_oa(canonical_id: str) -> bool:
+    """Deterministic open-access decision for one canonical identifier: ~70% OA, ~30% paywalled,
+    so explorations see both PDF-found and ``needs_pdf`` papers."""
+    return _synth_int(f"oa:{canonical_id}") % 10 < 7
+
+
+def _synthetic_s2_id(seed: str) -> str:
+    """A stable 40-hex S2 paper id derived from ``seed``."""
+    digest = _synth_hash(f"s2id:{seed}")
+    return (digest + digest)[:40]
+
+
+def _synthetic_title(seed: str) -> str:
+    h = _synth_int(seed)
+    words = _TITLE_WORDS
+    return (
+        f"Synthetic {words[h % len(words)]} study of "
+        f"{words[(h >> 7) % len(words)]} and {words[(h >> 14) % len(words)]} "
+        f"({_synth_hash(seed)[:8]})"
+    )
+
+
+def _synthetic_author_names(seed: str) -> list[str]:
+    h = _synth_int(seed)
+    return [
+        f"{_FIRST_NAMES[(h >> (i * 3)) % len(_FIRST_NAMES)]} "
+        f"{_FAMILY_NAMES[(h >> (i * 3 + 1)) % len(_FAMILY_NAMES)]}"
+        for i in range(2 + h % 2)
+    ]
+
+
+def _synthetic_year(seed: str) -> int:
+    return 2015 + _synth_int(seed) % 10
+
+
+def _synthetic_venue(seed: str) -> str:
+    return _VENUES[_synth_int(seed) % len(_VENUES)]
+
+
+def _synthetic_abstract(seed: str) -> str:
+    return (
+        "This synthetic abstract exists only inside the paperz mock-sources service. "
+        f"It describes {_synth_hash(seed)[:8]} with enough words to look like an abstract "
+        "and to stay unique per identifier."
+    )
+
+
+def _synthetic_date(seed: str) -> str:
+    h = _synth_int(seed)
+    return f"{_synthetic_year(seed)}-{(h % 12) + 1:02d}-{((h >> 8) % 28) + 1:02d}"
+
+
+def _synthetic_pdf_url(seed: str) -> str:
+    """A PDF-shaped OA URL; the generated-PDF route above serves the bytes."""
+    return f"https://oa-mirror.example.org/pdf/{_synth_hash(seed)[:16]}.pdf"
+
+
+def synthetic_s2_paper(paper_id: str) -> dict[str, Any]:
+    """The S2 Graph API paper object for ``paper_id`` (``DOI:...``, ``arXiv:...``, ``PMID:...``,
+    ``PMC:...`` or a bare S2 id), derived deterministically from the identifier."""
+    kind, sep, value = paper_id.partition(":")
+    if not sep:
+        kind, value = "S2", paper_id
+    external: dict[str, Any] = {}
+    if kind == "DOI":
+        external["DOI"] = value.lower()
+    elif kind == "arXiv":
+        external["ArXiv"] = value
+    elif kind == "PMID":
+        external["PubMed"] = value
+    elif kind == "PMC":
+        external["PubMedCentral"] = value.removeprefix("PMC")
+    else:
+        external["CorpusId"] = _synth_int(paper_id)
+    oa = synthetic_is_oa(value)
+    s2_id = _synthetic_s2_id(paper_id)
+    return {
+        "paperId": s2_id,
+        "title": _synthetic_title(paper_id),
+        "authors": [
+            {"name": name, "authorId": str(_synth_int(paper_id + "#" + name) % 10**9)}
+            for name in _synthetic_author_names(paper_id)
+        ],
+        "year": _synthetic_year(paper_id),
+        "venue": _synthetic_venue(paper_id),
+        "abstract": _synthetic_abstract(paper_id),
+        "externalIds": external,
+        "url": f"https://www.semanticscholar.org/paper/{s2_id}",
+        "publicationDate": _synthetic_date(paper_id),
+        "referenceCount": 3 + _synth_int(paper_id) % 3,
+        "openAccessPdf": (
+            {"url": _synthetic_pdf_url(paper_id), "status": "GREEN", "license": "cc-by"}
+            if oa
+            else {"url": "", "status": "CLOSED"}
+        ),
+    }
+
+
+def synthetic_reference_items(parent_id: str) -> list[dict[str, Any]]:
+    """The S2 ``/references`` ``data`` items for ``parent_id``: 3-5 references with resolvable
+    ids (mostly DOIs, some PubMed-only, some bioRxiv DOIs), at least one of them paywalled so a
+    ``needs_pdf`` paper always appears in an exploration."""
+    count = 3 + _synth_int(parent_id) % 3
+    items: list[dict[str, Any]] = []
+    saw_paywalled = False
+    for i in range(count):
+        rseed = f"{parent_id}#ref{i}"
+        rhash = _synth_hash(rseed)
+        kind = i % 4
+        if kind == 3:
+            external: dict[str, Any] = {"PubMed": str(90_000_000 + _synth_int(rseed) % 9_999_999)}
+        elif kind == 2:
+            external = {"DOI": SYNTHETIC_BIORXIV_DOI_PREFIX + rhash[:12]}
+        else:
+            external = {"DOI": SYNTHETIC_DOI_PREFIX + rhash[:12]}
+        doi = external.get("DOI")
+        if isinstance(doi, str):
+            saw_paywalled = saw_paywalled or not synthetic_is_oa(doi)
+        items.append(
+            {
+                "citedPaper": {
+                    "paperId": _synthetic_s2_id(rseed),
+                    "title": _synthetic_title(rseed),
+                    "authors": [{"name": name} for name in _synthetic_author_names(rseed)],
+                    "year": _synthetic_year(rseed),
+                    "venue": _synthetic_venue(rseed),
+                    "externalIds": external,
+                },
+                "contexts": [f"Synthetic citation context {_synth_hash(rseed)[:8]}."],
+                "intents": ["background"],
+                "isInfluential": bool(_synth_int(rseed + "#inf") % 2),
+            }
+        )
+    if count >= 3 and not saw_paywalled:
+        # Scan for a deterministically paywalled DOI and make the last reference use it.
+        j = 0
+        while synthetic_is_oa(SYNTHETIC_DOI_PREFIX + _synth_hash(f"{parent_id}#pw{j}")[:12]):
+            j += 1
+        paywalled = SYNTHETIC_DOI_PREFIX + _synth_hash(f"{parent_id}#pw{j}")[:12]
+        items[-1]["citedPaper"]["externalIds"] = {"DOI": paywalled}
+    return items
+
+
+def synthetic_crossref_work(doi: str) -> dict[str, Any]:
+    """A Crossref ``/works/{doi}`` ``message`` object (no PDF links: S2/Unpaywall own those)."""
+    seed = f"crossref:{doi}"
+    names = _synthetic_author_names(seed)
+    return {
+        "DOI": doi.lower(),
+        "title": [_synthetic_title(seed)],
+        "author": [
+            {"given": name.split()[0], "family": name.split()[-1], "sequence": "first"}
+            for name in names
+        ],
+        "issued": {
+            "date-parts": [
+                [_synthetic_year(seed), 1 + _synth_int(seed) % 12, 1 + _synth_int(seed + "d") % 28]
+            ]
+        },
+        "container-title": [_synthetic_venue(seed)],
+        "type": "journal-article",
+        "reference": [],
+        "link": [],
+        "license": [],
+    }
+
+
+def synthetic_unpaywall(doi: str) -> dict[str, Any]:
+    """An Unpaywall ``/v2/{doi}`` record; OA status agrees with :func:`synthetic_is_oa` so S2 and
+    Unpaywall never disagree about the same DOI."""
+    seed = f"unpaywall:{doi}"
+    oa = synthetic_is_oa(doi)
+    record: dict[str, Any] = {
+        "doi": doi.lower(),
+        "is_oa": oa,
+        "title": _synthetic_title(seed),
+        "journal_name": _synthetic_venue(seed),
+        "published_date": _synthetic_date(seed),
+        "z_authors": [{"raw_author_name": name} for name in _synthetic_author_names(seed)],
+        "doi_url": f"https://doi.org/{doi.lower()}",
+        "best_oa_location": None,
+        "oa_locations": [],
+    }
+    if oa:
+        best = {
+            "url_for_pdf": f"https://cdn.unpaywall.example.org/pdf/{_synth_hash(doi)[:16]}.pdf",
+            "url": f"https://cdn.unpaywall.example.org/articles/{_synth_hash(doi)[:16]}",
+            "license": "cc-by",
+            "version": "publishedVersion",
+            "host_type": "publisher",
+        }
+        record["best_oa_location"] = best
+        record["oa_locations"] = [best]
+    return record
+
+
+def _xml_escape(text: str) -> str:
+    return (
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    )
+
+
+def synthetic_arxiv_feed(id_list: list[str]) -> str:
+    """An arXiv Atom API feed with one entry per requested id (never empty: synthetic mode knows
+    every id), including the ``application/pdf`` link the client turns into a PDF candidate."""
+    entries = []
+    for arxiv_id in id_list:
+        seed = f"arxiv:{arxiv_id}"
+        published = _synthetic_date(seed)
+        authors = "".join(
+            f"<author><name>{_xml_escape(name)}</name></author>"
+            for name in _synthetic_author_names(seed)
+        )
+        arxiv_doi = SYNTHETIC_DOI_PREFIX + _synth_hash(seed)[:12]
+        entries.append(
+            f"""  <entry>
+    <id>http://arxiv.org/abs/{_xml_escape(arxiv_id)}</id>
+    <updated>{published}T00:00:00Z</updated>
+    <published>{published}T00:00:00Z</published>
+    <title>{_xml_escape(_synthetic_title(seed))}</title>
+    <summary>{_xml_escape(_synthetic_abstract(seed))}</summary>
+    {authors}
+    <link href="http://arxiv.org/abs/{_xml_escape(arxiv_id)}" rel="alternate" type="text/html"/>
+    <link title="pdf" href="https://arxiv.org/pdf/{_xml_escape(arxiv_id)}" rel="related"
+          type="application/pdf"/>
+    <arxiv:doi xmlns:arxiv="http://arxiv.org/schemas/atom">{_xml_escape(arxiv_doi)}</arxiv:doi>
+  </entry>"""
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">\n'
+        f"{''.join(entries)}\n</feed>\n"
+    )
+
+
+def synthetic_biorxiv_details(server: str, doi: str) -> dict[str, Any]:
+    """A bioRxiv/medRxiv ``/details/{server}/{doi}`` collection with one version."""
+    seed = f"biorxiv:{doi}"
+    authors = "; ".join(
+        f"{name.split()[-1]}, {' '.join(reversed(name.split()[:-1]))}"
+        for name in _synthetic_author_names(seed)
+    )
+    return {
+        "collection": [
+            {
+                "version": "1",
+                "date": _synthetic_date(seed),
+                "title": _synthetic_title(seed),
+                "authors": authors,
+                "abstract": _synthetic_abstract(seed),
+                "published": "",
+            }
+        ]
+    }
+
+
+def synthetic_esummary(db: str, ids: list[str]) -> dict[str, Any]:
+    """An NCBI ``esummary.fcgi`` result for ``db`` (``pubmed`` or ``pmc``) and ``ids``."""
+    result: dict[str, Any] = {"uids": ids}
+    for uid in ids:
+        seed = f"esummary:{db}:{uid}"
+        article_ids = [{"idtype": "pmc" if db == "pmc" else "pubmed", "value": uid}]
+        record: dict[str, Any] = {
+            "title": _synthetic_title(seed),
+            "journal_title": _synthetic_venue(seed),
+            "pubdate": f"{_synthetic_year(seed)} Mar 5",
+            "authors": [{"name": name} for name in _synthetic_author_names(seed)],
+            "articleids": article_ids,
+        }
+        if db == "pubmed":
+            record["source"] = _synthetic_venue(seed)
+        result[uid] = record
+    return {"result": result}
+
+
+def synthetic_efetch(pmid: str) -> str:
+    """An NCBI ``efetch.fcgi`` PubMed XML record (abstract, no reference list — S2 owns those)."""
+    seed = f"efetch:{pmid}"
+    authors = "".join(
+        f"<Author><LastName>{_xml_escape(name.split()[-1])}</LastName>"
+        f"<ForeName>{_xml_escape(name.split()[0])}</ForeName></Author>"
+        for name in _synthetic_author_names(seed)
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<PubmedArticleSet>
+  <PubmedArticle>
+    <MedlineCitation>
+      <Article>
+        <ArticleTitle>{_xml_escape(_synthetic_title(seed))}</ArticleTitle>
+        <Abstract><AbstractText>{_xml_escape(_synthetic_abstract(seed))}</AbstractText></Abstract>
+        <Journal><Title>{_xml_escape(_synthetic_venue(seed))}</Title></Journal>
+        <AuthorList>{authors}</AuthorList>
+      </Article>
+      <PMID>{_xml_escape(pmid)}</PMID>
+    </MedlineCitation>
+    <PubmedData>
+      <ArticleIdList>
+        <ArticleId IdType="pubmed">{_xml_escape(pmid)}</ArticleId>
+      </ArticleIdList>
+    </PubmedData>
+  </PubmedArticle>
+</PubmedArticleSet>
+"""
+
+
+def synthetic_europepmc_search(query: str) -> dict[str, Any]:
+    """An Europe PMC ``/search`` result for a PMC id query: open access with a PDF render URL
+    when the id hashes to OA, closed otherwise."""
+    pmcid = query if query.upper().startswith("PMC") else f"PMC{query}"
+    oa = synthetic_is_oa(pmcid)
+    record: dict[str, Any] = {
+        "pmcid": pmcid,
+        "isOpenAccess": "Y" if oa else "N",
+        "fullTextUrlList": {"fullTextUrl": []},
+    }
+    if oa:
+        record["fullTextUrlList"]["fullTextUrl"] = [
+            {
+                "documentStyle": "pdf",
+                "site": "Europe_PMC",
+                "url": f"https://www.ebi.ac.uk/europepmc/articles/{pmcid}?pdf=render",
+                "availability": "Open access",
+            }
+        ]
+    return {"resultList": {"result": [record]}}
+
+
+def synthetic_landing_page(url: str) -> str:
+    """A publisher-style landing page for an unknown URL, carrying a ``citation_doi`` meta tag
+    that :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` reads."""
+    doi = SYNTHETIC_DOI_PREFIX + "landing-" + _synth_hash(url)[:10]
+    return f"""<!DOCTYPE html>
+<html><head>
+<meta name="citation_doi" content="{_xml_escape(doi)}">
+<title>{_xml_escape(_synthetic_title("landing:" + url))}</title>
+</head><body><h1>Synthetic landing page</h1><p>{_xml_escape(url)}</p></body></html>
+"""
+
+
+async def _synthetic_s2_batch(request: Request, s2_paper_fixtures: dict[str, Any]) -> Response:
+    """``POST /paper/batch`` in synthetic mode: one result per requested id, from the recorded
+    single-paper fixture when one exists for that id (fixtures win), else synthetic. The recorded
+    POST-batch fixture cannot be matched per-body, so it is bypassed in synthetic mode; the
+    per-id reconstruction reproduces it exactly when the requested body matches."""
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return JSONResponse(status_code=400, content={"error": "malformed batch body"})
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list):
+        return JSONResponse(status_code=400, content={"error": "batch body must carry an ids list"})
+    results: list[Any] = []
+    for paper_id in ids:
+        if not isinstance(paper_id, str):
+            results.append(None)
+            continue
+        recorded = s2_paper_fixtures.get(f"{S2_GRAPH_PREFIX}{paper_id}")
+        results.append(recorded if recorded is not None else synthetic_s2_paper(paper_id))
+    return JSONResponse(results)
+
+
+async def synthetic_dispatch(
+    request: Request,
+    host: str,
+    path: str,
+    query: str,
+    *,
+    s2_paper_fixtures: dict[str, Any],
+) -> Response | None:
+    """Answer one otherwise-unknown request from the synthetic generators, or return ``None``
+    for hosts the generators do not know (PDF-shaped URLs and landing pages are handled by the
+    caller). Only ever called in synthetic mode, after the fixture index missed."""
+    method = request.method
+    params = dict(parse_qsl(query, keep_blank_values=True))
+    if host == S2_HOST:
+        if method == "POST" and path == f"{S2_GRAPH_PREFIX}batch":
+            return await _synthetic_s2_batch(request, s2_paper_fixtures)
+        if method == "GET":
+            references = re.fullmatch(r"/graph/v1/paper/(.+)/references", path)
+            if references is not None:
+                parent = references.group(1)
+                try:
+                    limit = int(params.get("limit", "100"))
+                    offset = int(params.get("offset", "0"))
+                except ValueError:
+                    return JSONResponse(status_code=400, content={"error": "bad pagination"})
+                items = synthetic_reference_items(parent)
+                return JSONResponse({"data": items[offset : offset + limit]})
+            paper = re.fullmatch(r"/graph/v1/paper/(.+)", path)
+            if paper is not None:
+                return JSONResponse(synthetic_s2_paper(paper.group(1)))
+    elif host == CROSSREF_HOST and path.startswith("/works/"):
+        doi = unquote(path[len("/works/") :])
+        return JSONResponse({"status": "ok", "message": synthetic_crossref_work(doi)})
+    elif host == ARXIV_HOST and path == "/api/query":
+        ids = [part for part in params.get("id_list", "").split(",") if part]
+        return Response(content=synthetic_arxiv_feed(ids), media_type="application/atom+xml")
+    elif host == BIORXIV_HOST and path.startswith("/details/"):
+        server, _, doi = path[len("/details/") :].partition("/")
+        return JSONResponse(synthetic_biorxiv_details(server, unquote(doi)))
+    elif host == EUTILS_HOST and path.endswith("esummary.fcgi"):
+        ids = [part for part in params.get("id", "").split(",") if part]
+        return JSONResponse(synthetic_esummary(params.get("db", "pubmed"), ids))
+    elif host == EUTILS_HOST and path.endswith("efetch.fcgi"):
+        ids = [part for part in params.get("id", "").split(",") if part]
+        return Response(
+            content=synthetic_efetch(ids[0] if ids else ""), media_type="application/xml"
+        )
+    elif host == EUROPEPMC_HOST and path.endswith("/search"):
+        return JSONResponse(synthetic_europepmc_search(params.get("query", "")))
+    elif host == UNPAYWALL_HOST and path.startswith("/v2/"):
+        return JSONResponse(synthetic_unpaywall(unquote(path[len("/v2/") :])))
+    return None
+
+
 class DelayMiddleware:
     """Pure-ASGI middleware adding ``delay_s`` of latency before every HTTP response."""
 
@@ -185,24 +682,45 @@ class DelayMiddleware:
         await self.app(scope, receive, send_with_delay)
 
 
-def create_app(fixtures_dir: Path | None = None, *, delay_ms: float = 0.0) -> FastAPI:
+def create_app(
+    fixtures_dir: Path | None = None, *, delay_ms: float = 0.0, synthetic: bool = False
+) -> FastAPI:
     """Build the mock-sources ASGI app over the fixtures in ``fixtures_dir``.
 
     ``delay_ms`` is the slow mode: every response is delayed by that many milliseconds.
+    ``synthetic`` (T12b, opt-in) additionally answers otherwise-unknown lookups with
+    deterministic synthetic papers; recorded fixtures always win.
     """
     index = build_fixture_index(fixtures_dir or DEFAULT_FIXTURES_DIR)
     misses: list[dict[str, Any]] = []
     logger.info("mock sources: %d fixtures loaded", len(index))
 
+    # Synthetic mode: the recorded S2 single-paper GET fixtures, keyed by path, so the batch
+    # endpoint can answer per requested id from them when they exist (fixtures win).
+    s2_paper_fixtures: dict[str, Any] = {}
+    if synthetic:
+        for (host, method, path, _query), envelope in index.items():
+            if (
+                host == S2_HOST
+                and method == "GET"
+                and path.startswith(S2_GRAPH_PREFIX)
+                and not path.endswith("/references")
+            ):
+                s2_paper_fixtures[path] = json.loads(envelope["response"]["body"])
+        logger.info(
+            "mock sources: synthetic mode ON (%d S2 paper fixtures reused)",
+            len(s2_paper_fixtures),
+        )
+
     app = FastAPI(title="paperz mock sources", docs_url=None, openapi_url=None, redoc_url=None)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:
-        return {"status": "ok", "fixtures": len(index)}
+        return {"status": "ok", "fixtures": len(index), "synthetic": synthetic}
 
     @app.get("/misses")
     async def get_misses() -> list[dict[str, Any]]:
-        """Requests no fixture covered (and that were not PDF-shaped), most recent last."""
+        """Requests no fixture covered (and not PDF-shaped or synthetic), most recent last."""
         return list(misses)
 
     @app.delete("/misses")
@@ -225,6 +743,16 @@ def create_app(fixtures_dir: Path | None = None, *, delay_ms: float = 0.0) -> Fa
         original_path = "/" + rest
         key = fixture_key(host, request.method, original_path, query)
 
+        # In synthetic mode the S2 batch endpoint is answered per requested id (the recorded
+        # POST-batch fixture matches any body, so it cannot be used as-is).
+        if (
+            synthetic
+            and host == S2_HOST
+            and request.method == "POST"
+            and original_path == f"{S2_GRAPH_PREFIX}batch"
+        ):
+            return await _synthetic_s2_batch(request, s2_paper_fixtures)
+
         envelope = index.get(key)
         if envelope is not None:
             recorded = envelope["response"]
@@ -237,10 +765,31 @@ def create_app(fixtures_dir: Path | None = None, *, delay_ms: float = 0.0) -> Fa
                 headers=headers,
             )
 
+        if synthetic:
+            response = await synthetic_dispatch(
+                request, host, original_path, query, s2_paper_fixtures=s2_paper_fixtures
+            )
+            if response is not None:
+                logger.info(
+                    "mock sources: synthetic answer for %s %s%s%s",
+                    request.method,
+                    host,
+                    original_path,
+                    f"?{query}" if query else "",
+                )
+                return response
+
         if looks_like_pdf(original_path, query):
             url = f"https://{host}{original_path}" + (f"?{query}" if query else "")
             logger.info("mock sources: generated PDF for %s", url)
             return Response(content=make_mock_pdf(url), media_type="application/pdf")
+
+        if synthetic and request.method == "GET":
+            # Any other unknown page (a pasted publisher URL): a landing page whose
+            # citation_doi meta tag resolve_url can read.
+            url = f"https://{host}{original_path}" + (f"?{query}" if query else "")
+            logger.info("mock sources: synthetic landing page for %s", url)
+            return Response(content=synthetic_landing_page(url), media_type="text/html")
 
         miss = {
             "method": request.method,
@@ -282,6 +831,12 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_FIXTURES_DIR,
         help="fixture directory (default: backend/tests/fixtures)",
     )
+    parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="T12b opt-in: answer otherwise-unknown lookups with deterministic synthetic "
+        "papers (recorded fixtures always win)",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -289,9 +844,13 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
-    app = create_app(args.fixtures, delay_ms=args.delay_ms)
+    app = create_app(args.fixtures, delay_ms=args.delay_ms, synthetic=args.synthetic)
     logger.info(
-        "serving mock sources on http://%s:%d (delay %.0f ms)", args.host, args.port, args.delay_ms
+        "serving mock sources on http://%s:%d (delay %.0f ms, synthetic %s)",
+        args.host,
+        args.port,
+        args.delay_ms,
+        "on" if args.synthetic else "off",
     )
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
