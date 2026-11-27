@@ -18,6 +18,7 @@ import asyncio
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
 from sqlalchemy import func, literal, or_, select, text, update
@@ -39,7 +40,11 @@ from paperz.pipeline.dedup import ID_COLUMNS, find_existing, normalize_title
 __all__ = [
     "UpsertConflictError",
     "UpsertResult",
+    "identifier_lock_key",
+    "landing_url_lock_key",
     "merge_papers",
+    "normalize_url",
+    "paper_by_landing_url",
     "paper_foreign_keys",
     "upsert_paper",
 ]
@@ -53,6 +58,60 @@ _RACE_REREAD_DELAY_S = 0.05
 
 #: Prefix of the transaction-scoped advisory-lock keys serializing upserts of one paper.
 _LOCK_PREFIX = "paperz:upsert"
+
+#: Default ports dropped by :func:`normalize_url` (per scheme).
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def normalize_url(url: str) -> str:
+    """Canonical form of a landing URL, so lookups and stored artifacts agree despite
+    case/port/trailing-slash/fragment differences: scheme and host lowercased, default port
+    (80/``http``, 443/``https``) dropped, a trailing slash on the path dropped, and the
+    fragment removed. Query strings are kept verbatim (their order is significant)."""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    host = (parts.hostname or "").lower()
+    netloc = host
+    if port is not None and port != _DEFAULT_PORTS.get(scheme):
+        netloc = f"{host}:{port}"
+    if parts.username is not None:
+        userinfo = parts.username
+        if parts.password is not None:
+            userinfo = f"{userinfo}:{parts.password}"
+        netloc = f"{userinfo}@{netloc}"
+    path = parts.path
+    if path == "/":
+        path = ""
+    elif path.endswith("/"):
+        path = path[:-1]
+    return urlunsplit((scheme, netloc, path, parts.query, ""))
+
+
+def identifier_lock_key(kind: IdKind, value: str) -> str:
+    """The advisory-lock key serializing work on one external identifier."""
+    return f"{_LOCK_PREFIX}:id:{kind}:{value}"
+
+
+def landing_url_lock_key(url: str) -> str:
+    """The advisory-lock key serializing work on one landing URL (normalized first, so
+    equivalent URLs share a lock)."""
+    return f"{_LOCK_PREFIX}:landing_url:{normalize_url(url)}"
+
+
+async def paper_by_landing_url(session: AsyncSession, url: str) -> Paper | None:
+    """The paper that carries ``url`` (normalized) as a ``landing_url`` artifact, if any —
+    the dedup surface for publisher URLs, which carry no external ID until the resolve step
+    reads the page's meta tags."""
+    result = await session.execute(
+        select(Paper)
+        .join(Artifact, Artifact.paper_id == Paper.id)
+        .where(Artifact.kind == ArtifactKind.LANDING_URL, Artifact.url == normalize_url(url))
+    )
+    return result.scalars().first()
 
 
 class UpsertConflictError(RuntimeError):
@@ -79,19 +138,23 @@ async def _acquire_upsert_locks(session: AsyncSession, source: SourcePaper) -> N
 
     External IDs have unique indexes, but a **title-only** source has nothing to serialize on:
     two sessions that both ran ``find_existing`` before either committed would both insert and
-    create two rows for one paper. Locking on the normalized title (and on each external ID)
-    before ``find_existing`` makes the loser wait for the winner's commit, so its
-    ``find_existing`` then sees the winner's row. Keys are taken in sorted order so all
-    sessions acquire them in the same order (no deadlocks); ``pg_advisory_xact_lock`` releases
-    them at commit/rollback.
+    create two rows for one paper. A **URL-only** source (a publisher landing page, T8b's
+    placeholder) is the same problem: ``artifacts`` has no unique constraint on the URL, so the
+    landing URL gets its own lock key. Locking on the normalized title (and on each external ID
+    and the landing URL) before ``find_existing`` makes the loser wait for the winner's commit,
+    so its lookup then sees the winner's row. Keys are taken in sorted order so all sessions
+    acquire them in the same order (no deadlocks); ``pg_advisory_xact_lock`` releases them at
+    commit/rollback.
     """
-    keys = [f"id:{identifier.kind}:{identifier.value}" for identifier in source.ids.identifiers()]
+    keys = [identifier_lock_key(i.kind, i.value) for i in source.ids.identifiers()]
     if source.title:
-        keys.append(f"title:{normalize_title(source.title)}")
+        keys.append(f"{_LOCK_PREFIX}:title:{normalize_title(source.title)}")
+    if source.landing_url:
+        keys.append(landing_url_lock_key(source.landing_url))
     for key in sorted(keys):
         await session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-            {"key": f"{_LOCK_PREFIX}:{key}"},
+            {"key": key},
         )
 
 
@@ -119,6 +182,15 @@ def _apply_ingest_metadata(
 # --------------------------------------------------------------------------- upsert
 
 
+async def _find_existing(session: AsyncSession, source: SourcePaper) -> Paper | None:
+    """``find_existing`` plus the landing-URL surface: a source that only carries a landing
+    URL (T8b's publisher-URL placeholder) dedups against the ``landing_url`` artifacts."""
+    existing = await find_existing(session, source)
+    if existing is None and source.landing_url is not None:
+        existing = await paper_by_landing_url(session, source.landing_url)
+    return existing
+
+
 async def upsert_paper(
     session: AsyncSession,
     source: SourcePaper,
@@ -132,12 +204,12 @@ async def upsert_paper(
 
     Returns the paper and whether it was created by this call. Concurrent inserts of the same
     paper (API request vs. worker) are safe: transaction-scoped advisory locks on the external
-    IDs and the normalized title serialize the lookup (so title-only duplicates cannot both
-    insert), and the INSERT itself uses ``ON CONFLICT DO NOTHING`` with a re-read of the winner's
-    row as a backstop.
+    IDs, the landing URL and the normalized title serialize the lookup (so title-only and
+    URL-only duplicates cannot both insert), and the INSERT itself uses ``ON CONFLICT DO
+    NOTHING`` with a re-read of the winner's row as a backstop.
     """
     await _acquire_upsert_locks(session, source)
-    existing = await find_existing(session, source)
+    existing = await _find_existing(session, source)
     if existing is not None:
         _apply_ingest_metadata(
             existing,
@@ -200,7 +272,7 @@ async def upsert_paper(
 
 async def _wait_for_existing(session: AsyncSession, source: SourcePaper) -> Paper:
     for _ in range(_RACE_REREAD_ATTEMPTS):
-        paper = await find_existing(session, source)
+        paper = await _find_existing(session, source)
         if paper is not None:
             return paper
         await asyncio.sleep(_RACE_REREAD_DELAY_S)
@@ -399,12 +471,12 @@ async def _merge_authors(
 
 
 async def _add_landing_artifact(session: AsyncSession, paper_id: UUID, source: SourcePaper) -> None:
-    """Add the landing URL as an artifact, exactly once per (paper, kind, url): the insert is
-    one atomic ``INSERT ... SELECT ... WHERE NOT EXISTS`` (``artifacts`` has no unique index),
-    so concurrent upserts cannot duplicate it."""
+    """Add the landing URL (normalized) as an artifact, exactly once per (paper, kind, url):
+    the insert is one atomic ``INSERT ... SELECT ... WHERE NOT EXISTS`` (``artifacts`` has no
+    unique index), so concurrent upserts cannot duplicate it."""
     if not source.landing_url:
         return
-    url = source.landing_url
+    url = normalize_url(source.landing_url)
     columns = [
         Artifact.id,
         Artifact.paper_id,

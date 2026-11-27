@@ -61,6 +61,10 @@ class PaperListItem(BaseModel):
     min_depth: int
     """Shortest known path from a seed (0 for seeds, design §5/§6.6)."""
     citation_key: str | None
+    citing_count: int = Field(default_factory=int)
+    """How many in-library papers cite this one (``citations.cited_id = id`` rows; T8b computes
+    it in the list endpoint so the needs-PDF page can sort by it without N queries). Always sent
+    by the API; the default only keeps the field optional for hand-written clients."""
     created_at: datetime
 
 

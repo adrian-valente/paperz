@@ -10,6 +10,7 @@ change commits.
 
 from datetime import datetime
 from statistics import median
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -30,7 +31,7 @@ from paperz.contracts.events import (
 )
 from paperz.contracts.repos import CircuitBreakerRepo
 from paperz.core.ratelimit import RATE_LIMITS
-from paperz.models.papers import Author, Paper, PaperAuthor
+from paperz.models.papers import Author, Citation, Paper, PaperAuthor
 from paperz.models.queue import ExplorationRun, QueueItem, QueueState
 from paperz.queue.events import PgEventPublisher
 from paperz.schemas.papers import AuthorOut, PaperListItem
@@ -72,7 +73,8 @@ async def _db_now(session: AsyncSession) -> datetime:
 # ---------------------------------------------------------------------------
 
 
-def _list_item(paper: Paper, authors: list[Author]) -> PaperListItem:
+def list_item(paper: Paper, authors: list[Author], *, citing_count: int = 0) -> PaperListItem:
+    """The :class:`PaperListItem` view of one paper row (shared with the papers API, T8b)."""
     author_outs = [
         AuthorOut(id=a.id, name=a.name, s2_author_id=a.s2_author_id, orcid=a.orcid) for a in authors
     ]
@@ -87,11 +89,12 @@ def _list_item(paper: Paper, authors: list[Author]) -> PaperListItem:
         is_seed=paper.is_seed,
         min_depth=paper.min_depth,
         citation_key=paper.citation_key,
+        citing_count=citing_count,
         created_at=paper.created_at,
     )
 
 
-async def _authors_by_paper(
+async def authors_by_paper(
     session: AsyncSession, paper_ids: list[UUID]
 ) -> dict[UUID, list[Author]]:
     result = await session.execute(
@@ -106,21 +109,37 @@ async def _authors_by_paper(
     return by_paper
 
 
+async def citing_counts(session: AsyncSession, paper_ids: list[UUID]) -> dict[UUID, int]:
+    """How many in-library papers cite each of ``paper_ids`` (``citations.cited_id`` rows),
+    in one query — the ``citing_count`` of list items (T10's needs-PDF page sorts by it)."""
+    if not paper_ids:
+        return {}
+    rows = await session.execute(
+        select(Citation.cited_id, func.count())
+        .where(Citation.cited_id.in_(paper_ids))
+        .group_by(Citation.cited_id)
+    )
+    # ``IN`` never matches NULL cited_id rows, so every key is a real paper id.
+    return {cast(UUID, cited_id): int(count) for cited_id, count in rows.all()}
+
+
 async def _item_view(
     session: AsyncSession,
     item: QueueItem,
     *,
-    authors_by_paper: dict[UUID, list[Author]] | None = None,
+    authors_map: dict[UUID, list[Author]] | None = None,
     paper: Paper | None = None,
     position: int | None = None,
+    citing_count: int = 0,
 ) -> QueueItemView:
     if paper is None:
         paper = (await session.execute(select(Paper).where(Paper.id == item.paper_id))).scalar_one()
-    if authors_by_paper is None:
-        authors_by_paper = await _authors_by_paper(session, [item.paper_id])
+    if authors_map is None:
+        authors_map = await authors_by_paper(session, [item.paper_id])
+    authors = authors_map
     return QueueItemView(
         id=item.id,
-        paper=_list_item(paper, authors_by_paper.get(item.paper_id, [])),
+        paper=list_item(paper, authors.get(item.paper_id, []), citing_count=citing_count),
         kind=item.kind,
         state=item.state,
         priority=item.priority,
@@ -137,31 +156,62 @@ async def _item_view(
     )
 
 
-async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
-    """The next ``limit`` queued items in claim order, with 1-based positions.
+#: Filter shared by the overview's "next" list and the dispatcher's claim, so what the UI shows
+#: as next is what the dispatcher will pick (paused/cancelled runs and backed-off items skipped).
+_CLAIMABLE_QUEUED_SQL = """
+    qi.state = 'queued'
+      AND (qi.exploration_run_id IS NULL OR er.state = 'active')
+      AND (qi.not_before IS NULL OR qi.not_before <= now())
+"""
 
-    Same filter and order as the dispatcher's claim (design §6.7), so what the UI shows as
-    "next" is what the dispatcher will pick: items of paused/cancelled exploration runs and
-    items whose ``not_before`` (retry backoff / defer) is in the future are skipped.
+
+async def position_of(session: AsyncSession, item: QueueItem) -> int | None:
+    """The 1-based claim position of a ``queued`` item among the claimable items, or ``None``
+    when the item is not claimable right now (its run is paused/cancelled, or it is in retry
+    backoff) — the same filter the dispatcher's claim uses."""
+    row = (
+        await session.execute(
+            text(
+                f"""
+                WITH ranked AS (
+                    SELECT qi.id,
+                           row_number() OVER (
+                               ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+                           ) AS position
+                    FROM queue_items qi
+                    LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
+                    WHERE {_CLAIMABLE_QUEUED_SQL}
+                )
+                SELECT position FROM ranked WHERE id = :item_id
+                """
+            ),
+            {"item_id": item.id},
+        )
+    ).first()
+    return None if row is None else int(row.position)
+
+
+async def get_item_view(session: AsyncSession, item_id: UUID) -> QueueItemView:
+    """The :class:`QueueItemView` of one item (``PATCH /queue/items/{id}``'s response).
+
+    Raises ``LookupError`` for an unknown id (the API maps it to 404). The item's ``position``
+    is its 1-based claim position when it is queued and claimable, else ``None``.
     """
-    result = await session.execute(
-        text(
-            """
-            SELECT qi.id, row_number() OVER (
-                ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
-            ) AS position
-            FROM queue_items qi
-            LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
-            WHERE qi.state = 'queued'
-              AND (qi.exploration_run_id IS NULL OR er.state = 'active')
-              AND (qi.not_before IS NULL OR qi.not_before <= now())
-            ORDER BY position
-            LIMIT :limit
-            """
-        ),
-        {"limit": limit},
+    item = (
+        await session.execute(select(QueueItem).where(QueueItem.id == item_id))
+    ).scalar_one_or_none()
+    if item is None:
+        raise LookupError(f"queue item {item_id} not found")
+    position = await position_of(session, item) if item.state == QueueItemState.QUEUED else None
+    counts = await citing_counts(session, [item.paper_id])
+    return await _item_view(
+        session, item, position=position, citing_count=counts.get(item.paper_id, 0)
     )
-    rows = result.all()
+
+
+async def _load_items(session: AsyncSession, rows: list[Any]) -> list[QueueItemView]:
+    """Build views for ``(item_id, position)`` rows, batch-loading papers, authors and
+    citing counts."""
     if not rows:
         return []
     items = (
@@ -176,17 +226,77 @@ async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
         .all()
     )
     paper_by_id = {p.id: p for p in papers}
-    authors_by_paper = await _authors_by_paper(session, [p.id for p in papers])
+    authors = await authors_by_paper(session, [p.id for p in papers])
+    counts = await citing_counts(session, [p.id for p in papers])
     return [
         await _item_view(
             session,
             by_id[row.id],
-            authors_by_paper=authors_by_paper,
+            authors_map=authors,
             paper=paper_by_id[by_id[row.id].paper_id],
             position=row.position,
+            citing_count=counts.get(by_id[row.id].paper_id, 0),
         )
         for row in rows
     ]
+
+
+async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
+    """The next ``limit`` claimable queued items in claim order (1-based positions), followed by
+    the ``parked`` items (claim order) and the ``failed`` items (most recent first) — the queue
+    view shows the latter two in the same table, with resume/retry actions (T11).
+
+    The queued part uses the same filter and order as the dispatcher's claim (design §6.7), so
+    what the UI shows as "next" is what the dispatcher will pick: items of paused/cancelled
+    exploration runs and items whose ``not_before`` (retry backoff / defer) is in the future are
+    skipped.
+    """
+    queued_rows = (
+        await session.execute(
+            text(
+                f"""
+                SELECT qi.id, row_number() OVER (
+                    ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+                ) AS position
+                FROM queue_items qi
+                LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
+                WHERE {_CLAIMABLE_QUEUED_SQL}
+                ORDER BY position
+                LIMIT :limit
+                """
+            ),
+            {"limit": limit},
+        )
+    ).all()
+    parked_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT qi.id, NULL AS position
+                FROM queue_items qi
+                WHERE qi.state = 'parked'
+                ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+                LIMIT :limit
+                """
+            ),
+            {"limit": limit},
+        )
+    ).all()
+    failed_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT qi.id, NULL AS position
+                FROM queue_items qi
+                WHERE qi.state = 'failed'
+                ORDER BY qi.finished_at DESC NULLS LAST, qi.enqueued_at ASC
+                LIMIT :limit
+                """
+            ),
+            {"limit": limit},
+        )
+    ).all()
+    return await _load_items(session, [*queued_rows, *parked_rows, *failed_rows])
 
 
 async def _paused_sources(breaker: CircuitBreakerRepo | None) -> list[PausedSource]:
@@ -306,7 +416,13 @@ async def get_overview(
             .limit(1)
         )
     ).scalar_one_or_none()
-    running = await _item_view(session, running_row) if running_row is not None else None
+    if running_row is not None:
+        running_counts = await citing_counts(session, [running_row.paper_id])
+        running = await _item_view(
+            session, running_row, citing_count=running_counts.get(running_row.paper_id, 0)
+        )
+    else:
+        running = None
 
     by_state: dict[QueueItemState, int] = {}
     for state, count in (

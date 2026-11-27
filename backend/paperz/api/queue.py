@@ -1,43 +1,34 @@
 """Queue and exploration-run API (design §6.7, §11). Owned by T8a/T8b.
 
-T8a ships **stub routes** returning fixed, schema-valid example data (the running item is the
-depth-2 example paper); nothing here touches the database. T8b replaces the handler bodies with
-calls to the queue service functions of T6. Paths, models and status codes are the contract.
+T8b wires the T8a contract to T6's queue service (``paperz.queue.service``): every route requires
+auth (``CurrentUser``), mutations run in the request session and **commit in the route**, so the
+service's ``paperz_events`` NOTIFY payloads are delivered on commit. ``LookupError`` from the
+service maps to 404, ``ValueError`` to 409. ``GET /queue`` additionally passes the app's Postgres
+``CircuitBreakerRepo`` (wired in ``main.py``'s lifespan) so the overview lists paused sources.
+
+Exploration-run counts come from ``exploration_runs.counts`` (kept up to date by T7's explore
+step; until T7 lands the rows are zeroed at creation by ``POST /papers``).
 """
 
-from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import status as http_status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.api.papers import (
-    DEPTH2_PAPER_ID,
-    EXPLORATION_RUN_ID,
-    NEXT_ITEM_ID,
-    NEXT_PAPER_ID,
-    RUNNING_ITEM_ID,
-    SECOND_ITEM_ID,
-    SEED_PAPER_ID,
-    STUB_PAPER_ID,
-    STUB_T3,
-    STUB_T4,
-    example_paper,
-    list_item_of,
-)
-from paperz.contracts.domain import (
-    ExplorationRunState,
-    QueueItemKind,
-    QueueItemState,
-    SourceName,
-)
-from paperz.schemas.papers import PaperListItem
+from paperz.auth.deps import CurrentUser
+from paperz.contracts.repos import CircuitBreakerRepo
+from paperz.core.db import get_session
+from paperz.models.papers import Paper
+from paperz.models.queue import ExplorationRun
+from paperz.queue import service
+from paperz.queue.service import authors_by_paper, citing_counts, list_item
 from paperz.schemas.queue import (
     ExplorationRunCounts,
     ExplorationRunListResponse,
     ExplorationRunView,
-    PausedSource,
-    QueueCounts,
     QueueItemPatch,
     QueueItemView,
     QueueOverview,
@@ -47,210 +38,189 @@ from paperz.schemas.queue import (
 router = APIRouter(tags=["queue"])
 
 
-def _list_item(paper_id: UUID) -> PaperListItem:
-    detail = example_paper(paper_id)
-    assert detail is not None, f"stub data references unknown paper {paper_id}"
-    return list_item_of(detail)
+async def get_breaker(request: Request) -> CircuitBreakerRepo:
+    """The app's Postgres circuit-breaker repo (``app.state.breaker``, set in the lifespan)."""
+    breaker: CircuitBreakerRepo = request.app.state.breaker
+    return breaker
 
 
-def example_items() -> list[QueueItemView]:
-    """The stub queue: one running item and two queued items."""
-    return [
-        QueueItemView(
-            id=RUNNING_ITEM_ID,
-            paper=_list_item(DEPTH2_PAPER_ID),
-            kind=QueueItemKind.PROCESS,
-            state=QueueItemState.RUNNING,
-            priority=40,
-            depth=2,
-            current_step="pdf_search",
-            attempts=1,
-            last_error=None,
-            position=None,
-            exploration_run_id=EXPLORATION_RUN_ID,
-            enqueued_by=None,
-            enqueued_at=STUB_T3,
-            started_at=STUB_T4,
-            finished_at=None,
-        ),
-        QueueItemView(
-            id=SECOND_ITEM_ID,
-            paper=_list_item(STUB_PAPER_ID),
-            kind=QueueItemKind.PROCESS,
-            state=QueueItemState.QUEUED,
-            priority=40,
-            depth=1,
-            current_step=None,
-            attempts=0,
-            last_error=None,
-            position=1,
-            exploration_run_id=EXPLORATION_RUN_ID,
-            enqueued_by=None,
-            enqueued_at=STUB_T3,
-            started_at=None,
-            finished_at=None,
-        ),
-        QueueItemView(
-            id=NEXT_ITEM_ID,
-            paper=_list_item(NEXT_PAPER_ID),
-            kind=QueueItemKind.PROCESS,
-            state=QueueItemState.QUEUED,
-            priority=30,
-            depth=2,
-            current_step=None,
-            attempts=0,
-            last_error=None,
-            position=2,
-            exploration_run_id=EXPLORATION_RUN_ID,
-            enqueued_by=None,
-            enqueued_at=STUB_T4,
-            started_at=None,
-            finished_at=None,
-        ),
-    ]
+def _parse_cursor(cursor: str | None) -> int:
+    if cursor is None:
+        return 0
+    try:
+        offset = int(cursor)
+    except ValueError:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid cursor"
+        ) from None
+    if offset < 0:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid cursor"
+        )
+    return offset
 
 
-def _example_overview(*, paused: bool = False, paused_reason: str | None = None) -> QueueOverview:
-    items = example_items()
-    running = next(item for item in items if item.state is QueueItemState.RUNNING)
-    queued = [item for item in items if item.state is QueueItemState.QUEUED]
-    return QueueOverview(
-        paused=paused,
-        paused_reason=paused_reason,
-        concurrency=1,
-        running=running,
-        counts=QueueCounts(
-            by_state={
-                QueueItemState.QUEUED: 2,
-                QueueItemState.RUNNING: 1,
-                QueueItemState.DONE: 7,
-                QueueItemState.PARKED: 1,
-                QueueItemState.FAILED: 1,
-                QueueItemState.CANCELLED: 0,
-            },
-            by_depth={1: 2, 2: 2},
-        ),
-        next_items=queued,
-        eta_seconds=187.5,
-        paused_sources=[
-            PausedSource(
-                source=SourceName.UNPAYWALL,
-                until=datetime(2026, 11, 26, 13, 0, 0, tzinfo=UTC),
-            )
-        ],
-    )
-
-
-def _example_run(state: ExplorationRunState = ExplorationRunState.ACTIVE) -> ExplorationRunView:
+async def _run_view(session: AsyncSession, run: ExplorationRun) -> ExplorationRunView:
+    """One ``exploration_runs`` row as an ``ExplorationRunView`` (counts from ``run.counts``;
+    T7's explore step keeps them up to date incrementally)."""
+    seed = (await session.execute(select(Paper).where(Paper.id == run.seed_paper_id))).scalar_one()
+    authors = await authors_by_paper(session, [seed.id])
+    counts = await citing_counts(session, [seed.id])
+    raw = run.counts or {}
     return ExplorationRunView(
-        id=EXPLORATION_RUN_ID,
-        seed_paper=_list_item(SEED_PAPER_ID),
-        max_depth=2,
-        state=state,
-        started_at=STUB_T3,
-        counts=ExplorationRunCounts(discovered=12, queued=2, ready=8, needs_pdf=1, failed=1),
+        id=run.id,
+        seed_paper=list_item(seed, authors.get(seed.id, []), citing_count=counts.get(seed.id, 0)),
+        max_depth=run.max_depth,
+        state=run.state,
+        started_at=run.started_at,
+        counts=ExplorationRunCounts(
+            discovered=int(raw.get("discovered", 0)),
+            queued=int(raw.get("queued", 0)),
+            ready=int(raw.get("ready", 0)),
+            needs_pdf=int(raw.get("needs_pdf", 0)),
+            failed=int(raw.get("failed", 0)),
+        ),
     )
-
-
-def _find_item(item_id: UUID) -> QueueItemView:
-    for item in example_items():
-        if item.id == item_id:
-            return item
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="queue item not found")
-
-
-# ---------------------------------------------------------------------------
-# Stub routes (T8a).
-# ---------------------------------------------------------------------------
 
 
 @router.get("/queue", response_model=QueueOverview)
-async def get_queue() -> QueueOverview:
-    """STUB (T8a): a fixed overview. T8b calls the queue service's ``get_overview()`` (T6)."""
-    return _example_overview()
+async def get_queue(
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    breaker: Annotated[CircuitBreakerRepo, Depends(get_breaker)],
+) -> QueueOverview:
+    """The queue overview: running item, counts by state/depth, next items (claimable first,
+    then parked and failed), ETA and paused sources."""
+    return await service.get_overview(session, breaker=breaker)
 
 
 @router.post("/queue/pause", response_model=QueueOverview)
-async def pause_queue(body: QueuePauseRequest) -> QueueOverview:
-    """STUB (T8a): returns the example overview in the paused state. T8b sets
-    ``queue_state.paused``; the running item finishes its current step first."""
-    return _example_overview(paused=True, paused_reason=body.reason)
+async def pause_queue(
+    body: QueuePauseRequest,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    breaker: Annotated[CircuitBreakerRepo, Depends(get_breaker)],
+) -> QueueOverview:
+    """Pause claiming; the running item finishes its current step first."""
+    await service.pause(session, reason=body.reason, by=user.id)
+    await session.commit()
+    return await service.get_overview(session, breaker=breaker)
 
 
 @router.post("/queue/resume", response_model=QueueOverview)
-async def resume_queue() -> QueueOverview:
-    """STUB (T8a): returns the example overview resumed. T8b clears ``queue_state.paused``."""
-    return _example_overview(paused=False)
+async def resume_queue(
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    breaker: Annotated[CircuitBreakerRepo, Depends(get_breaker)],
+) -> QueueOverview:
+    """Resume claiming."""
+    await service.resume(session, by=user.id)
+    await session.commit()
+    return await service.get_overview(session, breaker=breaker)
 
 
 @router.patch("/queue/items/{item_id}", response_model=QueueItemView)
-async def patch_queue_item(item_id: UUID, body: QueueItemPatch) -> QueueItemView:
-    """STUB (T8a): bump (``priority``), drop (``state: cancelled``) or retry (empty body)
-    applied to the example item. T8b applies the change through the queue service (T6)."""
-    item = _find_item(item_id)
-    updates: dict[str, object] = {}
-    if body.priority is not None:
-        updates["priority"] = body.priority
-    if body.state is not None:
-        updates["state"] = QueueItemState(body.state)
-        updates["position"] = None
-        updates["finished_at"] = STUB_T4
-    if not updates:
-        # Retry: re-enqueue a failed item at its original priority.
-        updates = {
-            "state": QueueItemState.QUEUED,
-            "attempts": 0,
-            "last_error": None,
-            "position": 1,
-            "started_at": None,
-            "finished_at": None,
-        }
-    return item.model_copy(update=updates)
+async def patch_queue_item(
+    item_id: UUID,
+    body: QueueItemPatch,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> QueueItemView:
+    """Bump (``priority`` set: moved above every open item), drop (``state: cancelled``) or retry
+    (empty body: a ``failed`` item is re-enqueued at its original priority)."""
+    try:
+        if body.state == "cancelled":
+            await service.drop(session, item_id, by=user.id)
+        elif body.priority is not None:
+            await service.bump(session, item_id, by=user.id)
+        else:
+            await service.retry(session, item_id)
+        await session.commit()
+        return await service.get_item_view(session, item_id)
+    except LookupError:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND, detail="queue item not found"
+        ) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=str(exc)) from None
 
 
 @router.get("/exploration-runs", response_model=ExplorationRunListResponse)
 async def list_exploration_runs(
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ExplorationRunListResponse:
-    """STUB (T8a): the seed's example run. T8b lists ``exploration_runs`` rows."""
-    runs = [_example_run()]
-    try:
-        offset = int(cursor) if cursor is not None else 0
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid cursor"
-        ) from None
-    page = runs[offset : offset + limit]
-    next_cursor = str(offset + limit) if offset + limit < len(runs) else None
-    return ExplorationRunListResponse(items=page, next_cursor=next_cursor)
-
-
-def _run_or_404(run_id: UUID) -> ExplorationRunView:
-    if run_id != EXPLORATION_RUN_ID:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="exploration run not found"
+    """All exploration runs (one per seed a user added), newest first, cursor-paginated."""
+    offset = _parse_cursor(cursor)
+    rows = (
+        (
+            await session.execute(
+                select(ExplorationRun)
+                .order_by(ExplorationRun.started_at.desc(), ExplorationRun.id.desc())
+                .offset(offset)
+                .limit(limit + 1)
+            )
         )
-    return _example_run()
+        .scalars()
+        .all()
+    )
+    has_more = len(rows) > limit
+    items = [await _run_view(session, run) for run in rows[:limit]]
+    return ExplorationRunListResponse(
+        items=items, next_cursor=str(offset + limit) if has_more else None
+    )
+
+
+async def _run_action(
+    run_id: UUID,
+    action: str,
+    user: CurrentUser,
+    session: AsyncSession,
+) -> ExplorationRunView:
+    try:
+        if action == "pause":
+            run = await service.pause_run(session, run_id)
+        elif action == "resume":
+            run = await service.resume_run(session, run_id)
+        else:
+            run = await service.cancel_run(session, run_id)
+        # Build the response before committing: the session may expire ORM objects on commit.
+        view = await _run_view(session, run)
+        await session.commit()
+        return view
+    except LookupError:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND, detail="exploration run not found"
+        ) from None
 
 
 @router.post("/exploration-runs/{run_id}/pause", response_model=ExplorationRunView)
-async def pause_exploration_run(run_id: UUID) -> ExplorationRunView:
-    """STUB (T8a): the example run paused. T8b sets the run's state; queued items of the run are
-    skipped while paused."""
-    _run_or_404(run_id)
-    return _example_run(ExplorationRunState.PAUSED)
+async def pause_exploration_run(
+    run_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ExplorationRunView:
+    """Pause the run; its queued items are skipped while paused."""
+    return await _run_action(run_id, "pause", user, session)
 
 
 @router.post("/exploration-runs/{run_id}/resume", response_model=ExplorationRunView)
-async def resume_exploration_run(run_id: UUID) -> ExplorationRunView:
-    """STUB (T8a): the example run resumed. T8b clears the paused state."""
-    _run_or_404(run_id)
-    return _example_run(ExplorationRunState.ACTIVE)
+async def resume_exploration_run(
+    run_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ExplorationRunView:
+    """Resume a paused run."""
+    return await _run_action(run_id, "resume", user, session)
 
 
 @router.post("/exploration-runs/{run_id}/cancel", response_model=ExplorationRunView)
-async def cancel_exploration_run(run_id: UUID) -> ExplorationRunView:
-    """STUB (T8a): the example run cancelled. T8b cancels the run and drops its queued items."""
-    _run_or_404(run_id)
-    return _example_run(ExplorationRunState.CANCELLED)
+async def cancel_exploration_run(
+    run_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ExplorationRunView:
+    """Cancel the run and cancel its pending (queued/parked) items."""
+    return await _run_action(run_id, "cancel", user, session)

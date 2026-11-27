@@ -261,17 +261,21 @@ async def attach_uploaded_pdf(
     filename: str,
     *,
     store: BlobStore,
+    content_type: str | None = None,
 ) -> Artifact:
     """Validate and store a user-uploaded PDF and attach it to the paper.
 
     Same validation/storage as :func:`find_and_fetch_pdf`, with ``source = upload``,
-    ``label = filename`` and ``paper.pdf_status = uploaded``. Raises :class:`PaperNotFound` for
-    an unknown paper id and :class:`InvalidPdfError` for bytes that are not a usable PDF.
+    ``label = filename`` and ``paper.pdf_status = uploaded``. ``content_type`` (the upload's
+    declared media type, T8b passes it through) is checked by :func:`validate_pdf` so an HTML
+    page served as ``text/html`` is rejected even if its bytes happen to start with ``%PDF-``.
+    Raises :class:`PaperNotFound` for an unknown paper id and :class:`InvalidPdfError` for
+    bytes that are not a usable PDF.
     """
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise PaperNotFound(f"paper {paper_id} not found")
-    validate_pdf(data)
+    validate_pdf(data, content_type)
     artifact = await _store_pdf(
         session,
         store,

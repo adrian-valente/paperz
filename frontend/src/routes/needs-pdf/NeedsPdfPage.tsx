@@ -1,20 +1,16 @@
 /**
  * Needs-PDF page (`/needs-pdf`, objective 4): papers parked in `needs_pdf`, sorted by the number
- * of in-library papers that cite them (most-cited first), each row with a PDF upload that
- * resumes the paper. The citing count comes from `GET /papers/{id}/citations?direction=in`
- * (`citing` is always a library paper); the list refreshes live on `paper.status` events.
+ * of in-library papers that cite them (most-cited first — the `citing_count` field of
+ * `GET /api/v1/papers`, computed server-side in one query), each row with a PDF upload that
+ * resumes the paper. The list refreshes live on `paper.status` events.
  */
 
 import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQueries } from "@tanstack/react-query";
 
 import { PaperStatusBadge } from "@/components/papers/badges";
 import { PdfUpload } from "@/components/papers/pdf-upload";
-import {
-  inLibraryCitingCountOptions,
-  usePaperList,
-} from "@/components/papers/use-papers";
+import { usePaperList } from "@/components/papers/use-papers";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -34,18 +30,12 @@ export function NeedsPdfPage() {
     [query.data?.pages],
   );
 
-  // One count query per needs-PDF paper: how many in-library papers cite it.
-  const countQueries = useQueries({
-    queries: papers.map((paper) => inLibraryCitingCountOptions(paper.id)),
-  });
-
-  const rows = papers
-    .map((paper, index) => ({ paper, citingCount: countQueries[index]?.data ?? 0 }))
-    .sort(
-      (a, b) =>
-        b.citingCount - a.citingCount ||
-        (a.paper.title ?? "").localeCompare(b.paper.title ?? ""),
-    );
+  // Sort by the server-computed in-library citing count (no per-row citation queries).
+  const rows = [...papers].sort(
+    (a, b) =>
+      (b.citing_count ?? 0) - (a.citing_count ?? 0) ||
+      (a.title ?? "").localeCompare(b.title ?? ""),
+  );
 
   return (
     <section className="flex flex-col gap-4">
@@ -83,7 +73,9 @@ export function NeedsPdfPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ paper, citingCount }) => (
+            {rows.map((paper) => {
+              const citingCount = paper.citing_count ?? 0;
+              return (
               <TableRow key={paper.id}>
                 <TableCell className="max-w-md">
                   <Link
@@ -113,7 +105,8 @@ export function NeedsPdfPage() {
                   <PdfUpload paperId={paper.id} />
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       )}

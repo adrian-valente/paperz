@@ -43,7 +43,12 @@ class QueueItemView(BaseModel):
 
 
 class QueueCounts(BaseModel):
-    """Non-terminal item counts, by state and by depth (design §6.7 "counts by state and depth")."""
+    """Item counts for the queue view (design §6.7 "counts by state and depth").
+
+    ``by_state`` counts items in **every** state, including terminal ones (the UI shows the
+    failed/done counts too); ``by_depth`` counts only the non-terminal (pending) items, by
+    depth.
+    """
 
     by_state: dict[QueueItemState, int] = Field(default_factory=dict)
     by_depth: dict[int, int] = Field(default_factory=dict)
@@ -66,7 +71,9 @@ class QueueOverview(BaseModel):
     """The one item currently being processed, with its ``current_step`` and ``started_at``."""
     counts: QueueCounts = Field(default_factory=QueueCounts)
     next_items: list[QueueItemView] = Field(default_factory=list)
-    """The next items in claim order (priority DESC, depth ASC, enqueued_at ASC), at most 50."""
+    """The next items in claim order (priority DESC, depth ASC, enqueued_at ASC, at most 50,
+    with 1-based ``position``), followed by the ``parked`` and ``failed`` items (``position``
+    None) so the queue view can offer resume/retry on them."""
     eta_seconds: float | None = None
     """Estimated remaining time for all pending items, from ``step_timings`` (design §6.7)."""
     paused_sources: list[PausedSource] = Field(default_factory=list)

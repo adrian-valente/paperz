@@ -10,7 +10,6 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type UseQueryOptions,
 } from "@tanstack/react-query";
 
 import type { components } from "@/api/schema";
@@ -131,29 +130,12 @@ export function useCitations(paperId: string, direction: CitationDirection) {
 }
 
 /**
- * Query options for the number of in-library papers citing `paperId` (`direction=in` edges —
- * `citing` is always a library paper). Used by the needs-PDF page to sort by that count; the
- * count is capped at one page (`CITATIONS_PAGE_SIZE`).
+ * `POST /api/v1/papers` — paste an identifier; adds a seed or returns the existing paper.
+ *
+ * List rows carry `citing_count` (how many in-library papers cite the paper), computed by
+ * `GET /api/v1/papers` in one query, so pages like needs-PDF sort by it directly instead of
+ * issuing one `citations?direction=in` query per row.
  */
-export function inLibraryCitingCountOptions(paperId: string): UseQueryOptions<number> {
-  return {
-    queryKey: queryKeys.papers.citations(paperId, "in"),
-    queryFn: async () => {
-      const response = await unwrap<CitationsResponse>(
-        api.GET("/api/v1/papers/{paper_id}/citations", {
-          params: {
-            path: { paper_id: paperId },
-            query: { direction: "in", limit: CITATIONS_PAGE_SIZE },
-          },
-        }),
-      );
-      return response.items.length;
-    },
-    staleTime: 60_000,
-  };
-}
-
-/** `POST /api/v1/papers` — paste an identifier; adds a seed or returns the existing paper. */
 export function useAddPaper() {
   const queryClient = useQueryClient();
   return useMutation({

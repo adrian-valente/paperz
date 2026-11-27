@@ -1,8 +1,8 @@
 /**
- * Needs-PDF page tests (objective 4): papers in `needs_pdf` are listed sorted by the number of
- * in-library citing papers (fetched per paper via `citations?direction=in`), and each row has a
- * PDF upload that POSTs multipart to `/papers/{id}/pdf` with progress, success and error
- * states. API mocked via `@/lib/api`.
+ * Needs-PDF page tests (objective 4): papers in `needs_pdf` are listed sorted by their
+ * server-computed `citing_count` (in-library citers, from `GET /api/v1/papers` — no per-row
+ * citation queries), and each row has a PDF upload that POSTs multipart to `/papers/{id}/pdf`
+ * with progress, success and error states. API mocked via `@/lib/api`.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -40,22 +40,23 @@ const SEED = makeDetail({
   pdf_status: "found",
   is_seed: true,
 });
-const PAYWALL_A = makeDetail({
+// PAYWALL_A is cited by two in-library papers, PAYWALL_B by one (citing_count from the list API).
+const PAYWALL_A = { ...makeDetail({
   id: "paywall-a",
   title: "Alpha Paywalled Paper",
   status: "needs_pdf",
   pdf_status: "not_found",
   is_seed: false,
   min_depth: 1,
-});
-const PAYWALL_B = makeDetail({
+}), citing_count: 2 };
+const PAYWALL_B = { ...makeDetail({
   id: "paywall-b",
   title: "Beta Paywalled Paper",
   status: "needs_pdf",
   pdf_status: "not_found",
   is_seed: false,
   min_depth: 1,
-});
+}), citing_count: 1 };
 const READY_REF = makeDetail({
   id: "ready-ref",
   title: "An Open Reference",
@@ -94,17 +95,11 @@ beforeEach(() => {
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({
     papers: [SEED, PAYWALL_A, PAYWALL_B, READY_REF],
-    citations: [
-      // PAYWALL_A is cited by two in-library papers, PAYWALL_B by one.
-      ["seed-1", "paywall-a", { kind: "library" }],
-      ["ready-ref", "paywall-a", { kind: "library" }],
-      ["seed-1", "paywall-b", { kind: "library" }],
-    ],
   });
 });
 
 describe("NeedsPdfPage — list and sorting", () => {
-  it("requests only needs_pdf papers and sorts them by in-library citing count", async () => {
+  it("requests only needs_pdf papers and sorts them by the citing_count field", async () => {
     renderAt("/needs-pdf");
     await waitFor(() => {
       const listCalls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/papers");
@@ -117,7 +112,7 @@ describe("NeedsPdfPage — list and sorting", () => {
     expect(await screen.findByText("Alpha Paywalled Paper")).toBeInTheDocument();
     expect(screen.getByText("Beta Paywalled Paper")).toBeInTheDocument();
     expect(screen.queryByText("Attention Is All You Need")).not.toBeInTheDocument();
-    // Sorting: 2 citing papers before 1.
+    // Sorting: citing_count 2 before 1.
     const rows = await tableRows();
     expect(rows[0]).toHaveTextContent("Alpha Paywalled Paper");
     expect(rows[0]).toHaveTextContent("2 papers");
@@ -130,21 +125,15 @@ describe("NeedsPdfPage — list and sorting", () => {
     );
   });
 
-  it("fetches the citing count per paper via citations?direction=in", async () => {
+  it("does not issue per-row citations?direction=in queries for the count", async () => {
     renderAt("/needs-pdf");
     await screen.findByText("Alpha Paywalled Paper");
-    await waitFor(() => {
-      const calls = mockApi.GET.mock.calls.filter(([path]) => String(path).endsWith("/citations"));
-      const paperIds = calls.map(
-        (call) => (call[1] as { params: { path: { paper_id: string } } }).params.path.paper_id,
-      );
-      expect(paperIds).toContain("paywall-a");
-      expect(paperIds).toContain("paywall-b");
-      for (const call of calls) {
-        const query = (call[1] as { params: { query: Record<string, unknown> } }).params.query;
-        expect(query.direction).toBe("in");
-      }
-    });
+    await screen.findByText("Beta Paywalled Paper");
+    // The citing count comes from the list response's citing_count field.
+    const citationCalls = mockApi.GET.mock.calls.filter(([path]) =>
+      String(path).endsWith("/citations"),
+    );
+    expect(citationCalls).toHaveLength(0);
   });
 
   it("shows an empty state when nothing needs a PDF", async () => {

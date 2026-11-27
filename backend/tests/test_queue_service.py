@@ -120,11 +120,27 @@ async def test_get_overview_shapes_running_counts_next_and_positions(
         QueueItemState.DONE: 1,
     }
     assert overview.counts.by_depth == {1: 3, 2: 2}
-    # next items in claim order with 1-based positions
-    assert [i.paper.title for i in overview.next_items] == ["q1", "q3", "q2"]
-    assert [i.position for i in overview.next_items] == [1, 2, 3]
+    # next items: claimable queued in claim order with 1-based positions, then parked, then
+    # failed (T8b's overview change: the queue view shows those in the same table for
+    # resume/retry) — with no position.
+    assert [i.paper.title for i in overview.next_items] == [
+        "q1",
+        "q3",
+        "q2",
+        "parked",
+        "failed",
+    ]
+    assert [i.position for i in overview.next_items] == [1, 2, 3, None, None]
+    assert [i.state for i in overview.next_items] == [
+        QueueItemState.QUEUED,
+        QueueItemState.QUEUED,
+        QueueItemState.QUEUED,
+        QueueItemState.PARKED,
+        QueueItemState.FAILED,
+    ]
     assert overview.next_items[0].paper.authors[0].name == "Alice"
     assert overview.next_items[0].exploration_run_id == run.id
+    assert overview.next_items[-1].last_error == "boom"
 
 
 async def test_get_overview_next_items_skip_paused_runs(
