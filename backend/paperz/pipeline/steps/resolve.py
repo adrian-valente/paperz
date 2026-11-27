@@ -1,0 +1,382 @@
+"""The ``resolve`` pipeline step (design §5, §6.1-§6.2, §17 Q6; T7).
+
+For the paper of the current queue item, ``resolve``:
+
+1. collects the paper's external identifiers. A **URL-only** paper (T8b's placeholder: no
+   external ids, just a ``landing_url`` artifact) is resolved first through
+   :func:`~paperz.pipeline.resolve_url.resolve_unresolved_url` (the publisher page's
+   ``citation_*`` meta tags); when that yields no identifier the step raises, so the item fails
+   with a clear error instead of silently doing nothing.
+2. gathers metadata: Semantic Scholar is primary (one batch call over all ids), then fill-ins
+   from the clients that support the ids the paper has — Crossref for DOIs (bioRxiv first for
+   ``10.1101/`` DOIs), arXiv for arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6). Each
+   record is applied with :func:`~paperz.pipeline.upsert.upsert_paper`, which fills only empty
+   fields and may merge a duplicate discovered now that more ids are known — after a merge the
+   canonical (surviving) paper row is used for everything below.
+3. stores the reference list as ``citations`` rows: a reference with a resolvable id becomes (or
+   matches) a stub paper via ``upsert_paper`` (metadata from the reference only, status
+   ``queued``, ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference
+   without an id keeps ``raw_reference`` and ``cited_id = NULL``. ``sources`` and the S2
+   contexts/intents are kept per source. Running resolve twice must not duplicate citations, so
+   existing edges are matched (by ``cited_id``, resp. ``raw_reference``) and only merged.
+
+:class:`~paperz.contracts.sources.SourceUnavailable` propagates: the runner defers the item
+(design §6.7) instead of failing it.
+
+The step runs inside the runner's per-step transaction and never commits.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paperz.contracts.domain import ArtifactKind, SourceName
+from paperz.contracts.pipeline import StepContext, StepName, StepResult
+from paperz.contracts.sources import (
+    ExternalIds,
+    Identifier,
+    IdKind,
+    SourceAuthor,
+    SourceClient,
+    SourcePaper,
+    SourceRef,
+    UnresolvedUrl,
+)
+from paperz.core.settings import Settings
+from paperz.models.papers import Artifact, Citation, Paper
+from paperz.models.queue import QueueItem
+from paperz.pipeline.dedup import ID_COLUMNS
+from paperz.pipeline.resolve_url import resolve_unresolved_url
+from paperz.pipeline.upsert import merge_papers, upsert_paper
+
+__all__ = ["ResolveStep", "fillin_targets"]
+
+#: bioRxiv/medRxiv DOIs — their own client comes before Crossref (design §17 Q6).
+BIORXIV_DOI_PREFIX = "10.1101/"
+
+#: Fill-in metadata sources per identifier kind (design §6.2). S2 itself is the primary source
+#: and Unpaywall is PDF-only, so neither appears here.
+_FILLIN_BY_KIND: dict[IdKind, tuple[SourceName, ...]] = {
+    IdKind.DOI: (SourceName.CROSSREF,),
+    IdKind.ARXIV: (SourceName.ARXIV,),
+    IdKind.S2: (),
+    IdKind.PMID: (SourceName.PUBMED,),
+    IdKind.PMCID: (SourceName.PUBMED,),
+}
+
+#: The source a bare identifier is attributed to when no source returned any metadata.
+_ID_SOURCE: dict[IdKind, SourceName] = {
+    IdKind.DOI: SourceName.CROSSREF,
+    IdKind.ARXIV: SourceName.ARXIV,
+    IdKind.S2: SourceName.S2,
+    IdKind.PMID: SourceName.PUBMED,
+    IdKind.PMCID: SourceName.PUBMED,
+}
+
+
+def fillin_targets(ids: ExternalIds) -> list[tuple[SourceName, Identifier]]:
+    """The (client, identifier) fill-in lookups for the ids a paper has, in priority order.
+
+    One lookup per supporting client (first identifier that client supports wins); a
+    ``10.1101/`` DOI tries bioRxiv before Crossref (design §17 Q6).
+    """
+    targets: list[tuple[SourceName, Identifier]] = []
+    seen: set[SourceName] = set()
+    for identifier in ids.identifiers():  # DOI, arXiv, S2, PMID, PMCID order
+        names = list(_FILLIN_BY_KIND[identifier.kind])
+        if identifier.kind == IdKind.DOI and identifier.value.startswith(BIORXIV_DOI_PREFIX):
+            names = [SourceName.BIORXIV, *names]
+        for name in names:
+            if name in seen:
+                continue
+            seen.add(name)
+            targets.append((name, identifier))
+    return targets
+
+
+def _ids_of(paper: Paper) -> ExternalIds:
+    return ExternalIds(
+        doi=paper.doi,
+        arxiv_id=paper.arxiv_id,
+        s2_id=paper.s2_id,
+        pmid=paper.pmid,
+        pmcid=paper.pmcid,
+    )
+
+
+async def _landing_url(session: AsyncSession, paper_id: UUID) -> str | None:
+    row = (
+        await session.execute(
+            select(Artifact.url)
+            .where(Artifact.paper_id == paper_id, Artifact.kind == ArtifactKind.LANDING_URL)
+            .order_by(Artifact.created_at)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return row
+
+
+async def _claim_identifier(session: AsyncSession, paper: Paper, identifier: Identifier) -> Paper:
+    """Set ``identifier`` on ``paper``'s row (the URL-only placeholder has no ids yet), merging
+    away any other paper that already owns the id. Mirrors the id-claim logic of
+    :func:`~paperz.pipeline.upsert.upsert_paper` (savepoint + re-read on the unique-index race).
+    """
+    paper_id = paper.id
+    column = ID_COLUMNS[identifier.kind]
+    owner = (
+        await session.execute(
+            select(Paper).where(getattr(Paper, column) == identifier.value, Paper.id != paper_id)
+        )
+    ).scalar_one_or_none()
+    if owner is not None:
+        return await merge_papers(session, keep=paper_id, drop=owner)
+    await session.flush()  # keep the savepoint scoped to the id write
+    try:
+        async with session.begin_nested():
+            setattr(paper, column, identifier.value)
+            await session.flush()
+    except IntegrityError:
+        # Raced with a concurrent insert of the same id: the owner is now visible.
+        setattr(paper, column, None)
+        owner = (
+            await session.execute(
+                select(Paper).where(
+                    getattr(Paper, column) == identifier.value, Paper.id != paper_id
+                )
+            )
+        ).scalar_one_or_none()
+        if owner is None:
+            raise
+        return await merge_papers(session, keep=paper_id, drop=owner)
+    field_sources: dict[str, SourceName] = dict(paper.field_sources or {})
+    field_sources[column] = SourceName.REGEX_EXTRACTED
+    paper.field_sources = field_sources
+    await session.flush()
+    return paper
+
+
+def _contexts(source: SourceName, ref: SourceRef) -> dict[str, Any]:
+    """The per-source ``citations.contexts`` payload: S2 citation contexts and intents."""
+    entry: dict[str, Any] = {"contexts": list(ref.contexts), "intents": list(ref.intents)}
+    if ref.is_influential is not None:
+        entry["is_influential"] = ref.is_influential
+    return {source.value: entry}
+
+
+def _merge_contexts(edge: Citation, source: SourceName, ref: SourceRef) -> None:
+    """Merge one source's contexts/intents into an existing edge's ``contexts`` jsonb."""
+    contexts: dict[str, Any] = dict(edge.contexts or {})
+    entry = dict(contexts.get(source.value) or {})
+    merged: dict[str, Any] = {
+        "contexts": list(dict.fromkeys([*entry.get("contexts", []), *ref.contexts])),
+        "intents": list(dict.fromkeys([*entry.get("intents", []), *ref.intents])),
+    }
+    if ref.is_influential is not None:
+        merged["is_influential"] = ref.is_influential
+    contexts[source.value] = merged
+    edge.contexts = contexts
+
+
+def _merge_edge(edge: Citation, source: SourceName, ref: SourceRef) -> None:
+    edge.sources = sorted(set(edge.sources or []) | {source.value})
+    _merge_contexts(edge, source, ref)
+
+
+def _compose_raw(ref: SourceRef) -> str | None:
+    """A readable raw reference string for unresolved refs when the source gave none."""
+    parts: list[str] = []
+    if ref.authors:
+        parts.append(", ".join(ref.authors))
+    if ref.title:
+        parts.append(ref.title)
+    if ref.year is not None:
+        parts.append(f"({ref.year})")
+    return ". ".join(parts) or None
+
+
+class ResolveStep:
+    """The ``resolve`` step: metadata from the sources, references stored as citations."""
+
+    name = StepName.RESOLVE
+
+    def __init__(self, *, clients: Mapping[SourceName, SourceClient], settings: Settings) -> None:
+        self._clients = clients
+        self._settings = settings
+
+    async def run(self, ctx: StepContext) -> StepResult:
+        session = ctx.session
+        paper = await session.get(Paper, ctx.paper_id)
+        if paper is None:
+            raise LookupError(f"paper {ctx.paper_id} not found")
+        ids = _ids_of(paper)
+        if ids.is_empty():
+            # URL-only placeholder paper (T8b): resolve the landing page to an identifier first
+            # and claim it on *this* row (upsert_paper could not match the placeholder — it has
+            # no ids and no title — and would insert a second row).
+            landing_url = await _landing_url(session, paper.id)
+            if landing_url is None:
+                raise ValueError(
+                    f"paper {paper.id} has no external identifier and no landing URL to resolve"
+                )
+            identifier = await resolve_unresolved_url(
+                UnresolvedUrl(url=landing_url), settings=self._settings
+            )
+            if identifier is None:
+                raise ValueError(
+                    f"paper {paper.id}: landing URL {landing_url} yielded no external identifier"
+                )
+            paper = await _claim_identifier(session, paper, identifier)
+            ids = _ids_of(paper)
+
+        identifiers = ids.identifiers()
+        records, s2_identifier = await self._gather_metadata(ids, identifiers)
+        if not records:
+            # No source knows this identifier: keep the ids (and landing URL) on the row so the
+            # paper is still dedup-able and the rest of the pipeline can run.
+            records = [
+                SourcePaper(
+                    source=_ID_SOURCE[identifiers[0].kind],
+                    ids=ids,
+                    landing_url=await _landing_url(session, paper.id),
+                )
+            ]
+        for record in records:
+            # upsert_paper may merge this paper into a duplicate; always continue with the
+            # surviving row.
+            paper = (await upsert_paper(session, record)).paper
+
+        await self._store_references(session, ctx, paper, ids, s2_identifier, records)
+        return StepResult.proceed()
+
+    async def _gather_metadata(
+        self, ids: ExternalIds, identifiers: list[Identifier]
+    ) -> tuple[list[SourcePaper], Identifier | None]:
+        """S2 primary (one batch call), then the per-id fill-ins. Returns the records in
+        application order and the identifier S2 answered for (used for the reference list)."""
+        records: list[SourcePaper] = []
+        s2_identifier: Identifier | None = None
+        s2 = self._clients.get(SourceName.S2)
+        if s2 is not None and identifiers:
+            batch = await s2.get_papers(identifiers)
+            for identifier, record in zip(identifiers, batch, strict=True):
+                if record is not None:
+                    records.append(record)
+                    s2_identifier = identifier
+                    break
+        for name, identifier in fillin_targets(ids):
+            client = self._clients.get(name)
+            if client is None:
+                continue
+            record = await client.get_paper(identifier)
+            if record is not None:
+                records.append(record)
+        return records, s2_identifier
+
+    async def _reference_list(
+        self,
+        ids: ExternalIds,
+        s2_identifier: Identifier | None,
+        records: list[SourcePaper],
+    ) -> tuple[SourceName | None, list[SourceRef] | None]:
+        """The reference list to store: S2's (with resolved ids, contexts, intents) first, then
+        any source record that carries one, then the fill-in clients' ``get_references``."""
+        s2 = self._clients.get(SourceName.S2)
+        if s2 is not None and s2_identifier is not None:
+            refs = await s2.get_references(s2_identifier)
+            if refs is not None:
+                return SourceName.S2, refs
+        for record in records:
+            if record.references is not None:
+                return record.source, record.references
+        for name, identifier in fillin_targets(ids):
+            client = self._clients.get(name)
+            if client is None:
+                continue
+            refs = await client.get_references(identifier)
+            if refs is not None:
+                return name, refs
+        return None, None
+
+    async def _store_references(
+        self,
+        session: AsyncSession,
+        ctx: StepContext,
+        paper: Paper,
+        ids: ExternalIds,
+        s2_identifier: Identifier | None,
+        records: list[SourcePaper],
+    ) -> None:
+        ref_source, refs = await self._reference_list(ids, s2_identifier, records)
+        if refs is None:
+            return
+        # A merge during the upserts above may have repointed the queue item to the surviving
+        # paper; always cite from the item's current paper.
+        item = await session.get(QueueItem, ctx.queue_item_id)
+        citing_id = item.paper_id if item is not None else paper.id
+
+        existing = (
+            (await session.execute(select(Citation).where(Citation.citing_id == citing_id)))
+            .scalars()
+            .all()
+        )
+        resolved: dict[UUID, Citation] = {}
+        raw: dict[str, Citation] = {}
+        for row in existing:
+            if row.cited_id is not None:
+                resolved[row.cited_id] = row
+            elif row.raw_reference:
+                raw[row.raw_reference] = row
+
+        for ref in refs:
+            if not ref.ids.is_empty():
+                stub = SourcePaper(
+                    source=ref_source or SourceName.S2,
+                    ids=ref.ids,
+                    title=ref.title,
+                    authors=[SourceAuthor(name=name) for name in ref.authors],
+                    year=ref.year,
+                )
+                result = await upsert_paper(session, stub, discovered_from=citing_id)
+                cited = result.paper
+                if result.created:
+                    # A brand-new stub sits at the depth it was discovered at. An existing paper's
+                    # ``min_depth`` is deliberately left alone here: the explore step lowers it
+                    # when a shorter path appears (and re-enqueues ready papers for that).
+                    cited.min_depth = ctx.depth + 1
+                if cited.id == citing_id:
+                    continue  # self-reference
+                edge = resolved.get(cited.id)
+                if edge is None:
+                    edge = Citation(
+                        citing_id=citing_id,
+                        cited_id=cited.id,
+                        raw_reference=ref.raw,
+                        sources=[(ref_source or SourceName.S2).value],
+                        contexts=_contexts(ref_source or SourceName.S2, ref),
+                    )
+                    session.add(edge)
+                    resolved[cited.id] = edge
+                else:
+                    _merge_edge(edge, ref_source or SourceName.S2, ref)
+            else:
+                text = ref.raw or _compose_raw(ref)
+                if not text:
+                    continue
+                edge = raw.get(text)
+                if edge is None:
+                    edge = Citation(
+                        citing_id=citing_id,
+                        cited_id=None,
+                        raw_reference=text,
+                        sources=[(ref_source or SourceName.S2).value],
+                        contexts=_contexts(ref_source or SourceName.S2, ref),
+                    )
+                    session.add(edge)
+                    raw[text] = edge
+                else:
+                    _merge_edge(edge, ref_source or SourceName.S2, ref)
+        await session.flush()

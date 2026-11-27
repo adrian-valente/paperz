@@ -20,7 +20,7 @@ MAINTENANCE_QUEUE = "maintenance"
 
 def build_default_steps() -> Mapping[StepName, Step]:
     try:
-        from paperz.pipeline.steps import build_steps  # type: ignore[attr-defined]
+        from paperz.pipeline.steps import build_steps
 
         steps = dict(build_steps())
         missing = [name for name in PIPELINE_ORDER if name not in steps]
