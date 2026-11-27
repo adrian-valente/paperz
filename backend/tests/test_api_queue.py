@@ -299,13 +299,20 @@ async def test_exploration_runs_list(
     db.add(author)
     await db.flush()
     db.add(PaperAuthor(paper_id=seed_a.id, author_id=author.id, position=0))
-    await _run(
+    # Run A still has an open item (the seed's) and one finished discovered paper. Its stored
+    # counts are deliberately stale: the API must report live counts.
+    run_a = await _run(
         db,
         seed_a,
         counts={"discovered": 12, "queued": 2, "ready": 8, "needs_pdf": 1, "failed": 1},
         started_at=datetime(2026, 1, 2, tzinfo=UTC),
     )
-    await _run(db, seed_b, started_at=datetime(2026, 1, 3, tzinfo=UTC))
+    await _item(db, seed_a, exploration_run_id=run_a.id, priority=100, depth=0)
+    await _paper(
+        db, "Found via A", doi="10.5555/a1", status=PaperStatus.READY, discovered_from=seed_a.id
+    )
+    # Run B has no open work left: listing it marks it done.
+    run_b = await _run(db, seed_b, started_at=datetime(2026, 1, 3, tzinfo=UTC))
     await db.flush()
 
     body = ExplorationRunListResponse.model_validate(
@@ -314,13 +321,23 @@ async def test_exploration_runs_list(
     assert len(body.items) == 2
     newest = body.items[0]  # newest first
     assert newest.seed_paper.id == seed_b.id
-    assert newest.state is ExplorationRunState.ACTIVE
+    assert newest.state is ExplorationRunState.DONE
     assert newest.max_depth == 2
-    assert newest.counts.discovered == 0  # empty counts jsonb -> zeroed
+    assert newest.counts.discovered == 1  # just the seed
     first = body.items[1]
     assert first.seed_paper.id == seed_a.id
+    assert first.state is ExplorationRunState.ACTIVE
     assert first.seed_paper.authors[0].name == "Bob"
-    assert first.counts.discovered == 12 and first.counts.ready == 8 and first.counts.failed == 1
+    assert (first.counts.discovered, first.counts.ready) == (2, 1)
+    assert first.counts.failed == 0
+    stored = (
+        await db.execute(select(ExplorationRun.counts).where(ExplorationRun.id == run_a.id))
+    ).scalar_one()
+    assert stored["discovered"] == 2  # refreshed on read
+    state_b = (
+        await db.execute(select(ExplorationRun.state).where(ExplorationRun.id == run_b.id))
+    ).scalar_one()
+    assert state_b is ExplorationRunState.DONE
 
     page = ExplorationRunListResponse.model_validate(
         (await client.get("/api/v1/exploration-runs", params={"limit": 1})).json()

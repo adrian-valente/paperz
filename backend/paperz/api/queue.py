@@ -6,8 +6,8 @@ service's ``paperz_events`` NOTIFY payloads are delivered on commit. ``LookupErr
 service maps to 404, ``ValueError`` to 409. ``GET /queue`` additionally passes the app's Postgres
 ``CircuitBreakerRepo`` (wired in ``main.py``'s lifespan) so the overview lists paused sources.
 
-Exploration-run counts come from ``exploration_runs.counts`` (kept up to date by T7's explore
-step; until T7 lands the rows are zeroed at creation by ``POST /papers``).
+Exploration-run counts are computed live from the run's papers (``paperz.pipeline.run_counts``);
+listing runs also refreshes active runs, so a run whose work is finished is marked ``done``.
 """
 
 from typing import Annotated
@@ -19,11 +19,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.auth.deps import CurrentUser
+from paperz.contracts.domain import ExplorationRunState
 from paperz.contracts.repos import CircuitBreakerRepo
 from paperz.core.db import get_session
 from paperz.models.papers import Paper
 from paperz.models.queue import ExplorationRun
+from paperz.pipeline.run_counts import compute_run_counts, refresh_run
 from paperz.queue import service
+from paperz.queue.events import PgEventPublisher
 from paperz.queue.service import authors_by_paper, citing_counts, list_item
 from paperz.schemas.queue import (
     ExplorationRunCounts,
@@ -61,12 +64,12 @@ def _parse_cursor(cursor: str | None) -> int:
 
 
 async def _run_view(session: AsyncSession, run: ExplorationRun) -> ExplorationRunView:
-    """One ``exploration_runs`` row as an ``ExplorationRunView`` (counts from ``run.counts``;
-    T7's explore step keeps them up to date incrementally)."""
+    """One ``exploration_runs`` row as an ``ExplorationRunView``, with live counts derived from
+    the run's papers (``compute_run_counts``), never the possibly stale stored ones."""
     seed = (await session.execute(select(Paper).where(Paper.id == run.seed_paper_id))).scalar_one()
     authors = await authors_by_paper(session, [seed.id])
     counts = await citing_counts(session, [seed.id])
-    raw = run.counts or {}
+    raw = await compute_run_counts(session, run.id)
     return ExplorationRunView(
         id=run.id,
         seed_paper=list_item(seed, authors.get(seed.id, []), citing_count=counts.get(seed.id, 0)),
@@ -167,7 +170,16 @@ async def list_exploration_runs(
         .all()
     )
     has_more = len(rows) > limit
-    items = [await _run_view(session, run) for run in rows[:limit]]
+    page = rows[:limit]
+    # Active runs are refreshed on read: stored counts updated, ``done`` set once no open items
+    # remain (e.g. when the last item failed terminally), ``ExplorationRunChanged`` published.
+    publish = PgEventPublisher(session)
+    for run in page:
+        if run.state == ExplorationRunState.ACTIVE:
+            await refresh_run(session, run.id, publish)
+    # Build the response before committing: the session may expire ORM objects on commit.
+    items = [await _run_view(session, run) for run in page]
+    await session.commit()
     return ExplorationRunListResponse(
         items=items, next_cursor=str(offset + limit) if has_more else None
     )

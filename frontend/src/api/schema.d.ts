@@ -242,8 +242,7 @@ export interface paths {
         };
         /**
          * Stream Events
-         * @description STUB (T8a): streams the example events, then keep-alive comments forever. T8b forwards
-         *     events from the `paperz_events` NOTIFY channel.
+         * @description Stream ``paperz_events`` NOTIFY payloads as SSE frames, with a 15 s keep-alive.
          */
         get: operations["stream_events_api_v1_events_get"];
         put?: never;
@@ -263,7 +262,7 @@ export interface paths {
         };
         /**
          * List Exploration Runs
-         * @description STUB (T8a): the seed's example run. T8b lists ``exploration_runs`` rows.
+         * @description All exploration runs (one per seed a user added), newest first, cursor-paginated.
          */
         get: operations["list_exploration_runs_api_v1_exploration_runs_get"];
         put?: never;
@@ -285,7 +284,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel Exploration Run
-         * @description STUB (T8a): the example run cancelled. T8b cancels the run and drops its queued items.
+         * @description Cancel the run and cancel its pending (queued/parked) items.
          */
         post: operations["cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post"];
         delete?: never;
@@ -305,8 +304,7 @@ export interface paths {
         put?: never;
         /**
          * Pause Exploration Run
-         * @description STUB (T8a): the example run paused. T8b sets the run's state; queued items of the run are
-         *     skipped while paused.
+         * @description Pause the run; its queued items are skipped while paused.
          */
         post: operations["pause_exploration_run_api_v1_exploration_runs__run_id__pause_post"];
         delete?: never;
@@ -326,7 +324,7 @@ export interface paths {
         put?: never;
         /**
          * Resume Exploration Run
-         * @description STUB (T8a): the example run resumed. T8b clears the paused state.
+         * @description Resume a paused run.
          */
         post: operations["resume_exploration_run_api_v1_exploration_runs__run_id__resume_post"];
         delete?: never;
@@ -382,15 +380,21 @@ export interface paths {
         };
         /**
          * List Papers
-         * @description STUB (T8a): the example library, with the filters applied in memory. T8b queries Postgres
-         *     (ILIKE title search, cursor pagination).
+         * @description The library list: all filters, ILIKE title search and cursor (offset) pagination.
          */
         get: operations["list_papers_api_v1_papers_get"];
         put?: never;
         /**
          * Add Paper
-         * @description STUB (T8a): pretend the identifier resolved to a new seed paper. T8b parses the
-         *     identifier, dedups, creates the paper and enqueues it.
+         * @description Add a paper by any pasted identifier or URL (design §6.1).
+         *
+         *     No synchronous external calls: a known identifier is deduplicated (T4b) and created through
+         *     ``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a
+         *     placeholder paper with a normalized ``landing_url`` artifact that T7's resolve step
+         *     resolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration
+         *     run (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.
+         *     Concurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock
+         *     taken before the lookup, so they yield one paper, one open queue item and one active run.
          */
         post: operations["add_paper_api_v1_papers_post"];
         delete?: never;
@@ -408,8 +412,7 @@ export interface paths {
         };
         /**
          * Get Paper
-         * @description STUB (T8a): the example paper, 404 for unknown ids. T8b reads the row plus authors,
-         *     artifacts and live queue status.
+         * @description One paper with artifacts, field provenance and live queue status; 404 when unknown.
          */
         get: operations["get_paper_api_v1_papers__paper_id__get"];
         put?: never;
@@ -429,8 +432,9 @@ export interface paths {
         };
         /**
          * List Citations
-         * @description STUB (T8a): canned edges for the example papers. T8b queries ``citations`` joined with
-         *     ``papers``; unresolved references come back as ``raw_reference``.
+         * @description ``direction=out``: the paper's references; ``direction=in``: the in-library papers that
+         *     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
+         *     reference-only metadata); unresolvable references carry only ``raw_reference``.
          */
         get: operations["list_citations_api_v1_papers__paper_id__citations_get"];
         put?: never;
@@ -452,8 +456,10 @@ export interface paths {
         put?: never;
         /**
          * Upload Pdf
-         * @description STUB (T8a): pretend the upload succeeded and the paper resumed. T8b stores the file via
-         *     the blob store (T5), attaches a ``pdf`` artifact and enqueues ``resume_after_pdf``.
+         * @description Attach a user-uploaded PDF (T5's ``attach_uploaded_pdf``) and enqueue
+         *     ``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` — the enqueuer reuses the parked item
+         *     of a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it
+         *     exceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.
          */
         post: operations["upload_pdf_api_v1_papers__paper_id__pdf_post"];
         delete?: never;
@@ -471,7 +477,8 @@ export interface paths {
         };
         /**
          * Get Queue
-         * @description STUB (T8a): a fixed overview. T8b calls the queue service's ``get_overview()`` (T6).
+         * @description The queue overview: running item, counts by state/depth, next items (claimable first,
+         *     then parked and failed), ETA and paused sources.
          */
         get: operations["get_queue_api_v1_queue_get"];
         put?: never;
@@ -497,8 +504,8 @@ export interface paths {
         head?: never;
         /**
          * Patch Queue Item
-         * @description STUB (T8a): bump (``priority``), drop (``state: cancelled``) or retry (empty body)
-         *     applied to the example item. T8b applies the change through the queue service (T6).
+         * @description Bump (``priority`` set: moved above every open item), drop (``state: cancelled``) or retry
+         *     (empty body: a ``failed`` item is re-enqueued at its original priority).
          */
         patch: operations["patch_queue_item_api_v1_queue_items__item_id__patch"];
         trace?: never;
@@ -514,8 +521,7 @@ export interface paths {
         put?: never;
         /**
          * Pause Queue
-         * @description STUB (T8a): returns the example overview in the paused state. T8b sets
-         *     ``queue_state.paused``; the running item finishes its current step first.
+         * @description Pause claiming; the running item finishes its current step first.
          */
         post: operations["pause_queue_api_v1_queue_pause_post"];
         delete?: never;
@@ -535,7 +541,7 @@ export interface paths {
         put?: never;
         /**
          * Resume Queue
-         * @description STUB (T8a): returns the example overview resumed. T8b clears ``queue_state.paused``.
+         * @description Resume claiming.
          */
         post: operations["resume_queue_api_v1_queue_resume_post"];
         delete?: never;
@@ -1003,6 +1009,8 @@ export interface components {
             authors: components["schemas"]["AuthorOut"][];
             /** Citation Key */
             citation_key: string | null;
+            /** Citing Count */
+            citing_count?: number;
             /**
              * Created At
              * Format: date-time
@@ -1115,7 +1123,11 @@ export interface components {
         };
         /**
          * QueueCounts
-         * @description Non-terminal item counts, by state and by depth (design §6.7 "counts by state and depth").
+         * @description Item counts for the queue view (design §6.7 "counts by state and depth").
+         *
+         *     ``by_state`` counts items in **every** state, including terminal ones (the UI shows the
+         *     failed/done counts too); ``by_depth`` counts only the non-terminal (pending) items, by
+         *     depth.
          */
         QueueCounts: {
             /** By Depth */

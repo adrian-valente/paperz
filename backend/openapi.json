@@ -1009,6 +1009,10 @@
             ],
             "title": "Citation Key"
           },
+          "citing_count": {
+            "title": "Citing Count",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1294,7 +1298,7 @@
         "type": "object"
       },
       "QueueCounts": {
-        "description": "Non-terminal item counts, by state and by depth (design \u00a76.7 \"counts by state and depth\").",
+        "description": "Item counts for the queue view (design \u00a76.7 \"counts by state and depth\").\n\n``by_state`` counts items in **every** state, including terminal ones (the UI shows the\nfailed/done counts too); ``by_depth`` counts only the non-terminal (pending) items, by\ndepth.",
         "properties": {
           "by_depth": {
             "additionalProperties": {
@@ -2366,7 +2370,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "STUB (T8a): streams the example events, then keep-alive comments forever. T8b forwards\nevents from the `paperz_events` NOTIFY channel.",
+        "description": "Stream ``paperz_events`` NOTIFY payloads as SSE frames, with a 15 s keep-alive.",
         "operationId": "stream_events_api_v1_events_get",
         "responses": {
           "200": {
@@ -2388,7 +2392,7 @@
     },
     "/api/v1/exploration-runs": {
       "get": {
-        "description": "STUB (T8a): the seed's example run. T8b lists ``exploration_runs`` rows.",
+        "description": "All exploration runs (one per seed a user added), newest first, cursor-paginated.",
         "operationId": "list_exploration_runs_api_v1_exploration_runs_get",
         "parameters": [
           {
@@ -2450,7 +2454,7 @@
     },
     "/api/v1/exploration-runs/{run_id}/cancel": {
       "post": {
-        "description": "STUB (T8a): the example run cancelled. T8b cancels the run and drops its queued items.",
+        "description": "Cancel the run and cancel its pending (queued/parked) items.",
         "operationId": "cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -2494,7 +2498,7 @@
     },
     "/api/v1/exploration-runs/{run_id}/pause": {
       "post": {
-        "description": "STUB (T8a): the example run paused. T8b sets the run's state; queued items of the run are\nskipped while paused.",
+        "description": "Pause the run; its queued items are skipped while paused.",
         "operationId": "pause_exploration_run_api_v1_exploration_runs__run_id__pause_post",
         "parameters": [
           {
@@ -2538,7 +2542,7 @@
     },
     "/api/v1/exploration-runs/{run_id}/resume": {
       "post": {
-        "description": "STUB (T8a): the example run resumed. T8b clears the paused state.",
+        "description": "Resume a paused run.",
         "operationId": "resume_exploration_run_api_v1_exploration_runs__run_id__resume_post",
         "parameters": [
           {
@@ -2640,7 +2644,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "STUB (T8a): the example library, with the filters applied in memory. T8b queries Postgres\n(ILIKE title search, cursor pagination).",
+        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -2804,7 +2808,7 @@
         ]
       },
       "post": {
-        "description": "STUB (T8a): pretend the identifier resolved to a new seed paper. T8b parses the\nidentifier, dedups, creates the paper and enqueues it.",
+        "description": "Add a paper by any pasted identifier or URL (design \u00a76.1).\n\nNo synchronous external calls: a known identifier is deduplicated (T4b) and created through\n``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a\nplaceholder paper with a normalized ``landing_url`` artifact that T7's resolve step\nresolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration\nrun (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.\nConcurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock\ntaken before the lookup, so they yield one paper, one open queue item and one active run.",
         "operationId": "add_paper_api_v1_papers_post",
         "requestBody": {
           "content": {
@@ -2846,7 +2850,7 @@
     },
     "/api/v1/papers/{paper_id}": {
       "get": {
-        "description": "STUB (T8a): the example paper, 404 for unknown ids. T8b reads the row plus authors,\nartifacts and live queue status.",
+        "description": "One paper with artifacts, field provenance and live queue status; 404 when unknown.",
         "operationId": "get_paper_api_v1_papers__paper_id__get",
         "parameters": [
           {
@@ -2890,7 +2894,7 @@
     },
     "/api/v1/papers/{paper_id}/citations": {
       "get": {
-        "description": "STUB (T8a): canned edges for the example papers. T8b queries ``citations`` joined with\n``papers``; unresolved references come back as ``raw_reference``.",
+        "description": "``direction=out``: the paper's references; ``direction=in``: the in-library papers that\ncite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,\nreference-only metadata); unresolvable references carry only ``raw_reference``.",
         "operationId": "list_citations_api_v1_papers__paper_id__citations_get",
         "parameters": [
           {
@@ -2971,7 +2975,7 @@
     },
     "/api/v1/papers/{paper_id}/pdf": {
       "post": {
-        "description": "STUB (T8a): pretend the upload succeeded and the paper resumed. T8b stores the file via\nthe blob store (T5), attaches a ``pdf`` artifact and enqueues ``resume_after_pdf``.",
+        "description": "Attach a user-uploaded PDF (T5's ``attach_uploaded_pdf``) and enqueue\n``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` \u2014 the enqueuer reuses the parked item\nof a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it\nexceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.",
         "operationId": "upload_pdf_api_v1_papers__paper_id__pdf_post",
         "parameters": [
           {
@@ -3025,7 +3029,7 @@
     },
     "/api/v1/queue": {
       "get": {
-        "description": "STUB (T8a): a fixed overview. T8b calls the queue service's ``get_overview()`` (T6).",
+        "description": "The queue overview: running item, counts by state/depth, next items (claimable first,\nthen parked and failed), ETA and paused sources.",
         "operationId": "get_queue_api_v1_queue_get",
         "responses": {
           "200": {
@@ -3047,7 +3051,7 @@
     },
     "/api/v1/queue/items/{item_id}": {
       "patch": {
-        "description": "STUB (T8a): bump (``priority``), drop (``state: cancelled``) or retry (empty body)\napplied to the example item. T8b applies the change through the queue service (T6).",
+        "description": "Bump (``priority`` set: moved above every open item), drop (``state: cancelled``) or retry\n(empty body: a ``failed`` item is re-enqueued at its original priority).",
         "operationId": "patch_queue_item_api_v1_queue_items__item_id__patch",
         "parameters": [
           {
@@ -3101,7 +3105,7 @@
     },
     "/api/v1/queue/pause": {
       "post": {
-        "description": "STUB (T8a): returns the example overview in the paused state. T8b sets\n``queue_state.paused``; the running item finishes its current step first.",
+        "description": "Pause claiming; the running item finishes its current step first.",
         "operationId": "pause_queue_api_v1_queue_pause_post",
         "requestBody": {
           "content": {
@@ -3143,7 +3147,7 @@
     },
     "/api/v1/queue/resume": {
       "post": {
-        "description": "STUB (T8a): returns the example overview resumed. T8b clears ``queue_state.paused``.",
+        "description": "Resume claiming.",
         "operationId": "resume_queue_api_v1_queue_resume_post",
         "responses": {
           "200": {
