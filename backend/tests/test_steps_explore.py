@@ -16,10 +16,12 @@ from paperz.contracts.domain import (
     QueueItemKind,
     QueueItemState,
     SettingKey,
+    SourceName,
 )
 from paperz.contracts.events import ExplorationRunChanged
-from paperz.contracts.fakes import RecordingEnqueuer, RecordingPublisher
+from paperz.contracts.fakes import FakeSourceClient, RecordingEnqueuer, RecordingPublisher
 from paperz.contracts.pipeline import Priority, StepContext, StepName
+from paperz.contracts.sources import Identifier, IdKind, SourcePaper, SourceUnavailable
 from paperz.models.ops import Setting
 from paperz.models.papers import Citation, Paper
 from paperz.models.queue import ExplorationRun, QueueItem
@@ -367,3 +369,110 @@ async def test_refresh_run_keeps_open_items_and_paused_runs(
 async def test_refresh_run_unknown_run(db_session: AsyncSession) -> None:
     with pytest.raises(LookupError):
         await refresh_run(db_session, uuid.uuid4(), RecordingPublisher())
+
+
+# --- B1: prefetch of the cited papers before enqueueing -------------------------------
+
+
+class _PrefetchS2(FakeSourceClient):
+    """An S2 fake that records ``get_papers`` batch calls (the explore prefetch)."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        super().__init__(SourceName.S2)
+        self.batch_calls: list[list[Identifier]] = []
+        self.fail = fail
+
+    async def get_papers(self, identifiers: list[Identifier]) -> list[SourcePaper | None]:
+        self.batch_calls.append(list(identifiers))
+        if self.fail:
+            raise SourceUnavailable(SourceName.S2, retry_after_s=30.0)
+        return [None] * len(identifiers)
+
+
+async def test_explore_prefetches_enqueued_cited_papers_in_one_batch(
+    db_session: AsyncSession,
+) -> None:
+    """B1: before enqueueing, explore batch-prefetches the cited papers that will actually be
+    enqueued, so their own resolve steps hit the per-identifier S2 cache."""
+    seed = await add_paper(
+        db_session, title="seed", doi="10.5555/t7p-seed", min_depth=0, status=PaperStatus.EXPLORING
+    )
+    run = await add_run(db_session, seed)
+    cited = [
+        await add_paper(
+            db_session,
+            title=f"ref {i}",
+            doi=f"10.5555/t7p-r{i}",
+            s2_id=f"{i + 1:040x}",
+            min_depth=7,
+            status=PaperStatus.QUEUED,
+        )
+        for i in range(3)
+    ]
+    skipped = await add_paper(
+        db_session,
+        title="paywalled",
+        doi="10.5555/t7p-np",
+        min_depth=9,
+        status=PaperStatus.NEEDS_PDF,
+    )
+    for c in [*cited, skipped]:
+        db_session.add(Citation(citing_id=seed.id, cited_id=c.id, sources=["s2"]))
+    await db_session.flush()
+    s2 = _PrefetchS2()
+    enqueuer = RecordingEnqueuer()
+
+    result = await ExploreStep(clients={SourceName.S2: s2}).run(
+        make_ctx(db_session, seed.id, run_id=run.id, enqueuer=enqueuer)
+    )
+
+    assert result.outcome == "continue"
+    assert len(enqueuer.items) == 3  # the needs_pdf cited paper is not enqueued
+    # One prefetch batch with ONE identifier per enqueued paper (the highest-priority one, DOI).
+    assert len(s2.batch_calls) == 1
+    prefetched = [str(i) for i in s2.batch_calls[0]]
+    expected = [str(Identifier(kind=IdKind.DOI, value=c.doi)) for c in cited]
+    assert sorted(prefetched) == sorted(expected)
+    assert str(Identifier(kind=IdKind.DOI, value=skipped.doi)) not in prefetched
+
+
+async def test_explore_prefetch_failure_does_not_fail_the_step(db_session: AsyncSession) -> None:
+    """B1: a throttled/failed prefetch (``SourceUnavailable``) must not fail explore — the
+    children are still enqueued and simply resolve individually later."""
+    seed = await add_paper(
+        db_session, title="seed", doi="10.5555/t7pf-seed", min_depth=0, status=PaperStatus.EXPLORING
+    )
+    run = await add_run(db_session, seed)
+    cited = await add_paper(
+        db_session, title="ref", doi="10.5555/t7pf-r", min_depth=9, status=PaperStatus.QUEUED
+    )
+    db_session.add(Citation(citing_id=seed.id, cited_id=cited.id, sources=["s2"]))
+    await db_session.flush()
+    s2 = _PrefetchS2(fail=True)
+    enqueuer = RecordingEnqueuer()
+
+    result = await ExploreStep(clients={SourceName.S2: s2}).run(
+        make_ctx(db_session, seed.id, run_id=run.id, enqueuer=enqueuer)
+    )
+
+    assert result.outcome == "continue"
+    assert len(s2.batch_calls) == 1  # the prefetch was attempted
+    assert set(enqueuer.items) == {cited.id}  # ... and the child was still enqueued
+
+
+async def test_explore_without_s2_client_does_not_prefetch(db_session: AsyncSession) -> None:
+    seed = await add_paper(
+        db_session, title="seed", doi="10.5555/t7pn-seed", min_depth=0, status=PaperStatus.EXPLORING
+    )
+    await add_run(db_session, seed)
+    cited = await add_paper(
+        db_session, title="ref", doi="10.5555/t7pn-r", min_depth=9, status=PaperStatus.QUEUED
+    )
+    db_session.add(Citation(citing_id=seed.id, cited_id=cited.id, sources=["s2"]))
+    await db_session.flush()
+    enqueuer = RecordingEnqueuer()
+
+    result = await ExploreStep().run(make_ctx(db_session, seed.id, enqueuer=enqueuer))
+
+    assert result.outcome == "continue"
+    assert set(enqueuer.items) == {cited.id}

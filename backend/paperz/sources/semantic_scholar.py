@@ -5,14 +5,39 @@ S2 is the primary metadata and reference source. The API key, when configured, i
 a fixture or a log line. When a key is configured the client **never** falls back to
 unauthenticated requests (license §5.1): a 401/403 is a permanent :class:`SourceError`, not a
 retry.
+
+**Batching (B1).** To keep the request volume low (S2 throttles hard, license §5.1), every
+multi-id lookup goes to ``POST /paper/batch`` with the ``references.*`` sub-fields requested, so
+one batch call returns each paper *with its reference list embedded* — no separate
+``GET /paper/{id}/references`` per paper. Requests are chunked to ``batch_size`` ids (default
+:data:`DEFAULT_BATCH_SIZE`, at most :data:`BATCH_MAX_IDS`, S2's hard limit). ``references`` may
+come back ``null`` (elided) or the list may be truncated relative to ``referenceCount``; both are
+parsed robustly (the live result gets ``[]``) but are **not** cached as full entries, so the
+``GET /paper/{id}/references`` fallback still fires for them. Unknown ids come back as ``null``
+entries and map to ``None``.
+
+**Per-identifier cache (B1).** With a :class:`~paperz.contracts.repos.CacheRepo` injected, every
+``SourcePaper`` obtained from S2 is stored under per-identifier keys (``s2:paper:<kind>:<value>``)
+for **all** its ids, and each of its embedded references is stored as a reference-only entry under
+the reference's own ids. ``get_paper`` / ``get_papers`` / ``get_references`` serve from that cache
+before doing any HTTP (S2 TTL from ``CACHE_TTL_S``). Keys contain identifiers only, never secrets.
+Cache entries are never downgraded: a reference-only stub (or an elided/truncated marker, stored
+with ``references=None``) never overwrites an entry that carries a reference list, and reads prefer
+a full entry across all of a paper's ids. ``get_papers`` only accepts entries that carry a
+reference list. :meth:`SemanticScholarClient.cached_paper` is a pure cache read (no HTTP) used by
+the PDF-candidate provider to get S2's ``openAccessPdf``.
 """
 
-from datetime import date
+import json
+import logging
+from collections.abc import Callable
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import SecretStr
 
 from paperz.contracts.domain import SourceName
+from paperz.contracts.repos import CachedResponse, CacheRepo
 from paperz.contracts.sources import (
     ExternalIds,
     Identifier,
@@ -23,18 +48,40 @@ from paperz.contracts.sources import (
     SourcePaper,
     SourceRef,
 )
-from paperz.core.http import SourceHttpClient, scrub_url
+from paperz.core.http import SourceHttpClient, scrub_url, utcnow
+from paperz.core.ratelimit import CACHE_TTL_S
 from paperz.sources.base import BaseSourceClient
+
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.semanticscholar.org/graph/v1"
 
 PAPER_FIELDS = (
     "title,authors,year,venue,abstract,externalIds,openAccessPdf,url,publicationDate,referenceCount"
 )
+#: ``POST /paper/batch`` field list: the plain paper fields plus the embedded reference list.
+#: Citation ``contexts``/``intents`` only exist on the ``/references`` endpoint, so they are
+#: deliberately not requested here (sprint 1 stores what is available; sprint 2 gets contexts
+#: from GROBID).
+BATCH_FIELDS = (
+    PAPER_FIELDS + ",references.paperId,references.externalIds,references.title,"
+    "references.year,references.authors"
+)
 REFERENCE_FIELDS = "title,authors,year,venue,externalIds,isInfluential,contexts,intents"
 
 BATCH_MAX_IDS = 500
+"""S2's hard limit on ids per ``POST /paper/batch`` request."""
+
+DEFAULT_BATCH_SIZE = 100
+"""Default ids per batch request (configurable per client, clamped to [1, :data:`BATCH_MAX_IDS`]).
+
+Below S2's 500-id maximum on purpose: every result embeds its full reference list, and S2 caps
+the size of a single response, so 500 papers with references risks oversized responses. A
+typical paper's prefetch (one id per cited paper) still fits in one request."""
+
 REFERENCES_PAGE_SIZE = 100
+
+Clock = Callable[[], datetime]
 
 # Identifier kinds the Graph API accepts as ``/paper/{id}`` path prefixes.
 ID_PREFIX: dict[IdKind, str] = {
@@ -111,6 +158,45 @@ def _publication_date(data: dict[str, Any]) -> date | None:
         return None
 
 
+def _embedded_references(data: dict[str, Any]) -> list[SourceRef] | None:
+    """The paper's embedded reference list (``references.*`` sub-fields of a batch response).
+
+    ``None`` when the response did not request/return the field at all; ``[]`` when S2 elided the
+    references (``"references": null``) or the payload is not a list — both are parsed without
+    failing the call (the live run hit ``references: null``). Note that an elided list is
+    indistinguishable from a real empty list in the returned ``SourcePaper``; use
+    :func:`_entry_is_full` to tell them apart for caching (elided/truncated entries must not be
+    cached as full, or the ``/references`` fallback would be blocked for the whole TTL).
+    """
+    if "references" not in data:
+        return None
+    value = data["references"]
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        logger.warning("s2: non-list references payload for paper, treating as empty")
+        return []
+    return [_to_source_ref(item) for item in value if isinstance(item, dict)]
+
+
+def _entry_is_full(data: dict[str, Any], paper: SourcePaper) -> bool:
+    """Whether a batch entry may be cached as a *full* record (one that carries its reference
+    list). ``False`` when the ``references`` field is absent, ``null`` (elided by S2), malformed,
+    or clearly truncated (``len(references) < referenceCount``) — those must be stored with
+    ``references=None`` so :meth:`SemanticScholarClient.get_references` falls back to the
+    ``/paper/{id}/references`` endpoint, as sprint 1 did."""
+    if "references" not in data:
+        return False
+    raw = data["references"]
+    if not isinstance(raw, list):  # None (elided) or malformed
+        return False
+    refs = paper.references
+    if refs is None:
+        return False
+    truncated = paper.reference_count is not None and len(refs) < paper.reference_count
+    return not truncated  # truncated lists are not full entries
+
+
 def _to_source_paper(data: dict[str, Any]) -> SourcePaper:
     title = data.get("title")
     venue = data.get("venue")
@@ -130,13 +216,15 @@ def _to_source_paper(data: dict[str, Any]) -> SourcePaper:
         abstract=abstract if isinstance(abstract, str) else None,
         landing_url=url if isinstance(url, str) else None,
         pdf_candidates=[candidate] if candidate else [],
+        references=_embedded_references(data),
         reference_count=ref_count if isinstance(ref_count, int) else None,
     )
 
 
 def _to_source_ref(item: dict[str, Any]) -> SourceRef:
-    # The references endpoint wraps each paper in a "citedPaper" object, with contexts and
-    # intents at the top level.
+    # The /references endpoint wraps each paper in a "citedPaper" object with contexts and
+    # intents at the top level; an embedded reference (batch "references.*") is the bare paper
+    # object, without contexts/intents.
     cited = item.get("citedPaper")
     data: dict[str, Any] = cited if isinstance(cited, dict) else item
     ext = data.get("externalIds") or {}
@@ -164,8 +252,44 @@ def _to_source_ref(item: dict[str, Any]) -> SourceRef:
     )
 
 
+def _paper_key(identifier: Identifier) -> str:
+    """Per-identifier cache key for a paper record. Identifiers only — never a secret (§13.1)."""
+    return f"s2:paper:{identifier.kind.value}:{identifier.value}"
+
+
+def _refs_key(identifier: Identifier) -> str:
+    """Per-identifier cache key for a reference list fetched from ``/references``."""
+    return f"s2:refs:{identifier.kind.value}:{identifier.value}"
+
+
+def _encode(value: Any) -> str:
+    """Serialize a cached value (``SourcePaper``, ``list[SourceRef]`` or ``None``) to JSON."""
+    if value is None:
+        return "null"
+    if isinstance(value, list):
+        return json.dumps([item.model_dump(mode="json") for item in value])
+    return json.dumps(value.model_dump(mode="json"))
+
+
+def _decode_paper(cached: CachedResponse) -> SourcePaper | None:
+    payload = json.loads(cached.body)
+    return None if payload is None else SourcePaper.model_validate(payload)
+
+
+def _decode_refs(cached: CachedResponse) -> list[SourceRef] | None:
+    payload = json.loads(cached.body)
+    if payload is None:
+        return None
+    return [SourceRef.model_validate(item) for item in payload]
+
+
 class SemanticScholarClient(BaseSourceClient):
-    """``SourceClient`` for the S2 Graph API. Supports DOI, arXiv, S2, PMID and PMCID ids."""
+    """``SourceClient`` for the S2 Graph API. Supports DOI, arXiv, S2, PMID and PMCID ids.
+
+    ``get_papers`` uses ``POST /paper/batch`` with embedded references, chunked to
+    ``batch_size`` ids per request. When ``cache`` is given, results are additionally stored
+    under per-identifier keys and served from there before any HTTP (TTL ``cache_ttl_s``).
+    """
 
     def __init__(
         self,
@@ -173,17 +297,131 @@ class SemanticScholarClient(BaseSourceClient):
         *,
         base_url: str = BASE_URL,
         api_key: SecretStr | None = None,
+        cache: CacheRepo | None = None,
+        cache_ttl_s: float = CACHE_TTL_S[SourceName.S2],
+        batch_size: int = DEFAULT_BATCH_SIZE,
+        clock: Clock = utcnow,
     ) -> None:
         super().__init__(http, name=SourceName.S2)
         self._base_url = base_url.rstrip("/")
         # The key is only ever sent as a header; never in a URL (design §13.1).
         self._headers = {"x-api-key": api_key.get_secret_value()} if api_key else None
+        self._cache = cache
+        self._cache_ttl_s = cache_ttl_s
+        self.batch_size = max(1, min(batch_size, BATCH_MAX_IDS))
+        self._clock = clock
 
     def supports(self, identifier: Identifier) -> bool:
         return identifier.kind in ID_PREFIX
 
+    # --- per-identifier cache -----------------------------------------------------
+
+    async def _store(self, key: str, body: str) -> None:
+        assert self._cache is not None
+        await self._cache.set(
+            key,
+            CachedResponse(
+                status=200,
+                body=body,
+                content_type="application/json",
+                fetched_at=self._clock(),
+            ),
+            ttl_s=self._cache_ttl_s,
+        )
+
+    async def _store_paper_entry(self, key: str, paper: SourcePaper | None) -> None:
+        """Store one paper entry under ``key`` — but never downgrade: if the key already holds a
+        full entry (one that carries a reference list), a not-full value (a reference-only stub,
+        an elided/truncated marker, or a not-found ``null``) is skipped."""
+        if self._cache is None:
+            return
+        existing = await self._cache.get(key)
+        if existing is not None:
+            existing_paper = _decode_paper(existing)
+            existing_full = existing_paper is not None and existing_paper.references is not None
+            if existing_full and (paper is None or paper.references is None):
+                return  # would downgrade a full entry
+        await self._store(key, _encode(paper))
+
+    async def _cache_get(
+        self, identifier: Identifier, *, full_only: bool
+    ) -> tuple[bool, SourcePaper | None]:
+        """Look ``identifier`` up in the per-identifier cache.
+
+        Returns ``(found, paper)``. With ``full_only``, a reference-only or elided/truncated entry
+        (stored with ``references=None``) counts as a miss, so the next batch upgrades it to a full
+        record.
+        """
+        if self._cache is None:
+            return False, None
+        cached = await self._cache.get(_paper_key(identifier))
+        if cached is None:
+            return False, None
+        paper = _decode_paper(cached)
+        if full_only and paper is not None and paper.references is None:
+            return False, None
+        return True, paper
+
+    async def _cache_store_result(
+        self, identifier: Identifier, paper: SourcePaper | None, stored: SourcePaper | None
+    ) -> None:
+        """Store one lookup result: under the requested identifier, and (for a found paper) under
+        all of the paper's own identifiers plus a reference-only entry per embedded reference.
+        ``stored`` is the cache variant of ``paper`` (with ``references=None`` when the embedded
+        list was elided or truncated, so the entry is not full and the ``/references`` fallback
+        still fires)."""
+        if self._cache is None:
+            return
+        await self._store_paper_entry(_paper_key(identifier), stored)
+        if paper is not None and stored is not None:
+            await self._cache_store_paper(paper, stored)
+
+    async def _cache_store_paper(self, paper: SourcePaper, stored: SourcePaper) -> None:
+        if self._cache is None:
+            return
+        # The paper's own ids first (so a self-reference stub below cannot shadow them), then
+        # each embedded reference as a reference-only entry under the reference's ids.
+        for identifier in paper.ids.identifiers():
+            await self._store_paper_entry(_paper_key(identifier), stored)
+        for ref in paper.references or []:
+            if ref.ids.is_empty():
+                continue
+            stub = SourcePaper(
+                source=SourceName.S2,
+                ids=ref.ids,
+                title=ref.title,
+                authors=[SourceAuthor(name=name) for name in ref.authors],
+                year=ref.year,
+            )
+            for identifier in ref.ids.identifiers():
+                await self._store_paper_entry(_paper_key(identifier), stub)
+
+    async def cached_paper(self, ids: ExternalIds) -> SourcePaper | None:
+        """The cached ``SourcePaper`` for any of ``ids`` — a pure cache read, no HTTP.
+
+        Prefers an entry that carries a reference list; falls back to a reference-only entry.
+        Used by the PDF-candidate provider for S2's ``openAccessPdf``.
+        """
+        if self._cache is None:
+            return None
+        partial: SourcePaper | None = None
+        for identifier in ids.identifiers():
+            found, paper = await self._cache_get(identifier, full_only=False)
+            if not found:
+                continue
+            if paper is not None and paper.references is not None:
+                return paper
+            if partial is None:
+                partial = paper
+        return partial
+
+    # --- SourceClient -------------------------------------------------------------
+
     async def get_paper(self, identifier: Identifier) -> SourcePaper | None:
         self._check_supported(identifier)
+        found, paper = await self._cache_get(identifier, full_only=False)
+        if found:
+            return paper
         response = await self._http.request(
             "GET",
             f"{self._base_url}/paper/{_paper_id(identifier)}",
@@ -191,6 +429,7 @@ class SemanticScholarClient(BaseSourceClient):
             headers=self._headers,
         )
         if response.status_code == 404:
+            await self._cache_store_result(identifier, None, None)
             return None
         if response.status_code in (401, 403):
             # Never retry without the key: that would circumvent the rate limits (license §5.1).
@@ -204,18 +443,39 @@ class SemanticScholarClient(BaseSourceClient):
                 SourceName.S2,
                 f"HTTP {response.status_code} for paper/{scrub_url(_paper_id(identifier))}",
             )
-        return _to_source_paper(response.json())
+        data = response.json()
+        paper = _to_source_paper(data)
+        # A single GET (plain PAPER_FIELDS) carries no reference list: store the not-full variant.
+        stored = (
+            paper if _entry_is_full(data, paper) else paper.model_copy(update={"references": None})
+        )
+        await self._cache_store_result(identifier, paper, stored)
+        return paper
 
     async def get_papers(self, identifiers: list[Identifier]) -> list[SourcePaper | None]:
+        """Batch lookup with embedded references, chunked to ``batch_size`` ids per request.
+
+        Cache entries that carry a reference list are served without HTTP; the rest are fetched
+        with one ``POST /paper/batch`` per chunk. ``None`` entries in the response (unknown ids)
+        map to ``None`` results.
+        """
         for identifier in identifiers:
             self._check_supported(identifier)
-        results: list[SourcePaper | None] = []
-        for start in range(0, len(identifiers), BATCH_MAX_IDS):
-            chunk = identifiers[start : start + BATCH_MAX_IDS]
+        results: list[SourcePaper | None] = [None] * len(identifiers)
+        missing: list[int] = []
+        for index, identifier in enumerate(identifiers):
+            found, paper = await self._cache_get(identifier, full_only=True)
+            if found:
+                results[index] = paper
+            else:
+                missing.append(index)
+        for start in range(0, len(missing), self.batch_size):
+            chunk_indices = missing[start : start + self.batch_size]
+            chunk = [identifiers[index] for index in chunk_indices]
             response = await self._http.request(
                 "POST",
                 f"{self._base_url}/paper/batch",
-                params={"fields": PAPER_FIELDS},
+                params={"fields": BATCH_FIELDS},
                 json_body={"ids": [_paper_id(i) for i in chunk]},
                 headers=self._headers,
             )
@@ -226,12 +486,37 @@ class SemanticScholarClient(BaseSourceClient):
             batch = response.json()
             if not isinstance(batch, list) or len(batch) != len(chunk):
                 raise SourceError(SourceName.S2, "POST /paper/batch: malformed response")
-            for item in batch:
-                results.append(None if item is None else _to_source_paper(item))
+            for index, item in zip(chunk_indices, batch, strict=True):
+                if item is None:
+                    results[index] = None
+                    await self._cache_store_result(identifiers[index], None, None)
+                    continue
+                paper = _to_source_paper(item)
+                results[index] = paper
+                # Elided (null) or truncated (len < referenceCount) embedded lists are parsed
+                # into the live result but stored as not-full, so the /references fallback fires.
+                stored = (
+                    paper
+                    if _entry_is_full(item, paper)
+                    else paper.model_copy(update={"references": None})
+                )
+                await self._cache_store_result(identifiers[index], paper, stored)
         return results
 
     async def get_references(self, identifier: Identifier) -> list[SourceRef] | None:
+        """The reference list via ``GET /paper/{id}/references`` (the fallback when a batch's
+        embedded list was absent). Served from the per-identifier cache when possible."""
         self._check_supported(identifier)
+        if self._cache is not None:
+            found, paper = await self._cache_get(identifier, full_only=False)
+            if found:
+                if paper is None:
+                    return None
+                if paper.references is not None:
+                    return paper.references
+            cached_refs = await self._cache.get(_refs_key(identifier))
+            if cached_refs is not None:
+                return _decode_refs(cached_refs)
         references: list[SourceRef] = []
         offset = 0
         while True:
@@ -246,18 +531,29 @@ class SemanticScholarClient(BaseSourceClient):
                 headers=self._headers,
             )
             if response.status_code == 404:
+                if self._cache is not None:
+                    await self._store(_refs_key(identifier), _encode(None))
                 return None
             if not 200 <= response.status_code < 300:
-                paper = scrub_url(_paper_id(identifier))
+                pid = scrub_url(_paper_id(identifier))
                 raise SourceError(
                     SourceName.S2,
-                    f"HTTP {response.status_code} for references of {paper}",
+                    f"HTTP {response.status_code} for references of {pid}",
                 )
             data = response.json()
             batch = data.get("data") if isinstance(data, dict) else None
             if not isinstance(batch, list):
-                raise SourceError(SourceName.S2, "references: malformed response")
+                # Not a reference page (elided or malformed payload): treat as "no (more)
+                # references" and keep going instead of failing the paper.
+                logger.warning(
+                    "s2: references of %s: non-list data payload, treating as empty",
+                    scrub_url(_paper_id(identifier)),
+                )
+                break
             references.extend(_to_source_ref(item) for item in batch if isinstance(item, dict))
             if len(batch) < REFERENCES_PAGE_SIZE:
-                return references
+                break
             offset += len(batch)
+        if self._cache is not None:
+            await self._store(_refs_key(identifier), _encode(references))
+        return references

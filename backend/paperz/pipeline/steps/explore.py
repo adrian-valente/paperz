@@ -1,4 +1,4 @@
-"""The ``explore`` pipeline step (design §5, §6.6; T7).
+"""The ``explore`` pipeline step (design §5, §6.6; T7, prefetch B1).
 
 When the paper's ``min_depth < max_depth`` (``exploration.max_depth`` from the ``settings``
 table, default 2), the step enqueues every **resolved** citation (``citations`` rows with
@@ -11,6 +11,12 @@ shorter. A cited paper that is already ``ready`` and whose ``min_depth`` dropped
 ``max_depth`` is re-enqueued with ``start_step=StepName.EXPLORE`` only, so just its expansion
 re-runs (design §6.6: "if a paper's ``min_depth`` decreases ... and it is already ``ready``,
 exploration re-runs for it").
+
+**Prefetch (B1):** before enqueueing, the cited papers that will actually be enqueued or
+re-explored are prefetched with chunked S2 batch calls (embedded references included), so their
+own ``resolve`` steps hit the per-identifier S2 cache instead of costing one call per paper. A
+failed or throttled prefetch never fails the step: the children simply resolve individually
+later (``SourceUnavailable`` handling is unchanged).
 
 Papers in ``needs_pdf`` are never expanded — they park at ``pdf_search`` before ``explore``
 would run; the guard here is defensive. Cited papers in ``needs_pdf`` or ``failed`` are **not
@@ -25,16 +31,22 @@ At the end the step refreshes the exploration run's counts (``refresh_run``) and
 commits.
 """
 
+import logging
+from collections.abc import Mapping, Sequence
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.domain import PaperStatus, PdfStatus, QueueItemKind, SettingKey
+from paperz.contracts.domain import PaperStatus, PdfStatus, QueueItemKind, SettingKey, SourceName
 from paperz.contracts.pipeline import Priority, StepContext, StepName, StepResult
+from paperz.contracts.sources import ExternalIds, SourceClient, SourceError
 from paperz.models.ops import Setting
 from paperz.models.papers import Citation, Paper
 from paperz.pipeline.run_counts import refresh_run
 
 __all__ = ["DEFAULT_EXPLORATION_MAX_DEPTH", "ExploreStep", "exploration_max_depth"]
+
+logger = logging.getLogger(__name__)
 
 #: Fallback when the ``settings`` row is missing (migration 0002 seeds it with 2).
 DEFAULT_EXPLORATION_MAX_DEPTH = 2
@@ -56,10 +68,55 @@ async def exploration_max_depth(session: AsyncSession) -> int:
         return DEFAULT_EXPLORATION_MAX_DEPTH
 
 
+def _ids_of(paper: Paper) -> ExternalIds:
+    return ExternalIds(
+        doi=paper.doi,
+        arxiv_id=paper.arxiv_id,
+        s2_id=paper.s2_id,
+        pmid=paper.pmid,
+        pmcid=paper.pmcid,
+    )
+
+
 class ExploreStep:
     """The ``explore`` step: enqueue the paper's resolved citations one depth further."""
 
     name = StepName.EXPLORE
+
+    def __init__(self, *, clients: Mapping[SourceName, SourceClient] | None = None) -> None:
+        self._clients = clients
+
+    async def _prefetch(self, cited_papers: Sequence[Paper]) -> None:
+        """Batch-prefetch the cited papers that will be enqueued (B1), so their ``resolve``
+        steps are served from the per-identifier S2 cache. Never raises: a failed or throttled
+        prefetch just means the children resolve individually later."""
+        s2 = self._clients.get(SourceName.S2) if self._clients is not None else None
+        if s2 is None:
+            return
+        identifiers = []
+        seen: set[str] = set()
+        for cited in cited_papers:
+            if cited.status in (PaperStatus.NEEDS_PDF, PaperStatus.FAILED):
+                continue  # not enqueued / re-explored
+            # One id per paper (highest priority) is enough: the S2 client caches each result under
+            # all of the paper's ids, and extra ids would only waste batch capacity.
+            ids = _ids_of(cited).identifiers()
+            if ids and str(ids[0]) not in seen:
+                seen.add(str(ids[0]))
+                identifiers.append(ids[0])
+        if not identifiers:
+            return
+        try:
+            # The client chunks to its batch size (<= 500 ids per request) and serves whatever
+            # is already cached without HTTP.
+            await s2.get_papers(identifiers)
+        except SourceError as exc:
+            logger.warning(
+                "explore: prefetching %d cited papers failed (%s); "
+                "they will resolve individually later",
+                len(identifiers),
+                exc,
+            )
 
     async def run(self, ctx: StepContext) -> StepResult:
         session = ctx.session
@@ -94,6 +151,8 @@ class ExploreStep:
             # (shorter path), so never enqueue deeper than ``min_depth + 1`` — that is what keeps
             # exploration from ever going past ``max_depth``.
             new_depth = min(ctx.depth, paper.min_depth) + 1
+            # Prefetch (B1) before enqueueing, so the children's resolve steps hit the cache.
+            await self._prefetch(cited_papers)
             for cited in cited_papers:
                 lowered = new_depth < cited.min_depth
                 if lowered:

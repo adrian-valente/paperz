@@ -6,9 +6,12 @@ Unpaywall) onto one shared ``httpx.AsyncClient``, each with its own :class:`Sour
 limiting and the circuit breaker is injected (``CacheRepo`` / ``RateLimitRepo`` /
 ``CircuitBreakerRepo``): the Postgres-backed implementations live in
 :mod:`paperz.core.source_repos` (``build_pg_repos(sessionmaker)`` returns the trio), the
-in-memory fakes from ``paperz.contracts.fakes`` are for tests. When the circuit breaker trips,
-a ``source.paused`` event is published through the optional ``publish`` callback so the queue
-view can show the pause (design §6.2).
+in-memory fakes from ``paperz.contracts.fakes`` are for tests. The S2 client additionally uses
+the ``CacheRepo`` as a per-identifier ``SourcePaper`` cache (batch results with embedded
+references are stored under every id of the paper and of its references, so resolve/explore/pdf
+candidates rarely re-ask S2). When the circuit breaker trips, a ``source.paused`` event is
+published through the optional ``publish`` callback so the queue view can show the pause
+(design §6.2).
 """
 
 from collections.abc import Awaitable, Callable
@@ -88,7 +91,12 @@ def build_sources(
     s2_key = settings.s2_api_key
     ncbi_key = settings.ncbi_api_key.get_secret_value() if settings.ncbi_api_key else None
 
-    s2 = SemanticScholarClient(make_http(SourceName.S2, RATE_LIMITS[SourceName.S2]), api_key=s2_key)
+    # The S2 client gets the response cache twice over: the HTTP layer caches raw responses by
+    # URL+body, and the client additionally caches parsed SourcePapers per identifier (so batch
+    # lookups with embedded references, and the PDF-candidate provider, never re-ask S2).
+    s2 = SemanticScholarClient(
+        make_http(SourceName.S2, RATE_LIMITS[SourceName.S2]), api_key=s2_key, cache=cache
+    )
     crossref = CrossrefClient(
         make_http(SourceName.CROSSREF, RATE_LIMITS[SourceName.CROSSREF]),
         contact_email=contact_email,
@@ -103,9 +111,7 @@ def build_sources(
     unpaywall = UnpaywallClient(
         make_http(SourceName.UNPAYWALL, RATE_LIMITS[SourceName.UNPAYWALL]), email=contact_email
     )
-    provider = SourcePdfCandidateProvider(
-        s2=s2, biorxiv=biorxiv, pubmed=pubmed, unpaywall=unpaywall
-    )
+    provider = SourcePdfCandidateProvider(s2=s2, unpaywall=unpaywall)
     return SourceClients(
         s2=s2,
         crossref=crossref,

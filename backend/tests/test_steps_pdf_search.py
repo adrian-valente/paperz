@@ -211,3 +211,94 @@ async def test_pdf_search_propagates_source_unavailable(
     row = (await db_session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
     # Not parked as needs_pdf during an outage.
     assert row.status == PaperStatus.PDF_SEARCH
+
+
+# --- B1 review: Unpaywall second pass when all first-pass candidates fail -----------------
+
+UNPAYWALL_PDF_URL = "https://cdn.unpaywall.example.org/paper.pdf"
+
+
+class _SecondPassProvider(FakePdfCandidateProvider):
+    """A provider with a first-pass candidate list and an ``unpaywall_candidates`` second pass."""
+
+    def __init__(self, first: list[PdfCandidate], second: list[PdfCandidate]) -> None:
+        super().__init__({})
+        self._first = first
+        self._second = second
+        self.second_pass_calls = 0
+
+    async def pdf_candidates(self, ids: ExternalIds) -> list[PdfCandidate]:
+        return list(self._first)
+
+    async def unpaywall_candidates(self, ids: ExternalIds) -> list[PdfCandidate]:
+        self.second_pass_calls += 1
+        return list(self._second)
+
+
+async def test_pdf_search_unpaywall_second_pass_recovers_a_failed_first_pass(
+    db_session: AsyncSession, settings: Settings
+) -> None:
+    """Every first-pass candidate fails download/validation (HTML page): the step then queries
+    Unpaywall and tries its candidates before declaring needs_pdf."""
+    paper = Paper(doi=DOI, status=PaperStatus.PDF_SEARCH, pdf_status=PdfStatus.UNKNOWN)
+    db_session.add(paper)
+    await db_session.flush()
+    provider = _SecondPassProvider(
+        first=[PdfCandidate(url=PDF_URL, source=SourceName.S2)],
+        second=[PdfCandidate(url=UNPAYWALL_PDF_URL, source=SourceName.UNPAYWALL)],
+    )
+    step = PdfSearchStep(pdf_candidates=provider, blob_store=InMemoryBlobStore(), settings=settings)
+
+    with respx.mock(assert_all_called=False) as router:
+        router.get(PDF_URL).mock(
+            return_value=httpx.Response(
+                200, content=b"<html>not a pdf</html>", headers={"content-type": "text/html"}
+            )
+        )
+        router.get(UNPAYWALL_PDF_URL).mock(
+            return_value=httpx.Response(
+                200, content=PDF_BYTES, headers={"content-type": "application/pdf"}
+            )
+        )
+        result = await step.run(make_ctx(db_session, paper.id))
+
+    assert result.outcome == "continue"
+    assert provider.second_pass_calls == 1
+    row = (await db_session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
+    assert row.pdf_status == PdfStatus.FOUND
+    artifacts = (
+        (
+            await db_session.execute(
+                select(Artifact).where(
+                    Artifact.paper_id == paper.id, Artifact.kind == ArtifactKind.PDF
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(artifacts) == 1 and artifacts[0].url == UNPAYWALL_PDF_URL
+    assert artifacts[0].source == SourceName.UNPAYWALL
+
+
+async def test_pdf_search_second_pass_without_candidates_still_parks(
+    db_session: AsyncSession, settings: Settings
+) -> None:
+    """The second pass runs but finds nothing: the paper still parks as needs_pdf."""
+    paper = Paper(doi=DOI, status=PaperStatus.PDF_SEARCH, pdf_status=PdfStatus.UNKNOWN)
+    db_session.add(paper)
+    await db_session.flush()
+    provider = _SecondPassProvider(
+        first=[PdfCandidate(url=PDF_URL, source=SourceName.S2)],
+        second=[],
+    )
+    step = PdfSearchStep(pdf_candidates=provider, blob_store=InMemoryBlobStore(), settings=settings)
+
+    with respx.mock(assert_all_called=False) as router:
+        router.get(PDF_URL).mock(return_value=httpx.Response(404, request=None))
+        result = await step.run(make_ctx(db_session, paper.id))
+
+    assert result.outcome == "park" and result.reason == "needs_pdf"
+    assert provider.second_pass_calls == 1
+    row = (await db_session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
+    assert row.status == PaperStatus.NEEDS_PDF and row.pdf_status == PdfStatus.NOT_FOUND

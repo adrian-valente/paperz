@@ -74,5 +74,5 @@ def build_steps(
         ),
         StepName.PARSE: NoopStep(StepName.PARSE),
         StepName.ANALYZE: NoopStep(StepName.ANALYZE),
-        StepName.EXPLORE: ExploreStep(),
+        StepName.EXPLORE: ExploreStep(clients=clients),
     }

@@ -36,7 +36,10 @@ deterministic generator keyed on a hash of the identifier instead:
 
 - S2 ``/paper/{id}``, ``/paper/{id}/references`` and ``POST /paper/batch`` (answered **per
   requested id**, from the recorded single-paper fixtures when one exists for that id, so batch
-  responses always match the requested length);
+  responses always match the requested length; when the batch's ``fields`` ask for
+  ``references.*``, each paper object also carries its reference list **embedded** as bare paper
+  objects — derived from the recorded ``/references`` fixture for that id when one exists, else
+  from the synthetic generator);
 - Crossref ``/works/{doi}``, arXiv ``/api/query``, bioRxiv ``/details/...``, NCBI
   ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``;
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
@@ -345,6 +348,13 @@ def synthetic_s2_paper(paper_id: str) -> dict[str, Any]:
     }
 
 
+def synthetic_reference_papers(parent_id: str) -> list[dict[str, Any]]:
+    """The bare cited-paper objects for ``parent_id``'s reference list — the shape S2 uses when
+    references are embedded in a paper/batch response (``references.*`` fields), i.e. without
+    the ``citedPaper`` wrapper and without contexts/intents."""
+    return [item["citedPaper"] for item in synthetic_reference_items(parent_id)]
+
+
 def synthetic_reference_items(parent_id: str) -> list[dict[str, Any]]:
     """The S2 ``/references`` ``data`` items for ``parent_id``: 3-5 references with resolvable
     ids (mostly DOIs, some PubMed-only, some bioRxiv DOIs), at least one of them paywalled so a
@@ -586,9 +596,16 @@ def synthetic_landing_page(url: str) -> str:
 """
 
 
-async def _synthetic_s2_batch(request: Request, s2_paper_fixtures: dict[str, Any]) -> Response:
+async def _synthetic_s2_batch(
+    request: Request,
+    s2_paper_fixtures: dict[str, Any],
+    s2_refs_fixtures: dict[str, list[dict[str, Any]]],
+) -> Response:
     """``POST /paper/batch`` in synthetic mode: one result per requested id, from the recorded
-    single-paper fixture when one exists for that id (fixtures win), else synthetic. The recorded
+    single-paper fixture when one exists for that id (fixtures win), else synthetic. When the
+    ``fields`` query requests ``references.*`` sub-fields, each paper object also carries its
+    reference list embedded (bare paper objects), derived from the recorded ``/references``
+    fixture for that id when one exists, else from the synthetic generator. The recorded
     POST-batch fixture cannot be matched per-body, so it is bypassed in synthetic mode; the
     per-id reconstruction reproduces it exactly when the requested body matches."""
     try:
@@ -598,13 +615,33 @@ async def _synthetic_s2_batch(request: Request, s2_paper_fixtures: dict[str, Any
     ids = body.get("ids") if isinstance(body, dict) else None
     if not isinstance(ids, list):
         return JSONResponse(status_code=400, content={"error": "batch body must carry an ids list"})
+    fields = request.query_params.get("fields", "")
+    wants_refs = any(
+        field.strip() == "references" or field.strip().startswith("references.")
+        for field in fields.split(",")
+    )
     results: list[Any] = []
     for paper_id in ids:
         if not isinstance(paper_id, str):
             results.append(None)
             continue
-        recorded = s2_paper_fixtures.get(f"{S2_GRAPH_PREFIX}{paper_id}")
-        results.append(recorded if recorded is not None else synthetic_s2_paper(paper_id))
+        path = f"{S2_GRAPH_PREFIX}{paper_id}"
+        recorded = s2_paper_fixtures.get(path)
+        if recorded is not None:
+            obj = dict(recorded)
+            if wants_refs and "references" not in obj:
+                recorded_refs = s2_refs_fixtures.get(path)
+                obj["references"] = (
+                    recorded_refs
+                    if recorded_refs is not None
+                    else synthetic_reference_papers(paper_id)
+                )
+            results.append(obj)
+        else:
+            obj = synthetic_s2_paper(paper_id)
+            if wants_refs:
+                obj["references"] = synthetic_reference_papers(paper_id)
+            results.append(obj)
     return JSONResponse(results)
 
 
@@ -615,6 +652,7 @@ async def synthetic_dispatch(
     query: str,
     *,
     s2_paper_fixtures: dict[str, Any],
+    s2_refs_fixtures: dict[str, list[dict[str, Any]]],
 ) -> Response | None:
     """Answer one otherwise-unknown request from the synthetic generators, or return ``None``
     for hosts the generators do not know (PDF-shaped URLs and landing pages are handled by the
@@ -623,7 +661,7 @@ async def synthetic_dispatch(
     params = dict(parse_qsl(query, keep_blank_values=True))
     if host == S2_HOST:
         if method == "POST" and path == f"{S2_GRAPH_PREFIX}batch":
-            return await _synthetic_s2_batch(request, s2_paper_fixtures)
+            return await _synthetic_s2_batch(request, s2_paper_fixtures, s2_refs_fixtures)
         if method == "GET":
             references = re.fullmatch(r"/graph/v1/paper/(.+)/references", path)
             if references is not None:
@@ -696,20 +734,31 @@ def create_app(
     logger.info("mock sources: %d fixtures loaded", len(index))
 
     # Synthetic mode: the recorded S2 single-paper GET fixtures, keyed by path, so the batch
-    # endpoint can answer per requested id from them when they exist (fixtures win).
+    # endpoint can answer per requested id from them when they exist (fixtures win); likewise
+    # the recorded /references fixtures become the embedded reference lists (bare paper objects)
+    # that a batch request with references.* fields must carry.
     s2_paper_fixtures: dict[str, Any] = {}
+    s2_refs_fixtures: dict[str, list[dict[str, Any]]] = {}
     if synthetic:
         for (host, method, path, _query), envelope in index.items():
-            if (
-                host == S2_HOST
-                and method == "GET"
-                and path.startswith(S2_GRAPH_PREFIX)
-                and not path.endswith("/references")
-            ):
+            if host != S2_HOST or method != "GET" or not path.startswith(S2_GRAPH_PREFIX):
+                continue
+            if path.endswith("/references"):
+                body = json.loads(envelope["response"]["body"])
+                data = body.get("data") if isinstance(body, dict) else None
+                if isinstance(data, list):
+                    s2_refs_fixtures[path[: -len("/references")]] = [
+                        item["citedPaper"]
+                        for item in data
+                        if isinstance(item, dict) and isinstance(item.get("citedPaper"), dict)
+                    ]
+            else:
                 s2_paper_fixtures[path] = json.loads(envelope["response"]["body"])
         logger.info(
-            "mock sources: synthetic mode ON (%d S2 paper fixtures reused)",
+            "mock sources: synthetic mode ON (%d S2 paper fixtures reused, "
+            "%d with recorded references)",
             len(s2_paper_fixtures),
+            len(s2_refs_fixtures),
         )
 
     app = FastAPI(title="paperz mock sources", docs_url=None, openapi_url=None, redoc_url=None)
@@ -744,14 +793,15 @@ def create_app(
         key = fixture_key(host, request.method, original_path, query)
 
         # In synthetic mode the S2 batch endpoint is answered per requested id (the recorded
-        # POST-batch fixture matches any body, so it cannot be used as-is).
+        # POST-batch fixture matches any body, so it cannot be used as-is), with embedded
+        # references when the fields ask for references.*.
         if (
             synthetic
             and host == S2_HOST
             and request.method == "POST"
             and original_path == f"{S2_GRAPH_PREFIX}batch"
         ):
-            return await _synthetic_s2_batch(request, s2_paper_fixtures)
+            return await _synthetic_s2_batch(request, s2_paper_fixtures, s2_refs_fixtures)
 
         envelope = index.get(key)
         if envelope is not None:
@@ -767,7 +817,12 @@ def create_app(
 
         if synthetic:
             response = await synthetic_dispatch(
-                request, host, original_path, query, s2_paper_fixtures=s2_paper_fixtures
+                request,
+                host,
+                original_path,
+                query,
+                s2_paper_fixtures=s2_paper_fixtures,
+                s2_refs_fixtures=s2_refs_fixtures,
             )
             if response is not None:
                 logger.info(
@@ -780,6 +835,17 @@ def create_app(
                 return response
 
         if looks_like_pdf(original_path, query):
+            # In synthetic mode, a Europe PMC render URL only serves a PDF when the article is
+            # deterministically open access — the provider builds this URL from the PMCID alone,
+            # so the OA decision must stay consistent with the search API's answer.
+            if (
+                synthetic
+                and host == EUROPEPMC_HOST
+                and original_path.startswith("/europepmc/articles/")
+            ):
+                pmcid = original_path.rsplit("/", 1)[-1]
+                if not synthetic_is_oa(pmcid):
+                    return JSONResponse(status_code=404, content={"error": "not open access"})
             url = f"https://{host}{original_path}" + (f"?{query}" if query else "")
             logger.info("mock sources: generated PDF for %s", url)
             return Response(content=make_mock_pdf(url), media_type="application/pdf")

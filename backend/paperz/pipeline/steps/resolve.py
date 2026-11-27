@@ -1,4 +1,4 @@
-"""The ``resolve`` pipeline step (design §5, §6.1-§6.2, §17 Q6; T7).
+"""The ``resolve`` pipeline step (design §5, §6.1-§6.2, §17 Q6; T7, batching B1).
 
 For the paper of the current queue item, ``resolve``:
 
@@ -7,18 +7,25 @@ For the paper of the current queue item, ``resolve``:
    :func:`~paperz.pipeline.resolve_url.resolve_unresolved_url` (the publisher page's
    ``citation_*`` meta tags); when that yields no identifier the step raises, so the item fails
    with a clear error instead of silently doing nothing.
-2. gathers metadata: Semantic Scholar is primary (one batch call over all ids), then fill-ins
-   from the clients that support the ids the paper has — Crossref for DOIs (bioRxiv first for
-   ``10.1101/`` DOIs), arXiv for arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6). Each
+2. gathers metadata: Semantic Scholar is primary — **one batch call** over all the paper's ids,
+   with the ``references.*`` sub-fields requested so the reference list comes embedded in the
+   same response (B1; no separate ``/references`` call). Fill-ins from the clients that support
+   the ids the paper has — Crossref for DOIs (bioRxiv first for ``10.1101/`` DOIs), arXiv for
+   arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6) — are called **only for fields still
+   missing** after the S2 record was applied (e.g. the abstract), not unconditionally. Each
    record is applied with :func:`~paperz.pipeline.upsert.upsert_paper`, which fills only empty
    fields and may merge a duplicate discovered now that more ids are known — after a merge the
    canonical (surviving) paper row is used for everything below.
-3. stores the reference list as ``citations`` rows: a reference with a resolvable id becomes (or
-   matches) a stub paper via ``upsert_paper`` (metadata from the reference only, status
-   ``queued``, ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference
-   without an id keeps ``raw_reference`` and ``cited_id = NULL``. ``sources`` and the S2
-   contexts/intents are kept per source. Running resolve twice must not duplicate citations, so
-   existing edges are matched (by ``cited_id``, resp. ``raw_reference``) and only merged.
+3. stores the reference list as ``citations`` rows, taken from the S2 batch record's embedded
+   references; ``GET /paper/{id}/references`` is only used as a fallback when the embedded list
+   was absent. Embedded references carry no citation ``contexts``/``intents`` (those only exist
+   on the ``/references`` endpoint; sprint 2 gets contexts from GROBID) — the ``contexts`` column
+   is kept and stores what is available. A reference with a resolvable id becomes (or matches) a
+   stub paper via ``upsert_paper`` (metadata from the reference only, status ``queued``,
+   ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference without one
+   keeps ``raw_reference`` and ``cited_id = NULL``. ``sources`` are kept per source. Running
+   resolve twice must not duplicate citations, so existing edges are matched (by ``cited_id``,
+   resp. ``raw_reference``) and only merged.
 
 :class:`~paperz.contracts.sources.SourceUnavailable` propagates: the runner defers the item
 (design §6.7) instead of failing it.
@@ -30,7 +37,7 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +54,7 @@ from paperz.contracts.sources import (
     UnresolvedUrl,
 )
 from paperz.core.settings import Settings
-from paperz.models.papers import Artifact, Citation, Paper
+from paperz.models.papers import Artifact, Citation, Paper, PaperAuthor
 from paperz.models.queue import QueueItem
 from paperz.pipeline.dedup import ID_COLUMNS
 from paperz.pipeline.resolve_url import resolve_unresolved_url
@@ -66,6 +73,16 @@ _FILLIN_BY_KIND: dict[IdKind, tuple[SourceName, ...]] = {
     IdKind.S2: (),
     IdKind.PMID: (SourceName.PUBMED,),
     IdKind.PMCID: (SourceName.PUBMED,),
+}
+
+#: The fields each fill-in source can supply (used to skip fill-ins whose fields are all present).
+_FILLIN_FIELDS: dict[SourceName, frozenset[str]] = {
+    SourceName.CROSSREF: frozenset(
+        {"title", "authors", "year", "venue", "abstract", "landing_url"}
+    ),
+    SourceName.ARXIV: frozenset({"title", "authors", "year", "abstract", "landing_url"}),
+    SourceName.BIORXIV: frozenset({"title", "authors", "year", "abstract", "landing_url"}),
+    SourceName.PUBMED: frozenset({"title", "authors", "year", "venue", "abstract", "landing_url"}),
 }
 
 #: The source a bare identifier is attributed to when no source returned any metadata.
@@ -106,6 +123,19 @@ def _ids_of(paper: Paper) -> ExternalIds:
         pmid=paper.pmid,
         pmcid=paper.pmcid,
     )
+
+
+def _embedded_refs_usable(record: SourcePaper) -> bool:
+    """Whether an S2 record's embedded reference list can be stored directly. ``False`` when the
+    list is absent/empty (an elided ``"references": null`` parses as ``[]`` and is
+    indistinguishable here) or clearly truncated (``len(refs) < referenceCount``) — in both cases
+    the step falls back to ``get_references`` (the ``/references`` endpoint), which serves a cached
+    list without HTTP when the entry is full."""
+    refs = record.references
+    if not refs:
+        return False
+    truncated = record.reference_count is not None and len(refs) < record.reference_count
+    return not truncated
 
 
 async def _landing_url(session: AsyncSession, paper_id: UUID) -> str | None:
@@ -233,7 +263,27 @@ class ResolveStep:
             ids = _ids_of(paper)
 
         identifiers = ids.identifiers()
-        records, s2_identifier = await self._gather_metadata(ids, identifiers)
+        records: list[SourcePaper] = []
+        s2_record, s2_identifier = await self._gather_s2(identifiers)
+        if s2_record is not None:
+            records.append(s2_record)
+            # upsert_paper may merge this paper into a duplicate; always continue with the
+            # surviving row.
+            paper = (await upsert_paper(session, s2_record)).paper
+        # Fill-ins only for fields still missing after the primary (S2) record (design §17 Q6):
+        # e.g. when S2 has no abstract, the id's own source is asked; when S2 answered fully,
+        # no fill-in request is made at all.
+        for name, identifier in fillin_targets(ids):
+            client = self._clients.get(name)
+            if client is None:
+                continue
+            missing = await self._missing_fields(session, paper)
+            if not missing & _FILLIN_FIELDS[name]:
+                continue
+            record = await client.get_paper(identifier)
+            if record is not None:
+                records.append(record)
+                paper = (await upsert_paper(session, record)).paper
         if not records:
             # No source knows this identifier: keep the ids (and landing URL) on the row so the
             # paper is still dedup-able and the rest of the pipeline can run.
@@ -244,37 +294,48 @@ class ResolveStep:
                     landing_url=await _landing_url(session, paper.id),
                 )
             ]
-        for record in records:
-            # upsert_paper may merge this paper into a duplicate; always continue with the
-            # surviving row.
-            paper = (await upsert_paper(session, record)).paper
+            paper = (await upsert_paper(session, records[0])).paper
 
         await self._store_references(session, ctx, paper, ids, s2_identifier, records)
         return StepResult.proceed()
 
-    async def _gather_metadata(
-        self, ids: ExternalIds, identifiers: list[Identifier]
-    ) -> tuple[list[SourcePaper], Identifier | None]:
-        """S2 primary (one batch call), then the per-id fill-ins. Returns the records in
-        application order and the identifier S2 answered for (used for the reference list)."""
-        records: list[SourcePaper] = []
-        s2_identifier: Identifier | None = None
+    async def _gather_s2(
+        self, identifiers: list[Identifier]
+    ) -> tuple[SourcePaper | None, Identifier | None]:
+        """S2 primary: one batch call over all the paper's ids, references embedded (B1). Returns
+        the first non-empty record and the identifier S2 answered for."""
         s2 = self._clients.get(SourceName.S2)
-        if s2 is not None and identifiers:
-            batch = await s2.get_papers(identifiers)
-            for identifier, record in zip(identifiers, batch, strict=True):
-                if record is not None:
-                    records.append(record)
-                    s2_identifier = identifier
-                    break
-        for name, identifier in fillin_targets(ids):
-            client = self._clients.get(name)
-            if client is None:
-                continue
-            record = await client.get_paper(identifier)
+        if s2 is None or not identifiers:
+            return None, None
+        batch = await s2.get_papers(identifiers)
+        for identifier, record in zip(identifiers, batch, strict=True):
             if record is not None:
-                records.append(record)
-        return records, s2_identifier
+                return record, identifier
+        return None, None
+
+    async def _missing_fields(self, session: AsyncSession, paper: Paper) -> set[str]:
+        """The metadata fields still empty on the paper row (fill-ins are only called for these)."""
+        missing: set[str] = set()
+        if not paper.title:
+            missing.add("title")
+        if paper.year is None:
+            missing.add("year")
+        if not paper.venue:
+            missing.add("venue")
+        if not paper.abstract:
+            missing.add("abstract")
+        has_authors = (
+            await session.execute(
+                select(func.count())
+                .select_from(PaperAuthor)
+                .where(PaperAuthor.paper_id == paper.id)
+            )
+        ).scalar_one()
+        if not has_authors:
+            missing.add("authors")
+        if await _landing_url(session, paper.id) is None:
+            missing.add("landing_url")
+        return missing
 
     async def _reference_list(
         self,
@@ -282,8 +343,13 @@ class ResolveStep:
         s2_identifier: Identifier | None,
         records: list[SourcePaper],
     ) -> tuple[SourceName | None, list[SourceRef] | None]:
-        """The reference list to store: S2's (with resolved ids, contexts, intents) first, then
-        any source record that carries one, then the fill-in clients' ``get_references``."""
+        """The reference list to store: the S2 batch record's **embedded** references when usable
+        (non-empty and not truncated; B1 — no extra request), then ``GET /paper/{id}/references``
+        as a fallback when the embedded list was elided/absent/truncated, then any other record
+        that carries one, then the fill-in clients' ``get_references``."""
+        for record in records:
+            if record.source == SourceName.S2 and _embedded_refs_usable(record):
+                return SourceName.S2, record.references
         s2 = self._clients.get(SourceName.S2)
         if s2 is not None and s2_identifier is not None:
             refs = await s2.get_references(s2_identifier)

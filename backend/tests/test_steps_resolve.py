@@ -400,3 +400,149 @@ def test_fillin_targets_follow_the_identifiers_the_paper_has() -> None:
         (SourceName.PUBMED, Identifier(kind=IdKind.PMID, value="123")),
     ]
     assert fillin_targets(ExternalIds(s2_id=f"{3:040x}")) == []
+
+
+class _RecordingS2(FakeSourceClient):
+    """Records ``get_papers`` batch calls separately from the per-id ``get_paper`` loop."""
+
+    def __init__(self, papers: list[SourcePaper] | None = None) -> None:
+        super().__init__(SourceName.S2, papers)
+        self.batch_calls: list[list[Identifier]] = []
+
+    async def get_papers(self, identifiers: list[Identifier]) -> list[SourcePaper | None]:
+        self.batch_calls.append(list(identifiers))
+        return [self._papers.get(i) for i in identifiers]
+
+
+async def test_resolve_uses_embedded_references_in_one_batch_without_references_call(
+    db_session: AsyncSession, settings: Settings
+) -> None:
+    """B1: the S2 batch record's embedded reference list is stored directly; no
+    ``GET /references`` call is made, and fill-ins are skipped when S2 answered fully."""
+    paper = Paper(doi=SEED_DOI, status=PaperStatus.QUEUED)
+    db_session.add(paper)
+    await db_session.flush()
+    record = SourcePaper(
+        source=SourceName.S2,
+        ids=ExternalIds(doi=SEED_DOI, s2_id=S2_ID),
+        title="Seed paper",
+        authors=[SourceAuthor(name="Seed Author", s2_author_id="100")],
+        year=2024,
+        venue="S2 venue",
+        abstract="An abstract",
+        landing_url=f"https://doi.org/{SEED_DOI}",
+        references=[
+            SourceRef(ids=ExternalIds(doi="10.5555/t7-emb1"), title="Embedded ref", year=2020)
+        ],
+    )
+    s2 = _RecordingS2([record])
+    crossref = FakeSourceClient(SourceName.CROSSREF)
+    step = ResolveStep(
+        clients={SourceName.S2: s2, SourceName.CROSSREF: crossref}, settings=settings
+    )
+
+    result = await step.run(make_ctx(db_session, paper.id))
+
+    assert result.outcome == "continue"
+    assert len(s2.batch_calls) == 1  # exactly one S2 batch call for the paper
+    assert ("get_references", Identifier(kind=IdKind.DOI, value=SEED_DOI)) not in s2.calls
+    assert all(call[0] != "get_references" for call in s2.calls)
+    # S2 answered title/authors/year/venue/abstract/landing_url: no fill-in request at all.
+    assert crossref.calls == []
+    citations = (
+        (await db_session.execute(select(Citation).where(Citation.citing_id == paper.id)))
+        .scalars()
+        .all()
+    )
+    assert len(citations) == 1 and citations[0].cited_id is not None
+
+
+async def test_resolve_falls_back_to_references_endpoint_when_embedded_list_absent(
+    db_session: AsyncSession, settings: Settings
+) -> None:
+    """B1: when the S2 record carries no reference list (``references is None``), the step falls
+    back to ``get_references`` (the ``/references`` endpoint)."""
+
+    class _FallbackS2(_RecordingS2):
+        async def get_references(self, identifier: Identifier) -> list[SourceRef] | None:
+            self.calls.append(("get_references", identifier))
+            return [
+                SourceRef(ids=ExternalIds(doi="10.5555/t7-fb1"), title="Fallback ref", year=2021)
+            ]
+
+    paper = Paper(doi=SEED_DOI, status=PaperStatus.QUEUED)
+    db_session.add(paper)
+    await db_session.flush()
+    record = SourcePaper(
+        source=SourceName.S2,
+        ids=ExternalIds(doi=SEED_DOI, s2_id=S2_ID),
+        title="Seed paper",
+        authors=[SourceAuthor(name="Seed Author")],
+        year=2024,
+        venue="S2 venue",
+        abstract="An abstract",
+        landing_url=f"https://doi.org/{SEED_DOI}",
+        references=None,  # embedded list absent
+    )
+    s2 = _FallbackS2([record])
+    step = ResolveStep(clients={SourceName.S2: s2}, settings=settings)
+
+    result = await step.run(make_ctx(db_session, paper.id))
+
+    assert result.outcome == "continue"
+    assert ("get_references", Identifier(kind=IdKind.DOI, value=SEED_DOI)) in s2.calls
+    citations = (
+        (await db_session.execute(select(Citation).where(Citation.citing_id == paper.id)))
+        .scalars()
+        .all()
+    )
+    assert len(citations) == 1
+    stub = await re_paper(db_session, citations[0].cited_id)  # type: ignore[arg-type]
+    assert stub.doi == "10.5555/t7-fb1"
+
+
+async def test_resolve_calls_fillin_only_for_missing_fields(
+    db_session: AsyncSession, settings: Settings
+) -> None:
+    """B1: a fill-in source is called only when fields it can supply are still missing after S2
+    (here: the abstract), and a later fill-in is skipped once the earlier one filled them."""
+    paper = Paper(doi=SEED_DOI, status=PaperStatus.QUEUED)
+    db_session.add(paper)
+    await db_session.flush()
+    s2_record = SourcePaper(
+        source=SourceName.S2,
+        ids=ExternalIds(doi=SEED_DOI, s2_id=S2_ID),
+        title="Seed paper",
+        authors=[SourceAuthor(name="Seed Author")],
+        year=2024,
+        # no venue, no abstract
+    )
+    crossref = FakeSourceClient(
+        SourceName.CROSSREF,
+        [
+            SourcePaper(
+                source=SourceName.CROSSREF,
+                ids=ExternalIds(doi=SEED_DOI),
+                venue="Crossref venue",
+                abstract="Crossref abstract",
+            )
+        ],
+    )
+    arxiv = FakeSourceClient(SourceName.ARXIV)
+    step = ResolveStep(
+        clients={
+            SourceName.S2: _RecordingS2([s2_record]),
+            SourceName.CROSSREF: crossref,
+            SourceName.ARXIV: arxiv,
+        },
+        settings=settings,
+    )
+
+    result = await step.run(make_ctx(db_session, paper.id))
+
+    assert result.outcome == "continue"
+    row = await re_paper(db_session, paper.id)
+    assert row.venue == "Crossref venue" and row.abstract == "Crossref abstract"
+    # Crossref was called (venue/abstract were missing); arXiv was not needed afterwards —
+    # the paper has no arXiv id anyway, so it is not a fill-in target here.
+    assert crossref.calls and arxiv.calls == []

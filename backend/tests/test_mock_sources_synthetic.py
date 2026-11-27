@@ -122,6 +122,73 @@ async def test_synthetic_batch_answers_per_requested_id() -> None:
     assert batch[2] == synthetic_s2_paper(f"DOI:{UNKNOWN_DOI}")
 
 
+async def test_synthetic_batch_embeds_references_when_fields_ask_for_them() -> None:
+    """B1: a batch request whose ``fields`` include ``references.*`` must answer each paper with
+    its reference list embedded as bare paper objects — from the recorded ``/references``
+    fixture when one exists for that id (fixtures win), else from the synthetic generator."""
+    from paperz.sources.semantic_scholar import BATCH_FIELDS
+
+    app = create_app(synthetic=True)
+    ids = ["arXiv:1706.03762", "DOI:10.1038/nature12373", f"DOI:{UNKNOWN_DOI}"]
+    async with asgi_client(app) as client:
+        response = await client.post(
+            f"/_/{S2_HOST}{S2_GRAPH_PREFIX}batch?fields={BATCH_FIELDS}", json={"ids": ids}
+        )
+    assert response.status_code == 200
+    batch = response.json()
+    assert len(batch) == len(ids)
+    # A recorded paper fixture with a recorded reference list: both win, references embedded as
+    # bare paper objects (no citedPaper wrapper, no contexts/intents).
+    attention = batch[0]
+    assert attention["title"] == s2_paper_fixture_body("arXiv:1706.03762")["title"]
+    assert isinstance(attention["references"], list) and len(attention["references"]) >= 30
+    assert all("citedPaper" not in ref for ref in attention["references"])  # bare paper objects
+    # Most recorded references carry a paperId (a few are null in the recording).
+    assert sum(1 for ref in attention["references"] if ref.get("paperId")) >= 30
+    # A recorded paper without a recorded reference list gets the synthetic list embedded.
+    nature12373 = batch[1]
+    assert nature12373["title"] == s2_paper_fixture_body("DOI:10.1038/nature12373")["title"]
+    assert nature12373["references"] == [
+        item["citedPaper"] for item in synthetic_reference_items("DOI:10.1038/nature12373")
+    ]
+    # A fully synthetic paper gets its synthetic reference list embedded.
+    synth = batch[2]
+    assert synth["references"] == [
+        item["citedPaper"] for item in synthetic_reference_items(f"DOI:{UNKNOWN_DOI}")
+    ]
+    # Without references.* fields, no reference list is attached.
+    async with asgi_client(app) as client:
+        plain = await client.post(
+            f"/_/{S2_HOST}{S2_GRAPH_PREFIX}batch?fields=title,externalIds",
+            json={"ids": ["arXiv:1706.03762"]},
+        )
+    assert "references" not in plain.json()[0]
+
+
+async def test_synthetic_europepmc_render_url_respects_oa_in_synthetic_mode() -> None:
+    """B1: the PDF-candidate provider builds the Europe PMC render URL from the PMCID alone; in
+    synthetic mode the mock only serves it when the article is deterministically OA."""
+    app = create_app(synthetic=True)
+    oa_pmcid = _doi_with_oa(True).removeprefix(SYNTHETIC_DOI_PREFIX)  # any seed; scan for OA PMCID
+    j = 0
+    while not synthetic_is_oa(f"PMC{7000000 + j}"):
+        j += 1
+    oa_pmcid = f"PMC{7000000 + j}"
+    j = 0
+    while synthetic_is_oa(f"PMC{8000000 + j}"):
+        j += 1
+    closed_pmcid = f"PMC{8000000 + j}"
+    async with asgi_client(app) as client:
+        oa_response = await client.get(f"/_/www.ebi.ac.uk/europepmc/articles/{oa_pmcid}?pdf=render")
+        closed_response = await client.get(
+            f"/_/www.ebi.ac.uk/europepmc/articles/{closed_pmcid}?pdf=render"
+        )
+    assert oa_response.status_code == 200
+    assert oa_response.headers["content-type"] == "application/pdf"
+    assert oa_response.content.startswith(b"%PDF-")
+    assert closed_response.status_code == 404
+
+
 async def test_synthetic_references_endpoint_is_bounded_and_paginates() -> None:
     app = create_app(synthetic=True)
     path = _s2_path(PARENT) + "/references"

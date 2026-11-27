@@ -10,6 +10,12 @@ paper's status becomes ``needs_pdf``, the queue item is **detached from its expl
 re-enqueues ``needs_pdf`` papers), the run's counts are refreshed, and the step returns
 ``StepResult.park("needs_pdf")`` — the item becomes ``parked`` (design §5).
 
+**Unpaywall second pass (B1 review):** the first pass only queries Unpaywall when no other
+candidate exists, so an OA copy elsewhere could be missed when an id-derived candidate existed
+but failed to download. If every first-pass candidate failed, the step asks the provider for its
+Unpaywall candidates (``unpaywall_candidates``, when it has them) and tries those before
+declaring ``needs_pdf``.
+
 :class:`~paperz.contracts.sources.SourceUnavailable` propagates from
 :func:`~paperz.pipeline.pdf_fetch.find_and_fetch_pdf`: the runner defers the item instead of
 parking it as ``needs_pdf`` during a source outage.
@@ -23,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
-from paperz.contracts.sources import PdfCandidateProvider
+from paperz.contracts.sources import ExternalIds, PdfCandidate, PdfCandidateProvider
 from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Paper
 from paperz.models.queue import QueueItem
@@ -31,6 +37,17 @@ from paperz.pipeline.pdf_fetch import find_and_fetch_pdf
 from paperz.pipeline.run_counts import refresh_run
 
 __all__ = ["PdfSearchStep"]
+
+
+class _FixedCandidatesProvider:
+    """Adapts a fixed candidate list (the Unpaywall second pass) to the ``PdfCandidateProvider``
+    protocol."""
+
+    def __init__(self, candidates: list[PdfCandidate]) -> None:
+        self._candidates = candidates
+
+    async def pdf_candidates(self, ids: ExternalIds) -> list[PdfCandidate]:
+        return list(self._candidates)
 
 
 class PdfSearchStep:
@@ -48,6 +65,31 @@ class PdfSearchStep:
         self._pdf_candidates = pdf_candidates
         self._blob_store = blob_store
         self._settings = settings
+
+    async def _unpaywall_second_pass(self, session: AsyncSession, paper: Paper) -> Artifact | None:
+        """Second pass: if every first-pass candidate failed download/validation, query Unpaywall
+        and try its candidates before declaring ``needs_pdf``. ``SourceUnavailable`` propagates
+        (the runner defers); providers without ``unpaywall_candidates`` just skip the pass."""
+        second_pass = getattr(self._pdf_candidates, "unpaywall_candidates", None)
+        if second_pass is None:
+            return None
+        ids = ExternalIds(
+            doi=paper.doi,
+            arxiv_id=paper.arxiv_id,
+            s2_id=paper.s2_id,
+            pmid=paper.pmid,
+            pmcid=paper.pmcid,
+        )
+        candidates = await second_pass(ids)
+        if not candidates:
+            return None
+        return await find_and_fetch_pdf(
+            session,
+            paper,
+            provider=_FixedCandidatesProvider(candidates),
+            store=self._blob_store,
+            settings=self._settings,
+        )
 
     async def run(self, ctx: StepContext) -> StepResult:
         session: AsyncSession = ctx.session
@@ -76,6 +118,10 @@ class PdfSearchStep:
             store=self._blob_store,
             settings=self._settings,
         )
+        if artifact is None:
+            # Unpaywall second pass (B1 review): try Unpaywall's OA locations when every
+            # first-pass candidate failed.
+            artifact = await self._unpaywall_second_pass(session, paper)
         if artifact is not None:
             return StepResult.proceed()
 
