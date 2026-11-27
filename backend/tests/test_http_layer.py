@@ -269,7 +269,7 @@ async def test_404_is_a_definitive_answer_not_a_failure() -> None:
 
 async def test_rate_limiter_waits_instead_of_failing() -> None:
     h = Harness()
-    http = h.source_http(SourceName.S2)  # 1 req/s, burst 1
+    http = h.source_http(SourceName.S2)  # burst 1
     seen: list[httpx.Request] = []
     with mocked_sources(
         [],
@@ -280,9 +280,10 @@ async def test_rate_limiter_waits_instead_of_failing() -> None:
         },
     ):
         await http.request("GET", S2_PAPER_URL)  # consumes the burst token
-        await http.request("GET", S2_PAPER_URL + "2")  # must wait ~1 s
+        await http.request("GET", S2_PAPER_URL + "2")  # must wait one S2 interval
     assert len(seen) == 2
-    assert h.sleep.calls == [pytest.approx(1.0, abs=1e-4)]  # +2us epsilon, see ratelimit
+    s2_interval = RATE_LIMITS[SourceName.S2].interval_s
+    assert h.sleep.calls == [pytest.approx(s2_interval, abs=1e-4)]  # +2us epsilon, see ratelimit
     await h.aclose()
 
 
@@ -301,7 +302,8 @@ async def test_token_bucket_is_shared_between_clients() -> None:
     ):
         await http_a.request("GET", S2_PAPER_URL)
         await http_b.request("GET", S2_PAPER_URL + "2")
-    assert h.sleep.calls == [pytest.approx(1.0, abs=1e-4)]  # exactly one of the two had to wait
+    s2_interval = RATE_LIMITS[SourceName.S2].interval_s
+    assert h.sleep.calls == [pytest.approx(s2_interval, abs=1e-4)]  # exactly one had to wait
     await h.aclose()
 
 
