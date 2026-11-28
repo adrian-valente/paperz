@@ -143,7 +143,7 @@ async def test_pg_enum_values_match_contracts(db_session: AsyncSession) -> None:
 
 @pytest.mark.db
 async def test_seed_rows(db_session: AsyncSession) -> None:
-    from paperz.contracts.domain import SettingKey
+    from paperz.contracts.domain import LlmTask, SettingKey
     from paperz.models.ops import Setting
 
     state = (await db_session.execute(text("SELECT paused, concurrency FROM queue_state"))).one()
@@ -151,9 +151,18 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
     settings = {
         row.key: row.value for row in (await db_session.execute(sa.select(Setting))).scalars()
     }
+    chat_model = "mistral/mistral-large-4"
     assert settings == {
         SettingKey.EXPLORATION_MAX_DEPTH: 1,  # seeded 2 by 0002, moved to 1 by 0006 (C1)
         SettingKey.QUEUE_CONCURRENCY: 1,
+        # sprint 2 (0007, T14)
+        SettingKey.LLM_MODELS: {
+            task.value: chat_model for task in LlmTask if task is not LlmTask.EMBED
+        }
+        | {LlmTask.EMBED.value: "mistral/mistral-embed"},
+        SettingKey.LLM_MAX_PARALLEL: 4,
+        SettingKey.LLM_REQUESTS_PER_S: 1.0,
+        SettingKey.LLM_PRICES: {},
     }
 
 

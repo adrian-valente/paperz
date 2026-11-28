@@ -107,3 +107,176 @@ async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: 
         assert await depth() == 2
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+
+
+@pytest.mark.db
+async def test_migration_0007_up_down_up(settings: Settings) -> None:
+    """T14: migration 0007 is reversible and seeds the sprint-2 LLM settings.
+
+    Runs upgrade head → downgrade 0006 → upgrade head against a throwaway database (created and
+    dropped here). The downgrade must remove the new tables, the ``papers`` embedding columns and
+    the seeded ``llm.*`` settings rows — but only where the value is still the seeded one, so a
+    user's own value survives (same rule as 0006).
+    """
+    url = make_url(settings.database_url)
+    admin_url = url.set(database="postgres").render_as_string(hide_password=False)
+    db_name = f"paperz_t14_mig_{uuid.uuid4().hex[:12]}"
+    tmp_url = url.set(database=db_name).render_as_string(hide_password=False)
+    env = {**os.environ, "PAPERZ_DATABASE_URL": tmp_url}
+
+    s2_tables = {
+        "paper_texts",
+        "paper_sections",
+        "chunks",
+        "paper_types",
+        "citation_types",
+        "paper_classifications",
+        "citation_classifications",
+        "summaries",
+        "prompt_templates",
+        "llm_cache",
+        "llm_usage",
+    }
+
+    async def admin(sql: str) -> None:
+        engine = create_async_engine(admin_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as conn:
+                await conn.execution_options(isolation_level="AUTOCOMMIT")
+                await conn.execute(text(sql))
+        finally:
+            await engine.dispose()
+
+    async def alembic(*args: str) -> None:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "alembic",
+            *args,
+            cwd=BACKEND_DIR,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await proc.communicate()
+        assert proc.returncode == 0, f"alembic {' '.join(args)} failed:\n{out.decode()}"
+
+    async def scalar(sql: str, params: dict[str, object] | None = None) -> object:
+        engine = create_async_engine(tmp_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as conn:
+                return (await conn.execute(text(sql), params or {})).scalar_one()
+        finally:
+            await engine.dispose()
+
+    async def public_tables() -> set[str]:
+        engine = create_async_engine(tmp_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as conn:
+                result = await conn.execute(
+                    text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+                )
+                return set(result.scalars())
+        finally:
+            await engine.dispose()
+
+    await admin(f'CREATE DATABASE "{db_name}"')
+    try:
+        await alembic("upgrade", "head")
+        tables = await public_tables()
+        assert tables >= s2_tables
+        # papers.embedding / embedding_model columns and the HNSW index.
+        assert (
+            await scalar(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'papers' AND column_name IN ('embedding', 'embedding_model')"
+            )
+            == 2
+        )
+        assert (
+            await scalar(
+                "SELECT am.amname FROM pg_index ix "
+                "JOIN pg_class i ON i.oid = ix.indexrelid "
+                "JOIN pg_class t ON t.oid = ix.indrelid "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "JOIN pg_am am ON am.oid = i.relam "
+                "WHERE n.nspname = 'public' AND t.relname = 'papers' "
+                "AND i.relname = 'ix_papers_embedding'"
+            )
+            == "hnsw"
+        )
+        # The new enum types exist with the contract values.
+        assert (
+            await scalar(
+                "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace "
+                "WHERE n.nspname = 'public' AND t.typtype = 'e' "
+                "AND t.typname IN ('section_kind', 'classification_source', 'llm_task')"
+            )
+            == 3
+        )
+        # Seeded sprint-2 settings.
+        models = await scalar("SELECT value FROM settings WHERE key = 'llm.models'::setting_key")
+        assert models == {
+            "classify_type": "mistral/mistral-large-4",
+            "summarize": "mistral/mistral-large-4",
+            "summarize_section_notes": "mistral/mistral-large-4",
+            "classify_citations": "mistral/mistral-large-4",
+            "extract_artifacts": "mistral/mistral-large-4",
+            "embed": "mistral/mistral-embed",
+        }
+        assert (
+            await scalar("SELECT value FROM settings WHERE key = 'llm.max_parallel'::setting_key")
+            == 4
+        )
+        assert (
+            await scalar("SELECT value FROM settings WHERE key = 'llm.requests_per_s'::setting_key")
+            == 1.0
+        )
+        assert (
+            await scalar("SELECT value FROM settings WHERE key = 'llm.prices'::setting_key") == {}
+        )
+
+        # A user's own value (8) survives the downgrade, like 0006's rule.
+        engine = create_async_engine(tmp_url, poolclass=NullPool)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "UPDATE settings SET value = '8'::jsonb "
+                        "WHERE key = 'llm.max_parallel'::setting_key"
+                    )
+                )
+        finally:
+            await engine.dispose()
+
+        await alembic("downgrade", "0006")
+        tables = await public_tables()
+        assert not (s2_tables & tables)
+        assert (
+            await scalar(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'papers' AND column_name IN ('embedding', 'embedding_model')"
+            )
+            == 0
+        )
+        assert (
+            await scalar(
+                "SELECT count(*) FROM settings "
+                "WHERE key::text LIKE 'llm.%' AND key <> 'llm.max_parallel'::setting_key"
+            )
+            == 0
+        )
+        assert (
+            await scalar("SELECT value FROM settings WHERE key = 'llm.max_parallel'::setting_key")
+            == 8
+        )
+
+        await alembic("upgrade", "head")
+        assert await public_tables() >= s2_tables
+        assert (
+            await scalar("SELECT value FROM settings WHERE key = 'llm.max_parallel'::setting_key")
+            == 8
+        )  # ON CONFLICT DO NOTHING: the user's value is not overwritten
+        assert await scalar("SELECT count(*) FROM settings WHERE key::text LIKE 'llm.%'") == 4
+    finally:
+        await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

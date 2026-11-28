@@ -1,15 +1,17 @@
 """Papers, identity, authors, artifacts and citations (design §4.1, §4.3).
 
-Dedup/upsert/merge logic is T4b's job; this module only defines the tables. The sprint-1
-subset of §4.1 deliberately omits ``embedding`` and ``search_tsv``: the embedding model (and
-with it the vector dimension) is not chosen in sprint 1, and sprint-1 search is ILIKE +
-pg_trgm only. A sprint-2 migration adds both columns.
+Dedup/upsert/merge logic is T4b's job; this module only defines the tables. The sprint-2
+addition (T14, migration 0007) is ``papers.embedding`` / ``papers.embedding_model``
+(design §4.1): the paper-level pgvector embedding of title + abstract + tldr, with an HNSW
+index using ``vector_cosine_ops``. ``search_tsv`` stays sprint-3 (search is ILIKE + pg_trgm
+in sprint 2).
 """
 
 import uuid
 from datetime import date, datetime
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     Boolean,
@@ -27,6 +29,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus, SourceName
+from paperz.contracts.llm import EMBEDDING_DIM
 from paperz.contracts.pipeline import StepName
 from paperz.contracts.sources import FieldSources, IdKind
 from paperz.models import Base
@@ -74,6 +77,15 @@ class Paper(Base):
             postgresql_using="gin",
             postgresql_ops={"title_lower": "gin_trgm_ops"},
         ),
+        # T14 (sprint 2, design §4.1/§6.5e): paper embedding (title + abstract + tldr), HNSW
+        # with cosine ops. ``embedding_model`` records the producing model; changing it to
+        # another dimension needs a migration and a re-embed.
+        Index(
+            "ix_papers_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -104,6 +116,10 @@ class Paper(Base):
     )
     field_sources: Mapped[FieldSources | None] = mapped_column(JSONB)
     last_completed_step: Mapped[StepName | None] = mapped_column(step_name)
+    # T14 (sprint 2): paper embedding of title + abstract + tldr (design §6.5e), NULL until the
+    # analyze step embeds the paper. Dimension is EMBEDDING_DIM (mistral-embed, 1024).
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    embedding_model: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -175,7 +191,16 @@ class PaperAuthor(Base):
 
 class Artifact(Base):
     """design §4.1 ``artifacts``: landing URLs, PDFs (``storage_key`` into the blob store,
-    deduplicated by ``sha256``), datasets, code, ..."""
+    deduplicated by ``sha256``), datasets, code, ...
+
+    Sprint-2 artifact extraction (design §6.4, T14 schema decision): there is **no separate
+    candidates table** — T20's regex pass stores its hits directly as rows with
+    ``source = regex_extracted`` (``SourceName.REGEX_EXTRACTED``) and the matched string as
+    ``label``, and T21b's LLM pass writes its verdicts as rows with ``source = llm_extracted``,
+    deduplicated by ``(paper_id, url)``; a hit the LLM classifies irrelevant is deleted again
+    (a re-parse re-runs the regex pass). The two passes stay distinguishable by ``source``, so
+    no extra ``confidence``/``status`` columns are needed on this table.
+    """
 
     __tablename__ = "artifacts"
     __table_args__ = (Index("ix_artifacts_paper_id", "paper_id"),)
@@ -202,8 +227,12 @@ class Citation(Base):
     """design §4.3 ``citations``: one row per (citing paper, cited paper) edge.
 
     ``cited_id`` is NULL while the reference is unresolved (``raw_reference`` then holds the raw
-    string). ``contexts`` stays empty in sprint 1 (no GROBID); S2 citation contexts land there in
-    sprint 2. ``sources`` is a text[] of ``SourceName`` values, per design §4.3.
+    string). ``contexts`` is JSONB holding the in-text citation contexts as a **list** of elements
+    ``{"sentence": str, "section_kind": SectionKind value, "page": int | null, "source": str}``
+    (one per mention; GROBID mentions from T20's parse step, S2 contexts later — ``source``
+    says which, and duplicates are merged on ``sentence``). The sprint-1 column default is the
+    empty object ``{}``; once contexts land the value is a list. ``sources`` is a text[] of
+    ``SourceName`` values, per design §4.3.
     """
 
     __tablename__ = "citations"
@@ -226,7 +255,10 @@ class Citation(Base):
     cited_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("papers.id", ondelete="SET NULL"))
     raw_reference: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'::text[]"))
-    contexts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # jsonb: the sprint-1 default is the empty object ``{}``; once contexts land (T20's parse
+    # step, S2) the value is a list of elements, see the class docstring. Typed ``Any`` because
+    # both shapes occur.
+    contexts: Mapped[Any] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

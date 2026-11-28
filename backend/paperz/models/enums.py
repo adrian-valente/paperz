@@ -1,4 +1,4 @@
-"""Native Postgres enum types used by the sprint-1 schema (T1).
+"""Native Postgres enum types used by the schema (T1 sprint-1 types, T14 sprint-2 types).
 
 The values are imported from the frozen contracts (``paperz.contracts.domain``,
 ``paperz.contracts.pipeline.StepName``, ``paperz.contracts.sources.IdKind``) and are never
@@ -6,6 +6,12 @@ duplicated as string literals: migration ``0002`` builds the ``CREATE TYPE`` sta
 same enums, so model, migration and contract can never drift apart. ``ReadStatus`` is the one
 enum the contracts do not define (design §4.6 ``user_paper_state.read_status``); it lives here
 next to the others.
+
+The sprint-2 types (``section_kind``, ``classification_source``, ``llm_task``, design §4.2-§4.4)
+were added to ``PG_ENUMS`` by T14: migration 0002 creates them on fresh databases (it reads this
+module at run time), and migration ``0007`` creates them only when missing (a guarded ``DO``
+block, because PostgreSQL has no ``CREATE TYPE IF NOT EXISTS``) for databases that were migrated
+before T14 (e.g. the live instance), so the upgrade path works everywhere.
 """
 
 from enum import StrEnum
@@ -14,11 +20,14 @@ import sqlalchemy as sa
 
 from paperz.contracts.domain import (
     ArtifactKind,
+    ClassificationSource,
     ExplorationRunState,
+    LlmTask,
     PaperStatus,
     PdfStatus,
     QueueItemKind,
     QueueItemState,
+    SectionKind,
     SettingKey,
     SourceName,
     UserRole,
@@ -59,8 +68,14 @@ step_name = pg_enum(StepName, "step_name")
 id_kind = pg_enum(IdKind, "id_kind")
 read_status = pg_enum(ReadStatus, "read_status")
 
-#: All PG enum types of the sprint-1 schema, name -> allowed values (in contract order).
-#: Migration 0002 creates exactly these types.
+# Sprint 2 (T14, design §4.2-§4.4): parsing and analysis.
+section_kind = pg_enum(SectionKind, "section_kind")
+classification_source = pg_enum(ClassificationSource, "classification_source")
+llm_task = pg_enum(LlmTask, "llm_task")
+
+#: All PG enum types of the schema, name -> allowed values (in contract order).
+#: Migration 0002 creates exactly these types on a fresh database; migration 0007 re-creates the
+#: sprint-2 ones when missing (guarded ``DO`` block) for databases migrated before T14.
 PG_ENUMS: dict[str, list[str]] = {
     "paper_status": [member.value for member in PaperStatus],
     "pdf_status": [member.value for member in PdfStatus],
@@ -74,4 +89,7 @@ PG_ENUMS: dict[str, list[str]] = {
     "step_name": [member.value for member in StepName],
     "id_kind": [member.value for member in IdKind],
     "read_status": [member.value for member in ReadStatus],
+    "section_kind": [member.value for member in SectionKind],
+    "classification_source": [member.value for member in ClassificationSource],
+    "llm_task": [member.value for member in LlmTask],
 }
