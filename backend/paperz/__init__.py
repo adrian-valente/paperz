@@ -11,3 +11,7 @@ os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 # Use the price table bundled with the installed LiteLLM instead of fetching it from GitHub at
 # import time (no network calls at import, reproducible costs).
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+# Read by LiteLLM at import time (see paperz.llm for the rationale): quiet logging, and no hidden
+# OpenAI-SDK retries on the Mistral embedding path (paperz.llm owns the single retry policy).
+os.environ.setdefault("LITELLM_LOG", "ERROR")
+os.environ.setdefault("DEFAULT_MAX_RETRIES", "0")

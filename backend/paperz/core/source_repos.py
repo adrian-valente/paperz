@@ -207,7 +207,10 @@ class PgRateLimitRepo:
             stored = row.current_rate
             # Clamp the stored rate into [floor, configured max]; NULL means "the configured max".
             effective_rate = rate_per_s if stored is None else min(max(stored, floor), rate_per_s)
-            elapsed_s = (row.db_now - row.updated_at).total_seconds()
+            # now() is the transaction start: a transaction that started before the current
+            # holder of the row lock sees updated_at in its future. Clamp so that it neither loses
+            # tokens nor moves updated_at backwards.
+            elapsed_s = max(0.0, (row.db_now - row.updated_at).total_seconds())
             refilled = min(float(burst), row.tokens + elapsed_s * effective_rate)
             if refilled >= 1.0:
                 wait_s = 0.0
@@ -221,7 +224,7 @@ class PgRateLimitRepo:
                 .values(
                     tokens=new_tokens,
                     current_rate=effective_rate,
-                    updated_at=row.db_now,
+                    updated_at=max(row.db_now, row.updated_at),
                 )
             )
         return wait_s
@@ -257,7 +260,9 @@ class PgRateLimitRepo:
                 await session.execute(
                     update(RateLimitBucket)
                     .where(RateLimitBucket.source == source)
-                    .values(current_rate=new_rate, updated_at=func.now())
+                    # updated_at is the token-refill clock (acquire): leave it alone here, or the
+                    # tokens accrued since the last acquire would be lost.
+                    .values(current_rate=new_rate)
                     .returning(RateLimitBucket.current_rate)
                 )
             ).one()
