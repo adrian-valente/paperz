@@ -1,9 +1,24 @@
-"""Router registration. Every sprint-1 router is pre-registered here by T0; do not edit
-concurrently -- tasks fill in their own module instead (planning/2026-11-26-sprint.md)."""
+"""Router registration. Every sprint router is pre-registered here (T0 for sprint 1, T13 for
+sprint 2); do not edit concurrently -- tasks fill in their own module instead
+(planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md)."""
 
 from fastapi import APIRouter
 
-from paperz.api import auth, events, files, health, papers, queue, users
+from paperz.api import (
+    admin_llm,
+    admin_prompts,
+    admin_taxonomy,
+    auth,
+    citations,
+    events,
+    files,
+    graph,
+    health,
+    papers,
+    queue,
+    usage,
+    users,
+)
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -13,3 +28,9 @@ api_router.include_router(files.router)
 api_router.include_router(papers.router)
 api_router.include_router(queue.router)
 api_router.include_router(events.router)
+api_router.include_router(citations.router)
+api_router.include_router(graph.router)
+api_router.include_router(admin_taxonomy.router)
+api_router.include_router(admin_prompts.router)
+api_router.include_router(admin_llm.router)
+api_router.include_router(usage.router)

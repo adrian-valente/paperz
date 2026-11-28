@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     # ``http://localhost:8099``. Never set it in production.
     http_mock_url: str | None = None
 
+    # PDF parsing (design §6.4). The GROBID and LLM clients do not go through
+    # ``create_http_client``; E2E points these at the mock service instead.
+    grobid_url: str = "http://localhost:8070"
+
+    # LLM provider (design §12). Models per task live in the ``settings`` table
+    # (``SettingKey.LLM_MODELS``). The key is a secret like ``s2_api_key``.
+    mistral_api_key: SecretStr | None = None
+    # Dev/E2E only: OpenAI/Mistral-compatible base URL that replaces the provider's, e.g.
+    # ``http://mock:8099/llm/v1``. Never set it in production.
+    llm_api_base: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

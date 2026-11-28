@@ -86,7 +86,53 @@ class UserRole(StrEnum):
 
 
 class SettingKey(StrEnum):
-    """Keys of the runtime ``settings`` table (seeded by T1)."""
+    """Keys of the runtime ``settings`` table (seeded by T1; sprint-2 keys seeded by T14)."""
 
     EXPLORATION_MAX_DEPTH = "exploration.max_depth"
     QUEUE_CONCURRENCY = "queue.concurrency"
+    LLM_MODELS = "llm.models"
+    """``{LlmTask value: LiteLLM model id}``, e.g. ``{"summarize": "mistral/mistral-large-4"}``."""
+    LLM_MAX_PARALLEL = "llm.max_parallel"
+    """Parallel LLM calls within one paper (design §12), default 4."""
+    LLM_REQUESTS_PER_S = "llm.requests_per_s"
+    """Provider request rate shared by all processes (Mistral tiers differ)."""
+    LLM_PRICES = "llm.prices"
+    """Optional ``{model: {"input_per_mtok": float, "output_per_mtok": float}}`` overrides for
+    models missing from LiteLLM's price table."""
+
+
+# --- Sprint 2: parsing and analysis (design §4.2-§4.4, §6.4-§6.5) ---------------------------
+
+
+class SectionKind(StrEnum):
+    """Kind of a parsed section (design §4.2, extended with conclusion/code availability)."""
+
+    ABSTRACT = "abstract"
+    INTRO = "intro"
+    METHODS = "methods"
+    RESULTS = "results"
+    DISCUSSION = "discussion"
+    CONCLUSION = "conclusion"
+    DATA_AVAILABILITY = "data_availability"
+    CODE_AVAILABILITY = "code_availability"
+    OTHER = "other"
+
+
+class ClassificationSource(StrEnum):
+    """Who produced a classification. Human rows are never overwritten by reprocessing; the LLM
+    row is still stored next to them so the UI can show the suggestion (design §3)."""
+
+    LLM = "llm"
+    HUMAN = "human"
+
+
+class LlmTask(StrEnum):
+    """LLM tasks (design §12). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and
+    ``llm_usage.task``. Sprint 3 adds labelling and review tasks."""
+
+    CLASSIFY_TYPE = "classify_type"
+    SUMMARIZE = "summarize"
+    SUMMARIZE_SECTION_NOTES = "summarize_section_notes"
+    CLASSIFY_CITATIONS = "classify_citations"
+    EXTRACT_ARTIFACTS = "extract_artifacts"
+    EMBED = "embed"

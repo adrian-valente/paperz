@@ -10,8 +10,8 @@ crash recovery resume mid-pipeline):
   ``step_timings`` row, run the next step;
 - ``park`` → commit, item becomes ``parked`` (e.g. ``needs_pdf``);
 - ``done`` → commit, item becomes ``done``, paper becomes ``ready``, remaining steps skipped;
-- ``defer`` / :class:`SourceUnavailable` → **rollback**, item back to ``queued`` with
-  ``not_before = now + delay`` and **no attempt consumed**;
+- ``defer`` / :class:`ServiceUnavailable` (sources, GROBID, LLM) → **rollback**, item back to
+  ``queued`` with ``not_before = now + delay`` and **no attempt consumed**;
 - :class:`PermanentStepError` → **rollback**, item ``failed`` immediately (no attempt consumed,
   no backoff): retrying cannot help, e.g. a publisher page that refuses automated access;
 - exception → **rollback**, ``attempts += 1``; while ``attempts < MAX_ATTEMPTS`` the item goes
@@ -52,6 +52,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.contracts.domain import PaperStatus, QueueItemState
+from paperz.contracts.errors import ServiceUnavailable
 from paperz.contracts.events import (
     PaperStatusChanged,
     QueueItemChanged,
@@ -67,7 +68,6 @@ from paperz.contracts.pipeline import (
     StepName,
     StepResult,
 )
-from paperz.contracts.sources import SourceUnavailable
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem, StepTiming
 from paperz.queue.enqueue import PgEnqueuer
@@ -338,8 +338,9 @@ class Pipeline:
                 step = self._steps[name]
                 try:
                     result = await step.run(ctx)
-                except SourceUnavailable as exc:
-                    # A source being unavailable is not a failure: defer without an attempt.
+                except ServiceUnavailable as exc:
+                    # A source, GROBID or the LLM provider being unavailable is not a
+                    # failure: defer without an attempt.
                     result = StepResult.defer(exc.retry_after_s, str(exc))
                 if result.outcome == "defer":
                     raise _Defer(result)

@@ -14,6 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.contracts.domain import PaperStatus, QueueItemKind, QueueItemState, SourceName
+from paperz.contracts.errors import ServiceUnavailable
+from paperz.contracts.llm import LlmUnavailable
+from paperz.contracts.parsing import GrobidUnavailable
 from paperz.contracts.pipeline import (
     MAX_ATTEMPTS,
     PIPELINE_ORDER,
@@ -227,6 +230,33 @@ async def test_source_unavailable_defers_without_consuming_an_attempt(
         delta = fresh.not_before - datetime.now(UTC)
         assert timedelta(seconds=100) < delta <= timedelta(seconds=121)
         assert fresh.last_error is not None and "s2" in fresh.last_error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [GrobidUnavailable(120.0, "grobid busy"), LlmUnavailable(120.0, "llm rate limited")],
+    ids=["grobid", "llm"],
+)
+async def test_any_service_unavailable_defers_without_consuming_an_attempt(
+    db_sm: async_sessionmaker[AsyncSession], error: ServiceUnavailable
+) -> None:
+    # Sprint 2: GROBID and the LLM provider go through the same defer path as sources.
+    async with db_sm() as session, session.begin():
+        paper = await make_paper(session)
+        item = await make_item(session, paper)
+
+    async def unavailable(ctx: StepContext) -> StepResult:
+        raise error
+
+    pipeline = Pipeline(fake_steps(resolve=unavailable))
+    result = await claim_and_run(db_sm, pipeline)
+    assert result is QueueItemState.QUEUED
+    async with db_sm() as session:
+        fresh = await get_item(session, item.id)
+        assert fresh.attempts == 0
+        assert fresh.not_before is not None
+        assert fresh.not_before - datetime.now(UTC) > timedelta(seconds=100)
+        assert fresh.last_error == str(error)
 
 
 async def test_step_result_defer_is_honoured(

@@ -4,7 +4,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { BookOpen, Inbox, ListOrdered, Settings } from "lucide-react";
+import { BookOpen, Inbox, ListOrdered, Network, Settings } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { to: "/library", label: "Library", icon: BookOpen },
   { to: "/queue", label: "Queue", icon: ListOrdered },
   { to: "/needs-pdf", label: "Needs PDF", icon: Inbox },
+  { to: "/graph", label: "Graph", icon: Network },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 

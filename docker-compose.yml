@@ -11,10 +11,26 @@ x-backend: &backend
   environment:
     PAPERZ_DATABASE_URL: postgresql+asyncpg://paperz:paperz@postgres:5432/paperz
     PAPERZ_BLOB_DIR: /data/blobs
+    PAPERZ_GROBID_URL: http://grobid:8070
   volumes:
     - blobs:/data/blobs
 
 services:
+  # PDF parsing (design §6.4). The -crf image has a native linux/arm64 build (the -full
+  # deep-learning image is amd64-only). It uses ~3-3.6 GB even with the heap capped, so the
+  # limit below matters on Colima's 8 GB VM. Not published on the host.
+  grobid:
+    image: grobid/grobid:0.9.1-crf
+    environment:
+      JAVA_OPTS: -Xmx1536m
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8070/api/isalive || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
   postgres:
     image: pgvector/pgvector:pg16
     environment:

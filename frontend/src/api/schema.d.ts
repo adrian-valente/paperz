@@ -606,6 +606,30 @@ export interface components {
             paper: components["schemas"]["PaperDetail"];
         };
         /**
+         * AnalysisProgress
+         * @description The running item's ``analyze`` step started a sub-step (``substep`` is an
+         *     ``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator.
+         */
+        AnalysisProgress: {
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Substep */
+            substep: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "analysis.substep";
+        };
+        /**
          * ApiTokenCreated
          * @description Returned once, right after creation: the only time the full token is visible.
          */
@@ -764,7 +788,7 @@ export interface components {
          */
         EventEnvelope: {
             /** Data */
-            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"];
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"];
             /** Event */
             event: string;
             /** Id */

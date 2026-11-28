@@ -34,6 +34,38 @@
         "title": "AddPaperResponse",
         "type": "object"
       },
+      "AnalysisProgress": {
+        "description": "The running item's ``analyze`` step started a sub-step (``substep`` is an\n``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "substep": {
+            "title": "Substep",
+            "type": "string"
+          },
+          "type": {
+            "const": "analysis.substep",
+            "default": "analysis.substep",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "paper_id",
+          "substep"
+        ],
+        "title": "AnalysisProgress",
+        "type": "object"
+      },
       "ApiTokenCreated": {
         "description": "Returned once, right after creation: the only time the full token is visible.",
         "properties": {
@@ -417,6 +449,7 @@
           "data": {
             "discriminator": {
               "mapping": {
+                "analysis.substep": "#/components/schemas/AnalysisProgress",
                 "exploration_run": "#/components/schemas/ExplorationRunChanged",
                 "paper.status": "#/components/schemas/PaperStatusChanged",
                 "queue.item": "#/components/schemas/QueueItemChanged",
@@ -432,6 +465,9 @@
               },
               {
                 "$ref": "#/components/schemas/QueueStepChanged"
+              },
+              {
+                "$ref": "#/components/schemas/AnalysisProgress"
               },
               {
                 "$ref": "#/components/schemas/QueueStateChanged"

@@ -41,6 +41,16 @@ class QueueStepChanged(BaseModel):
     started_at: datetime
 
 
+class AnalysisProgress(BaseModel):
+    """The running item's ``analyze`` step started a sub-step (``substep`` is an
+    ``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator."""
+
+    type: Literal["analysis.substep"] = "analysis.substep"
+    item_id: UUID
+    paper_id: UUID
+    substep: str
+
+
 class QueueStateChanged(BaseModel):
     """Global queue paused/resumed or concurrency changed."""
 
@@ -75,6 +85,7 @@ class SourcePaused(BaseModel):
 Event = Annotated[
     QueueItemChanged
     | QueueStepChanged
+    | AnalysisProgress
     | QueueStateChanged
     | PaperStatusChanged
     | ExplorationRunChanged

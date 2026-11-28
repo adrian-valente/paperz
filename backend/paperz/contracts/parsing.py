@@ -1,0 +1,105 @@
+"""PDF parsing contract (design §4.2, §6.4; planning/2026-11-28-sprint-2.md).
+
+Producers: T15 (``GrobidClient`` implementation in ``paperz.parsing.client`` and the TEI parser
+``paperz.parsing.tei.parse_tei(tei: str) -> ParsedDocument``).
+Consumers: T20 (parse step), T18 (mock GROBID).
+
+The parse step stores the raw TEI in the blob store and the ``ParsedDocument`` in
+``paper_texts`` / ``paper_sections`` / ``chunks`` / ``citations.contexts``; later steps read the
+database, never this object.
+"""
+
+from typing import Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from paperz.contracts.domain import SectionKind
+from paperz.contracts.errors import ServiceUnavailable
+
+
+class ParsedSection(BaseModel):
+    """One body section, in document order. Subsections are flattened (``heading`` keeps the
+    GROBID heading text, ``number`` its numbering such as ``"3.1"`` when present)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ordinal: int
+    kind: SectionKind
+    heading: str | None = None
+    number: str | None = None
+    text: str
+    page_from: int | None = None
+    page_to: int | None = None
+
+
+class ParsedReference(BaseModel):
+    """One bibliography entry. ``key`` is GROBID's ``xml:id`` (e.g. ``"b12"``), which
+    ``CitationMention.reference_key`` points to."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    raw: str | None = None
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    pmid: str | None = None
+
+
+class CitationMention(BaseModel):
+    """One in-text citation of a reference: the sentence it occurs in and where. A range such
+    as ``[3-5]`` produces one mention per reference."""
+
+    model_config = ConfigDict(frozen=True)
+
+    reference_key: str
+    sentence: str
+    section_ordinal: int | None = None
+    section_kind: SectionKind = SectionKind.OTHER
+    page: int | None = None
+
+
+class ParsedDocument(BaseModel):
+    """Everything the parse step needs from one GROBID run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str | None = None
+    abstract: str | None = None
+    sections: list[ParsedSection] = Field(default_factory=list)
+    references: list[ParsedReference] = Field(default_factory=list)
+    mentions: list[CitationMention] = Field(default_factory=list)
+    grobid_version: str | None = None
+
+
+class GrobidResult(BaseModel):
+    """Raw output of ``processFulltextDocument``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    tei: str
+    grobid_version: str | None = None
+
+
+class GrobidUnavailable(ServiceUnavailable):
+    """GROBID is down, busy (503) or timing out after retries: the step defers."""
+
+    def __init__(self, retry_after_s: float, message: str = "") -> None:
+        super().__init__(message or f"grobid unavailable, retry after {retry_after_s:.0f}s")
+        self.retry_after_s = retry_after_s
+
+
+class GrobidRejected(Exception):
+    """GROBID cannot process this PDF (corrupt, encrypted, not a PDF). Permanent for this file:
+    the parse step fails the item with a clear message instead of retrying."""
+
+
+class GrobidClient(Protocol):
+    """Calls GROBID's ``processFulltextDocument`` (sentence segmentation and coordinates for
+    ``s``/``ref``/``head`` enabled, citation/header consolidation disabled: references are
+    resolved by paperz itself). Raises ``GrobidUnavailable`` or ``GrobidRejected``."""
+
+    async def process_fulltext(self, pdf: bytes) -> GrobidResult: ...

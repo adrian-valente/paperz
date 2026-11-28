@@ -78,7 +78,7 @@ describe("app shell", () => {
     const sidebar = document.querySelector("aside");
     expect(sidebar).not.toBeNull();
     const nav = within(sidebar as HTMLElement);
-    for (const label of ["Library", "Queue", "Needs PDF", "Settings"]) {
+    for (const label of ["Library", "Queue", "Needs PDF", "Graph", "Settings"]) {
       expect(nav.getByRole("link", { name: label })).toBeInTheDocument();
     }
     // User menu shows the signed-in user once the session query resolves.

@@ -11,6 +11,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from paperz.contracts.domain import SourceName
+from paperz.contracts.errors import ServiceUnavailable
 
 
 class IdKind(StrEnum):
@@ -137,10 +138,11 @@ class SourceError(Exception):
         self.source = source
 
 
-class SourceUnavailable(SourceError):
+class SourceUnavailable(SourceError, ServiceUnavailable):
     """The source cannot be called right now (circuit breaker open, retries exhausted on
-    429/5xx). The pipeline must **wait**, not fail: the step runner converts this into
-    ``StepResult.defer(retry_after_s)`` without consuming a retry attempt (design §6.7)."""
+    429/5xx). The pipeline must **wait**, not fail: the step runner converts this (like any
+    ``ServiceUnavailable``) into ``StepResult.defer(retry_after_s)`` without consuming a retry
+    attempt (design §6.7)."""
 
     def __init__(self, source: SourceName, retry_after_s: float, message: str = "") -> None:
         super().__init__(source, message or f"unavailable, retry after {retry_after_s:.0f}s")

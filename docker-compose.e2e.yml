@@ -26,6 +26,11 @@ x-backend: &backend
     PAPERZ_BLOB_DIR: /data/blobs
     # Dev/E2E only (T12a): every outbound source/PDF request goes to the mock service.
     PAPERZ_HTTP_MOCK_URL: http://mock:8099
+    # Sprint 2: GROBID and the LLM provider are mocked too (T18 adds these routes to the mock
+    # service); no real GROBID container and no real LLM calls in E2E.
+    PAPERZ_GROBID_URL: http://mock:8099/grobid
+    PAPERZ_LLM_API_BASE: http://mock:8099/llm/v1
+    PAPERZ_MISTRAL_API_KEY: e2e-not-a-real-key
     # Unpaywall requires a contact email (design §13.2); a fake one is fine against the mock.
     PAPERZ_CONTACT_EMAIL: e2e@paperz.example
     # Cookies stay non-Secure so the suite can run over plain http://127.0.0.1.

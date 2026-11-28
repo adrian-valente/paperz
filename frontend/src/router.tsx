@@ -1,6 +1,7 @@
 /**
- * Route table for sprint 1. Owned by T0 and frozen: tasks fill in their page components under
- * src/routes/<area>/ instead of editing this file (planning/2026-11-26-sprint.md).
+ * Route table. Owned by the integrator (T0 for sprint 1, T13 for sprint 2) and frozen: tasks fill
+ * in their page components under src/routes/<area>/ instead of editing this file
+ * (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md).
  */
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -12,9 +13,15 @@ import {
 } from "@tanstack/react-router";
 
 import { RootLayout } from "@/routes/__root";
+import { AdminModelsPage } from "@/routes/admin/AdminModelsPage";
+import { AdminPromptsPage } from "@/routes/admin/AdminPromptsPage";
+import { AdminTaxonomyPage } from "@/routes/admin/AdminTaxonomyPage";
+import { AdminUsagePage } from "@/routes/admin/AdminUsagePage";
 import { InvitePage } from "@/routes/auth/InvitePage";
 import { LoginPage } from "@/routes/auth/LoginPage";
 import { SetupPage } from "@/routes/auth/SetupPage";
+import { GraphPage } from "@/routes/graph/GraphPage";
+import { validateGraphSearch } from "@/routes/graph/graph-search";
 import { LibraryPage } from "@/routes/library/LibraryPage";
 import { NeedsPdfPage } from "@/routes/needs-pdf/NeedsPdfPage";
 import { PaperPage } from "@/routes/papers/PaperPage";
@@ -45,6 +52,24 @@ const libraryRoute = createRoute({ getParentRoute, path: "/library", component: 
 const paperRoute = createRoute({ getParentRoute, path: "/papers/$paperId", component: PaperPage });
 const needsPdfRoute = createRoute({ getParentRoute, path: "/needs-pdf", component: NeedsPdfPage });
 const queueRoute = createRoute({ getParentRoute, path: "/queue", component: QueuePage });
+const graphRoute = createRoute({
+  getParentRoute,
+  path: "/graph",
+  component: GraphPage,
+  validateSearch: validateGraphSearch,
+});
+const adminTaxonomyRoute = createRoute({
+  getParentRoute,
+  path: "/admin/taxonomy",
+  component: AdminTaxonomyPage,
+});
+const adminPromptsRoute = createRoute({
+  getParentRoute,
+  path: "/admin/prompts",
+  component: AdminPromptsPage,
+});
+const adminModelsRoute = createRoute({ getParentRoute, path: "/admin/models", component: AdminModelsPage });
+const adminUsageRoute = createRoute({ getParentRoute, path: "/admin/usage", component: AdminUsagePage });
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -56,6 +81,11 @@ export const routeTree = rootRoute.addChildren([
   paperRoute,
   needsPdfRoute,
   queueRoute,
+  graphRoute,
+  adminTaxonomyRoute,
+  adminPromptsRoute,
+  adminModelsRoute,
+  adminUsageRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
