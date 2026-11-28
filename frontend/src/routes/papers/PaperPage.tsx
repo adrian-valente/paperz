@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { OpenGraphLink } from "@/graph/OpenGraphLink";
 import { formatDateTime } from "@/lib/format";
 
 function MetaItem({
@@ -116,6 +117,7 @@ export function PaperPage() {
             <PaperStatusBadge status={paper.status} />
             <PdfStatusBadge status={paper.pdf_status} />
             <ReprocessMenu paperId={paper.id} />
+            <OpenGraphLink paperId={paper.id} />
           </div>
         </div>
         <PaperTypeOverride paper={paper} />

@@ -1,0 +1,157 @@
+/**
+ * Pure mapping from the `GET /api/v1/graph/local` response to Cytoscape elements and back:
+ * node color = primary paper type, node size = in-library citations, dashed border = `needs_pdf`,
+ * edge color = first citation type (design §9.2). Everything here is canvas-free so vitest can
+ * test it directly; the Cytoscape instance lives behind `adapter.ts` and only consumes the
+ * element definitions produced here.
+ */
+
+import type { components } from "@/api/schema";
+import type cytoscape from "cytoscape";
+
+import { edgeColor, UNCLASSIFIED_EDGE_COLOR } from "@/graph/citation-type-colors";
+import { paperTypeColor } from "@/graph/paper-type-colors";
+
+export type GraphNode = components["schemas"]["GraphNode"];
+export type GraphEdge = components["schemas"]["GraphEdge"];
+export type LocalGraphResponse = components["schemas"]["LocalGraphResponse"];
+
+/** Cytoscape element definition as produced by {@link toElements}. */
+export type GraphElement = cytoscape.ElementDefinition;
+
+/** Show node labels only up to this many nodes — labels are the main cost on large graphs. */
+export const LABEL_NODE_THRESHOLD = 250;
+/** Layout animation is disabled above this many nodes (design §9.2: usable up to ~2k nodes). */
+export const ANIMATE_NODE_THRESHOLD = 500;
+
+/** Node diameter bounds in px; size scales with sqrt(in-library citations) so hubs stand out
+ * without dwarfing everything else. */
+export const MIN_NODE_DIAMETER = 14;
+export const MAX_NODE_DIAMETER = 56;
+
+/** Width of one year column of the "by year" layout, in px. */
+export const YEAR_COLUMN_WIDTH = 240;
+/** Vertical separation between nodes stacked in the same year column, in px. */
+export const YEAR_ROW_HEIGHT = 70;
+
+/** Per-type edge filter: an edge is visible when at least one of its types is not hidden, or —
+ * when it has no types at all — when unclassified edges are shown. */
+export interface EdgeTypeFilter {
+  hiddenTypes: ReadonlySet<string>;
+  showUnclassified: boolean;
+}
+
+/** All edge types visible. */
+export function defaultEdgeTypeFilter(): EdgeTypeFilter {
+  return { hiddenTypes: new Set(), showUnclassified: true };
+}
+
+/** Toggle one citation-type key in the filter. */
+export function toggleEdgeType(filter: EdgeTypeFilter, key: string): EdgeTypeFilter {
+  const hiddenTypes = new Set(filter.hiddenTypes);
+  if (hiddenTypes.has(key)) hiddenTypes.delete(key);
+  else hiddenTypes.add(key);
+  return { ...filter, hiddenTypes };
+}
+
+/** Whether an edge passes the filter. */
+export function isEdgeVisible(edge: GraphEdge, filter: EdgeTypeFilter): boolean {
+  const types = edge.types ?? [];
+  if (types.length === 0) return filter.showUnclassified;
+  return types.some((type) => !filter.hiddenTypes.has(type));
+}
+
+/** Apply the edge filter; nodes are always kept (an isolated node is still a library paper). */
+export function filterGraph(
+  response: LocalGraphResponse,
+  filter: EdgeTypeFilter,
+): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  return {
+    nodes: response.nodes,
+    edges: response.edges.filter((edge) => isEdgeVisible(edge, filter)),
+  };
+}
+
+/** Node diameter from the in-library citation count (sqrt scale, clamped). */
+export function nodeDiameter(inLibraryCitations: number): number {
+  const size = MIN_NODE_DIAMETER + 5 * Math.sqrt(Math.max(0, inLibraryCitations));
+  return Math.min(MAX_NODE_DIAMETER, Math.max(MIN_NODE_DIAMETER, size));
+}
+
+/** Deterministic edge id (`source->target`); the API returns one edge per citing/cited pair. */
+export function edgeId(edge: Pick<GraphEdge, "source" | "target">): string {
+  return `${edge.source}->${edge.target}`;
+}
+
+/** Map graph nodes/edges to Cytoscape element definitions. Style values are carried in `data`
+ * (`color`, `diameter`, `borderStyle`, `label`) so the adapter's stylesheet stays static. */
+export function toElements(
+  nodes: readonly GraphNode[],
+  edges: readonly GraphEdge[],
+  options: { showLabels: boolean },
+): GraphElement[] {
+  const showLabels = options.showLabels && nodes.length <= LABEL_NODE_THRESHOLD;
+  const nodeElements: GraphElement[] = nodes.map((node) => ({
+    data: {
+      id: node.id,
+      kind: "node",
+      label: showLabels ? (node.title ?? "(untitled)") : "",
+      title: node.title ?? "(untitled)",
+      year: node.year ?? null,
+      color: paperTypeColor(node.primary_type?.key),
+      typeLabel: node.primary_type?.name ?? node.primary_type?.key ?? null,
+      diameter: nodeDiameter(node.in_library_citations),
+      borderStyle: node.status === "needs_pdf" ? "dashed" : "solid",
+      needsPdf: node.status === "needs_pdf",
+      citations: node.in_library_citations,
+    },
+  }));
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const edgeElements: GraphElement[] = edges
+    // Defensive: drop edges whose endpoints are not in the node list (a truncated response).
+    .filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target))
+    .map((edge) => {
+      const types = edge.types ?? [];
+      return {
+        data: {
+          id: edgeId(edge),
+          kind: "edge",
+          source: edge.source,
+          target: edge.target,
+          color: edgeColor(types),
+          types: [...types],
+          unclassified: types.length === 0,
+        },
+      };
+    });
+  return [...nodeElements, ...edgeElements];
+}
+
+/** All citation-type keys present in the graph (for the filter toggles). */
+export function citationTypesInGraph(edges: readonly GraphEdge[]): string[] {
+  const present = new Set<string>();
+  for (const edge of edges) for (const type of edge.types ?? []) present.add(type);
+  return [...present];
+}
+
+/** Whether the graph has any unclassified (typeless) edge. */
+export function hasUnclassifiedEdges(edges: readonly GraphEdge[]): boolean {
+  return edges.some((edge) => (edge.types ?? []).length === 0);
+}
+
+/** Build the year→x mapper for the "by year" layout: oldest year leftmost, one column per
+ * year, papers without a year in a trailing column. Pure so it is unit-testable; the adapter
+ * feeds the result to dagre's `transform`. */
+export function makeYearColumnX(years: readonly (number | null)[]): (year: number | null) => number {
+  const known = years.filter((y): y is number => y != null);
+  const minYear = known.length > 0 ? Math.min(...known) : 0;
+  const maxYear = known.length > 0 ? Math.max(...known) : 0;
+  const unknownColumn = maxYear - minYear + 1;
+  return (year) => {
+    const column = year != null && year >= minYear && year <= maxYear ? year - minYear : unknownColumn;
+    return column * YEAR_COLUMN_WIDTH;
+  };
+}
+
+/** Color used for the "unclassified" edge filter toggle (typeless edges). */
+export const UNCLASSIFIED_TOGGLE_COLOR = UNCLASSIFIED_EDGE_COLOR;
