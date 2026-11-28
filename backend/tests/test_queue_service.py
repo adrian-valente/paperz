@@ -17,7 +17,7 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.pipeline import StepName
 from paperz.models.papers import Author, PaperAuthor
-from paperz.models.queue import ExplorationRun, QueueState, StepTiming
+from paperz.models.queue import ExplorationRun, QueueItem, QueueState, StepTiming
 from paperz.queue import service
 from tests.test_queue_support import db_sm as db_sm  # fixture re-export
 from tests.test_queue_support import get_item, make_item, make_paper
@@ -317,6 +317,54 @@ async def test_retry_requeues_failed_item_at_original_priority(
         # only failed items can be retried
         with pytest.raises(ValueError, match="failed"):
             await service.retry(session, item.id)
+
+
+@pytest.mark.parametrize(
+    ("run_state", "expected_run_state", "keeps_run"),
+    [
+        (ExplorationRunState.DONE, ExplorationRunState.ACTIVE, True),
+        (ExplorationRunState.CANCELLED, ExplorationRunState.CANCELLED, False),
+        (ExplorationRunState.PAUSED, ExplorationRunState.PAUSED, True),
+        (ExplorationRunState.ACTIVE, ExplorationRunState.ACTIVE, True),
+    ],
+)
+async def test_retry_makes_item_of_finished_run_claimable(
+    db_sm: async_sessionmaker[AsyncSession],
+    run_state: ExplorationRunState,
+    expected_run_state: ExplorationRunState,
+    keeps_run: bool,
+) -> None:
+    # Regression: retrying a failed item whose run was already ``done`` left it queued forever,
+    # since the dispatcher only claims items of active runs.
+    async with db_sm() as session, session.begin():
+        seed = await make_paper(session, is_seed=True)
+        p = await make_paper(session, status=PaperStatus.FAILED)
+        run = ExplorationRun(seed_paper_id=seed.id, max_depth=1, state=run_state)
+        session.add(run)
+        await session.flush()
+        item = await make_item(
+            session, p, state=QueueItemState.FAILED, exploration_run_id=run.id, last_error="x"
+        )
+        retried = await service.retry(session, item.id)
+        await session.refresh(run)
+        assert run.state is expected_run_state
+        assert retried.exploration_run_id == (run.id if keeps_run else None)
+        claimable = run_state is not ExplorationRunState.PAUSED
+        claimed = (
+            await session.execute(
+                select(QueueItem.id).where(
+                    QueueItem.id == item.id,
+                    QueueItem.state == QueueItemState.QUEUED,
+                    (QueueItem.exploration_run_id.is_(None))
+                    | QueueItem.exploration_run_id.in_(
+                        select(ExplorationRun.id).where(
+                            ExplorationRun.state == ExplorationRunState.ACTIVE
+                        )
+                    ),
+                )
+            )
+        ).scalar_one_or_none()
+        assert (claimed is not None) is claimable
 
 
 async def test_cancel_run_cancels_pending_items_and_sets_state(

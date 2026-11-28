@@ -538,6 +538,10 @@ async def drop(session: AsyncSession, item_id: UUID, *, by: UUID | None = None) 
 async def retry(session: AsyncSession, item_id: UUID) -> QueueItem:
     """Re-enqueue a ``failed`` item at its original priority (PATCH with an empty body).
 
+    The dispatcher only claims items of ``active`` runs, so a ``done`` run is reactivated
+    (``refresh_run`` marks it done again once the item finishes) and an item of a ``cancelled``
+    run is detached from it; a ``paused`` run keeps the item waiting until it is resumed.
+
     Raises ``ValueError`` (API 409) if the paper already has another non-terminal item —
     re-queueing the failed row would violate ``uq_queue_items_open_paper``.
     """
@@ -570,6 +574,13 @@ async def retry(session: AsyncSession, item_id: UUID) -> QueueItem:
     except IntegrityError as exc:
         # Lost a race with a concurrent enqueue of the same paper.
         raise ValueError(f"paper {item.paper_id} already has an open queue item") from exc
+    if item.exploration_run_id is not None:
+        run = await _locked_run(session, item.exploration_run_id)
+        if run.state == ExplorationRunState.DONE:
+            await _set_run_state(session, run, ExplorationRunState.ACTIVE)
+        elif run.state == ExplorationRunState.CANCELLED:
+            item.exploration_run_id = None
+            await session.flush()
     await PgEventPublisher(session)(
         QueueItemChanged(
             item_id=item.id, paper_id=item.paper_id, state=item.state, priority=item.priority
