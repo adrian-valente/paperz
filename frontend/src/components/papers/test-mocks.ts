@@ -18,6 +18,19 @@ type PaperDetail = components["schemas"]["PaperDetail"];
 type CitationEdge = components["schemas"]["CitationEdge"];
 type AuthorOut = components["schemas"]["AuthorOut"];
 type ArtifactOut = components["schemas"]["ArtifactOut"];
+type QueueOverview = components["schemas"]["QueueOverview"];
+
+/** An empty queue overview: what `GET /api/v1/queue` returns when nothing is queued or running. */
+export const EMPTY_QUEUE_OVERVIEW: QueueOverview = {
+  paused: false,
+  paused_reason: null,
+  concurrency: 1,
+  running: null,
+  counts: { by_state: {}, by_depth: {} },
+  next_items: [],
+  eta_seconds: null,
+  paused_sources: [],
+};
 
 /** The `api` object handed to `vi.mock("@/lib/api")`; tests set its method implementations. */
 export const mockApi = {
@@ -138,6 +151,8 @@ interface FakeBackendOptions {
   papers: PaperDetail[];
   /** (citing_id, cited_id | null, edge overrides) */
   citations?: Array<[string, string | null, Partial<CitationEdge>?]>;
+  /** Served for `GET /api/v1/queue` (the paper page's queue panel reads it); default: empty. */
+  queueOverview?: QueueOverview;
 }
 
 interface CallOptions {
@@ -151,13 +166,20 @@ interface CallOptions {
  * Install an in-memory implementation of the papers + citations GET endpoints on `mockApi.GET`,
  * mirroring the T8a stub semantics (filters, offset-as-cursor pagination, citation directions).
  */
-export function installFakeBackend({ papers, citations = [] }: FakeBackendOptions): void {
+export function installFakeBackend({
+  papers,
+  citations = [],
+  queueOverview,
+}: FakeBackendOptions): void {
   const listItems = new Map(papers.map((paper) => [paper.id, paper]));
   // PaperDetail has optional fields where PaperListItem has required ones, hence the cast.
   const byId = (id: string | null | undefined): PaperListItem | null =>
     id == null ? null : ((listItems.get(id) ?? null) as PaperListItem | null);
 
   mockApi.GET.mockImplementation((path: string, options?: CallOptions) => {
+    if (path === "/api/v1/queue") {
+      return Promise.resolve(ok(queueOverview ?? EMPTY_QUEUE_OVERVIEW));
+    }
     if (path === "/api/v1/papers") {
       const query = options?.params?.query ?? {};
       let items = [...papers];

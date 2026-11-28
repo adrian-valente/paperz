@@ -16,6 +16,16 @@ parsed robustly (the live result gets ``[]``) but are **not** cached as full ent
 ``GET /paper/{id}/references`` fallback still fires for them. Unknown ids come back as ``null``
 entries and map to ``None``.
 
+**"No valid paper ids given" (F1).** ``POST /paper/batch`` answers
+``400 {"error": "No valid paper ids given"}`` when **none** of the requested ids is known to S2
+(unknown ids in a *mixed* batch come back as ``null`` entries). That 400 is a "not found" answer
+for the whole batch, not an error: :func:`_is_no_valid_ids_error` detects it (case-insensitive
+substring match on the body's ``error`` field) and the client returns all-``None`` results
+**without caching them** — the 400 only says that none of the batch's ids was known, so a later
+request for one of them must still be able to succeed (unlike a 404 or a ``null`` entry in a
+200 response, which are definitive per-id answers and *are* negative-cached). Any other 400
+stays a permanent :class:`SourceError`; 429/5xx handling is unchanged.
+
 **Per-identifier cache (B1).** With a :class:`~paperz.contracts.repos.CacheRepo` injected, every
 ``SourcePaper`` obtained from S2 is stored under per-identifier keys (``s2:paper:<kind>:<value>``)
 for **all** its ids, and each of its embedded references is stored as a reference-only entry under
@@ -34,6 +44,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
+import httpx
 from pydantic import SecretStr
 
 from paperz.contracts.domain import SourceName
@@ -80,6 +91,25 @@ the size of a single response, so 500 papers with references risks oversized res
 typical paper's prefetch (one id per cited paper) still fits in one request."""
 
 REFERENCES_PAGE_SIZE = 100
+
+#: S2's ``POST /paper/batch`` error body when **none** of the requested ids is known (matched
+#: case-insensitively as a substring of the ``error`` field). Unknown ids in a mixed batch come
+#: back as ``null`` entries instead, so this 400 means "every id in the batch is unknown".
+NO_VALID_IDS_ERROR = "no valid paper ids given"
+
+
+def _is_no_valid_ids_error(response: httpx.Response) -> bool:
+    """Whether ``response`` is S2's 400 "No valid paper ids given" — a *not found* answer for the
+    whole batch, not a client error. Any other 400 (or a non-JSON body) is not matched."""
+    if response.status_code != 400:
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    return isinstance(error, str) and NO_VALID_IDS_ERROR in error.lower()
+
 
 Clock = Callable[[], datetime]
 
@@ -429,7 +459,12 @@ class SemanticScholarClient(BaseSourceClient):
             headers=self._headers,
         )
         if response.status_code == 404:
+            # A 404 is a definitive per-id "not found": negative-cache it like a null entry.
             await self._cache_store_result(identifier, None, None)
+            return None
+        if _is_no_valid_ids_error(response):
+            # "No valid paper ids given": the id is unknown to S2 — but do NOT negative-cache
+            # it here (the 400 covers the whole batch; a later request must be able to succeed).
             return None
         if response.status_code in (401, 403):
             # Never retry without the key: that would circumvent the rate limits (license §5.1).
@@ -457,7 +492,9 @@ class SemanticScholarClient(BaseSourceClient):
 
         Cache entries that carry a reference list are served without HTTP; the rest are fetched
         with one ``POST /paper/batch`` per chunk. ``None`` entries in the response (unknown ids)
-        map to ``None`` results.
+        map to ``None`` results and are negative-cached; a chunk whose every id is unknown comes
+        back as the 400 "No valid paper ids given" and also maps to all-``None`` — but is *not*
+        cached (see :func:`_is_no_valid_ids_error`).
         """
         for identifier in identifiers:
             self._check_supported(identifier)
@@ -479,6 +516,13 @@ class SemanticScholarClient(BaseSourceClient):
                 json_body={"ids": [_paper_id(i) for i in chunk]},
                 headers=self._headers,
             )
+            if _is_no_valid_ids_error(response):
+                # Every id in this chunk is unknown to S2: all-None results. Not cached — the
+                # 400 only states that none of the batch's ids was known, so a later request for
+                # one of them must still be able to return a paper (F1 review fix).
+                for index in chunk_indices:
+                    results[index] = None
+                continue
             if not 200 <= response.status_code < 300:
                 raise SourceError(
                     SourceName.S2, f"POST /paper/batch -> HTTP {response.status_code}"

@@ -11,7 +11,7 @@
  *   4. check depth-1 items appear in the queue view;
  *   5. pause the queue and verify nothing new starts while items remain queued;
  *   6. resume;
- *   7. bump a queued item and verify it runs next (via the `queue.item` SSE events, so the
+ *   7. bump a queued item ("Run next") and verify it runs next (via the `queue.item` SSE events, so the
  *      check is robust to the bumped item running and parking again within one poll cycle);
  *   8. upload a PDF for a `needs_pdf` paper from the Needs-PDF page and verify it resumes to
  *      `ready`;
@@ -197,7 +197,7 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
           { timeout: 5_000 },
         )
         .catch(() => null),
-      firstRow.getByRole("button", { name: "Bump" }).click({ timeout: 5_000 }).catch(() => null),
+      firstRow.getByRole("button", { name: "Run next" }).click({ timeout: 5_000 }).catch(() => null),
     ]);
     if (bumpResponse !== null && bumpResponse.ok()) {
       bumpBaseline = (await itemEvents(page)).length; // events before the bump are not "next"

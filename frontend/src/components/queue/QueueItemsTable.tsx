@@ -1,7 +1,11 @@
 /**
  * The next items (up to 50, in claim order) with priority, depth, enqueued-by, state and the
- * bump/drop actions. Failed items show their error and a retry button; retry re-enqueues at
+ * run-next/drop actions. Failed items show their error and a retry button; retry re-enqueues at
  * the original priority via `PATCH` with an empty body (T8a contract).
+ *
+ * "Run next" is the queue's bump: `PATCH` with a priority above everything else, so the item is
+ * claimed next. When nothing is waiting (no queued/parked items), an explanatory line says so —
+ * the queue usually drains in a minute or two, so an empty table is the common case, not an error.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -54,6 +58,7 @@ function firstAuthorLine(item: QueueItemView): string {
 export function QueueItemsTable({ overview }: { overview: QueueOverview }) {
   const patchItem = usePatchQueueItem();
   const items = overview.next_items ?? [];
+  const waiting = items.filter((item) => item.state === "queued" || item.state === "parked");
 
   const patch = (item: QueueItemView, body: QueueItemPatch) =>
     patchItem.mutateAsync({ itemId: item.id, patch: body });
@@ -73,9 +78,12 @@ export function QueueItemsTable({ overview }: { overview: QueueOverview }) {
             <AlertDescription>{patchItem.error.message}</AlertDescription>
           </Alert>
         )}
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No upcoming items.</p>
-        ) : (
+        {waiting.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            Nothing is waiting. Only waiting items can be moved to the front.
+          </p>
+        )}
+        {items.length > 0 && (
           <Table>
             <TableHeader>
               <TableRow>
@@ -138,11 +146,12 @@ export function QueueItemsTable({ overview }: { overview: QueueOverview }) {
                             variant="outline"
                             size="sm"
                             disabled={patchItem.isPending}
+                            title="Move to the front of the queue"
                             onClick={() =>
                               void patch(item, { priority: bumpPriority(overview) })
                             }
                           >
-                            Bump
+                            Run next
                           </Button>
                           <Button
                             variant="ghost"

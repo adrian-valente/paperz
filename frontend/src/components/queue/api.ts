@@ -5,7 +5,8 @@
  * polling (`refetchInterval` is never set).
  *
  * Semantics (T8a contract, design §6.7/§11):
- * - bump a queued item  → `PATCH /queue/items/{id}` with `{priority}` above everything else;
+ * - run next (the UI's "bump") → `PATCH /queue/items/{id}` with `{priority}` above everything
+ *   else, so the item is claimed next;
  * - drop an item        → `PATCH` with `{state: "cancelled"}`;
  * - retry a failed item → `PATCH` with an empty body (re-enqueue at the original priority);
  * - pause/resume        → `POST /queue/pause` (optional reason) / `POST /queue/resume`;
@@ -120,8 +121,9 @@ export interface PatchQueueItemArgs {
 }
 
 /**
- * `PATCH /queue/items/{id}`: bump (`{priority}`), drop (`{state: "cancelled"}`) or retry
- * (empty body). The queue refetches afterwards; SSE events keep it live in between.
+ * `PATCH /queue/items/{id}`: run next (`{priority}` — the item is moved above every open item),
+ * drop (`{state: "cancelled"}`) or retry (empty body). The queue refetches afterwards; SSE events
+ * keep it live in between.
  */
 export function usePatchQueueItem() {
   const queryClient = useQueryClient();
@@ -143,13 +145,15 @@ export function usePatchQueueItem() {
 }
 
 /**
- * Priority for a bump: strictly above every visible item's priority and above the 100
- * user-added-seed priority (design §6.7), so the bumped item is claimed next.
+ * Priority for "run next" (the bump): strictly above every visible item's priority and above the
+ * 100 user-added-seed priority (design §6.7), so the item is claimed next. Accepts a missing
+ * overview (e.g. the paper page while `GET /queue` is still loading): the server recomputes the
+ * priority over all open items anyway, so the fallback just has to clear the 100 seed priority.
  */
-export function bumpPriority(overview: QueueOverview): number {
+export function bumpPriority(overview: QueueOverview | null | undefined): number {
   const priorities = [
-    overview.running?.priority ?? 0,
-    ...(overview.next_items ?? []).map((item) => item.priority),
+    overview?.running?.priority ?? 0,
+    ...(overview?.next_items ?? []).map((item) => item.priority),
   ];
   return Math.max(100, ...priorities) + 1;
 }

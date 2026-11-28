@@ -98,6 +98,11 @@ def _parse_url(url: str) -> Identifier | UnresolvedUrl:
 
 
 def _parse_bare(text: str) -> Identifier:
+    # A fragment anchor copied along with a bare identifier ("10.7759/cureus.32620#ref-1") is a
+    # URL fragment, not part of the identifier — strip it before matching (URL inputs are
+    # handled by urlsplit in _parse_url, which already separates the fragment).
+    if "#" in text:
+        text = text.split("#", 1)[0]
     # A pasted DOI is often percent-encoded even without the doi.org URL around it.
     candidates = [unquote(text)] if "%" in text else []
     candidates.append(text)

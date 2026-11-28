@@ -7,14 +7,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
+import type { components } from "@/api/schema";
 import * as authApi from "@/lib/auth-api";
 import { createAppRouter } from "@/router";
 import {
+  EMPTY_QUEUE_OVERVIEW,
   installDomStubs,
   installFakeBackend,
   makeDetail,
+  makeListItem,
   mockApi,
+  ok,
   TEST_USER,
 } from "@/components/papers/test-mocks";
 
@@ -220,6 +225,77 @@ describe("PaperPage — queue status panel", () => {
     renderAt("/papers/seed-1");
     await screen.findByRole("heading", { name: /Attention Is All You Need/ });
     expect(await screen.findByText(/Not in the queue/)).toBeInTheDocument();
+  });
+
+  it('offers "Run next" on a queued item — the same PATCH as the queue page', async () => {
+    const queued = makeDetail({
+      id: "queued-1",
+      title: "A Queued Stub",
+      status: "queued",
+      queue: {
+        item_id: "item-9",
+        kind: "process",
+        state: "queued",
+        current_step: null,
+        priority: 40,
+        depth: 1,
+        position: 3,
+        attempts: 0,
+        last_error: null,
+        enqueued_at: "2026-11-25T17:45:00Z",
+        started_at: null,
+      },
+    });
+    const itemView: components["schemas"]["QueueItemView"] = {
+      id: "item-9",
+      paper: makeListItem({ id: "queued-1", title: "A Queued Stub" }),
+      kind: "process",
+      state: "queued",
+      priority: 40,
+      depth: 1,
+      current_step: null,
+      attempts: 0,
+      last_error: null,
+      position: 3,
+      exploration_run_id: null,
+      enqueued_by: null,
+      enqueued_at: "2026-11-25T17:45:00Z",
+      started_at: null,
+      finished_at: null,
+    };
+    const otherView: components["schemas"]["QueueItemView"] = {
+      ...itemView,
+      id: "item-10",
+      priority: 30,
+      position: 4,
+    };
+    installFakeBackend({
+      papers: [queued],
+      queueOverview: { ...EMPTY_QUEUE_OVERVIEW, next_items: [itemView, otherView] },
+    });
+    mockApi.PATCH.mockResolvedValue(ok(itemView));
+    renderAt("/papers/queued-1");
+    await screen.findByRole("heading", { name: /A Queued Stub/ });
+    const panel = screen.getByText("Queue status").closest('[data-slot="card"]') as HTMLElement;
+    const runNext = within(panel).getByRole("button", { name: "Run next" });
+    expect(runNext).toHaveAttribute("title", "Move to the front of the queue");
+    const user = userEvent.setup();
+    await user.click(runNext);
+    await waitFor(() =>
+      expect(mockApi.PATCH).toHaveBeenCalledWith("/api/v1/queue/items/{item_id}", {
+        params: { path: { item_id: "item-9" } },
+        // same rule as the queue page: max(100, visible priorities 40/30) + 1
+        body: { priority: 101 },
+      }),
+    );
+  });
+
+  it('shows no "Run next" button while the item is running', async () => {
+    renderAt("/papers/running-1");
+    await screen.findByRole("heading", { name: /Benchmarking Graph Neural Networks/ });
+    const panel = screen.getByText("Queue status").closest('[data-slot="card"]') as HTMLElement;
+    expect(within(panel).getByText("Running")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Run next" })).not.toBeInTheDocument();
   });
 });
 

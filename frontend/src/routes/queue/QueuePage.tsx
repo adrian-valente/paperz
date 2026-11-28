@@ -1,7 +1,7 @@
 /**
  * Queue page (`/queue`, T11): the running item with its current step and a client-side
  * ticking elapsed time, global pause/resume controls, counts by state and depth, the ETA,
- * paused sources (circuit breakers), the next items with bump/drop/retry, and the
+ * paused sources (circuit breakers), the next items with run-next/drop/retry, and the
  * exploration-runs panel. All data comes from TanStack Query keyed under
  * `queryKeys.queue()` / `explorationRuns()` / `sources()`, which T9's `useEvents()`
  * invalidates on SSE events — no polling.

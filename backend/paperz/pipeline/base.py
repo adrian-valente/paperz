@@ -12,6 +12,8 @@ crash recovery resume mid-pipeline):
 - ``done`` → commit, item becomes ``done``, paper becomes ``ready``, remaining steps skipped;
 - ``defer`` / :class:`SourceUnavailable` → **rollback**, item back to ``queued`` with
   ``not_before = now + delay`` and **no attempt consumed**;
+- :class:`PermanentStepError` → **rollback**, item ``failed`` immediately (no attempt consumed,
+  no backoff): retrying cannot help, e.g. a publisher page that refuses automated access;
 - exception → **rollback**, ``attempts += 1``; while ``attempts < MAX_ATTEMPTS`` the item goes
   back to ``queued`` with exponential backoff in ``not_before``, otherwise to ``failed`` with
   ``last_error`` (and the paper to ``failed``).
@@ -107,6 +109,17 @@ class NoopStep:
 
     async def run(self, ctx: StepContext) -> StepResult:
         return StepResult.proceed()
+
+
+class PermanentStepError(Exception):
+    """A step error that retrying cannot fix (F1 live-run fix): e.g. a publisher landing page
+    that refuses automated access (403) and has no confident Crossref title match.
+
+    Unlike a plain exception, the runner fails the item **immediately** — no retry attempt is
+    consumed and no backoff is scheduled — because a second attempt would get the same answer
+    (design §6.7: "failed steps retry 3 times" applies to transient failures). The item and
+    paper end up ``failed`` with this error as ``last_error``.
+    """
 
 
 class _Outcome(StrEnum):
@@ -374,6 +387,9 @@ class Pipeline:
             return _Outcome.STOPPED
         except _LostOwnership:
             return _Outcome.STOPPED
+        except PermanentStepError as exc:
+            await self._record_permanent_failure(sessionmaker, item_id, epoch, exc)
+            return _Outcome.STOPPED
         except Exception as exc:
             await self._record_failure(sessionmaker, item_id, epoch, exc)
             return _Outcome.STOPPED
@@ -401,6 +417,41 @@ class Pipeline:
             item.last_error = result.reason
             publisher = PgEventPublisher(session)
             await reset_paper_to_queued(session, item.paper_id, publisher)
+            await publisher(
+                QueueItemChanged(
+                    item_id=item.id,
+                    paper_id=item.paper_id,
+                    state=item.state,
+                    priority=item.priority,
+                    error=item.last_error,
+                )
+            )
+
+    async def _record_permanent_failure(
+        self,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        item_id: UUID,
+        epoch: datetime | None,
+        exc: PermanentStepError,
+    ) -> None:
+        """Fail the item immediately on a :class:`PermanentStepError`: no attempt consumed, no
+        backoff scheduled — retrying cannot change the answer (e.g. a 403 bot wall)."""
+        async with self._tx(sessionmaker) as session:
+            item = await self._locked_item(session, item_id)
+            if not self._owns(item, epoch):
+                return  # reclaimed by another process: it owns the item now
+            paper = await self._locked_paper(session, item.paper_id)
+            now = await _db_now(session)
+            item.state = QueueItemState.FAILED
+            item.finished_at = now
+            item.not_before = None
+            item.current_step = None
+            item.started_at = None
+            item.heartbeat_at = None
+            item.last_error = f"{type(exc).__name__}: {exc}"[:4000]
+            paper.status = PaperStatus.FAILED
+            publisher = PgEventPublisher(session)
+            await publisher(PaperStatusChanged(paper_id=paper.id, status=PaperStatus.FAILED))
             await publisher(
                 QueueItemChanged(
                     item_id=item.id,

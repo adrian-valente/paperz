@@ -4,12 +4,17 @@ For the paper of the current queue item, ``resolve``:
 
 1. collects the paper's external identifiers. A **URL-only** paper (T8b's placeholder: no
    external ids, just a ``landing_url`` artifact) is resolved first through
-   :func:`~paperz.pipeline.resolve_url.resolve_unresolved_url` (the publisher page's
-   ``citation_*`` meta tags); when that yields no identifier the step raises, so the item fails
-   with a clear error instead of silently doing nothing.
+   :func:`~paperz.pipeline.resolve_url.resolve_landing_page`: the publisher page's
+   ``citation_*`` meta tags, and — when the page blocks automated access (401/403/429 or a
+   bot-challenge page) or yields no identifier — a Crossref bibliographic search over the title
+   words of the URL slug (F1). When that yields no identifier either, the step raises: a refused
+   page with no confident title match raises :class:`~paperz.pipeline.base.PermanentStepError`
+   with a user-facing message (retrying a 403 cannot help), anything else a ``ValueError``.
 2. gathers metadata: Semantic Scholar is primary — **one batch call** over all the paper's ids,
    with the ``references.*`` sub-fields requested so the reference list comes embedded in the
-   same response (B1; no separate ``/references`` call). Fill-ins from the clients that support
+   same response (B1; no separate ``/references`` call). A **permanent** S2 error (not
+   ``SourceUnavailable``) for the seed paper is logged and does not fail the step: the fill-ins
+   below still run (F1 live-run fix). Fill-ins from the clients that support
    the ids the paper has — Crossref for DOIs (bioRxiv first for ``10.1101/`` DOIs), arXiv for
    arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6) — are called **only for fields still
    missing** after the S2 record was applied (e.g. the abstract), not unconditionally. Each
@@ -33,8 +38,9 @@ For the paper of the current queue item, ``resolve``:
 The step runs inside the runner's per-step transaction and never commits.
 """
 
+import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -49,18 +55,23 @@ from paperz.contracts.sources import (
     IdKind,
     SourceAuthor,
     SourceClient,
+    SourceError,
     SourcePaper,
     SourceRef,
+    SourceUnavailable,
     UnresolvedUrl,
 )
 from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Citation, Paper, PaperAuthor
 from paperz.models.queue import QueueItem
+from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.dedup import ID_COLUMNS
-from paperz.pipeline.resolve_url import resolve_unresolved_url
+from paperz.pipeline.resolve_url import BibliographicSearcher, resolve_landing_page
 from paperz.pipeline.upsert import merge_papers, upsert_paper
 
 __all__ = ["ResolveStep", "fillin_targets"]
+
+logger = logging.getLogger(__name__)
 
 #: bioRxiv/medRxiv DOIs — their own client comes before Crossref (design §17 Q6).
 BIORXIV_DOI_PREFIX = "10.1101/"
@@ -252,14 +263,28 @@ class ResolveStep:
                 raise ValueError(
                     f"paper {paper.id} has no external identifier and no landing URL to resolve"
                 )
-            identifier = await resolve_unresolved_url(
-                UnresolvedUrl(url=landing_url), settings=self._settings
+            crossref = self._clients.get(SourceName.CROSSREF)
+            searcher: BibliographicSearcher | None = None
+            if crossref is not None and hasattr(crossref, "search_bibliographic"):
+                searcher = cast(BibliographicSearcher, crossref)
+            resolution = await resolve_landing_page(
+                UnresolvedUrl(url=landing_url), settings=self._settings, searcher=searcher
             )
-            if identifier is None:
+            if resolution.identifier is None:
+                if resolution.refused:
+                    reason = (
+                        f"HTTP {resolution.fetch_status}"
+                        if resolution.fetch_status is not None
+                        else "a bot-challenge page"
+                    )
+                    raise PermanentStepError(
+                        f"{resolution.host} refused automated access ({reason}) and no confident "
+                        "match was found by title; add this paper by DOI instead"
+                    )
                 raise ValueError(
                     f"paper {paper.id}: landing URL {landing_url} yielded no external identifier"
                 )
-            paper = await _claim_identifier(session, paper, identifier)
+            paper = await _claim_identifier(session, paper, resolution.identifier)
             ids = _ids_of(paper)
 
         identifiers = ids.identifiers()
@@ -303,11 +328,28 @@ class ResolveStep:
         self, identifiers: list[Identifier]
     ) -> tuple[SourcePaper | None, Identifier | None]:
         """S2 primary: one batch call over all the paper's ids, references embedded (B1). Returns
-        the first non-empty record and the identifier S2 answered for."""
+        the first non-empty record and the identifier S2 answered for.
+
+        A **permanent** (non-retryable) S2 error for the seed paper does not fail the step (F1
+        live-run fix): it is logged and the fill-in sources below provide the metadata instead.
+        :class:`~paperz.contracts.sources.SourceUnavailable` still propagates, so transient
+        failures keep the runner's defer behaviour (design §6.7).
+        """
         s2 = self._clients.get(SourceName.S2)
         if s2 is None or not identifiers:
             return None, None
-        batch = await s2.get_papers(identifiers)
+        try:
+            batch = await s2.get_papers(identifiers)
+        except SourceUnavailable:
+            raise  # transient: the runner defers the item without consuming an attempt
+        except SourceError as exc:
+            logger.warning(
+                "resolve: S2 batch lookup for %s failed permanently (%s); "
+                "continuing with the fill-in sources",
+                [str(i) for i in identifiers],
+                exc,
+            )
+            return None, None
         for identifier, record in zip(identifiers, batch, strict=True):
             if record is not None:
                 return record, identifier

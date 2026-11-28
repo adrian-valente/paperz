@@ -14,6 +14,10 @@ Behaviour:
 - Fixture matching mirrors ``tests/fixture_support.py``: key = (host, method, path, query
   params minus email/api-key params), read from the raw (still percent-encoded) ASGI path so
   e.g. Crossref's ``%2F`` in DOIs matches the recorded URLs.
+- ``POST /graph/v1/paper/batch`` whose requested ids are **all** unknown (no recorded paper
+  fixture for any of them) gets the live API's ``400 {"error": "No valid paper ids given"}``
+  (F1), not the recorded batch fixture; in ``--synthetic`` mode every id is known by
+  construction, so the per-id synthetic answers apply.
 - Requests no fixture covers whose path looks like a PDF (``/pdf/``, ``.pdf``, arXiv/PMC/
   Europe PMC render URLs such as ``?pdf=render``) get a small but **valid** generated PDF
   (> 10 KB, ``%PDF-`` header, unique content per URL so sha256 differs), served as
@@ -733,6 +737,19 @@ def create_app(
     misses: list[dict[str, Any]] = []
     logger.info("mock sources: %d fixtures loaded", len(index))
 
+    # Recorded S2 single-paper GET paths (``/graph/v1/paper/<id>``), used to reproduce S2's
+    # ``400 {"error": "No valid paper ids given"}`` for a batch whose every id is unknown (F1):
+    # real S2 answers that 400 when none of the batch's ids is known, while unknown ids in a
+    # mixed batch come back as null entries. In synthetic mode every id is known by construction.
+    s2_paper_paths: set[str] = {
+        path
+        for (host, method, path, _query) in index
+        if host == S2_HOST
+        and method == "GET"
+        and path.startswith(S2_GRAPH_PREFIX)
+        and not path.endswith("/references")
+    }
+
     # Synthetic mode: the recorded S2 single-paper GET fixtures, keyed by path, so the batch
     # endpoint can answer per requested id from them when they exist (fixtures win); likewise
     # the recorded /references fixtures become the embedded reference lists (bare paper objects)
@@ -802,6 +819,29 @@ def create_app(
             and original_path == f"{S2_GRAPH_PREFIX}batch"
         ):
             return await _synthetic_s2_batch(request, s2_paper_fixtures, s2_refs_fixtures)
+
+        if (
+            not synthetic
+            and host == S2_HOST
+            and request.method == "POST"
+            and original_path == f"{S2_GRAPH_PREFIX}batch"
+        ):
+            # Reproduce S2's all-unknown-batch answer (F1): a POST /paper/batch in which none of
+            # the requested ids has a recorded paper fixture gets the same 400 the live API
+            # returns — "No valid paper ids given" — instead of the recorded batch fixture.
+            try:
+                batch_body = json.loads(await request.body())
+            except ValueError:
+                batch_body = None
+            batch_ids = batch_body.get("ids") if isinstance(batch_body, dict) else None
+            if isinstance(batch_ids, list) and not any(
+                isinstance(i, str) and f"{S2_GRAPH_PREFIX}{i}" in s2_paper_paths for i in batch_ids
+            ):
+                logger.info(
+                    "mock sources: S2 batch of %d all-unknown ids -> 400 No valid paper ids given",
+                    len(batch_ids),
+                )
+                return JSONResponse(status_code=400, content={"error": "No valid paper ids given"})
 
         envelope = index.get(key)
         if envelope is not None:

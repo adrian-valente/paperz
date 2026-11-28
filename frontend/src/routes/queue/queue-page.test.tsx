@@ -256,9 +256,21 @@ describe("QueuePage — rendering", () => {
     });
     renderAt("/queue");
     expect(await screen.findByText(/Nothing is running right now/)).toBeInTheDocument();
-    expect(screen.getByText("No upcoming items.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Nothing is waiting. Only waiting items can be moved to the front."),
+    ).toBeInTheDocument();
     expect(screen.getByText("unknown")).toBeInTheDocument(); // ETA
     expect(screen.queryByText("unpaywall")).not.toBeInTheDocument();
+  });
+
+  it("shows the nothing-waiting line when only failed items remain (nothing is bumpable)", async () => {
+    mockApi({ ...OVERVIEW, running: null, next_items: [FAILED_ITEM] });
+    renderAt("/queue");
+    expect(await screen.findByText("Failed Paper")).toBeInTheDocument(); // the table still shows
+    expect(
+      screen.getByText("Nothing is waiting. Only waiting items can be moved to the front."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run next" })).not.toBeInTheDocument();
   });
 });
 
@@ -304,12 +316,14 @@ describe("QueuePage — global pause/resume controls", () => {
 });
 
 describe("QueuePage — item actions", () => {
-  it("bumps a queued item to the top via PATCH {priority}", async () => {
+  it('moves a queued item to the front via "Run next" (PATCH {priority})', async () => {
     renderAt("/queue");
     const user = userEvent.setup();
     await screen.findByText("Queued Paper");
 
-    await user.click(within(rowOf("Queued Paper")).getByRole("button", { name: "Bump" }));
+    const runNext = within(rowOf("Queued Paper")).getByRole("button", { name: "Run next" });
+    expect(runNext).toHaveAttribute("title", "Move to the front of the queue");
+    await user.click(runNext);
 
     await waitFor(() =>
       expect(mockPATCH).toHaveBeenCalledWith("/api/v1/queue/items/{item_id}", {

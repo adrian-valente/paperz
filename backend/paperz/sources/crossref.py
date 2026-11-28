@@ -1,9 +1,13 @@
 """Crossref REST API client (design §6.2, §13.2).
 
-Works by DOI only. When a contact email is configured it is sent as the ``mailto`` query
-parameter, which puts us in Crossref's polite pool. The email is scrubbed from cache keys and
-logs by ``paperz.core.http``. Crossref also supplies reference lists (``reference`` array of a
-work) and publisher PDF links (``link`` entries with a PDF content type).
+Works by DOI only, plus a bibliographic **search** (:meth:`CrossrefClient.search_bibliographic`,
+``GET /works?query.bibliographic=...``) used as the fallback when a publisher landing page blocks
+automated access (F1): the title words of the pasted URL's slug are searched and a confident
+match's DOI continues normal resolution. When a contact email is configured it is sent as the
+``mailto`` query parameter, which puts us in Crossref's polite pool. The email is scrubbed from
+cache keys and logs by ``paperz.core.http``. Crossref also supplies reference lists
+(``reference`` array of a work) and publisher PDF links (``link`` entries with a PDF content
+type).
 """
 
 from datetime import date
@@ -27,6 +31,9 @@ from paperz.core.http import SourceHttpClient
 from paperz.sources.base import BaseSourceClient, element_text
 
 BASE_URL = "https://api.crossref.org"
+
+#: Default number of works a bibliographic search returns.
+SEARCH_ROWS_DEFAULT = 5
 
 
 def _strip_jats(abstract: str) -> str:
@@ -90,7 +97,8 @@ def _to_ref(ref: dict[str, Any]) -> SourceRef:
 
 
 class CrossrefClient(BaseSourceClient):
-    """``SourceClient`` for Crossref. Supports DOI identifiers only."""
+    """``SourceClient`` for Crossref. Supports DOI identifiers only, plus the bibliographic
+    title search :meth:`search_bibliographic` (the blocked-landing-page fallback, F1)."""
 
     def __init__(
         self,
@@ -193,3 +201,70 @@ class CrossrefClient(BaseSourceClient):
         if not isinstance(references, list):
             return None
         return [_to_ref(r) for r in references if isinstance(r, dict)]
+
+    async def search_bibliographic(
+        self, query: str, *, rows: int = SEARCH_ROWS_DEFAULT
+    ) -> list[SourcePaper]:
+        """``GET /works?query.bibliographic=<query>&rows=<rows>`` — a bibliographic (title)
+        search, most relevant first (design §6.2).
+
+        This is the fallback for landing pages that block automated access (F1): the caller
+        passes the title words derived from the pasted URL's slug and matches the results with
+        :func:`paperz.pipeline.resolve_url.match_title_candidate`. Goes through the same HTTP
+        layer as every other call (rate limit, response cache, polite ``mailto``). Each hit
+        carries its DOI and, when Crossref records one, the publisher's landing URL
+        (``resource.primary.URL``), which the host-consistency bonus in the matcher uses.
+        Only DOI-bearing works are returned — resolution continues with the DOI.
+        """
+        response = await self._http.request(
+            "GET",
+            f"{self._base_url}/works",
+            params={**self._params(), "query.bibliographic": query, "rows": str(rows)},
+        )
+        if response.status_code == 404:
+            return []
+        if not 200 <= response.status_code < 300:
+            raise SourceError(
+                SourceName.CROSSREF,
+                f"GET /works?query.bibliographic -> HTTP {response.status_code}",
+            )
+        data = response.json()
+        message = data.get("message") if isinstance(data, dict) else None
+        items = message.get("items") if isinstance(message, dict) else None
+        if not isinstance(items, list):
+            raise SourceError(SourceName.CROSSREF, "GET /works: malformed response")
+        papers: list[SourcePaper] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            doi = item.get("DOI")
+            if not isinstance(doi, str) or not doi:
+                continue  # only DOI-bearing works can continue resolution
+            titles = item.get("title") or []
+            containers = item.get("container-title") or []
+            authors: list[SourceAuthor] = []
+            for author in item.get("author") or []:
+                if not isinstance(author, dict):
+                    continue
+                name = _author_name(author)
+                if name:
+                    authors.append(SourceAuthor(name=name))
+            resource = item.get("resource")
+            primary = resource.get("primary") if isinstance(resource, dict) else None
+            landing = primary.get("URL") if isinstance(primary, dict) else None
+            if not isinstance(landing, str) or not landing:
+                landing = item.get("URL")
+            if not isinstance(landing, str) or not landing:
+                landing = f"https://doi.org/{doi.lower()}"
+            papers.append(
+                SourcePaper(
+                    source=SourceName.CROSSREF,
+                    ids=ExternalIds(doi=doi.lower()),
+                    title=titles[0] if titles and isinstance(titles[0], str) else None,
+                    authors=authors,
+                    year=_year_of(item.get("issued")),
+                    venue=containers[0] if containers and isinstance(containers[0], str) else None,
+                    landing_url=landing,
+                )
+            )
+        return papers
