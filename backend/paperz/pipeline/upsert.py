@@ -15,6 +15,7 @@
 """
 
 import asyncio
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -131,6 +132,20 @@ def _is_empty(value: Any) -> bool:
 
 def _normalize_author_name(name: str) -> str:
     return " ".join(name.split()).lower()
+
+
+_ORCID_RE = re.compile(r"(\d{4}-\d{4}-\d{4}-\d{3}[\dX])", re.IGNORECASE)
+
+
+def normalize_orcid(value: str | None) -> str | None:
+    """Bare ``0000-0002-1825-009X`` form of an ORCID, or None if ``value`` holds none.
+
+    Sources differ: Crossref sends ``http://orcid.org/0000-...``, others the bare form.
+    """
+    if not value:
+        return None
+    match = _ORCID_RE.search(value)
+    return match.group(1).upper() if match else None
 
 
 async def _acquire_upsert_locks(session: AsyncSession, source: SourcePaper) -> None:
@@ -355,6 +370,7 @@ async def _find_or_create_author(session: AsyncSession, source_author: SourceAut
     rollback expires the ORM instance (reading an expired attribute in async context would
     raise ``MissingGreenlet``).
     """
+    source_author = source_author.model_copy(update={"orcid": normalize_orcid(source_author.orcid)})
     if source_author.s2_author_id:
         found = (
             await session.execute(

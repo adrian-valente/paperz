@@ -15,7 +15,7 @@ from paperz.contracts.domain import ArtifactKind, PaperStatus, SourceName
 from paperz.contracts.sources import ExternalIds, SourceAuthor, SourcePaper
 from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Author, Paper, PaperAlias, PaperAuthor
-from paperz.pipeline.upsert import upsert_paper
+from paperz.pipeline.upsert import normalize_orcid, upsert_paper
 
 
 def source_paper(
@@ -243,6 +243,42 @@ async def test_authors_merged_by_orcid_not_duplicated(db_session: AsyncSession) 
         "Ashish Vaswani",
         "Noam Shazeer",
     ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("0000-0002-1825-0097", "0000-0002-1825-0097"),
+        ("http://orcid.org/0000-0002-1825-009x", "0000-0002-1825-009X"),
+        ("https://orcid.org/0000-0002-1825-009X", "0000-0002-1825-009X"),
+        ("not an orcid", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_normalize_orcid(raw: str | None, expected: str | None) -> None:
+    assert normalize_orcid(raw) == expected
+
+
+@pytest.mark.db
+async def test_crossref_url_form_orcid_is_stored_bare_and_matches(db_session: AsyncSession) -> None:
+    # Regression: Crossref's ``http://orcid.org/...`` form overflowed authors.orcid (19 chars).
+    sp1 = SourcePaper(
+        source=SourceName.CROSSREF,
+        ids=ExternalIds(doi="10.1073/pnas.1712592114"),
+        title="Identification of sialic acid-binding function",
+        authors=[SourceAuthor(name="Jane Doe", orcid="http://orcid.org/0000-0002-1825-009x")],
+    )
+    sp2 = SourcePaper(
+        source=SourceName.S2,
+        ids=ExternalIds(doi="10.1038/s41586-020-2951-z"),
+        title="Another paper",
+        authors=[SourceAuthor(name="J. Doe", orcid="0000-0002-1825-009X")],
+    )
+    await upsert_paper(db_session, sp1)
+    await upsert_paper(db_session, sp2)
+    orcids = (await db_session.execute(select(Author.orcid))).scalars().all()
+    assert orcids == ["0000-0002-1825-009X"]
 
 
 @pytest.mark.db
