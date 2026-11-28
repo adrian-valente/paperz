@@ -1,0 +1,80 @@
+{
+  "recorded_by": "paperz.devtools.record_grobid (live GROBID, by hand only); bert_arxiv_1810.04805 was recorded by T13 from grobid/grobid:0.9.1-crf",
+  "request": {
+    "endpoint": "POST /api/processFulltextDocument",
+    "form": {
+      "consolidateHeader": "0",
+      "consolidateCitations": "0",
+      "segmentSentences": "1",
+      "teiCoordinates": [
+        "s",
+        "ref",
+        "head"
+      ]
+    }
+  },
+  "fixtures": {
+    "bert_arxiv_1810.04805": {
+      "file": "bert_arxiv_1810.04805.tei.xml",
+      "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding (arXiv:1810.04805)",
+      "style": "ML, author-year in-text citations, numeric-style section numbering, appendix",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28",
+      "note": "recorded by T13 from the live dev-stack GROBID 0.9.1-crf with exactly the options above"
+    },
+    "arxiv_1706_03762_attention": {
+      "file": "arxiv_1706_03762_attention.tei.xml",
+      "paper": "/tmp/rec/arxiv_1706_03762_attention.pdf",
+      "source": "/tmp/rec/arxiv_1706_03762_attention.pdf",
+      "pdf_sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28T21:38:52+00:00",
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+    },
+    "biorxiv_2020_notch_tlr_monocytes": {
+      "file": "biorxiv_2020_notch_tlr_monocytes.tei.xml",
+      "paper": "/tmp/rec/biorxiv_2020_notch_tlr_monocytes.pdf",
+      "source": "/tmp/rec/biorxiv_2020_notch_tlr_monocytes.pdf",
+      "pdf_sha256": "1f4dbf7c64d22f35b5d83bf0d4c20f4a44c50dfc62737e431d413c1956ed3577",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28T21:38:55+00:00",
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+    },
+    "cell_2019_ms4a3_fate_mapping": {
+      "file": "cell_2019_ms4a3_fate_mapping.tei.xml",
+      "paper": "/tmp/rec/cell_2019_ms4a3_fate_mapping.pdf",
+      "source": "/tmp/rec/cell_2019_ms4a3_fate_mapping.pdf",
+      "pdf_sha256": "b7acf0719b0aaacfcdf5c02218e6d27529bfeec10caf71991d0f6af36652b226",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28T21:38:57+00:00",
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+    },
+    "cureus_2020_case_report": {
+      "file": "cureus_2020_case_report.tei.xml",
+      "paper": "/tmp/rec/cureus_2020_case_report.pdf",
+      "source": "/tmp/rec/cureus_2020_case_report.pdf",
+      "pdf_sha256": "c267a557c36be3aac807cb85a1f0f7ad1ce72e097e1bb6b290a4346f5e6eb836",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28T21:38:59+00:00",
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+    },
+    "ncomms_2016_monocyte_notch": {
+      "file": "ncomms_2016_monocyte_notch.tei.xml",
+      "paper": "/tmp/rec/ncomms_2016_monocyte_notch.pdf",
+      "source": "/tmp/rec/ncomms_2016_monocyte_notch.pdf",
+      "pdf_sha256": "e405d3ba6dd911ba980f0c5f084b9a4d3eee8b0cbf649bf61816c7ebe184a8e6",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28T21:39:01+00:00",
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+    },
+    "plosone_2012_tmprss2_hat": {
+      "file": "plosone_2012_tmprss2_hat.tei.xml",
+      "paper": "/tmp/rec/plosone_2012_tmprss2_hat.pdf",
+      "source": "/tmp/rec/plosone_2012_tmprss2_hat.pdf",
+      "pdf_sha256": "067d5dcedd938a0fd3e066a183265a9b3229efcd317616848fe53350aa890296",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-11-28T21:39:02+00:00",
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+    }
+  }
+}

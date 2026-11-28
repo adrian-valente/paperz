@@ -1,0 +1,613 @@
+"""TEI (GROBID 0.9.x full-text output) -> :class:`~paperz.contracts.parsing.ParsedDocument`.
+
+:func:`parse_tei` is a pure function: string in, ``ParsedDocument`` out, no I/O. It understands the
+shape GROBID produces with ``segmentSentences=1`` and ``teiCoordinates=[s, ref, head]`` (see
+``paperz.parsing.client``):
+
+- ``teiHeader``: document title (``titleStmt/title[@type="main"]``), the abstract
+  (``profileDesc/abstract``, sentence-segmented with coords) and the GROBID version
+  (``appInfo/application[@version]``).
+- ``text`` (front/body/back): ``<div>`` sections, flattened in document order. A ``<div>``'s text
+  is the sentences of the ``<s>`` elements whose *nearest* ``div`` ancestor is that div (falling
+  back to its own ``<p>`` texts when segmentation is off), so nested subsections are not
+  duplicated into their parent. Divs containing a ``listBibl`` (the reference list) are not
+  sections. Pages come from ``coords="page,x,y,w,h;..."`` of the head and the section's own
+  sentences/refs (``page_from`` = min, ``page_to`` = max). Heads that are not real headings —
+  sentence fragments ("for gating strategy).") and figure/table captions ("Figure 1 .",
+  "FIGURE 1: ..."), see :func:`paperz.parsing.sections.is_fragment_head` — are folded into the
+  previous section instead of creating a bogus one.
+- ``back/listBibl/biblStruct``: the references. ``xml:id`` is the key ("b12"); when GROBID omits
+  it, ``b<index>`` is synthesized. DOI/arXiv/PMID come from ``idno`` (normalized like
+  :mod:`paperz.pipeline.identifiers`: DOI lowercased without resolver prefix, arXiv without
+  "arXiv:"/version/category suffix); a CoRR-style ``idno`` without type is read as arXiv.
+- In-text citations: every ``<ref type="bibr">`` in the document (the abstract included, the
+  reference list excluded) becomes one :class:`CitationMention` per target reference. The
+  sentence is the enclosing ``<s>`` (or ``<p>`` when GROBID did not segment), the section is the
+  nearest ancestor ``<div>``, the page is the first page of the ref's own coords, falling back to
+  the sentence's.
+
+**Numeric ranges.** ``target="#b3 #b4 #b5"`` (GROBID expanded ``[3-5]`` itself) yields one mention
+per key. When GROBID leaves the range unexpanded in the text (``[3-5]``, with hyphen, en dash or
+em dash, or ``[3, 4, 5]``), :func:`expand_targets` recovers the individual keys: with a single
+target ``#bK`` the candidate mappings (1-based, "displayed [3] is b2", and 0-based) are tried and
+the one starting at the anchor key wins (ties: containing it, then all keys existing in the
+reference list); with no target at all, a pure numeric range/list is read with the 1-based numeric
+convention. Keys that do not exist in the reference list are dropped. Expansion is capped
+(:data:`MAX_RANGE_EXPANSION`) so a pathological "[1-999]" cannot blow up the contexts list.
+"""
+
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from lxml import etree
+
+from paperz.contracts.domain import SectionKind
+from paperz.contracts.parsing import (
+    CitationMention,
+    ParsedDocument,
+    ParsedReference,
+    ParsedSection,
+)
+from paperz.contracts.sources import Identifier, IdKind
+from paperz.parsing.sections import classify_heading, is_fragment_head, parse_number
+from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
+
+__all__ = ["coords_pages", "expand_targets", "first_page", "parse_tei"]
+
+XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
+
+# Dash variants GROBID leaves in unexpanded ranges: hyphen, en dash, em dash; fullwidth
+# parenthesis/comma variants are accepted as well. Built with chr() so the source stays ASCII
+# (ruff's ambiguous-unicode check) and the leading "-" in a class is a literal.
+_DASH_ONLY = "-" + chr(0x2013) + chr(0x2014)
+_NUM_CHARS = _DASH_ONLY + r"\d\s,;" + chr(0xFF0C)
+# "[3-5]", "[3, 4, 5]", fullwidth brackets too — a bracketed numeric range/list in a ref's text.
+_BRACKETED_NUMBERS_RE = re.compile(
+    r"[\[(" + chr(0xFF08) + r"]\s*(\d[" + _NUM_CHARS + r"]*)\s*[\]" + chr(0xFF09) + r")]"
+)
+# A bare range as the whole ref text: "3-5".
+_BARE_RANGE_RE = re.compile(r"^\s*(\d+)\s*[" + _DASH_ONLY + r"]\s*(\d+)\s*$")
+_RANGE_PART_RE = re.compile(r"^(\d+)\s*[" + _DASH_ONLY + r"]\s*(\d+)$")
+_SPLIT_RE = re.compile(r"[;," + chr(0xFF0C) + r"]|\s+")
+_VERSION_SUFFIX_RE = re.compile(r"[vV]\d+$")
+_DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|info:doi/|doi:\s*)", re.IGNORECASE)
+_ARXIV_PREFIX_RE = re.compile(r"^\s*(?:arxiv|corr)\s*[:,]?\s*(?:abs/)?", re.IGNORECASE)
+_ARXIV_CATEGORY_RE = re.compile(r"\[[A-Za-z0-9.\-]+\]\s*$")
+_ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}$|^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z]{2})?/\d{7}$")
+_YEAR_RE = re.compile(r"(?:19|20)\d{2}")
+
+MAX_RANGE_EXPANSION = 50
+
+
+def _norm_text(element: etree._Element) -> str:
+    """All text content of an element, whitespace-collapsed (``itertext`` yields str | bytes)."""
+    parts = (t.decode() if isinstance(t, bytes) else t for t in element.itertext())
+    return " ".join("".join(parts).split())
+
+
+def coords_pages(coords: str | None) -> list[int]:
+    """The page numbers in a ``coords="page,x,y,w,h;page,..."`` attribute (in order)."""
+    if not coords:
+        return []
+    pages: list[int] = []
+    for part in coords.split(";"):
+        fields = part.split(",")
+        if fields and fields[0].strip().isdigit():
+            pages.append(int(fields[0]))
+    return pages
+
+
+def first_page(coords: str | None) -> int | None:
+    pages = coords_pages(coords)
+    return pages[0] if pages else None
+
+
+def _numbers_in(text: str) -> list[int]:
+    """The citation numbers written in a ref's text: "[3-5]" -> [3, 4, 5], "[3, 4]" -> [3, 4]."""
+    numbers: list[int] = []
+    for match in _BRACKETED_NUMBERS_RE.finditer(text):
+        for part in _SPLIT_RE.split(match.group(1)):
+            part = part.strip()
+            if not part:
+                continue
+            range_match = _RANGE_PART_RE.match(part)
+            if range_match:
+                lo, hi = int(range_match.group(1)), int(range_match.group(2))
+                if lo <= hi <= lo + MAX_RANGE_EXPANSION:
+                    numbers.extend(range(lo, hi + 1))
+                else:
+                    numbers.extend((lo, hi))
+            elif part.isdigit():
+                numbers.append(int(part))
+    bare = _BARE_RANGE_RE.match(text)
+    if bare:
+        lo, hi = int(bare.group(1)), int(bare.group(2))
+        if lo <= hi <= lo + MAX_RANGE_EXPANSION:
+            numbers.extend(range(lo, hi + 1))
+        else:
+            numbers.extend((lo, hi))
+    return numbers
+
+
+def expand_targets(target: str | None, text: str, known_keys: set[str]) -> list[str]:
+    """The reference keys a ``<ref type="bibr">`` points to, expanding numeric ranges in ``text``.
+
+    ``target`` is GROBID's ``target`` attribute ("#b3 #b4 #b5"); ``text`` is the ref's own text
+    ("[3-5]"). Keys not in ``known_keys`` are dropped. Order is preserved, duplicates removed.
+    """
+    keys: list[str] = []
+    for token in re.split(r"[\s;]+", target or ""):
+        token = token.strip().lstrip("#")
+        if token and token not in keys:
+            keys.append(token)
+
+    numbers = _numbers_in(text)
+    if len(numbers) >= 2 and len(keys) <= 1:
+        # GROBID left the range unexpanded in the text.
+        if len(keys) == 1:
+            # Anchor #bK: try the 1-based numeric convention ("[3]" is b2) and the 0-based one;
+            # the mapping starting at the anchor wins, then one containing it, then one whose
+            # keys all exist.
+            candidates = [[f"b{n - 1}" for n in numbers], [f"b{n}" for n in numbers]]
+
+            def score(candidate: list[str]) -> tuple[bool, bool, bool]:
+                return (
+                    keys[0] == candidate[0],
+                    keys[0] in candidate,
+                    all(k in known_keys for k in candidate),
+                )
+
+            expanded = max(candidates, key=score)
+            return [k for k in expanded if k in known_keys] or keys
+        # No target and a pure numeric range: numeric citation style, "[3]" is b2.
+        expanded = [f"b{n - 1}" for n in numbers]
+        return [k for k in expanded if k in known_keys]
+    return [k for k in keys if k in known_keys]
+
+
+class _Tei:
+    """Element accessor on a namespace-stripped tree: :func:`parse_tei` rewrites every tag to
+    its local name, so default-namespace, prefixed (``<tei:TEI>``) and namespace-less TEI all
+    work, and ``tag(name)`` is just ``name``."""
+
+    def __init__(self, root: etree._Element) -> None:
+        self.root = root
+
+    def tag(self, name: str) -> str:
+        return name
+
+    def iter(self, name: str) -> Iterator[etree._Element]:
+        return self.root.iter(name)
+
+    def find(self, path: str) -> etree._Element | None:
+        return self.root.find(self._path(path))
+
+    def _path(self, path: str) -> str:
+        return "/".join(path.split("/"))
+
+
+def _nearest_ancestor(element: etree._Element, t: _Tei, name: str) -> etree._Element | None:
+    current: etree._Element | None = element.getparent()
+    tag = t.tag(name)
+    while current is not None:
+        if current.tag == tag:
+            return current
+        current = current.getparent()
+    return None
+
+
+def _section_of(
+    element: etree._Element,
+    div_section: dict[int, tuple[int, SectionKind]],
+    text_fallback: tuple[int, SectionKind] | None,
+) -> tuple[int, SectionKind] | None:
+    """The section an element belongs to, walking ancestors: the abstract element maps to the
+    abstract section (ordinal 0, with or without an inner ``<div>``), a registered section div
+    maps to its section (refs inside folded or skipped wrapper divs land on the enclosing
+    section), and anything else under ``text`` (e.g. body-level footnote ``<note>`` elements,
+    which GROBID emits without a wrapping div) falls back to the last section."""
+    current: etree._Element | None = element.getparent()
+    while current is not None:
+        if current.tag == "abstract":
+            return (0, SectionKind.ABSTRACT)
+        if current.tag == "div" and id(current) in div_section:
+            return div_section[id(current)]
+        if current.tag == "text" and text_fallback is not None:
+            return text_fallback
+        current = current.getparent()
+    return None
+
+
+def _own_pages(t: _Tei, div: etree._Element) -> list[int]:
+    """Pages of the head and of the s/ref elements whose nearest div ancestor is ``div``."""
+    pages: list[int] = []
+    head = div.find(t.tag("head"))
+    if head is not None:
+        pages.extend(coords_pages(head.get("coords")))
+    for name in ("s", "ref"):
+        for el in div.iter(t.tag(name)):
+            if _nearest_ancestor(el, t, "div") is div:
+                pages.extend(coords_pages(el.get("coords")))
+    return pages
+
+
+def _own_sentences(t: _Tei, div: etree._Element) -> list[str]:
+    """Sentence texts of the ``<s>`` elements whose nearest div ancestor is ``div``; if the div
+    has no sentences (segmentation off), its own ``<p>`` texts."""
+    sentences = [
+        text
+        for s in div.iter(t.tag("s"))
+        if _nearest_ancestor(s, t, "div") is div and (text := _norm_text(s))
+    ]
+    if sentences:
+        return sentences
+    return [
+        text
+        for p in div.iter(t.tag("p"))
+        if _nearest_ancestor(p, t, "div") is div and (text := _norm_text(p))
+    ]
+
+
+def _parse_pers_name(t: _Tei, pers_name: etree._Element | None) -> str | None:
+    if pers_name is None:
+        return None
+    forenames = [_norm_text(f) for f in pers_name.findall(t.tag("forename"))]
+    surname = pers_name.find(t.tag("surname"))
+    surname_text = _norm_text(surname) if surname is not None else ""
+    name = " ".join([*forenames, surname_text]).strip()
+    return name or (_norm_text(pers_name) or None)
+
+
+def _normalize_doi(value: str) -> str:
+    """Canonical DOI normalization, identical to
+    :func:`paperz.pipeline.identifiers.parse_identifier` (percent-decoded, lowercased,
+    bioRxiv/medRxiv ``10.1101/`` version suffix stripped) — T20 matches GROBID references to
+    S2/Crossref by DOI, so the forms must agree. Falls back to resolver-prefix stripping +
+    lowercasing for values the identifier parser rejects."""
+    parsed = _try_parse_identifier(value)
+    if parsed is not None and parsed.kind == IdKind.DOI:
+        return parsed.value
+    return _DOI_PREFIX_RE.sub("", value.strip()).lower()
+
+
+def _normalize_arxiv(value: str) -> str | None:
+    """Canonical arXiv normalization (``pipeline.identifiers``), after stripping the label
+    prefixes GROBID writes ("arXiv:", "CoRR, abs/…", version suffix, category suffix)."""
+    candidate = _ARXIV_CATEGORY_RE.sub("", _ARXIV_PREFIX_RE.sub("", value.strip()))
+    candidate = _VERSION_SUFFIX_RE.sub("", candidate)
+    parsed = _try_parse_identifier(candidate)
+    if parsed is not None and parsed.kind == IdKind.ARXIV:
+        return parsed.value
+    return candidate if _ARXIV_ID_RE.match(candidate) else None
+
+
+def _try_parse_identifier(value: str) -> Identifier | None:
+    try:
+        parsed = parse_identifier(value)
+    except InvalidIdentifier:
+        return None
+    return parsed if isinstance(parsed, Identifier) else None
+
+
+def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReference:
+    key = bibl.get(XML_ID) or f"b{index}"
+    analytic = bibl.find(t.tag("analytic"))
+    monogr = bibl.find(t.tag("monogr"))
+
+    title: str | None = None
+    if analytic is not None:
+        title_el = analytic.find(t.tag("title"))
+        title = _norm_text(title_el) if title_el is not None else None
+    monogr_title: str | None = None
+    if monogr is not None:
+        monogr_title_el = monogr.find(t.tag("title"))
+        monogr_title = _norm_text(monogr_title_el) if monogr_title_el is not None else None
+    if title is None:
+        title = monogr_title
+
+    venue: str | None = None
+    if monogr is not None:
+        if analytic is not None:
+            venue = monogr_title  # journal / proceedings the analytic part is in
+        else:
+            meeting = monogr.find(t.tag("meeting"))
+            imprint = monogr.find(t.tag("imprint"))
+            publisher = imprint.find(t.tag("publisher")) if imprint is not None else None
+            venue = (
+                (_norm_text(meeting) if meeting is not None else None)
+                or (_norm_text(publisher) if publisher is not None else None)
+                or monogr_title
+            )
+
+    authors: list[str] = []
+    container = analytic if analytic is not None else monogr
+    if container is not None:
+        for tag_name in ("author", "editor"):
+            for holder in container.findall(t.tag(tag_name)):
+                name = _parse_pers_name(t, holder.find(t.tag("persName")))
+                if name:
+                    authors.append(name)
+            if authors:
+                break
+
+    year: int | None = None
+    for date in bibl.iter(t.tag("date")):
+        match = _YEAR_RE.search(date.get("when") or (date.text or ""))
+        if match:
+            year = int(match.group(0))
+            break
+
+    doi: str | None = None
+    arxiv_id: str | None = None
+    pmid: str | None = None
+    for idno in bibl.iter(t.tag("idno")):
+        id_type = (idno.get("type") or "").lower()
+        value = (idno.text or "").strip()
+        if not value:
+            continue
+        if "doi" in id_type:
+            doi = doi or _normalize_doi(value)
+        elif "arxiv" in id_type or "corr" in id_type:
+            arxiv_id = arxiv_id or _normalize_arxiv(value)
+        elif "pmid" in id_type:
+            pmid = pmid or value
+        else:
+            # Untyped idno (GROBID emits e.g. "10.1038/s41586-020-2797-9" or a CoRR id).
+            parsed = _try_parse_identifier(value)
+            if parsed is not None and parsed.kind == IdKind.DOI:
+                doi = doi or parsed.value
+            elif parsed is not None and parsed.kind == IdKind.ARXIV:
+                arxiv_id = arxiv_id or parsed.value
+            else:
+                candidate = _normalize_arxiv(value)
+                if candidate:
+                    arxiv_id = arxiv_id or candidate
+
+    raw: str | None = None
+    for note in bibl.iter(t.tag("note")):
+        if "raw" in (note.get("type") or "").lower():
+            raw = _norm_text(note)
+            break
+
+    return ParsedReference(
+        key=key,
+        raw=raw,
+        title=title,
+        authors=authors,
+        year=year,
+        venue=venue,
+        doi=doi,
+        arxiv_id=arxiv_id,
+        pmid=pmid,
+    )
+
+
+def parse_tei(tei: str) -> ParsedDocument:
+    """Parse GROBID TEI XML into a :class:`ParsedDocument`.
+
+    Raises :class:`ValueError` when the input is not well-formed XML (the parse step treats that
+    as a permanent failure of the file).
+    """
+    try:
+        root = etree.fromstring(tei.encode("utf-8"))
+    except etree.XMLSyntaxError as exc:
+        raise ValueError(f"invalid TEI XML: {exc}") from exc
+    if not isinstance(root.tag, str) or etree.QName(root).localname != "TEI":
+        local = etree.QName(root).localname if isinstance(root.tag, str) else str(root.tag)
+        raise ValueError(f"not a TEI document: root element is <{local}>")
+    # Strip namespaces so default-namespace, prefixed (<tei:TEI>) and namespace-less TEI all
+    # parse identically; attributes like xml:id keep their namespace and are read via XML_ID.
+    for element in root.iter():
+        if isinstance(element.tag, str):
+            element.tag = etree.QName(element).localname
+    t = _Tei(root)
+
+    # The document title comes from the header's titleStmt only — biblStruct analytic titles
+    # also carry type="main" and must not be picked up.
+    title: str | None = None
+    title_stmt = t.find("teiHeader/fileDesc/titleStmt")
+    if title_stmt is not None:
+        for title_el in title_stmt.findall(t.tag("title")):
+            if title_el.get("type") == "main":
+                title = _norm_text(title_el)
+                break
+        if title is None:
+            first = title_stmt.find(t.tag("title"))
+            title = _norm_text(first) if first is not None else None
+
+    grobid_version: str | None = None
+    for application in t.iter("application"):
+        if application.get("ident") == "GROBID":
+            grobid_version = application.get("version")
+            break
+
+    references: list[ParsedReference] = []
+    for list_bibl in t.iter("listBibl"):
+        for bibl in list_bibl.iter(t.tag("biblStruct")):
+            references.append(_parse_reference(t, bibl, len(references)))
+    known_keys = {ref.key for ref in references}
+
+    # --- sections: the abstract first (ordinal 0), then every div under text/ in doc order ---
+    # Sections are accumulated as mutable builds (fragment heads fold into the previous one) and
+    # frozen into ParsedSection at the end.
+    builds: list[dict[str, Any]] = []
+    div_section: dict[int, tuple[int, SectionKind]] = {}
+    # lxml hands out a fresh Python proxy per access unless one is alive; keeping the registered
+    # divs referenced makes id() a stable key for the mention scan below.
+    keepalive: list[etree._Element] = []
+
+    abstract_text = ""
+    abstract_pages: list[int] = []
+    abstract_el = t.find("teiHeader/profileDesc/abstract")
+    if abstract_el is not None:
+        parts: list[str] = []
+        for s in abstract_el.iter(t.tag("s")):
+            text = _norm_text(s)
+            if text:
+                parts.append(text)
+                abstract_pages.extend(coords_pages(s.get("coords")))
+        if not parts:
+            for p in abstract_el.iter(t.tag("p")):
+                text = _norm_text(p)
+                if text:
+                    parts.append(text)
+                    abstract_pages.extend(coords_pages(p.get("coords")))
+        abstract_text = " ".join(parts)
+        # Citations in the abstract belong to the abstract section.
+        for div in abstract_el.iter(t.tag("div")):
+            div_section[id(div)] = (0, SectionKind.ABSTRACT)
+            keepalive.append(div)
+    if abstract_text:
+        builds.append(
+            {
+                "ordinal": 0,
+                "kind": SectionKind.ABSTRACT,
+                "heading": None,
+                "number": None,
+                "sentences": parts,
+                "pages": abstract_pages,
+            }
+        )
+    text_el = t.find("text")
+    text_fallback: tuple[int, SectionKind] | None = None
+    if text_el is not None:
+        for div in text_el.iter(t.tag("div")):
+            if any(True for _ in div.iter(t.tag("listBibl"))):
+                continue  # the reference list is not a body section
+            head = div.find(t.tag("head"))
+            heading = _norm_text(head) if head is not None else None
+            number = (head.get("n") if head is not None else None) or (
+                parse_number(heading) if heading else None
+            )
+            sentences = _own_sentences(t, div)
+            if not sentences and heading is None:
+                continue  # an empty wrapper div
+            pages = _own_pages(t, div)
+            if (
+                heading is not None
+                and builds
+                and builds[-1]["kind"] is not SectionKind.ABSTRACT
+                and is_fragment_head(heading, number)
+            ):
+                # A sentence fragment or figure/table caption promoted to a head: fold the div
+                # into the previous section instead of creating a bogus one. Never into the
+                # abstract: a leading fragment div usually carries real body text (e.g. the
+                # first paragraph of a Nature Comms paper under a stray "M" head).
+                target = builds[-1]
+                target["sentences"].extend(sentences)
+                target["pages"].extend(pages)
+                div_section[id(div)] = (target["ordinal"], target["kind"])
+                keepalive.append(div)
+                continue
+            ordinal = len(builds)
+            kind = classify_heading(heading)
+            builds.append(
+                {
+                    "ordinal": ordinal,
+                    "kind": kind,
+                    "heading": heading or None,
+                    "number": number,
+                    "sentences": sentences,
+                    "pages": pages,
+                }
+            )
+            div_section[id(div)] = (ordinal, kind)
+            keepalive.append(div)
+
+        # Loose sentences GROBID emits without a wrapping <div> — footnotes as <note> directly
+        # under <body>/<back> — must not be dropped: append them to the last section.
+        loose = [
+            text
+            for s in text_el.iter(t.tag("s"))
+            if _nearest_ancestor(s, t, "div") is None
+            and _nearest_ancestor(s, t, "listBibl") is None
+            and (text := _norm_text(s))
+        ]
+        if not loose:
+            loose = [
+                text
+                for p in text_el.iter(t.tag("p"))
+                if _nearest_ancestor(p, t, "div") is None
+                and _nearest_ancestor(p, t, "listBibl") is None
+                and (text := _norm_text(p))
+            ]
+        if loose:
+            loose_pages = [
+                page
+                for el in text_el.iter(t.tag("s"))
+                if _nearest_ancestor(el, t, "div") is None
+                and _nearest_ancestor(el, t, "listBibl") is None
+                for page in coords_pages(el.get("coords"))
+            ]
+            if builds:
+                target = builds[-1]
+                target["sentences"].extend(loose)
+                target["pages"].extend(loose_pages)
+            else:
+                builds.append(
+                    {
+                        "ordinal": 0,
+                        "kind": SectionKind.OTHER,
+                        "heading": None,
+                        "number": None,
+                        "sentences": loose,
+                        "pages": loose_pages,
+                    }
+                )
+        # Refs outside any div (body-level notes) map to the last section.
+        text_fallback = (builds[-1]["ordinal"], builds[-1]["kind"]) if builds else None
+        keepalive.append(text_el)
+
+    sections = [
+        ParsedSection(
+            ordinal=build["ordinal"],
+            kind=build["kind"],
+            heading=build["heading"],
+            number=build["number"],
+            text=" ".join(build["sentences"]),
+            page_from=min(build["pages"]) if build["pages"] else None,
+            page_to=max(build["pages"]) if build["pages"] else None,
+        )
+        for build in builds
+    ]
+
+    # --- mentions: every <ref type="bibr"> in the document except inside the reference list ---
+    mentions: list[CitationMention] = []
+    for ref in t.iter("ref"):
+        if ref.get("type") != "bibr":
+            continue
+        if _nearest_ancestor(ref, t, "listBibl") is not None:
+            continue
+        ref_text = _norm_text(ref)
+        sentence_el = _nearest_ancestor(ref, t, "s")
+        if sentence_el is None:
+            sentence_el = _nearest_ancestor(ref, t, "p")
+        sentence = _norm_text(sentence_el) if sentence_el is not None else ref_text
+        page = first_page(ref.get("coords"))
+        if page is None and sentence_el is not None:
+            page = first_page(sentence_el.get("coords"))
+        section = _section_of(ref, div_section, text_fallback)
+        section_ordinal: int | None = None
+        section_kind = SectionKind.OTHER
+        if section is not None:
+            section_ordinal, section_kind = section
+        for key in expand_targets(ref.get("target"), ref_text, known_keys):
+            mentions.append(
+                CitationMention(
+                    reference_key=key,
+                    sentence=sentence,
+                    section_ordinal=section_ordinal,
+                    section_kind=section_kind,
+                    page=page,
+                )
+            )
+
+    return ParsedDocument(
+        title=title or None,
+        abstract=abstract_text or None,
+        sections=sections,
+        references=references,
+        mentions=mentions,
+        grobid_version=grobid_version,
+    )

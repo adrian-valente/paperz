@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xml:space="preserve" xmlns="http://www.tei-c.org/ns/1.0" 
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+xsi:schemaLocation="http://www.tei-c.org/ns/1.0 https://raw.githubusercontent.com/kermitt2/grobid/master/grobid-home/schemas/xsd/Grobid.xsd"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+	<teiHeader xml:lang="en">
+		<fileDesc>
+			<titleStmt>
+				<title level="a" type="main">Humidifier Use and Prone Positioning in a Patient with Severe COVID-19 Pneumonia and Endotracheal Tube Impaction Due to Highly Viscous Sputum</title>
+			</titleStmt>
+			<publicationStmt>
+				<publisher/>
+				<availability  status="unknown">
+					<licence/>
+				</availability>
+				<date>06/15/2020</date>
+			</publicationStmt>
+			<sourceDesc>
+				<biblStruct status="extracted">
+					<analytic>
+						<author>
+							<persName><forename type="first">Ryu</forename><surname>Sugimoto</surname></persName>
+							<affiliation key="aff0">
+								<orgName type="department">Department of Internal Medicine</orgName>
+								<orgName type="institution">Hyogo Prefectural Tamba Medical Center</orgName>
+								<address>
+									<settlement>Tanba</settlement>
+									<country>JPN</country>
+								</address>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Tsuneaki</forename><surname>Kenzaka</surname></persName>
+							<affiliation key="aff0">
+								<orgName type="department">Department of Internal Medicine</orgName>
+								<orgName type="institution">Hyogo Prefectural Tamba Medical Center</orgName>
+								<address>
+									<settlement>Tanba</settlement>
+									<country>JPN</country>
+								</address>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Moemi</forename><surname>Fujikawa</surname></persName>
+							<affiliation key="aff0">
+								<orgName type="department">Department of Internal Medicine</orgName>
+								<orgName type="institution">Hyogo Prefectural Tamba Medical Center</orgName>
+								<address>
+									<settlement>Tanba</settlement>
+									<country>JPN</country>
+								</address>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Satoru</forename><surname>Kawasaki</surname></persName>
+							<affiliation key="aff1">
+								<orgName type="department">Division of Community Medicine and Career Development</orgName>
+								<orgName type="institution">Kobe University Graduate School of Medicine</orgName>
+								<address>
+									<settlement>Kobe</settlement>
+									<region>JPN</region>
+								</address>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Hogara</forename><surname>Nishisaki</surname></persName>
+							<affiliation key="aff1">
+								<orgName type="department">Division of Community Medicine and Career Development</orgName>
+								<orgName type="institution">Kobe University Graduate School of Medicine</orgName>
+								<address>
+									<settlement>Kobe</settlement>
+									<region>JPN</region>
+								</address>
+							</affiliation>
+						</author>
+						<title level="a" type="main">Humidifier Use and Prone Positioning in a Patient with Severe COVID-19 Pneumonia and Endotracheal Tube Impaction Due to Highly Viscous Sputum</title>
+					</analytic>
+					<monogr>
+						<imprint>
+							<date type="published">06/15/2020</date>
+						</imprint>
+					</monogr>
+					<idno type="MD5">32264651CFDF1967D817F74060962720</idno>
+					<idno type="DOI">10.7759/cureus.8626</idno>
+					<note type="submission">Received 06/04/2020 Review began 06/05/2020 Review ended 06/06/2020</note>
+				</biblStruct>
+			</sourceDesc>
+		</fileDesc>
+		<encodingDesc>
+			<appInfo>
+				<application version="0.9.1" ident="GROBID" when="2026-11-28T21:38+0000">
+					<desc>GROBID - A machine learning software for extracting information from scholarly documents</desc>
+					<label type="revision">0.9.1</label>
+					<label type="parameters">startPage=-1, endPage=-1, consolidateCitations=0, consolidateHeader=0, consolidateFunders=0, includeRawAffiliations=false, includeRawCitations=false, includeRawCopyrights=false, generateTeiIds=false, generateTeiCoordinates=[s, ref, head], flavor=null, debugLabelingCollector=disabled</label>
+					<ref target="https://github.com/kermitt2/grobid"/>
+				</application>
+			</appInfo>
+		</encodingDesc>
+		<profileDesc>
+			<textClass>
+				<keywords>
+					<term>Categories: Emergency Medicine</term>
+					<term>Internal Medicine</term>
+					<term>Infectious Disease coronavirus 2019 (covid-19)</term>
+					<term>sars cov-2</term>
+					<term>sars-cov-2 (severe acute respiratory syndrome coronavirus -2)</term>
+					<term>covid-19 respiratory failure high altitude pulmonary edema high flow nasal cannula acute respiratory distress syndrome</term>
+					<term>invasive mechanical ventilation</term>
+					<term>tube impaction</term>
+					<term>key words corona</term>
+					<term>coronavirus disease 2019</term>
+				</keywords>
+			</textClass>
+			<abstract>
+<div xmlns="http://www.tei-c.org/ns/1.0"><p><s coords="1,183.34,244.25,240.69,7.39">COVID-19 can lead to severe pneumonia, requiring mechanical ventilation.</s><s coords="1,425.79,244.25,77.17,7.39;1,183.34,254.46,341.84,7.39;1,183.34,264.66,32.16,7.39">While increased sputum secretion could cause airway obstruction during mechanical ventilation, there are few reported cases in the literature.</s><s coords="1,217.26,264.66,305.52,7.39;1,183.34,274.86,316.67,7.39;1,183.34,285.06,38.62,7.39">We report a case of a 65-year-old man with diabetes and severe COVID-19 pneumonia requiring mechanical ventilation and treated with hydroxychloroquine, azithromycin, nafamostat, and prone positioning.</s><s coords="1,223.72,285.06,291.05,7.39;1,183.34,295.27,240.71,7.39">Initially, mechanical ventilation consisted of a heat moisture exchanger, endotracheal tube aspiration, and subglottic secretion drainage using a closed suction system.</s><s coords="1,425.81,295.27,89.83,7.39;1,183.34,305.47,282.86,7.39">However, endotracheal tube impaction by highly viscous sputum occurred during this mechanical ventilation system.</s><s coords="1,467.96,305.47,43.86,7.39;1,183.34,315.67,328.24,7.39;1,183.34,325.88,216.58,7.39">Replacing the endotracheal tube, the use of a humidifier instead of a heat moisture exchanger, and prone positioning contributed to the patient being weaned off mechanical ventilation.</s><s coords="1,401.68,325.88,114.49,7.39;1,183.34,336.08,323.15,7.39;1,183.34,346.28,132.69,7.39">Although anti-aerosol measures are important for severe COVID-19 pneumonia, attention should be given to potential endotracheal tube impaction during mechanical ventilation.</s></p></div>
+			</abstract>
+		</profileDesc>
+	</teiHeader>
+	<facsimile>
+		<surface n="1" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+		<surface n="2" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+		<surface n="3" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+		<surface n="4" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+		<surface n="5" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+		<surface n="6" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+		<surface n="7" ulx="0.0" uly="0.0" lrx="595.0" lry="842.0"/>
+	</facsimile>
+	<text xml:lang="en">
+		<body>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="1,183.34,429.42,73.39,15.02">Introduction</head><p><s coords="1,183.34,449.51,334.62,7.39;1,183.34,459.71,73.32,7.39">The SARS-CoV-2 infection (hereinafter, COVID-19), which first occurred in China in December 2019, has now spread worldwide.</s><s coords="1,258.42,459.71,263.66,7.39;1,183.34,469.92,327.89,7.39">While around 80% of COVID-19 cases recover after having mild symptoms, around 20% of cases become severe symptoms and around 3% of patients require mechanical ventilation <ref type="bibr" coords="1,494.23,469.92,5.67,7.39" target="#b0">[1]</ref><ref type="bibr" coords="1,502.73,469.92,5.67,7.39" target="#b1">[2]</ref>.</s><s coords="1,512.99,469.92,6.77,7.39;1,183.34,480.12,343.03,7.39;1,183.34,490.32,141.83,7.39">In addition, cases of acute respiratory distress syndrome (ARDS) tend to have serious outcomes, where around 50% of such cases have resulted in death <ref type="bibr" coords="1,314.78,490.32,7.80,7.39" target="#b2">[3]</ref>.</s><s coords="1,326.93,490.32,188.25,7.39;1,183.34,500.52,318.49,7.39;1,183.34,510.73,342.24,7.39;1,183.34,520.93,162.24,7.39">The Japan Society of Intensive Care Medicine and Japanese Society of Respiratory Care Medicine have mentioned that airway impaction from increased sputum secretion is characteristic in patients with severe COVID-19 on mechanical ventilation, which is an issue to which healthcare workers should pay attention <ref type="bibr" coords="1,335.19,520.93,7.80,7.39" target="#b3">[4]</ref>.</s><s coords="1,347.34,520.93,161.12,7.39;1,183.34,531.13,72.39,7.39">However, There have been almost no detailed case presentations thus far.</s></p><p><s coords="1,183.34,553.34,325.42,7.39;1,183.34,563.54,200.21,7.39">Herein, we describe a patient with severe COVID-19 pneumonia for whom mechanical ventilation was complicated due to endotracheal tube impaction from sputum.</s><s coords="1,385.31,563.54,132.16,7.39;1,183.34,573.74,181.91,7.39">The patient and his family members were informed about this report and consented to publication.</s><s coords="1,367.01,573.74,135.40,7.39;1,183.34,583.95,179.43,7.39">The use of each therapeutic drug had been approved by the hospital's ethics committee in advance.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="1,183.34,603.47,110.49,15.02">Case Presentation</head><p><s coords="1,183.34,623.56,339.87,7.39;1,183.34,633.76,41.21,7.39">A 65-year-old Japanese man was transported urgently to our hospital with the chief complaint of difficulty in breathing.</s><s coords="1,226.31,633.76,284.41,7.39;1,183.34,643.96,34.09,7.39">The patient had a history of hypertension and type 2 diabetes, for which he was receiving treatment.</s><s coords="1,219.19,643.96,98.94,7.39">The patient was a non-smoker.</s><s coords="1,319.89,643.96,205.85,7.39;1,183.34,654.17,331.34,7.39;1,183.34,664.37,337.67,7.39;1,183.34,674.57,16.65,7.39">The patient was tested for SARS-CoV-2 by reverse transcriptionpolymerase chain reaction (RT-PCR; hereinafter, PCR test) 12 days earlier because of his history of close contact with someone else in his family who had contracted COVID-19, but his result was negative at that time.</s><s coords="1,201.75,674.57,327.40,7.39;1,183.34,684.78,43.50,7.39">The patient had fever (around 38℃), general malaise, and difficulty in breathing seven days before the hospital visit.</s><s coords="1,228.60,684.78,292.80,7.39;1,183.34,694.98,192.90,7.39">After deciding to monitor the condition from home, the symptoms seemed to be improving, but the breathing worsened the day before the hospital visit.</s><s coords="1,378.00,694.98,152.79,7.39;1,183.34,705.18,251.38,7.39">The PCR test was conducted again on the day of the hospital visit, and the patient tested positive for the virus on the same day.</s><s coords="1,436.48,705.18,85.12,7.39;1,183.34,715.38,344.84,8.86">As the patient's peripheral capillary oxygen saturation (SpO 2 ) was around 80% on room air, he was urgently transported to the hospital.</s></p><p><s coords="1,183.34,740.29,332.46,9.49;1,183.34,752.59,314.21,7.39;1,183.34,762.80,269.73,8.86">The physical findings were as follows: height, 175 cm; body weight, 92 kg; body mass index, 30.0 kg/m 2 ; clear consciousness; body temperature, 38.2℃; blood pressure, 144/79 mmHg; heart rate, 96 bpm; regular respiratory rate, 20 breaths per min; SpO 2 , 96% (reservoir mask: O 2 8 L/min).</s><s coords="1,454.83,762.80,65.87,7.39">The heart sound was</s></p><p><s coords="2,183.34,60.60,83.94,7.39"><ref type="url" coords="1,230.16,137.12,3.17,6.16" target="https://www.cureus.com/users/169568-ryu-sugimoto">1</ref>  <ref type="url" coords="1,297.38,137.12,9.78,6.16" target="https://www.cureus.com/users/57851-tsuneaki-kenzaka">2, 1</ref>  <ref type="url" coords="1,366.39,137.12,3.17,6.16" target="https://www.cureus.com/users/169570-moemi-fujikawa">1</ref>  <ref type="url" coords="1,428.81,137.12,3.17,6.16" target="https://www.cureus.com/users/169571-satoru-kawasaki">1</ref>  <ref type="url" coords="1,493.03,137.12,3.17,6.16" target="https://www.cureus.com/users/169572-hogara-nishisaki">1</ref> regular, with no murmurs.</s><s coords="2,269.04,60.60,261.54,7.39">Crackling sounds were heard from the dorsal side of the lower lobes of both lungs.</s><s coords="2,183.34,82.81,145.44,7.39">Hematological findings are shown in Table 1.</s><s coords="2,77.11,114.80,35.93,8.58;2,333.99,114.80,53.66,8.58;2,426.41,114.80,51.41,8.58;2,77.11,132.80,74.48,8.58;2,333.99,132.80,32.78,8.58;2,426.41,132.80,46.40,8.58;2,77.11,150.81,38.22,8.58;2,333.99,150.81,21.15,8.58;2,426.41,150.81,26.76,8.58;2,77.11,168.81,44.75,8.58;2,333.99,168.81,17.15,8.58;2,426.41,168.81,26.76,8.58;2,77.11,186.82,36.90,8.58;2,333.99,186.82,17.15,8.58;2,426.41,186.82,22.76,8.58;2,77.11,204.82,40.24,8.58;2,333.99,204.82,31.31,8.58;2,426.41,204.82,31.59,8.58">Parameter Recorded value Standard value White blood cell count 11,260/µL 4500-7500/µL Neutrophils 90.7% 42-74% Lymphocytes 5.3% 18-50% Monocytes 4.0% 1-10% Hemoglobin 13.2 g/dL 11.3-15.2</s><s coords="2,460.03,204.82,15.30,8.58;2,77.11,224.03,45.96,8.58;2,333.99,223.40,41.97,10.42;2,426.41,223.40,57.58,10.42;2,77.11,243.23,161.36,8.58;2,333.99,243.23,13.98,8.58;2,426.41,243.23,31.59,8.58;2,77.11,261.24,122.99,8.58;2,333.99,261.24,19.72,8.58;2,426.41,261.24,37.33,8.58;2,77.11,279.24,26.90,8.58;2,333.99,279.24,33.30,8.58;2,426.41,279.24,37.61,8.58;2,77.11,297.25,59.83,8.58;2,333.99,297.25,33.18,8.58;2,426.41,297.25,41.84,8.58;2,77.11,315.25,43.71,8.58;2,333.99,315.25,37.30,8.58;2,426.41,315.25,41.57,8.58;2,77.11,333.26,42.09,8.58;2,333.99,333.26,27.31,8.58;2,426.41,333.26,40.91,8.58;2,77.11,351.26,27.16,8.58;2,333.99,351.26,27.31,8.58;2,426.41,351.26,40.91,8.58;2,77.11,369.27,45.16,8.58;2,333.99,369.27,33.57,8.58;2,426.41,369.27,23.58,8.58">g/dL Platelet count 147 × 10 3 /µL 130-350 × 10 3 /µL Prothrombin time / International normalized ratio 1.03 0.80-1.20 Activated partial thromboplastin time 32.9 s 26.9-38.1 s D-dimer 1.7 μg/mL &lt;1.0 μg/mL C-reactive protein 11.3 mg/L ≤0.60 mg/dL Procalcitonin 0.97 ng/mL ≤0.05 ng/mL Total protein 7.3 g/dL 6.9-8.4 g/dL Albumin 3.6 g/dL 3.9-5.1 g/dL Total bilirubin 0.8 mg/dL 0.2-1.2</s><s coords="2,452.02,369.27,21.57,8.58;2,77.11,387.27,91.95,8.58;2,333.99,387.27,21.84,8.58;2,426.41,387.27,33.45,8.58;2,77.11,405.28,84.22,8.58;2,333.99,405.28,21.84,8.58;2,426.41,405.28,29.44,8.58;2,77.11,423.28,79.83,8.58;2,333.99,423.28,25.84,8.58;2,426.41,423.28,41.46,8.58;2,77.11,441.29,51.43,8.58;2,333.99,441.29,25.84,8.58;2,426.41,441.29,37.45,8.58;2,77.11,459.29,65.82,8.58;2,333.99,459.29,37.57,8.58;2,426.41,459.29,39.18,8.58;2,77.11,477.30,33.82,8.58;2,333.99,477.30,37.57,8.58;2,426.41,477.30,31.59,8.58">mg/dL Aspartate aminotransferase 61 U/L 11-30 U/L Alanine aminotransferase 40 U/L 4-30 U/L Lactase dehydrogenase 467 U/L 109-216 U/L Creatine kinase 956 U/L 40-150 U/L Blood urea nitrogen 34.3 mg/dL 8-20 mg/dL Creatinine 1.68 mg/dL 0.63-1.03</s><s coords="2,460.03,477.30,21.57,8.58;2,77.11,495.30,25.40,8.58;2,333.99,495.30,35.84,8.58;2,426.41,495.30,51.45,8.58;2,77.11,513.31,35.00,8.58;2,333.99,513.31,33.83,8.58;2,426.41,513.31,23.58,8.58">mg/dL Sodium 137 mEq/L 136-148 mEq/L Potassium 4.2 mEq/L 3.6-5.0</s><s coords="2,452.02,513.31,21.83,8.58;2,77.11,531.31,27.96,8.58;2,333.99,531.31,35.84,8.58;2,426.41,531.31,46.64,8.58;2,77.11,549.32,27.30,8.58;2,333.99,549.32,35.58,8.58;2,426.41,549.32,47.19,8.58;2,77.11,567.32,22.37,8.58;2,333.99,567.32,17.15,8.58;2,426.41,567.32,30.76,8.58">mEq/L Chloride 102 mEq/L 98-108 mEq/L Glucose 157 mg/dL 70-109 mg/dL HbA1c 8.9% 5.6-5.9%</s><s coords="2,77.11,585.33,23.30,8.58;2,333.99,585.33,35.30,8.58;2,426.41,585.33,46.91,8.58;2,77.11,603.33,33.70,8.58;2,333.99,603.33,41.58,8.58;2,426.41,603.33,41.84,8.58;2,77.11,621.34,80.34,8.58;2,333.99,621.34,37.57,8.58;2,426.41,621.34,39.84,8.58">Ferritin 812 ng/mL 20-250 ng/mL Troponin I 114.3 pg/mL ≤26.2 pg/mL Brain natriuretic peptide 87.7 pg/mL ≤18.4pg/mL</s></p><p><s coords="2,72.91,654.48,193.76,10.73;2,72.91,672.34,88.05,7.87">TABLE 1: Laboratory data upon admission HbA1c: glycated hemoglobin</s></p><p><s coords="2,183.34,714.18,346.04,7.39">There was neutrophil-dominated elevation in white blood cells, as well as elevated C-reactive protein (CRP).</s><s coords="2,183.34,724.39,300.55,7.39">We observed renal dysfunction, as well as elevated levels of liver enzymes and creatine kinase.</s><s coords="2,485.65,724.39,37.75,7.39;2,183.34,734.59,176.31,7.39">There was a mild increase in the levels of ferritin and procalcitonin.</s><s coords="2,361.41,734.59,155.94,7.39;2,183.34,744.79,104.46,7.39">Urinalysis showed urine protein (2+), urine sugar (4+), and urine occult blood (2+).</s><s coords="2,289.56,743.51,120.23,8.67">The urine β2MG level was 1,596 µg/L.</s><s coords="2,411.55,744.79,85.51,7.39;2,183.34,754.99,141.06,7.39">Urinary pneumococcal and Legionella antigen tests were both negative.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="3,190.55,388.00,191.67,10.73">FIGURE 1: Changes in chest X-ray images</head><p><s coords="3,183.34,427.30,345.41,7.39;3,183.34,437.51,116.92,7.39">Plain chest computed tomography (CT) scans (Figure <ref type="figure" coords="3,354.39,427.30,3.02,7.39">2</ref>) showed non-regional ground-glass opacities in both lungs and some infiltrative shadows.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="3,190.55,596.86,302.01,10.73">FIGURE 2: Chest computed tomography scans taken at admission</head><p><s coords="3,183.34,636.16,336.84,7.39;3,183.34,646.36,73.32,7.39">The patient was transferred to a negative-pressure room in the intensive care unit for the management of COVID-19 pneumonia.</s><s coords="3,258.42,646.36,190.40,7.39">Figure <ref type="figure" coords="3,280.57,646.36,3.75,7.39">3</ref> shows the patient's clinical course after admission.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="4,190.55,450.42,276.40,10.73">FIGURE 3: Chart showing the clinical course after admission</head><p><s coords="4,183.34,489.72,330.82,7.39;4,183.34,499.92,37.79,7.39">From Day 1 of admission, the patient was started on treatment with oral lopinavir/ritonavir and inhaled ciclesonide.</s><s coords="4,222.89,499.92,303.78,7.39;4,183.34,510.13,229.90,7.39">In addition, the patient was given an intravenous infusion of ceftriaxone and oral azithromycin treatments in consideration of complications with bacterial pneumonia.</s><s coords="4,415.00,510.13,79.66,7.39;4,183.34,520.33,338.35,7.39;4,183.34,530.53,25.01,7.39">However, there was little improvement in his respiratory condition, and the patient remained in a condition that required high flow oxygen.</s><s coords="4,210.11,530.53,306.00,7.39;4,183.34,540.73,226.33,7.39">For this reason, the patient was intubated on Day 3 after admission by rapid sequence induction using rocuronium to begin management under mechanical ventilation.</s><s coords="4,411.43,540.73,113.80,7.39;4,183.34,550.94,199.28,7.39">As part of mechanical ventilation, a heat moisture exchanger was used as an anti-aerosol measure.</s><s coords="4,384.38,550.94,146.53,7.39;4,183.34,561.14,229.88,7.39">At the same time, a closed suction system was used for endotracheal tube aspiration and subglottic secretion drainage.</s><s coords="4,414.98,561.14,75.59,7.39;4,183.34,571.34,332.30,7.39;4,183.34,581.55,343.91,7.39;4,183.34,591.75,152.51,7.39">Inhaled ciclesonide and lopinavir/ritonavir treatments were discontinued at the start of mechanical ventilation and, instead, the patient was started on 400 mg/day oral hydroxychloroquine, 250 mg/day oral azithromycin, and 200 mg/day continuous intravenous infusion of nafamostat.</s><s coords="4,337.61,591.75,171.28,7.39;4,183.34,601.95,327.51,7.39;4,183.34,612.15,326.57,8.86;4,183.34,623.47,275.60,10.14">Mechanical ventilation and fluid volume control were performed according to the ARDS protocol, with a tidal volume of 6 mL/kg (ideal body weight), plateau pressure &lt;30 mmH 2 O, and restricted infusion volume, but it was difficult to maintain oxygenation and ventilation without using a high airway pressure with a plateau pressure ≧25 mmH 2 O.</s><s coords="4,460.70,624.76,45.82,7.39;4,183.34,637.36,320.76,7.39;4,183.34,647.56,37.21,7.39">By Day 10, the patient developed ventilator-associated pneumonia and was started on meropenem and vancomycin treatments.</s><s coords="4,222.31,647.56,300.94,7.39;4,183.34,657.77,268.40,7.39">In the afternoon of the same day, the tidal volume dropped rapidly to around 100-150 mL, and the patient became tachypneic with a respiratory rate exceeding 30 breaths per min.</s><s coords="4,453.50,657.77,74.17,8.86;4,183.34,670.37,343.41,8.86;4,183.34,682.97,213.72,7.39">As the EtCO 2 increased to around 120 mmHg and ventilation could not be maintained even with a driving pressure of 20 mmH 2 O, it was decided that an emergency bronchoscopy would be performed.</s><s coords="4,398.82,682.97,127.80,7.39;4,183.34,693.18,191.05,8.86">The administration of a muscle relaxant to perform bronchoscopy also decreased the patient's SpO 2 .</s><s coords="4,376.15,693.18,142.90,8.86">The patient's SpO 2 was 92% even at FiO 2 1.0.</s></p><p><s coords="4,183.34,705.78,342.80,7.39;4,183.34,715.98,328.93,7.39">When the bronchoscope was inserted after stopping the ventilator to avoid aerosol exposure, we found that the endotracheal tube was full of reddish-brown sputum, almost completely impacting the tube lumen.</s><s coords="4,183.34,726.19,338.15,8.86;4,183.34,738.79,326.47,7.39;4,183.34,748.99,140.56,8.86">Aspiration was not possible even when the suction pressure was increased, and the SpO 2 and tidal volume remained below 90% and 100 mL, respectively, even at a positive end-expiratory pressure (PEEP) of 20 mmH 2 O and driving pressure of 30 mmH 2 O.</s><s coords="4,325.66,748.99,200.97,7.39;4,183.34,761.60,336.47,7.39;5,183.34,59.40,130.01,7.39">For this reason, we pushed the adhered matter into the trachea and removed the bronchoscope while aspirating again, and we managed to aspirate the Azuki bean-sized, viscous, and soft reddish-brown sputum.</s><s coords="5,315.11,59.40,177.98,8.86">Both the SpO 2 and the tidal volume improved after this.</s><s coords="5,494.85,59.40,31.06,7.39;5,183.34,72.00,326.04,7.39">When the bronchoscope was re-inserted, similar sputum was found adhered to the end of the endotracheal tube.</s><s coords="5,511.14,72.00,8.01,7.39;5,183.34,82.21,323.94,8.86">As the patient's SpO 2 level remained stable, a tube exchanger was used to replace the endotracheal tube.</s><s coords="5,509.04,82.21,12.27,7.39;5,183.34,94.81,342.96,7.39">The lumen of the removed endotracheal tube was covered with highly viscous reddish-brown sputum (Figure <ref type="figure" coords="5,518.24,94.81,2.69,7.39" target="#fig_0">4</ref>).</s><s coords="5,183.34,264.66,342.00,7.39;5,183.34,274.86,231.31,7.39">Both oxygenation and tidal volume improved after tube replacement, and from this point on, the use of the heat moisture exchanger was discontinued and replaced by a humidifier.</s><s coords="5,416.41,274.86,112.63,7.39;5,183.34,285.06,334.55,7.39;5,183.34,295.27,106.64,7.39">Taking note of the previous reports on the drug administration period where an antiviral effect is anticipated, the use of hydroxychloroquine and nafamostat ended on Day 11.</s><s coords="5,291.74,295.27,218.13,7.39;5,183.34,305.47,309.49,7.39">However, as the patient continued to show little improvement in his respiratory condition, the patient started to undergo 5-6 h/day of prone positioning from Day 15.</s><s coords="5,494.59,305.47,18.81,7.39;5,183.34,315.67,307.23,7.39;5,183.34,325.88,59.97,7.39">When bronchoscopy was performed again on Day 17, we found no sputum adhering to the inside of the endotracheal tube.</s><s coords="5,245.07,325.88,270.06,8.86;5,183.34,338.48,192.90,7.39">As shown by the patient's P/F ratio (PaO 2 /FiO 2 ) in Figure <ref type="figure" coords="5,428.81,325.88,2.81,7.39">3</ref>, his respiratory condition improved gradually after the induction of prone positioning.</s><s coords="5,378.00,338.48,137.39,7.39;5,183.34,348.68,160.17,7.39">Antimicrobial treatments ended by Day 19, while prone positioning was completed by Day 21.</s><s coords="5,345.27,348.68,158.69,7.39;5,183.34,358.88,340.16,7.39;5,183.34,369.09,257.19,7.39">From Day 22, we started to interrupt the patient's sedation once a day to check his consciousness (Spontaneous Awakening Trial; SAT) and to see whether he could be extubated for unassisted breathing (Spontaneous Breathing Trial; SBT).</s><s coords="5,442.29,369.09,86.78,7.39;5,183.34,379.29,255.97,7.39">The patient performed SBT successfully from the same day it was started and was thus extubated on Day 24.</s><s coords="5,441.07,379.29,87.73,7.39;5,183.34,389.49,321.80,7.39;5,183.34,399.70,337.15,7.39">To minimize the healthcare staff's exposure to aerosol during extubation, rather than performing a cuff leak test, the patient was extubated with a large plastic bag covering his head, and a surgical mask was put on him after extubation.</s><s coords="5,183.34,409.90,339.97,7.39;5,183.34,420.10,246.97,7.39">Although a high-flow nasal cannula was used immediately after extubation, by the next day, there were no issues with the patient's respiratory condition even with a 4 L/min face mask.</s><s coords="5,432.07,420.10,75.28,7.39;5,183.34,430.30,247.44,7.39">By Day 37, the patient's respiratory condition stabilized and oxygen administration was discontinued.</s><s coords="5,432.53,430.30,96.60,7.39;5,183.34,440.51,276.25,7.39">The patient was transferred to another hospital for the rehabilitation of his swallowing and limb functions on Day 45.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="5,183.34,460.03,65.91,15.02">Discussion</head><p><s coords="5,183.34,480.12,333.34,7.39;5,183.34,490.32,251.43,7.39">We encountered a case of a patient with COVID-19 for whom the continuation of mechanical ventilation proved difficult after endotracheal tube impaction with highly viscous sputum.</s><s coords="5,436.53,490.32,58.51,7.39;5,183.34,500.52,340.27,7.39;5,183.34,510.73,75.60,7.39">Endotracheal tube replacement followed by humidifier use and prone positioning contributed to the patient being weaned off mechanical ventilation.</s></p><p><s coords="5,183.34,532.93,324.55,7.39;5,183.34,543.14,339.97,7.39;5,183.34,553.34,327.29,7.39">The Japan Society of Intensive Care Medicine and Japanese Society of Respiratory Care Medicine have mentioned that airway impaction from increased sputum secretion is characteristic in patients with severe COVID-19 on mechanical ventilation, which is an issue that healthcare workers should be aware of <ref type="bibr" coords="5,500.23,553.34,7.80,7.39" target="#b3">[4]</ref>.</s><s coords="5,512.39,553.34,12.20,7.39;5,183.34,563.54,321.15,7.39;5,183.34,573.74,26.30,7.39">Our patient had an impacted endotracheal tube due to the accumulation of highly viscous reddish-brown sputum.</s><s coords="5,211.40,573.74,267.02,7.39">The reddish-brown color was indicative of high levels of red blood cell components.</s><s coords="5,480.17,573.74,37.67,7.39;5,183.34,583.95,344.12,7.39;5,183.34,594.15,129.01,7.39">The suction tube could be inserted into the endotracheal tube, and there was a Bougie effect in the tube, but the sputum was too viscous to remove by aspiration.</s><s coords="5,314.11,594.15,143.55,7.39">As such, we responded by replacing the tube.</s><s coords="5,459.42,594.15,68.81,7.39;5,183.34,604.35,339.78,7.39;5,183.34,614.56,87.82,7.39">The main mechanism in the pathophysiology of rapidly deteriorating COVID-19 patients is thought to be due to ARDS caused by excessive inflammation <ref type="bibr" coords="5,260.76,614.56,7.80,7.39" target="#b4">[5]</ref>.</s><s coords="5,272.92,614.56,217.18,7.39;5,183.34,624.76,335.14,7.39;5,183.34,634.96,338.89,7.39;5,183.34,645.16,30.20,7.39">Many studies have suggested that COVID-19 patients undergo rapid deterioration through an immunological mechanism known as a "cytokine storm," wherein the release of inflammatory markers causes a positive feedback loop that brings about ARDS, multiple organ failure, and death <ref type="bibr" coords="5,203.15,645.16,7.80,7.39" target="#b5">[6]</ref>.</s><s coords="5,215.30,645.16,306.27,7.39;5,183.34,655.37,318.35,7.39;5,183.34,665.57,92.62,7.39">The virus is thought to proliferate in alveolar epithelial cells <ref type="bibr" coords="5,409.61,645.16,7.82,7.39" target="#b6">[7]</ref>, induce local inflammation, and cause lung damage while exhibiting an overactivated immune response by pathogenic Th1 cells and inflammatory monocytes <ref type="bibr" coords="5,265.57,665.57,7.80,7.39" target="#b7">[8]</ref>.</s><s coords="5,277.72,665.57,240.70,7.39;5,183.34,675.77,334.96,7.39;5,183.34,685.98,340.38,7.39;5,183.34,696.18,213.72,7.39">As the patient showed a rapid elevation in D-dimer levels from several days before Day 10 when he exhibited endotracheal tube impaction, we surmise that he may have experienced coagulation abnormalities and inflammation of blood vessels around the lungs, resulting in the generation of highly viscous sputum rich in red blood cell component content.</s><s coords="5,398.82,696.18,127.44,7.39;5,183.34,706.38,307.39,7.39;5,183.34,716.58,348.11,7.39;5,183.34,726.79,135.98,7.39">Furthermore, although the use of a heat moisture exchanger is recommended for mechanical ventilation in severe COVID-19 pneumonia patients <ref type="bibr" coords="5,211.55,716.58,7.82,7.39" target="#b8">[9]</ref>, we did not observe any viscous sputum during the bronchoscopy performed after switching from a heat moisture exchanger to a humidifier.</s><s coords="5,321.08,726.79,195.78,7.39;5,183.34,736.99,302.67,7.39;5,183.34,747.19,340.98,7.39;5,183.34,757.40,124.62,7.39">Although the patient's condition showed improvements after replacing the endotracheal tube, the heat moisture exchanger may not have provided adequate humidification, and a drier management approach taken by restricted infusion volume may have promoted airway impaction with viscous sputum.</s></p><p><s coords="6,183.34,59.40,325.70,7.39;6,183.34,69.60,142.82,7.39">Treatment for COVID-19 consists primarily of supportive care by means of oxygen administration and mechanical ventilation, among other means.</s><s coords="6,327.92,69.60,167.99,7.39;6,183.34,79.81,345.86,7.39;6,183.34,90.01,139.43,7.39">The recommendation is to focus on "lung-protective strategies" based on the ARDSnet study <ref type="bibr" coords="6,311.78,79.81,12.07,7.39" target="#b9">[10]</ref> in which the mortality rate in ARDS cases of COVID-19 patients improved with a low ventilation volume <ref type="bibr" coords="6,312.38,90.01,7.80,7.39" target="#b4">[5]</ref>.</s><s coords="6,324.53,90.01,199.87,7.39;6,183.34,100.21,23.69,7.39">The tidal volume is first set to 6 mL/kg based on the ideal body weight.</s><s coords="6,208.78,100.21,321.68,7.39;6,183.34,110.41,131.39,7.39">If the patient develops lung damage and progresses to ARDS, the lungs gradually collapse and form a shunt, reducing functional lung capacity.</s><s coords="6,316.49,110.41,207.91,7.39;6,183.34,120.62,111.96,7.39">The low-volume ventilation strategy reduces the extent by which functional lung capacity decreases.</s><s coords="6,297.06,120.62,217.60,7.39;6,183.34,130.82,222.26,7.39">It has been suggested that prone positioning is effective for patients with severe COVID-19 pneumonia that have progressed to ARDS <ref type="bibr" coords="6,391.60,130.82,11.20,7.39" target="#b10">[11]</ref>.</s><s coords="6,407.36,130.82,114.17,7.39;6,183.34,141.02,342.51,7.39;6,183.34,151.23,189.98,7.39">It is recommended that patients are kept for 12 to 16 hours per day in the prone position and that a change in position is carried out when there are enough medical staff around such as during work shifts.</s><s coords="6,375.08,151.23,128.28,7.39;6,183.34,161.43,286.62,7.39">During the change in body position, it is necessary to try and avoid the interruption of mechanical ventilation as much as possible.</s><s coords="6,471.72,161.43,57.66,7.39;6,183.34,171.63,339.92,7.39;6,183.34,181.83,166.61,7.39">Our hospital lacks experience in prone positioning for ARDS in general, including diseases other than COVID-19, and for this reason, we were not using prone positioning at first.</s><s coords="6,351.71,181.83,176.76,7.39;6,183.34,192.04,346.05,7.39;6,183.34,202.24,335.88,7.39;6,183.34,212.44,34.96,7.39">However, as the patient failed to show an improvement in his respiratory condition even after we had addressed the endotracheal tube impaction, we started him on prone positioning therapy with the aim of improving lung compliance and the ventilation/perfusion ratio imbalance.</s><s coords="6,220.06,212.44,300.37,7.39;6,183.34,222.65,328.52,7.39">Prone positioning was induced for five to six hours per day during the day to ensure that there were enough medical staff around and that we would be able to troubleshoot in the event of a problem.</s><s coords="6,183.34,232.85,339.91,7.39;6,183.34,243.05,87.96,7.39">Prone positioning proved effective for this case, as the patient's respiratory conditions gradually improved after the start of treatment.</s></p><p><s coords="6,183.34,265.26,330.53,7.39;6,183.34,275.46,35.23,7.39">As of April 28, 2020, there is no antiviral treatment that has been proven effective in humans to combat COVID-19.</s><s coords="6,220.33,275.46,301.48,7.39">All medications administered to this patient were those that could be obtained at our hospital.</s><s coords="6,183.34,285.66,322.91,7.39;6,183.34,295.87,333.15,7.39;6,183.34,306.07,321.32,7.39;6,183.34,316.27,43.72,7.39">We began treating the patient using lopinavir/ritonavir and ciclesonide, but as the lopinavir/ritonavir formulation used in this hospital has been shown to have decreased blood concentration through gastric tube administration and was not effective when used in randomized controlled trials <ref type="bibr" coords="6,454.62,306.07,11.22,7.39" target="#b11">[12]</ref>, its use was discontinued.</s><s coords="6,228.82,316.27,295.41,7.39;6,183.34,326.48,242.44,7.39">Ciclesonide was also discontinued, as we did not expect that enough of the drug would reach the alveolar epithelium while the patient was under mechanical ventilation.</s><s coords="6,427.54,326.48,95.95,7.39;6,183.34,336.68,341.88,7.39;6,183.34,346.88,257.67,7.39">In this hospital, we decided to use hydroxychloroquine, azithromycin, and nafamostat, as it is expected that hydroxychloroquine provides an antiviral effect and suppresses the production of inflammatory cytokines <ref type="bibr" coords="6,427.01,346.88,11.20,7.39" target="#b12">[13]</ref>.</s><s coords="6,442.77,346.88,32.77,7.39;6,183.34,357.08,313.82,7.39;6,183.34,367.29,319.55,7.39;6,183.34,377.49,185.65,7.39">Combined hydroxychloroquine/azithromycin treatments have proven effective and safe in a small-scale nonrandomized study <ref type="bibr" coords="6,242.76,367.29,11.22,7.39" target="#b13">[14]</ref>, and it is anticipated that nafamostat controls the early stages of a COVID-19 infection and suppresses the IL-6 amplification circuit <ref type="bibr" coords="6,358.59,377.49,7.80,7.39" target="#b7">[8]</ref>.</s><s coords="6,370.75,377.49,160.25,7.39;6,183.34,387.69,320.23,7.39">Even though it is not clear how effective the drugs were for this case, it is expected that the results of future clinical trials will reveal more information.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="6,183.34,407.21,74.32,15.02">Conclusions</head><p><s coords="6,183.34,427.30,326.52,7.39;6,183.34,437.51,343.53,7.39;6,183.34,447.71,184.10,7.39">Patients with severe COVID-19 pneumonia can experience an impacted airway from increased sputum excretion, and our patient experienced a deterioration in his respiratory condition after an almost complete impaction of the inside of the inserted endotracheal tube.</s><s coords="6,369.20,447.71,139.63,7.39;6,183.34,457.91,103.71,7.39">The use of a humidifier may be effective if a patient exhibits viscous sputum.</s><s coords="6,288.81,457.91,235.38,7.39;6,183.34,468.11,203.02,7.39">Although only applied for short periods of time, prone positioning proved effective in improving the respiratory conditions in our patient.</s><s coords="6,388.12,468.11,114.49,7.39;6,183.34,478.32,337.78,7.39;6,183.34,488.52,297.57,7.39">Although anti-aerosol measures are important for severe COVID-19 pneumonia, it is necessary to pay attention to tube troubles caused by the viscous sputum generated while a patient is being managed using a heat moisture exchanger.</s></p></div><figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_0"><head>FIGURE 4 :</head><label>4</label><figDesc><div><p><s coords="5,190.55,210.95,298.26,10.73;5,190.55,225.36,69.25,10.73">FIGURE 4: Sputum images: a) aspirated sputum, b) sputum in the intubation tube</s></p></div></figDesc><graphic coords="5,183.34,114.62,346.90,84.62" type="bitmap" /></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_1"><graphic coords="3,183.34,79.21,346.90,297.08" type="bitmap" /></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_2"><graphic coords="4,183.34,57.00,346.90,381.71" type="bitmap" /></figure>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="2020" xml:id="foot_0"><p><s coords="2,45.00,789.78,43.96,7.38">Sugimoto et al.</s><s coords="2,90.79,789.78,62.29,7.38">Cureus 12(6): e8626.</s><s coords="2,154.91,789.78,75.48,7.38">DOI 10.7759/cureus.8626</s></p></note>
+		</body>
+		<back>
+
+			<div type="acknowledgement">
+<div><head coords="6,183.34,637.62,96.20,12.16">Acknowledgements</head><p><s coords="6,183.34,656.57,326.39,7.39;6,183.34,666.77,25.08,7.39">We would like to thank all our high-care unit staff and the <rs type="institution">Infection Control Team</rs> for their care of this patient.</s><s coords="6,210.18,666.77,308.35,7.39;6,183.34,676.97,200.45,7.39">We would also like to thank <rs type="person">Ryutaro Seo</rs> (<rs type="affiliation">Department of Emergency Medicine, Kobe City Medical Center General Hospital</rs>) who advised us on prone positioning.</s></p></div>
+			</div>			<div type="annex">
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="6,183.34,508.04,133.48,15.02;6,183.34,526.59,57.15,12.16">Additional Information Disclosures</head><p><s coords="6,183.34,545.54,231.69,7.39">Human subjects: Consent was obtained by all participants in this study.</s><s coords="6,416.79,545.54,101.73,7.39;6,183.34,555.74,177.20,7.39">The Ethics Committee of Hyogo Prefectural Tamba Medical Center issued approval N/A.</s><s coords="6,362.19,555.74,168.88,7.39;6,183.34,565.94,24.29,7.39">Ethics approval and consent for this case report were waived.</s><s coords="6,209.15,565.94,310.38,7.39;6,183.34,576.14,331.30,7.39;6,183.34,586.35,148.05,7.39">Conflicts of interest: In compliance with the ICMJE uniform disclosure form, all authors declare the following: Payment/services info: All authors have declared that no financial support was received from any organization for the submitted work.</s><s coords="6,333.39,586.35,195.35,7.39;6,183.34,596.55,331.97,7.39;6,183.34,606.75,146.25,7.39">Financial relationships: All authors have declared that they have no financial relationships at present or within the previous three years with any organizations that might have an interest in the submitted work.</s><s coords="6,331.58,606.75,197.84,7.39;6,183.34,616.96,295.05,7.39">Other relationships: All authors have declared that there are no other relationships or activities that could appear to have influenced the submitted work.</s></p></div>			</div>
+			<div type="references">
+
+				<listBibl>
+
+<biblStruct status="extracted" xml:id="b0">
+	<analytic>
+		<title level="a" type="main">The Novel Coronavirus Pneumonia Emergency Response Epidemiology Team: Vital surveillances: the epidemiological characteristics of an outbreak of 2019 novel coronavirus diseases (COVID-19) -China</title>
+	</analytic>
+	<monogr>
+		<title level="j">Zhonghua Liu Xing Bing Xue Za Zhi</title>
+		<imprint>
+			<biblScope unit="volume">2</biblScope>
+			<biblScope unit="page" from="113" to="122" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note>Article in Chinese</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b1">
+	<analytic>
+		<title level="a" type="main">A novel coronavirus outbreak of global health concern</title>
+		<author>
+			<persName><forename type="first">C</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">P</forename><forename type="middle">W</forename><surname>Horby</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">F</forename><forename type="middle">G</forename><surname>Hayden</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">G</forename><forename type="middle">F</forename><surname>Gao</surname></persName>
+		</author>
+		<idno type="DOI">10.1016/S0140-6736(20)30185-9</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Lancet</title>
+		<imprint>
+			<biblScope unit="volume">395</biblScope>
+			<biblScope unit="page" from="470" to="473" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b2">
+	<analytic>
+		<title level="a" type="main">Risk Factors Associated with Acute Respiratory Distress Syndrome and Death in Patients With Coronavirus Disease 2019 Pneumonia in Wuhan, China</title>
+		<author>
+			<persName><forename type="first">C</forename><surname>Wu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">X</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Y</forename><surname>Cai</surname></persName>
+		</author>
+		<idno type="DOI">10.1001/jamainternmed.2020.0994</idno>
+	</analytic>
+	<monogr>
+		<title level="j">JAMA Intern Med</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note>Epub ahead of print</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b3">
+	<monogr>
+		<title level="m" type="main">Precautions provided by the Japan Society of Intensive Care Medicine and the Japanese Society of Respiratory Care Medicine in relation to management under mechanical ventilation of severe COVID-19 patients</title>
+		<ptr target="https://www.jsicm.org/news/upload/COVID&amp;MVstrategy_ECMOnet.pdf" />
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note>Page in Japanese</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b4">
+	<analytic>
+		<title level="a" type="main">Novel 2019 coronavirus SARS-CoV-2 (COVID-19): an updated overview for emergency clinicians</title>
+		<author>
+			<persName><forename type="first">A</forename><forename type="middle">L</forename><surname>Giwa</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">A</forename><surname>Desai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">A</forename><surname>Duca</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Emerg Med Pract</title>
+		<imprint>
+			<biblScope unit="volume">1</biblScope>
+			<biblScope unit="page">28</biblScope>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b5">
+	<analytic>
+		<title level="a" type="main">Advances in the research of cytokine storm mechanism induced by corona virus disease 2019 and the corresponding immunotherapies</title>
+		<author>
+			<persName><forename type="first">C</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">X</forename><forename type="middle">R</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Z</forename><forename type="middle">Y</forename><surname>Ju</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">W</forename><forename type="middle">F</forename><surname>He</surname></persName>
+		</author>
+		<idno type="DOI">10.3760/cma.j.cn501120-20200224-00088</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Zhonghua Shao Shang Za Zhi</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note>Article in Chinese</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b6">
+	<analytic>
+		<title level="a" type="main">SARS-CoV-2 cell entry depends on ACE2 and TMPRSS2 and is blocked by a clinically proven protease inhibitor</title>
+		<author>
+			<persName><forename type="first">M</forename><surname>Hoffmann</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">H</forename><surname>Kleine-Weber</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">S</forename><surname>Schroeder</surname></persName>
+		</author>
+		<idno type="DOI">10.1016/j.cell.2020.02.052</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Cell</title>
+		<imprint>
+			<biblScope unit="volume">181</biblScope>
+			<biblScope unit="page" from="271" to="280" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b7">
+	<analytic>
+		<title level="a" type="main">Pathological findings of COVID-19 associated with acute respiratory distress syndrome</title>
+		<author>
+			<persName><forename type="first">Z</forename><surname>Xu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">L</forename><surname>Shi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Y</forename><surname>Wang</surname></persName>
+		</author>
+		<idno type="DOI">10.1016/S2213-2600(20)30076-X</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Lancet Respir Med</title>
+		<imprint>
+			<biblScope unit="volume">8</biblScope>
+			<biblScope unit="page" from="420" to="422" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b8">
+	<monogr>
+		<title level="m" type="main">Brigham and Women&apos;s Hospital COVID-19 clinical guidelines</title>
+		<ptr target="https://covidprotocols.org/protocols/procedures/" />
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b9">
+	<analytic>
+		<title level="a" type="main">Acute Respiratory Distress Syndrome Network: Ventilation with lower tidal volumes as compared with traditional tidal volumes for acute lung injury and the acute respiratory distress syndrome</title>
+		<idno type="DOI">10.1056/NEJM200005043421801</idno>
+	</analytic>
+	<monogr>
+		<title level="j">N Engl J Med</title>
+		<imprint>
+			<biblScope unit="volume">342</biblScope>
+			<biblScope unit="page" from="1301" to="1308" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b10">
+	<analytic>
+		<title level="a" type="main">Lung recruitability in SARS-CoV-2 associated acute respiratory distress syndrome: a single-center, observational study</title>
+		<author>
+			<persName><forename type="first">C</forename><surname>Pan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">L</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">C</forename><surname>Lu</surname></persName>
+		</author>
+		<idno type="DOI">10.1164/rccm.202003-0527LE</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Am J Respir Crit Care Med</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note>Epub ahead of print</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b11">
+	<analytic>
+		<title level="a" type="main">A trial of lopinavir-ritonavir in adults hospitalized with severe COVID-19</title>
+		<author>
+			<persName><forename type="first">B</forename><surname>Cao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Y</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">D</forename><surname>Wen</surname></persName>
+		</author>
+		<idno type="DOI">10.1056/NEJMoa2001282</idno>
+	</analytic>
+	<monogr>
+		<title level="j">N Engl J Med</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note>Epub ahead of print</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b12">
+	<analytic>
+		<title level="a" type="main">Aicardi-Goutieres syndrome and the type I interferonopathies</title>
+		<author>
+			<persName><forename type="first">Y</forename><forename type="middle">J</forename><surname>Crow</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">N</forename><surname>Manel</surname></persName>
+		</author>
+		<idno type="DOI">10.1038/nri3850</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Nat Rev Immunol</title>
+		<imprint>
+			<biblScope unit="volume">15</biblScope>
+			<biblScope unit="page" from="429" to="440" />
+			<date type="published" when="2015">2015</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b13">
+	<analytic>
+		<title level="a" type="main">Chloroquine and hydroxychloroquine as available weapons to fight COVID-19</title>
+		<author>
+			<persName><forename type="first">P</forename><surname>Colson</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">J</forename><forename type="middle">M</forename><surname>Rolain</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">J</forename><forename type="middle">C</forename><surname>Lagier</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">P</forename><surname>Brouqui</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">D</forename><surname>Raoult</surname></persName>
+		</author>
+		<idno type="DOI">10.1016/j.ijantimicag.2020.105932</idno>
+	</analytic>
+	<monogr>
+		<title level="j">Int J Antimicrob Agents</title>
+		<imprint>
+			<biblScope unit="volume">55</biblScope>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+				</listBibl>
+			</div>
+		</back>
+	</text>
+</TEI>
