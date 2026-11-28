@@ -94,8 +94,15 @@ async def get_queue(
     breaker: Annotated[CircuitBreakerRepo, Depends(get_breaker)],
 ) -> QueueOverview:
     """The queue overview: running item, counts by state/depth, next items (claimable first,
-    then parked and failed), ETA and paused sources."""
-    return await service.get_overview(session, breaker=breaker)
+    then parked and failed), ETA, estimated remaining LLM cost and paused sources.
+
+    Sprint 2 (T19 contract, design §6.7): ``estimated_cost_usd`` is the estimated remaining LLM
+    cost (pending items x observed OA rate x median cost per processed paper from
+    ``llm_usage``). T22 computes it; until then the route returns ``null``.
+    """
+    overview = await service.get_overview(session, breaker=breaker)
+    overview.estimated_cost_usd = None  # T22: compute from llm_usage; null until then
+    return overview
 
 
 @router.post("/queue/pause", response_model=QueueOverview)

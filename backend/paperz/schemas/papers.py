@@ -21,6 +21,14 @@ from paperz.contracts.domain import (
     SourceName,
 )
 from paperz.contracts.sources import ExternalIds, FieldSources
+from paperz.schemas.analysis import (
+    AnalysisStatus,
+    PaperClassificationOut,
+    SectionOut,
+    SummaryOut,
+    TypeRef,
+)
+from paperz.schemas.citations import CitationContext, CitationTypeAssignment
 
 
 class AuthorOut(BaseModel):
@@ -65,6 +73,9 @@ class PaperListItem(BaseModel):
     """How many in-library papers cite this one (``citations.cited_id = id`` rows; T8b computes
     it in the list endpoint so the needs-PDF page can sort by it without N queries). Always sent
     by the API; the default only keeps the field optional for hand-written clients."""
+    primary_type: TypeRef | None = None
+    """Sprint 2 (T19 contract): the paper's effective primary type, when it has been classified;
+    used for the type badge/column and the graph node color. ``None`` when not analyzed."""
     created_at: datetime
 
 
@@ -105,6 +116,19 @@ class PaperDetail(BaseModel):
     field_sources: FieldSources = Field(default_factory=dict)
     """Provenance per field, e.g. ``{"abstract": "s2", "venue": "crossref"}`` (design §13.1)."""
     artifacts: list[ArtifactOut] = Field(default_factory=list)
+    artifacts_by_kind: dict[ArtifactKind, list[ArtifactOut]] = Field(default_factory=dict)
+    """Sprint 2 (T19 contract): the same artifacts grouped by ``kind`` (datasets, code, ...),
+    for the paper page's grouped rendering. Additive to ``artifacts``, which stays the flat
+    list."""
+    classification: PaperClassificationOut | None = None
+    """Sprint 2: effective paper type (human override wins, with the LLM answer in
+    ``llm_suggestion``); ``None`` until the paper is classified. T22 fills it."""
+    summary: SummaryOut | None = None
+    """Sprint 2: the type-directed summary; ``None`` until analyzed. T22 fills it."""
+    sections: list[SectionOut] = Field(default_factory=list)
+    """Sprint 2: the parsed section outline (ordinal, kind, heading, pages)."""
+    analysis_status: AnalysisStatus = AnalysisStatus.NOT_STARTED
+    """Sprint 2: ``not_started | running | done | stale | failed`` (T19 contract)."""
     queue: PaperQueueStatus | None = None
     discovered_from: UUID | None = None
     """The paper this one was discovered from during exploration, if any."""
@@ -123,6 +147,22 @@ class AddPaperResponse(BaseModel):
     paper: PaperDetail
     created: bool
     """False when the identifier resolved to a paper already in the library (no duplicate)."""
+
+
+class PaperPatchRequest(BaseModel):
+    """``PATCH /papers/{id}`` body (design §11): human overrides on the paper.
+
+    Sprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with
+    ``source = human``, which reprocessing never overwrites (the LLM answer stays visible as
+    ``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human
+    override, making the LLM classification effective again.
+    """
+
+    primary_type: str | None = None
+    """``paper_types.key`` of the human-chosen primary type; ``None`` clears the override."""
+    secondary_types: list[str] | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    rationale: str | None = None
 
 
 class PaperListResponse(BaseModel):
@@ -162,6 +202,19 @@ class CitationEdge(BaseModel):
     sources: list[SourceName] = Field(default_factory=list)
     contexts: list[str] = Field(default_factory=list)
     """Citation-context sentences from the citing paper, when a source provides them."""
+    context_details: list[CitationContext] = Field(default_factory=list)
+    """Sprint 2 (T19 contract): the same contexts structured (sentence, section kind, page) as
+    stored in ``citations.contexts`` (design §4.3); ``contexts`` stays the plain-sentence
+    projection of it for back-compatibility."""
+    types: list[CitationTypeAssignment] = Field(default_factory=list)
+    """Sprint 2: the edge's effective citation classifications (design §4.3/§6.5(d)) — human
+    rows win over LLM rows. Empty until classified."""
+    human_override: bool = Field(default_factory=bool)
+    """Sprint 2: true when a human set the edge's types (``source = human`` rows exist).
+    ``default_factory`` (not ``= False``) keeps the field optional in the generated TS client,
+    like the other additive fields."""
+    llm_suggestion: list[CitationTypeAssignment] = Field(default_factory=list)
+    """Sprint 2: the stored LLM classification, shown next to a human override."""
 
 
 class CitationsResponse(BaseModel):

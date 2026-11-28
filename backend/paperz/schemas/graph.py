@@ -1,0 +1,60 @@
+"""API schemas for the local citation graph (design §9.2; planning/2026-11-28-sprint-2.md T19).
+
+``GET /graph/local`` returns the compact node/edge arrays the Cytoscape view renders: node color
+= primary paper type, node size = ``in_library_citations``, dashed = ``needs_pdf`` (the
+``status``); edge color = the edge's citation ``types``. Edges point from the citing paper to
+the cited paper (``source`` -> ``target``).
+"""
+
+from enum import StrEnum
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from paperz.contracts.domain import PaperStatus
+from paperz.schemas.analysis import TypeRef
+
+#: Hard cap on nodes returned by one ``GET /graph/local`` call (design §9.2, usable up to ~2k
+#: nodes in the local view); ``truncated`` tells the client the graph was cut at the cap.
+GRAPH_NODE_CAP = 2000
+
+
+class GraphScope(StrEnum):
+    EGO = "ego"
+    """The ego graph of ``center`` out to ``hops`` hops (1-2)."""
+    LIBRARY = "library"
+    """The whole library (used when it is small)."""
+
+
+class GraphNode(BaseModel):
+    """A compact paper node: enough to render and to open the side panel (tldr comes from the
+    paper detail, fetched on click)."""
+
+    id: UUID
+    title: str | None
+    year: int | None
+    primary_type: TypeRef | None = None
+    """Effective primary paper type; ``None`` when not analyzed (or overridden to none)."""
+    status: PaperStatus
+    in_library_citations: int = 0
+    """How many in-library papers cite this one (node size, design §9.2)."""
+
+
+class GraphEdge(BaseModel):
+    """One citation edge: ``source`` cites ``target``."""
+
+    source: UUID
+    target: UUID
+    types: list[str] = Field(default_factory=list)
+    """Citation-type keys of the edge (edge color); empty when not yet classified — T21b gives
+    context-less edges ``background`` with low confidence."""
+
+
+class LocalGraphResponse(BaseModel):
+    """``GET /graph/local`` response: compact nodes and edges plus the truncation flag."""
+
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    truncated: bool = False
+    """True when the graph hit ``node_cap`` and nodes were dropped."""
+    node_cap: int = GRAPH_NODE_CAP

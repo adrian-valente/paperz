@@ -4,6 +4,327 @@
  */
 
 export interface paths {
+    "/api/v1/admin/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Models
+         * @description The model per LLM task (``llm.models``). T19 stub returns the sprint-2 defaults.
+         */
+        get: operations["get_models_api_v1_admin_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Model
+         * @description Set the model for one task (stored in the ``llm.models`` settings value; outputs produced
+         *     with the old model are not automatically stale). T19 stub echoes the submitted model.
+         */
+        put: operations["put_model_api_v1_admin_models__task__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Prompts
+         * @description The active template of every task that has one. T22 reads ``prompt_templates`` where
+         *     ``active``; T19 stub returns one active version per chat task.
+         */
+        get: operations["list_prompts_api_v1_admin_prompts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/prompts/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Prompt
+         * @description Create ``version + 1`` of the task's template from ``body``, make it active, and mark
+         *     outputs produced with older versions stale. T22 implements it; the T19 stub echoes the
+         *     submitted templates at ``version + 1``.
+         */
+        put: operations["put_prompt_api_v1_admin_prompts__task__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/prompts/{task}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Prompt
+         * @description Make ``body.version`` the active version of the task's template. T22 implements it; the
+         *     T19 stub echoes the example at the requested version.
+         */
+        post: operations["activate_prompt_api_v1_admin_prompts__task__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/prompts/{task}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Prompt Versions
+         * @description All versions of one task's template, newest first. T19 stub returns versions 2 (active)
+         *     and 1.
+         */
+        get: operations["list_prompt_versions_api_v1_admin_prompts__task__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reprocess Bulk
+         * @description Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``)
+         *     as a ``reprocess`` queue item (priority 80, ``steps`` subset). T19 stub returns a fixed
+         *     example count.
+         */
+        post: operations["reprocess_bulk_api_v1_admin_reprocess_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reprocess/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate Reprocess
+         * @description The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI
+         *     before confirming (design §6.7). T22 computes ``papers x median cost per analyzed paper``
+         *     from ``llm_usage`` (fallback constant before any data exists). T19 stub returns a fixed
+         *     example.
+         */
+        post: operations["estimate_reprocess_api_v1_admin_reprocess_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/taxonomy/citation-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Citation Types
+         * @description The active version of every citation type, ordered by key. T22 reads ``citation_types``
+         *     where ``active``; T19 stub returns the seven defaults at version 1.
+         */
+        get: operations["list_citation_types_api_v1_admin_taxonomy_citation_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/taxonomy/citation-types/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Citation Type
+         * @description Create ``version + 1`` of the citation type (version 1 when the key is new); dependent
+         *     citation classifications are marked stale. T22 implements it; the T19 stub echoes the
+         *     example with ``version + 1``.
+         */
+        put: operations["put_citation_type_api_v1_admin_taxonomy_citation_types__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/taxonomy/citation-types/{key}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Citation Type
+         * @description Make ``body.version`` the active version of the citation type. T22 implements it; the
+         *     T19 stub echoes the example at the requested version.
+         */
+        post: operations["activate_citation_type_api_v1_admin_taxonomy_citation_types__key__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/taxonomy/paper-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Paper Types
+         * @description The active version of every paper type, ordered by key. T22 reads ``paper_types`` where
+         *     ``active``; T19 stub returns the six defaults at version 1.
+         */
+        get: operations["list_paper_types_api_v1_admin_taxonomy_paper_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/taxonomy/paper-types/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Paper Type
+         * @description Create ``version + 1`` of the paper type (version 1 when the key is new), copying the
+         *     previous version's fields and applying the body's changes; dependent outputs are marked
+         *     stale. T22 implements it; the T19 stub echoes the example with ``version + 1``.
+         */
+        put: operations["put_paper_type_api_v1_admin_taxonomy_paper_types__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/taxonomy/paper-types/{key}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Paper Type
+         * @description Make ``body.version`` the active version of the paper type (all other versions become
+         *     inactive). T22 implements it; the T19 stub echoes the example at the requested version.
+         */
+        post: operations["activate_paper_type_api_v1_admin_taxonomy_paper_types__key__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Usage
+         * @description LLM usage aggregated by ``group_by`` (``task`` | ``model`` | ``day``), optionally bounded
+         *     by ``from``/``to``. T22 runs the aggregation over ``llm_usage``; the T19 stub returns fixed
+         *     example buckets for the requested grouping.
+         */
+        get: operations["get_usage_api_v1_admin_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/invites": {
         parameters: {
             query?: never;
@@ -233,6 +554,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/citations/{citation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Citation
+         * @description Human citation-type override (design §11, §6.5(d)). T22 writes ``citation_classifications``
+         *     rows with ``source = human`` for ``body.types`` (reprocessing never overwrites them; the LLM
+         *     rows stay visible as ``llm_suggestion``) and returns the updated edge; 404 for an unknown
+         *     citation id.
+         *
+         *     T19 stub: returns the example edge with the override applied.
+         */
+        patch: operations["patch_citation_api_v1_citations__citation_id__patch"];
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -354,6 +700,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/graph/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Local Graph
+         * @description The compact local graph (design §9.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)
+         *     returns the paper's ego graph; ``scope=library`` returns the whole library when it is small
+         *     (``center``/``hops`` ignored). Nodes carry the primary type (color), in-library citation
+         *     count (size) and status (``needs_pdf`` renders dashed); edges carry their citation types
+         *     (color). The response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes
+         *     were dropped.
+         *
+         *     T19 stub: returns the example graph. T22 implements the query (recursive CTE, 422 when
+         *     ``scope=ego`` without ``center``).
+         */
+        get: operations["get_local_graph_api_v1_graph_local_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -420,7 +794,17 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Patch Paper
+         * @description Human overrides on a paper (design §11). Sprint 2: the paper-type override — T22 writes
+         *     a ``paper_classifications`` row with ``source = human`` (never overwritten by reprocessing;
+         *     the LLM answer stays visible as ``llm_suggestion``) and returns the updated detail. Setting
+         *     ``primary_type = null`` clears the override. 404 for an unknown paper.
+         *
+         *     T19 stub: returns the example detail with the override applied, without touching the
+         *     database.
+         */
+        patch: operations["patch_paper_api_v1_papers__paper_id__patch"];
         trace?: never;
     };
     "/api/v1/papers/{paper_id}/citations": {
@@ -468,6 +852,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/papers/{paper_id}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reprocess Paper
+         * @description Re-run pipeline steps for one paper (design §11): T22 enqueues a ``reprocess``
+         *     ``queue_items`` row (priority 80, ``steps`` subset, ``start_step``) and returns the updated
+         *     detail; 404 for an unknown paper, 409 when an open item already exists for it.
+         *
+         *     T19 stub: returns the example detail with a running ``reprocess`` queue item.
+         */
+        post: operations["reprocess_paper_api_v1_papers__paper_id__reprocess_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queue": {
         parameters: {
             query?: never;
@@ -478,7 +886,11 @@ export interface paths {
         /**
          * Get Queue
          * @description The queue overview: running item, counts by state/depth, next items (claimable first,
-         *     then parked and failed), ETA and paused sources.
+         *     then parked and failed), ETA, estimated remaining LLM cost and paused sources.
+         *
+         *     Sprint 2 (T19 contract, design §6.7): ``estimated_cost_usd`` is the estimated remaining LLM
+         *     cost (pending items x observed OA rate x median cost per processed paper from
+         *     ``llm_usage``). T22 computes it; until then the route returns ``null``.
          */
         get: operations["get_queue_api_v1_queue_get"];
         put?: never;
@@ -592,6 +1004,15 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * ActivateVersionRequest
+         * @description ``POST /admin/taxonomy/.../activate`` body: make this version the active one (all other
+         *     versions of the key become inactive).
+         */
+        ActivateVersionRequest: {
+            /** Version */
+            version: number;
+        };
+        /**
          * AddPaperRequest
          * @description ``POST /papers`` body: any pasted identifier or URL (DOI, arXiv, PubMed, ...).
          */
@@ -629,6 +1050,19 @@ export interface components {
              */
             type: "analysis.substep";
         };
+        /**
+         * AnalysisStatus
+         * @description Lifecycle of a paper's analysis outputs (T19 contract; T22 computes it).
+         *
+         *     - ``not_started``: no analysis output exists yet;
+         *     - ``running``: an ``analyze`` step is in flight (also surfaced live as the
+         *       ``analysis.substep`` SSE event, ``contracts.events.AnalysisProgress``);
+         *     - ``done``: all sub-steps current (not stale);
+         *     - ``stale``: outputs exist but a taxonomy/prompt/model version changed since;
+         *     - ``failed``: the last ``analyze`` run failed terminally.
+         * @enum {string}
+         */
+        AnalysisStatus: "not_started" | "running" | "done" | "stale" | "failed";
         /**
          * ApiTokenCreated
          * @description Returned once, right after creation: the only time the full token is visible.
@@ -726,6 +1160,38 @@ export interface components {
             file: string;
         };
         /**
+         * BulkReprocessRequest
+         * @description ``POST /admin/reprocess`` and ``POST /admin/reprocess/estimate`` body.
+         */
+        BulkReprocessRequest: {
+            /** @default stale */
+            filter: components["schemas"]["ReprocessFilter"];
+            /** Steps */
+            steps?: components["schemas"]["StepName"][] | null;
+        };
+        /**
+         * BulkReprocessResponse
+         * @description ``POST /admin/reprocess`` response: the papers were enqueued as ``reprocess`` queue
+         *     items (priority 80), so the one-paper-at-a-time rule holds (design §6.7).
+         */
+        BulkReprocessResponse: {
+            /** Enqueued */
+            enqueued: number;
+            filter: components["schemas"]["ReprocessFilter"];
+        };
+        /**
+         * CitationContext
+         * @description One in-text citation context of an edge (``citations.contexts`` jsonb, design §4.3):
+         *     the sentence, the section kind it occurs in, and the PDF page.
+         */
+        CitationContext: {
+            /** Page */
+            page?: number | null;
+            section_kind?: components["schemas"]["SectionKind"] | null;
+            /** Sentence */
+            sentence: string;
+        };
+        /**
          * CitationDirection
          * @enum {string}
          */
@@ -739,24 +1205,110 @@ export interface components {
         CitationEdge: {
             cited?: components["schemas"]["PaperListItem"] | null;
             citing: components["schemas"]["PaperListItem"];
+            /** Context Details */
+            context_details?: components["schemas"]["CitationContext"][];
             /** Contexts */
             contexts?: string[];
+            /** Human Override */
+            human_override?: boolean;
             /**
              * Id
              * Format: uuid
              */
             id: string;
             kind: components["schemas"]["CitationTargetKind"];
+            /** Llm Suggestion */
+            llm_suggestion?: components["schemas"]["CitationTypeAssignment"][];
             /** Raw Reference */
             raw_reference?: string | null;
             /** Sources */
             sources?: components["schemas"]["SourceName"][];
+            /** Types */
+            types?: components["schemas"]["CitationTypeAssignment"][];
+        };
+        /**
+         * CitationPatchRequest
+         * @description ``PATCH /citations/{id}`` body: the human citation-type override (design §11).
+         *
+         *     Writes ``citation_classifications`` rows with ``source = human``; reprocessing never
+         *     overwrites them, and the LLM's answer stays visible as ``llm_suggestion``.
+         */
+        CitationPatchRequest: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Rationale */
+            rationale?: string | null;
+            /**
+             * Types
+             * @description citation-type keys, e.g. ["uses_method"]
+             */
+            types: string[];
         };
         /**
          * CitationTargetKind
          * @enum {string}
          */
         CitationTargetKind: "library" | "stub" | "unresolved";
+        /**
+         * CitationTypeAssignment
+         * @description One ``citation_classifications`` row of an edge: which citation type, how confident, why,
+         *     and who set it (``llm`` or ``human``).
+         */
+        CitationTypeAssignment: {
+            /** Confidence */
+            confidence: number;
+            /** Key */
+            key: string;
+            /** Rationale */
+            rationale?: string | null;
+            source: components["schemas"]["ClassificationSource"];
+        };
+        /** CitationTypeListResponse */
+        CitationTypeListResponse: {
+            /** Items */
+            items: components["schemas"]["CitationTypeOut"][];
+        };
+        /**
+         * CitationTypeOut
+         * @description One ``citation_types`` row (design §4.3): why a paper cites another.
+         */
+        CitationTypeOut: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Prompt Hint */
+            prompt_hint?: string | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * CitationTypeUpdate
+         * @description ``PUT /admin/taxonomy/citation-types/{key}`` body; creates ``version + 1`` like paper
+         *     types.
+         */
+        CitationTypeUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Prompt Hint */
+            prompt_hint?: string | null;
+        };
         /** CitationsResponse */
         CitationsResponse: {
             /** Items */
@@ -764,6 +1316,13 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /**
+         * ClassificationSource
+         * @description Who produced a classification. Human rows are never overwritten by reprocessing; the LLM
+         *     row is still stored next to them so the UI can show the suggestion (design §3).
+         * @enum {string}
+         */
+        ClassificationSource: "llm" | "human";
         /**
          * CreateInviteRequest
          * @description ``POST /auth/invites`` (admin).
@@ -908,6 +1467,52 @@ export interface components {
             /** S2 Id */
             s2_id?: string | null;
         };
+        /**
+         * GraphEdge
+         * @description One citation edge: ``source`` cites ``target``.
+         */
+        GraphEdge: {
+            /**
+             * Source
+             * Format: uuid
+             */
+            source: string;
+            /**
+             * Target
+             * Format: uuid
+             */
+            target: string;
+            /** Types */
+            types?: string[];
+        };
+        /**
+         * GraphNode
+         * @description A compact paper node: enough to render and to open the side panel (tldr comes from the
+         *     paper detail, fetched on click).
+         */
+        GraphNode: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * In Library Citations
+             * @default 0
+             */
+            in_library_citations: number;
+            primary_type?: components["schemas"]["TypeRef"] | null;
+            status: components["schemas"]["PaperStatus"];
+            /** Title */
+            title: string | null;
+            /** Year */
+            year: number | null;
+        };
+        /**
+         * GraphScope
+         * @enum {string}
+         */
+        GraphScope: "ego" | "library";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -973,6 +1578,45 @@ export interface components {
             valid: boolean;
         };
         /**
+         * LlmModelsOut
+         * @description ``GET /admin/models``: the ``llm.models`` settings value — the LiteLLM model id per task
+         *     (sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
+         *     for ``embed``).
+         */
+        LlmModelsOut: {
+            /** Models */
+            models: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * LlmTask
+         * @description LLM tasks (design §12). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and
+         *     ``llm_usage.task``. Sprint 3 adds labelling and review tasks.
+         * @enum {string}
+         */
+        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed";
+        /**
+         * LocalGraphResponse
+         * @description ``GET /graph/local`` response: compact nodes and edges plus the truncation flag.
+         */
+        LocalGraphResponse: {
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /**
+             * Node Cap
+             * @default 2000
+             */
+            node_cap: number;
+            /** Nodes */
+            nodes: components["schemas"]["GraphNode"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
          * LoginRequest
          * @description ``POST /auth/login``.
          */
@@ -981,6 +1625,53 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** ModelOut */
+        ModelOut: {
+            /** Model */
+            model: string;
+            task: components["schemas"]["LlmTask"];
+        };
+        /**
+         * ModelUpdate
+         * @description ``PUT /admin/models/{task}`` body.
+         */
+        ModelUpdate: {
+            /**
+             * Model
+             * @description LiteLLM model id, e.g. mistral/mistral-large-4
+             */
+            model: string;
+        };
+        /**
+         * PaperClassificationOut
+         * @description The paper's effective classification (``paper_classifications``, design §4.4).
+         *
+         *     ``source`` says who set the effective value: ``human`` when the user overrode the type (then
+         *     ``llm_suggestion`` carries the LLM's answer, never overwritten), ``llm`` otherwise.
+         *     ``stale`` is true when the taxonomy/prompt/model version changed since the row was written.
+         */
+        PaperClassificationOut: {
+            /** Confidence */
+            confidence: number;
+            llm_suggestion?: components["schemas"]["TypeSuggestion"] | null;
+            /** Model */
+            model?: string | null;
+            primary: components["schemas"]["TypeRef"];
+            /** Prompt Version */
+            prompt_version?: number | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Secondary */
+            secondary?: components["schemas"]["TypeRef"][];
+            source: components["schemas"]["ClassificationSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /** Updated At */
+            updated_at?: string | null;
         };
         /**
          * PaperDetail
@@ -991,12 +1682,19 @@ export interface components {
             abstract?: string | null;
             /** Added By */
             added_by?: string | null;
+            /** @default not_started */
+            analysis_status: components["schemas"]["AnalysisStatus"];
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactOut"][];
+            /** Artifacts By Kind */
+            artifacts_by_kind?: {
+                [key: string]: components["schemas"]["ArtifactOut"][];
+            };
             /** Authors */
             authors: components["schemas"]["AuthorOut"][];
             /** Citation Key */
             citation_key?: string | null;
+            classification?: components["schemas"]["PaperClassificationOut"] | null;
             /**
              * Created At
              * Format: date-time
@@ -1022,7 +1720,10 @@ export interface components {
             /** Publication Date */
             publication_date?: string | null;
             queue?: components["schemas"]["PaperQueueStatus"] | null;
+            /** Sections */
+            sections?: components["schemas"]["SectionOut"][];
             status: components["schemas"]["PaperStatus"];
+            summary?: components["schemas"]["SummaryOut"] | null;
             /** Title */
             title: string | null;
             /**
@@ -1061,6 +1762,7 @@ export interface components {
             /** Min Depth */
             min_depth: number;
             pdf_status: components["schemas"]["PdfStatus"];
+            primary_type?: components["schemas"]["TypeRef"] | null;
             status: components["schemas"]["PaperStatus"];
             /** Title */
             title: string | null;
@@ -1078,6 +1780,25 @@ export interface components {
             items: components["schemas"]["PaperListItem"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * PaperPatchRequest
+         * @description ``PATCH /papers/{id}`` body (design §11): human overrides on the paper.
+         *
+         *     Sprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with
+         *     ``source = human``, which reprocessing never overwrites (the LLM answer stays visible as
+         *     ``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human
+         *     override, making the LLM classification effective again.
+         */
+        PaperPatchRequest: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Primary Type */
+            primary_type?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Secondary Types */
+            secondary_types?: string[] | null;
         };
         /**
          * PaperQueueStatus
@@ -1134,6 +1855,67 @@ export interface components {
              */
             type: "paper.status";
         };
+        /** PaperTypeListResponse */
+        PaperTypeListResponse: {
+            /** Items */
+            items: components["schemas"]["PaperTypeOut"][];
+        };
+        /**
+         * PaperTypeOut
+         * @description One ``paper_types`` row (design §4.4). ``summary_schema`` is the JSON schema the
+         *     type-directed summary follows; ``secondary_fields`` are the extra fields included when this
+         *     type is a secondary type of a paper.
+         */
+        PaperTypeOut: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Secondary Fields */
+            secondary_fields?: string[];
+            /** Summary Instructions */
+            summary_instructions?: string | null;
+            /** Summary Schema */
+            summary_schema?: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: number;
+        };
+        /**
+         * PaperTypeUpdate
+         * @description ``PUT /admin/taxonomy/paper-types/{key}`` body. Every field is optional; a save creates
+         *     ``version + 1`` of the type (creating the key at version 1 when unknown) and marks dependent
+         *     outputs stale. T22 implements it.
+         */
+        PaperTypeUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Secondary Fields */
+            secondary_fields?: string[] | null;
+            /** Summary Instructions */
+            summary_instructions?: string | null;
+            /** Summary Schema */
+            summary_schema?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /**
          * PausedSource
          * @description A source whose circuit breaker is open (design §6.2); ``until`` is when it closes.
@@ -1155,6 +1937,48 @@ export interface components {
         PdfUploadResponse: {
             artifact: components["schemas"]["ArtifactOut"];
             paper: components["schemas"]["PaperDetail"];
+        };
+        /** PromptTemplateListResponse */
+        PromptTemplateListResponse: {
+            /** Items */
+            items: components["schemas"]["PromptTemplateOut"][];
+        };
+        /**
+         * PromptTemplateOut
+         * @description One ``prompt_templates`` row (design §4.6/§12), as in ``contracts.llm.PromptTemplate``
+         *     plus the admin fields. ``system`` and ``user`` are Jinja2 templates.
+         */
+        PromptTemplateOut: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** System */
+            system: string;
+            task: components["schemas"]["LlmTask"];
+            /** User */
+            user: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * PromptTemplateUpdate
+         * @description ``PUT /admin/prompts/{task}`` body: creates ``version + 1`` of the task's template and
+         *     marks outputs produced with older versions stale.
+         */
+        PromptTemplateUpdate: {
+            /** System */
+            system: string;
+            /** User */
+            user: string;
+        };
+        /** PromptVersionListResponse */
+        PromptVersionListResponse: {
+            /** Items */
+            items: components["schemas"]["PromptTemplateOut"][];
         };
         /**
          * QueueCounts
@@ -1272,6 +2096,8 @@ export interface components {
             /** Concurrency */
             concurrency: number;
             counts?: components["schemas"]["QueueCounts"];
+            /** Estimated Cost Usd */
+            estimated_cost_usd?: number | null;
             /** Eta Seconds */
             eta_seconds?: number | null;
             /** Next Items */
@@ -1335,6 +2161,59 @@ export interface components {
             type: "queue.step";
         };
         /**
+         * ReprocessEstimate
+         * @description ``POST /admin/reprocess/estimate`` response (design §6.7 "roughly what it will cost"):
+         *     shown in the admin UI before the bulk reprocess starts.
+         */
+        ReprocessEstimate: {
+            /** Basis */
+            basis: string;
+            /** Estimated Cost Usd */
+            estimated_cost_usd?: number | null;
+            /** Papers */
+            papers: number;
+        };
+        /**
+         * ReprocessFilter
+         * @description Which papers a bulk reprocess covers (``POST /admin/reprocess{,/estimate}``).
+         * @enum {string}
+         */
+        ReprocessFilter: "stale" | "never_analyzed" | "all";
+        /**
+         * ReprocessRequest
+         * @description ``POST /papers/{id}/reprocess`` body (design §11): which pipeline steps to re-run.
+         *
+         *     ``steps = None`` means all steps. The reprocess goes through ``queue_items`` (kind
+         *     ``reprocess``, priority 80) so the one-paper-at-a-time rule holds (design §6.7); human
+         *     overrides are never overwritten.
+         */
+        ReprocessRequest: {
+            /** Steps */
+            steps?: components["schemas"]["StepName"][] | null;
+        };
+        /**
+         * SectionKind
+         * @description Kind of a parsed section (design §4.2, extended with conclusion/code availability).
+         * @enum {string}
+         */
+        SectionKind: "abstract" | "intro" | "methods" | "results" | "discussion" | "conclusion" | "data_availability" | "code_availability" | "other";
+        /**
+         * SectionOut
+         * @description One row of the paper's section outline (``paper_sections``, design §4.2), in document
+         *     order. The full text is not exposed; the outline is what the paper page renders.
+         */
+        SectionOut: {
+            /** Heading */
+            heading?: string | null;
+            kind: components["schemas"]["SectionKind"];
+            /** Ordinal */
+            ordinal: number;
+            /** Page From */
+            page_from?: number | null;
+            /** Page To */
+            page_to?: number | null;
+        };
+        /**
          * SetupRequest
          * @description ``POST /auth/setup`` — creates the first (admin) account.
          */
@@ -1388,11 +2267,138 @@ export interface components {
             until: string | null;
         };
         /**
+         * StepName
+         * @enum {string}
+         */
+        StepName: "resolve" | "pdf_search" | "parse" | "analyze" | "explore";
+        /**
+         * SummaryFieldOut
+         * @description One field of a type-directed summary: the ordered field definition from the primary
+         *     type's ``summary_schema`` (``label``/``description`` from the schema's ``title`` /
+         *     ``description``) plus the paper's value for it.
+         */
+        SummaryFieldOut: {
+            /** Description */
+            description?: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Type
+             * @default string
+             */
+            type: string;
+            /** Value */
+            value?: string | null;
+        };
+        /**
+         * SummaryOut
+         * @description The paper's type-directed summary (``summaries``, design §4.4): ``fields`` follow the
+         *     primary type's schema order (plus the secondary types' ``secondary_fields``).
+         */
+        SummaryOut: {
+            /** Contributions */
+            contributions?: string[];
+            /** Created At */
+            created_at?: string | null;
+            /** Fields */
+            fields?: components["schemas"]["SummaryFieldOut"][];
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: number | null;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /** Tldr */
+            tldr?: string | null;
+            /** Type Key */
+            type_key: string;
+            /** Type Version */
+            type_version: number;
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+        };
+        /**
+         * TypeRef
+         * @description A reference to a taxonomy row (``paper_types`` / ``citation_types``): the stable ``key``
+         *     plus the display ``name`` of the version the output was produced with.
+         */
+        TypeRef: {
+            /** Key */
+            key: string;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * TypeSuggestion
+         * @description The stored LLM classification of a paper, shown next to a human override.
+         */
+        TypeSuggestion: {
+            primary: components["schemas"]["TypeRef"];
+            /** Secondary */
+            secondary?: components["schemas"]["TypeRef"][];
+        };
+        /**
          * UpdateUserRoleRequest
          * @description ``PATCH /users/{id}`` (admin): change a user's role.
          */
         UpdateUserRoleRequest: {
             role: components["schemas"]["UserRole"];
+        };
+        /**
+         * UsageBucket
+         * @description One aggregated ``llm_usage`` bucket. ``key`` is the task value, the model id, or the ISO
+         *     date (``YYYY-MM-DD``) of the bucket, depending on ``group_by``.
+         */
+        UsageBucket: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Key */
+            key: string;
+            /** Output Tokens */
+            output_tokens: number;
+        };
+        /**
+         * UsageGroupBy
+         * @enum {string}
+         */
+        UsageGroupBy: "task" | "model" | "day";
+        /**
+         * UsageResponse
+         * @description ``GET /admin/usage?group_by=task|model|day&from=&to=`` (design §12): calls, tokens and
+         *     cost aggregated from ``llm_usage``.
+         */
+        UsageResponse: {
+            /** Buckets */
+            buckets: components["schemas"]["UsageBucket"][];
+            /** From */
+            from?: string | null;
+            group_by: components["schemas"]["UsageGroupBy"];
+            /** To */
+            to?: string | null;
+            totals: components["schemas"]["UsageTotals"];
+        };
+        /** UsageTotals */
+        UsageTotals: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
         };
         /**
          * User
@@ -1442,6 +2448,463 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_models_api_v1_admin_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmModelsOut"];
+                };
+            };
+        };
+    };
+    put_model_api_v1_admin_models__task__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: components["schemas"]["LlmTask"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prompts_api_v1_admin_prompts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptTemplateListResponse"];
+                };
+            };
+        };
+    };
+    put_prompt_api_v1_admin_prompts__task__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: components["schemas"]["LlmTask"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptTemplateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptTemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_prompt_api_v1_admin_prompts__task__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: components["schemas"]["LlmTask"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptTemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prompt_versions_api_v1_admin_prompts__task__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: components["schemas"]["LlmTask"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reprocess_bulk_api_v1_admin_reprocess_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkReprocessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkReprocessResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    estimate_reprocess_api_v1_admin_reprocess_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkReprocessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReprocessEstimate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_citation_types_api_v1_admin_taxonomy_citation_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationTypeListResponse"];
+                };
+            };
+        };
+    };
+    put_citation_type_api_v1_admin_taxonomy_citation_types__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitationTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_citation_type_api_v1_admin_taxonomy_citation_types__key__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_paper_types_api_v1_admin_taxonomy_paper_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperTypeListResponse"];
+                };
+            };
+        };
+    };
+    put_paper_type_api_v1_admin_taxonomy_paper_types__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_paper_type_api_v1_admin_taxonomy_paper_types__key__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_usage_api_v1_admin_usage_get: {
+        parameters: {
+            query?: {
+                group_by?: components["schemas"]["UsageGroupBy"];
+                /** @description Inclusive lower bound on created_at. */
+                from?: string | null;
+                /** @description Exclusive upper bound on created_at. */
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_invites_api_v1_auth_invites_get: {
         parameters: {
             query?: never;
@@ -1794,6 +3257,41 @@ export interface operations {
             };
         };
     };
+    patch_citation_api_v1_citations__citation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                citation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitationPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationEdge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     stream_events_api_v1_events_get: {
         parameters: {
             query?: never;
@@ -1968,6 +3466,41 @@ export interface operations {
             };
         };
     };
+    get_local_graph_api_v1_graph_local_get: {
+        parameters: {
+            query?: {
+                scope?: components["schemas"]["GraphScope"];
+                /** @description Ego-graph center paper (required for scope=ego). */
+                center?: string | null;
+                /** @description Hops from the center (ego scope only). */
+                hops?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalGraphResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -2091,10 +3624,47 @@ export interface operations {
             };
         };
     };
+    patch_paper_api_v1_papers__paper_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_citations_api_v1_papers__paper_id__citations_get: {
         parameters: {
             query?: {
                 direction?: components["schemas"]["CitationDirection"];
+                /** @description Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on. T22 implements the filter; until then the parameter is accepted and ignored. */
+                types?: string[] | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -2148,6 +3718,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PdfUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reprocess_paper_api_v1_papers__paper_id__reprocess_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReprocessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
                 };
             };
             /** @description Validation Error */

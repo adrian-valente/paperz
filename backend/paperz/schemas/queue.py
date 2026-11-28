@@ -76,6 +76,10 @@ class QueueOverview(BaseModel):
     None) so the queue view can offer resume/retry on them."""
     eta_seconds: float | None = None
     """Estimated remaining time for all pending items, from ``step_timings`` (design §6.7)."""
+    estimated_cost_usd: float | None = None
+    """Sprint 2 (T19 contract, design §6.7 "estimated remaining LLM cost"): pending items x
+    observed OA rate x median cost per processed paper from ``llm_usage``. Shown only, never
+    blocks. ``None`` until T22 computes it (and when no cost data exists yet)."""
     paused_sources: list[PausedSource] = Field(default_factory=list)
 
 

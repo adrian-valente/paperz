@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "ActivateVersionRequest": {
+        "description": "``POST /admin/taxonomy/.../activate`` body: make this version the active one (all other\nversions of the key become inactive).",
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ActivateVersionRequest",
+        "type": "object"
+      },
       "AddPaperRequest": {
         "description": "``POST /papers`` body: any pasted identifier or URL (DOI, arXiv, PubMed, ...).",
         "properties": {
@@ -65,6 +80,18 @@
         ],
         "title": "AnalysisProgress",
         "type": "object"
+      },
+      "AnalysisStatus": {
+        "description": "Lifecycle of a paper's analysis outputs (T19 contract; T22 computes it).\n\n- ``not_started``: no analysis output exists yet;\n- ``running``: an ``analyze`` step is in flight (also surfaced live as the\n  ``analysis.substep`` SSE event, ``contracts.events.AnalysisProgress``);\n- ``done``: all sub-steps current (not stale);\n- ``stale``: outputs exist but a taxonomy/prompt/model version changed since;\n- ``failed``: the last ``analyze`` run failed terminally.",
+        "enum": [
+          "not_started",
+          "running",
+          "done",
+          "stale",
+          "failed"
+        ],
+        "title": "AnalysisStatus",
+        "type": "string"
       },
       "ApiTokenCreated": {
         "description": "Returned once, right after creation: the only time the full token is visible.",
@@ -305,6 +332,85 @@
         "title": "Body_upload_pdf_api_v1_papers__paper_id__pdf_post",
         "type": "object"
       },
+      "BulkReprocessRequest": {
+        "description": "``POST /admin/reprocess`` and ``POST /admin/reprocess/estimate`` body.",
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/ReprocessFilter",
+            "default": "stale"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          }
+        },
+        "title": "BulkReprocessRequest",
+        "type": "object"
+      },
+      "BulkReprocessResponse": {
+        "description": "``POST /admin/reprocess`` response: the papers were enqueued as ``reprocess`` queue\nitems (priority 80), so the one-paper-at-a-time rule holds (design \u00a76.7).",
+        "properties": {
+          "enqueued": {
+            "minimum": 0.0,
+            "title": "Enqueued",
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ReprocessFilter"
+          }
+        },
+        "required": [
+          "enqueued",
+          "filter"
+        ],
+        "title": "BulkReprocessResponse",
+        "type": "object"
+      },
+      "CitationContext": {
+        "description": "One in-text citation context of an edge (``citations.contexts`` jsonb, design \u00a74.3):\nthe sentence, the section kind it occurs in, and the PDF page.",
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "section_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence"
+        ],
+        "title": "CitationContext",
+        "type": "object"
+      },
       "CitationDirection": {
         "enum": [
           "out",
@@ -329,12 +435,23 @@
           "citing": {
             "$ref": "#/components/schemas/PaperListItem"
           },
+          "context_details": {
+            "items": {
+              "$ref": "#/components/schemas/CitationContext"
+            },
+            "title": "Context Details",
+            "type": "array"
+          },
           "contexts": {
             "items": {
               "type": "string"
             },
             "title": "Contexts",
             "type": "array"
+          },
+          "human_override": {
+            "title": "Human Override",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -343,6 +460,13 @@
           },
           "kind": {
             "$ref": "#/components/schemas/CitationTargetKind"
+          },
+          "llm_suggestion": {
+            "items": {
+              "$ref": "#/components/schemas/CitationTypeAssignment"
+            },
+            "title": "Llm Suggestion",
+            "type": "array"
           },
           "raw_reference": {
             "anyOf": [
@@ -361,6 +485,13 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/CitationTypeAssignment"
+            },
+            "title": "Types",
+            "type": "array"
           }
         },
         "required": [
@@ -371,6 +502,49 @@
         "title": "CitationEdge",
         "type": "object"
       },
+      "CitationPatchRequest": {
+        "description": "``PATCH /citations/{id}`` body: the human citation-type override (design \u00a711).\n\nWrites ``citation_classifications`` rows with ``source = human``; reprocessing never\noverwrites them, and the LLM's answer stays visible as ``llm_suggestion``.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "types": {
+            "description": "citation-type keys, e.g. [\"uses_method\"]",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "types"
+        ],
+        "title": "CitationPatchRequest",
+        "type": "object"
+      },
       "CitationTargetKind": {
         "enum": [
           "library",
@@ -379,6 +553,161 @@
         ],
         "title": "CitationTargetKind",
         "type": "string"
+      },
+      "CitationTypeAssignment": {
+        "description": "One ``citation_classifications`` row of an edge: which citation type, how confident, why,\nand who set it (``llm`` or ``human``).",
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ClassificationSource"
+          }
+        },
+        "required": [
+          "key",
+          "confidence",
+          "source"
+        ],
+        "title": "CitationTypeAssignment",
+        "type": "object"
+      },
+      "CitationTypeListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CitationTypeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CitationTypeListResponse",
+        "type": "object"
+      },
+      "CitationTypeOut": {
+        "description": "One ``citation_types`` row (design \u00a74.3): why a paper cites another.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Hint"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "active",
+          "version",
+          "created_at"
+        ],
+        "title": "CitationTypeOut",
+        "type": "object"
+      },
+      "CitationTypeUpdate": {
+        "description": "``PUT /admin/taxonomy/citation-types/{key}`` body; creates ``version + 1`` like paper\ntypes.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "prompt_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Hint"
+          }
+        },
+        "title": "CitationTypeUpdate",
+        "type": "object"
       },
       "CitationsResponse": {
         "properties": {
@@ -406,6 +735,15 @@
         ],
         "title": "CitationsResponse",
         "type": "object"
+      },
+      "ClassificationSource": {
+        "description": "Who produced a classification. Human rows are never overwritten by reprocessing; the LLM\nrow is still stored next to them so the UI can show the suggestion (design \u00a73).",
+        "enum": [
+          "llm",
+          "human"
+        ],
+        "title": "ClassificationSource",
+        "type": "string"
       },
       "CreateInviteRequest": {
         "description": "``POST /auth/invites`` (admin).",
@@ -712,6 +1050,100 @@
         "title": "ExternalIds",
         "type": "object"
       },
+      "GraphEdge": {
+        "description": "One citation edge: ``source`` cites ``target``.",
+        "properties": {
+          "source": {
+            "format": "uuid",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphNode": {
+        "description": "A compact paper node: enough to render and to open the side panel (tldr comes from the\npaper detail, fetched on click).",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_library_citations": {
+            "default": 0,
+            "title": "In Library Citations",
+            "type": "integer"
+          },
+          "primary_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaperStatus"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "year",
+          "status"
+        ],
+        "title": "GraphNode",
+        "type": "object"
+      },
+      "GraphScope": {
+        "enum": [
+          "ego",
+          "library"
+        ],
+        "title": "GraphScope",
+        "type": "string"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -832,6 +1264,74 @@
         "title": "InviteInfo",
         "type": "object"
       },
+      "LlmModelsOut": {
+        "description": "``GET /admin/models``: the ``llm.models`` settings value \u2014 the LiteLLM model id per task\n(sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``\nfor ``embed``).",
+        "properties": {
+          "models": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/LlmTask"
+            },
+            "title": "Models",
+            "type": "object"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "LlmModelsOut",
+        "type": "object"
+      },
+      "LlmTask": {
+        "description": "LLM tasks (design \u00a712). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and\n``llm_usage.task``. Sprint 3 adds labelling and review tasks.",
+        "enum": [
+          "classify_type",
+          "summarize",
+          "summarize_section_notes",
+          "classify_citations",
+          "extract_artifacts",
+          "embed"
+        ],
+        "title": "LlmTask",
+        "type": "string"
+      },
+      "LocalGraphResponse": {
+        "description": "``GET /graph/local`` response: compact nodes and edges plus the truncation flag.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "node_cap": {
+            "default": 2000,
+            "title": "Node Cap",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "LocalGraphResponse",
+        "type": "object"
+      },
       "LoginRequest": {
         "description": "``POST /auth/login``.",
         "properties": {
@@ -853,6 +1353,131 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "ModelOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/LlmTask"
+          }
+        },
+        "required": [
+          "task",
+          "model"
+        ],
+        "title": "ModelOut",
+        "type": "object"
+      },
+      "ModelUpdate": {
+        "description": "``PUT /admin/models/{task}`` body.",
+        "properties": {
+          "model": {
+            "description": "LiteLLM model id, e.g. mistral/mistral-large-4",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "ModelUpdate",
+        "type": "object"
+      },
+      "PaperClassificationOut": {
+        "description": "The paper's effective classification (``paper_classifications``, design \u00a74.4).\n\n``source`` says who set the effective value: ``human`` when the user overrode the type (then\n``llm_suggestion`` carries the LLM's answer, never overwritten), ``llm`` otherwise.\n``stale`` is true when the taxonomy/prompt/model version changed since the row was written.",
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "llm_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "primary": {
+            "$ref": "#/components/schemas/TypeRef"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "secondary": {
+            "items": {
+              "$ref": "#/components/schemas/TypeRef"
+            },
+            "title": "Secondary",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ClassificationSource"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "primary",
+          "confidence",
+          "source"
+        ],
+        "title": "PaperClassificationOut",
         "type": "object"
       },
       "PaperDetail": {
@@ -881,12 +1506,29 @@
             ],
             "title": "Added By"
           },
+          "analysis_status": {
+            "$ref": "#/components/schemas/AnalysisStatus",
+            "default": "not_started"
+          },
           "artifacts": {
             "items": {
               "$ref": "#/components/schemas/ArtifactOut"
             },
             "title": "Artifacts",
             "type": "array"
+          },
+          "artifacts_by_kind": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ArtifactOut"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ArtifactKind"
+            },
+            "title": "Artifacts By Kind",
+            "type": "object"
           },
           "authors": {
             "items": {
@@ -905,6 +1547,16 @@
               }
             ],
             "title": "Citation Key"
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperClassificationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "format": "date-time",
@@ -971,8 +1623,25 @@
               }
             ]
           },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
           "status": {
             "$ref": "#/components/schemas/PaperStatus"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "anyOf": [
@@ -1075,6 +1744,16 @@
           "pdf_status": {
             "$ref": "#/components/schemas/PdfStatus"
           },
+          "primary_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/PaperStatus"
           },
@@ -1154,6 +1833,62 @@
           "items"
         ],
         "title": "PaperListResponse",
+        "type": "object"
+      },
+      "PaperPatchRequest": {
+        "description": "``PATCH /papers/{id}`` body (design \u00a711): human overrides on the paper.\n\nSprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with\n``source = human``, which reprocessing never overwrites (the LLM answer stays visible as\n``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human\noverride, making the LLM classification effective again.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "primary_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Type"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "secondary_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Types"
+          }
+        },
+        "title": "PaperPatchRequest",
         "type": "object"
       },
       "PaperQueueStatus": {
@@ -1285,6 +2020,163 @@
         "title": "PaperStatusChanged",
         "type": "object"
       },
+      "PaperTypeListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaperTypeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PaperTypeListResponse",
+        "type": "object"
+      },
+      "PaperTypeOut": {
+        "description": "One ``paper_types`` row (design \u00a74.4). ``summary_schema`` is the JSON schema the\ntype-directed summary follows; ``secondary_fields`` are the extra fields included when this\ntype is a secondary type of a paper.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "secondary_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Secondary Fields",
+            "type": "array"
+          },
+          "summary_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Instructions"
+          },
+          "summary_schema": {
+            "additionalProperties": true,
+            "title": "Summary Schema",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "active",
+          "version",
+          "created_at"
+        ],
+        "title": "PaperTypeOut",
+        "type": "object"
+      },
+      "PaperTypeUpdate": {
+        "description": "``PUT /admin/taxonomy/paper-types/{key}`` body. Every field is optional; a save creates\n``version + 1`` of the type (creating the key at version 1 when unknown) and marks dependent\noutputs stale. T22 implements it.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "secondary_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Fields"
+          },
+          "summary_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Instructions"
+          },
+          "summary_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Schema"
+          }
+        },
+        "title": "PaperTypeUpdate",
+        "type": "object"
+      },
       "PausedSource": {
         "description": "A source whose circuit breaker is open (design \u00a76.2); ``until`` is when it closes.",
         "properties": {
@@ -1336,6 +2228,98 @@
           "artifact"
         ],
         "title": "PdfUploadResponse",
+        "type": "object"
+      },
+      "PromptTemplateListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptTemplateOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PromptTemplateListResponse",
+        "type": "object"
+      },
+      "PromptTemplateOut": {
+        "description": "One ``prompt_templates`` row (design \u00a74.6/\u00a712), as in ``contracts.llm.PromptTemplate``\nplus the admin fields. ``system`` and ``user`` are Jinja2 templates.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/LlmTask"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "version",
+          "system",
+          "user",
+          "active",
+          "created_at"
+        ],
+        "title": "PromptTemplateOut",
+        "type": "object"
+      },
+      "PromptTemplateUpdate": {
+        "description": "``PUT /admin/prompts/{task}`` body: creates ``version + 1`` of the task's template and\nmarks outputs produced with older versions stale.",
+        "properties": {
+          "system": {
+            "minLength": 1,
+            "title": "System",
+            "type": "string"
+          },
+          "user": {
+            "minLength": 1,
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "user"
+        ],
+        "title": "PromptTemplateUpdate",
+        "type": "object"
+      },
+      "PromptVersionListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptTemplateOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PromptVersionListResponse",
         "type": "object"
       },
       "QueueCounts": {
@@ -1599,6 +2583,17 @@
           "counts": {
             "$ref": "#/components/schemas/QueueCounts"
           },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
           "eta_seconds": {
             "anyOf": [
               {
@@ -1748,6 +2743,135 @@
         "title": "QueueStepChanged",
         "type": "object"
       },
+      "ReprocessEstimate": {
+        "description": "``POST /admin/reprocess/estimate`` response (design \u00a76.7 \"roughly what it will cost\"):\nshown in the admin UI before the bulk reprocess starts.",
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "papers": {
+            "minimum": 0.0,
+            "title": "Papers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "basis"
+        ],
+        "title": "ReprocessEstimate",
+        "type": "object"
+      },
+      "ReprocessFilter": {
+        "description": "Which papers a bulk reprocess covers (``POST /admin/reprocess{,/estimate}``).",
+        "enum": [
+          "stale",
+          "never_analyzed",
+          "all"
+        ],
+        "title": "ReprocessFilter",
+        "type": "string"
+      },
+      "ReprocessRequest": {
+        "description": "``POST /papers/{id}/reprocess`` body (design \u00a711): which pipeline steps to re-run.\n\n``steps = None`` means all steps. The reprocess goes through ``queue_items`` (kind\n``reprocess``, priority 80) so the one-paper-at-a-time rule holds (design \u00a76.7); human\noverrides are never overwritten.",
+        "properties": {
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          }
+        },
+        "title": "ReprocessRequest",
+        "type": "object"
+      },
+      "SectionKind": {
+        "description": "Kind of a parsed section (design \u00a74.2, extended with conclusion/code availability).",
+        "enum": [
+          "abstract",
+          "intro",
+          "methods",
+          "results",
+          "discussion",
+          "conclusion",
+          "data_availability",
+          "code_availability",
+          "other"
+        ],
+        "title": "SectionKind",
+        "type": "string"
+      },
+      "SectionOut": {
+        "description": "One row of the paper's section outline (``paper_sections``, design \u00a74.2), in document\norder. The full text is not exposed; the outline is what the paper page renders.",
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SectionKind"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "page_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page From"
+          },
+          "page_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page To"
+          }
+        },
+        "required": [
+          "ordinal",
+          "kind"
+        ],
+        "title": "SectionOut",
+        "type": "object"
+      },
       "SetupRequest": {
         "description": "``POST /auth/setup`` \u2014 creates the first (admin) account.",
         "properties": {
@@ -1872,6 +2996,196 @@
         "title": "SourcePaused",
         "type": "object"
       },
+      "StepName": {
+        "enum": [
+          "resolve",
+          "pdf_search",
+          "parse",
+          "analyze",
+          "explore"
+        ],
+        "title": "StepName",
+        "type": "string"
+      },
+      "SummaryFieldOut": {
+        "description": "One field of a type-directed summary: the ordered field definition from the primary\ntype's ``summary_schema`` (``label``/``description`` from the schema's ``title`` /\n``description``) plus the paper's value for it.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "type": {
+            "default": "string",
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "SummaryFieldOut",
+        "type": "object"
+      },
+      "SummaryOut": {
+        "description": "The paper's type-directed summary (``summaries``, design \u00a74.4): ``fields`` follow the\nprimary type's schema order (plus the secondary types' ``secondary_fields``).",
+        "properties": {
+          "contributions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Contributions",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryFieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "tldr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tldr"
+          },
+          "type_key": {
+            "title": "Type Key",
+            "type": "string"
+          },
+          "type_version": {
+            "title": "Type Version",
+            "type": "integer"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type_key",
+          "type_version"
+        ],
+        "title": "SummaryOut",
+        "type": "object"
+      },
+      "TypeRef": {
+        "description": "A reference to a taxonomy row (``paper_types`` / ``citation_types``): the stable ``key``\nplus the display ``name`` of the version the output was produced with.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "TypeRef",
+        "type": "object"
+      },
+      "TypeSuggestion": {
+        "description": "The stored LLM classification of a paper, shown next to a human override.",
+        "properties": {
+          "primary": {
+            "$ref": "#/components/schemas/TypeRef"
+          },
+          "secondary": {
+            "items": {
+              "$ref": "#/components/schemas/TypeRef"
+            },
+            "title": "Secondary",
+            "type": "array"
+          }
+        },
+        "required": [
+          "primary"
+        ],
+        "title": "TypeSuggestion",
+        "type": "object"
+      },
       "UpdateUserRoleRequest": {
         "description": "``PATCH /users/{id}`` (admin): change a user's role.",
         "properties": {
@@ -1883,6 +3197,144 @@
           "role"
         ],
         "title": "UpdateUserRoleRequest",
+        "type": "object"
+      },
+      "UsageBucket": {
+        "description": "One aggregated ``llm_usage`` bucket. ``key`` is the task value, the model id, or the ISO\ndate (``YYYY-MM-DD``) of the bucket, depending on ``group_by``.",
+        "properties": {
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "input_tokens": {
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "output_tokens": {
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "UsageBucket",
+        "type": "object"
+      },
+      "UsageGroupBy": {
+        "enum": [
+          "task",
+          "model",
+          "day"
+        ],
+        "title": "UsageGroupBy",
+        "type": "string"
+      },
+      "UsageResponse": {
+        "description": "``GET /admin/usage?group_by=task|model|day&from=&to=`` (design \u00a712): calls, tokens and\ncost aggregated from ``llm_usage``.",
+        "properties": {
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/UsageBucket"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "group_by": {
+            "$ref": "#/components/schemas/UsageGroupBy"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          }
+        },
+        "required": [
+          "group_by",
+          "buckets",
+          "totals"
+        ],
+        "title": "UsageResponse",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "properties": {
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "input_tokens": {
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "UsageTotals",
         "type": "object"
       },
       "User": {
@@ -1976,6 +3428,669 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/models": {
+      "get": {
+        "description": "The model per LLM task (``llm.models``). T19 stub returns the sprint-2 defaults.",
+        "operationId": "get_models_api_v1_admin_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmModelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Models",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{task}": {
+      "put": {
+        "description": "Set the model for one task (stored in the ``llm.models`` settings value; outputs produced\nwith the old model are not automatically stale). T19 stub echoes the submitted model.",
+        "operationId": "put_model_api_v1_admin_models__task__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LlmTask"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/prompts": {
+      "get": {
+        "description": "The active template of every task that has one. T22 reads ``prompt_templates`` where\n``active``; T19 stub returns one active version per chat task.",
+        "operationId": "list_prompts_api_v1_admin_prompts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptTemplateListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Prompts",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/prompts/{task}": {
+      "put": {
+        "description": "Create ``version + 1`` of the task's template from ``body``, make it active, and mark\noutputs produced with older versions stale. T22 implements it; the T19 stub echoes the\nsubmitted templates at ``version + 1``.",
+        "operationId": "put_prompt_api_v1_admin_prompts__task__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LlmTask"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptTemplateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Prompt",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/prompts/{task}/activate": {
+      "post": {
+        "description": "Make ``body.version`` the active version of the task's template. T22 implements it; the\nT19 stub echoes the example at the requested version.",
+        "operationId": "activate_prompt_api_v1_admin_prompts__task__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LlmTask"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Prompt",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/prompts/{task}/versions": {
+      "get": {
+        "description": "All versions of one task's template, newest first. T19 stub returns versions 2 (active)\nand 1.",
+        "operationId": "list_prompt_versions_api_v1_admin_prompts__task__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LlmTask"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptVersionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prompt Versions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reprocess": {
+      "post": {
+        "description": "Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``)\nas a ``reprocess`` queue item (priority 80, ``steps`` subset). T19 stub returns a fixed\nexample count.",
+        "operationId": "reprocess_bulk_api_v1_admin_reprocess_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkReprocessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkReprocessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reprocess Bulk",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reprocess/estimate": {
+      "post": {
+        "description": "The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI\nbefore confirming (design \u00a76.7). T22 computes ``papers x median cost per analyzed paper``\nfrom ``llm_usage`` (fallback constant before any data exists). T19 stub returns a fixed\nexample.",
+        "operationId": "estimate_reprocess_api_v1_admin_reprocess_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkReprocessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReprocessEstimate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate Reprocess",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/taxonomy/citation-types": {
+      "get": {
+        "description": "The active version of every citation type, ordered by key. T22 reads ``citation_types``\nwhere ``active``; T19 stub returns the seven defaults at version 1.",
+        "operationId": "list_citation_types_api_v1_admin_taxonomy_citation_types_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationTypeListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Citation Types",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/taxonomy/citation-types/{key}": {
+      "put": {
+        "description": "Create ``version + 1`` of the citation type (version 1 when the key is new); dependent\ncitation classifications are marked stale. T22 implements it; the T19 stub echoes the\nexample with ``version + 1``.",
+        "operationId": "put_citation_type_api_v1_admin_taxonomy_citation_types__key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CitationTypeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Citation Type",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/taxonomy/citation-types/{key}/activate": {
+      "post": {
+        "description": "Make ``body.version`` the active version of the citation type. T22 implements it; the\nT19 stub echoes the example at the requested version.",
+        "operationId": "activate_citation_type_api_v1_admin_taxonomy_citation_types__key__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Citation Type",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/taxonomy/paper-types": {
+      "get": {
+        "description": "The active version of every paper type, ordered by key. T22 reads ``paper_types`` where\n``active``; T19 stub returns the six defaults at version 1.",
+        "operationId": "list_paper_types_api_v1_admin_taxonomy_paper_types_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTypeListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Paper Types",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/taxonomy/paper-types/{key}": {
+      "put": {
+        "description": "Create ``version + 1`` of the paper type (version 1 when the key is new), copying the\nprevious version's fields and applying the body's changes; dependent outputs are marked\nstale. T22 implements it; the T19 stub echoes the example with ``version + 1``.",
+        "operationId": "put_paper_type_api_v1_admin_taxonomy_paper_types__key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperTypeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Paper Type",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/taxonomy/paper-types/{key}/activate": {
+      "post": {
+        "description": "Make ``body.version`` the active version of the paper type (all other versions become\ninactive). T22 implements it; the T19 stub echoes the example at the requested version.",
+        "operationId": "activate_paper_type_api_v1_admin_taxonomy_paper_types__key__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Paper Type",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/usage": {
+      "get": {
+        "description": "LLM usage aggregated by ``group_by`` (``task`` | ``model`` | ``day``), optionally bounded\nby ``from``/``to``. T22 runs the aggregation over ``llm_usage``; the T19 stub returns fixed\nexample buckets for the requested grouping.",
+        "operationId": "get_usage_api_v1_admin_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UsageGroupBy",
+              "default": "task"
+            }
+          },
+          {
+            "description": "Inclusive lower bound on created_at.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive lower bound on created_at.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Exclusive upper bound on created_at.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive upper bound on created_at.",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Usage",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/auth/invites": {
       "get": {
         "description": "All invites, with ``token`` redacted (null): invite tokens are hashed at rest and the\nraw secret is only ever returned by ``POST /auth/invites``, once.",
@@ -2409,6 +4524,60 @@
         ]
       }
     },
+    "/api/v1/citations/{citation_id}": {
+      "patch": {
+        "description": "Human citation-type override (design \u00a711, \u00a76.5(d)). T22 writes ``citation_classifications``\nrows with ``source = human`` for ``body.types`` (reprocessing never overwrites them; the LLM\nrows stay visible as ``llm_suggestion``) and returns the updated edge; 404 for an unknown\ncitation id.\n\nT19 stub: returns the example edge with the override applied.",
+        "operationId": "patch_citation_api_v1_citations__citation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "citation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Citation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CitationPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationEdge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Citation",
+        "tags": [
+          "citations"
+        ]
+      }
+    },
     "/api/v1/events": {
       "get": {
         "description": "Stream ``paperz_events`` NOTIFY payloads as SSE frames, with a 15 s keep-alive.",
@@ -2659,6 +4828,82 @@
         "summary": "Download File",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/v1/graph/local": {
+      "get": {
+        "description": "The compact local graph (design \u00a79.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)\nreturns the paper's ego graph; ``scope=library`` returns the whole library when it is small\n(``center``/``hops`` ignored). Nodes carry the primary type (color), in-library citation\ncount (size) and status (``needs_pdf`` renders dashed); edges carry their citation types\n(color). The response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes\nwere dropped.\n\nT19 stub: returns the example graph. T22 implements the query (recursive CTE, 422 when\n``scope=ego`` without ``center``).",
+        "operationId": "get_local_graph_api_v1_graph_local_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GraphScope",
+              "default": "ego"
+            }
+          },
+          {
+            "description": "Ego-graph center paper (required for scope=ego).",
+            "in": "query",
+            "name": "center",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ego-graph center paper (required for scope=ego).",
+              "title": "Center"
+            }
+          },
+          {
+            "description": "Hops from the center (ego scope only).",
+            "in": "query",
+            "name": "hops",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Hops from the center (ego scope only).",
+              "maximum": 2,
+              "minimum": 1,
+              "title": "Hops",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalGraphResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Local Graph",
+        "tags": [
+          "graph"
         ]
       }
     },
@@ -2931,6 +5176,58 @@
         "tags": [
           "papers"
         ]
+      },
+      "patch": {
+        "description": "Human overrides on a paper (design \u00a711). Sprint 2: the paper-type override \u2014 T22 writes\na ``paper_classifications`` row with ``source = human`` (never overwritten by reprocessing;\nthe LLM answer stays visible as ``llm_suggestion``) and returns the updated detail. Setting\n``primary_type = null`` clears the override. 404 for an unknown paper.\n\nT19 stub: returns the example detail with the override applied, without touching the\ndatabase.",
+        "operationId": "patch_paper_api_v1_papers__paper_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Paper",
+        "tags": [
+          "papers"
+        ]
       }
     },
     "/api/v1/papers/{paper_id}/citations": {
@@ -2955,6 +5252,27 @@
             "schema": {
               "$ref": "#/components/schemas/CitationDirection",
               "default": "out"
+            }
+          },
+          {
+            "description": "Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on. T22 implements the filter; until then the parameter is accepted and ignored.",
+            "in": "query",
+            "name": "types",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on. T22 implements the filter; until then the parameter is accepted and ignored.",
+              "title": "Types"
             }
           },
           {
@@ -3068,9 +5386,63 @@
         ]
       }
     },
+    "/api/v1/papers/{paper_id}/reprocess": {
+      "post": {
+        "description": "Re-run pipeline steps for one paper (design \u00a711): T22 enqueues a ``reprocess``\n``queue_items`` row (priority 80, ``steps`` subset, ``start_step``) and returns the updated\ndetail; 404 for an unknown paper, 409 when an open item already exists for it.\n\nT19 stub: returns the example detail with a running ``reprocess`` queue item.",
+        "operationId": "reprocess_paper_api_v1_papers__paper_id__reprocess_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReprocessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reprocess Paper",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
     "/api/v1/queue": {
       "get": {
-        "description": "The queue overview: running item, counts by state/depth, next items (claimable first,\nthen parked and failed), ETA and paused sources.",
+        "description": "The queue overview: running item, counts by state/depth, next items (claimable first,\nthen parked and failed), ETA, estimated remaining LLM cost and paused sources.\n\nSprint 2 (T19 contract, design \u00a76.7): ``estimated_cost_usd`` is the estimated remaining LLM\ncost (pending items x observed OA rate x median cost per processed paper from\n``llm_usage``). T22 computes it; until then the route returns ``null``.",
         "operationId": "get_queue_api_v1_queue_get",
         "responses": {
           "200": {

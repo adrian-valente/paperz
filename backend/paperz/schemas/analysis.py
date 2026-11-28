@@ -1,0 +1,129 @@
+"""API schemas for the sprint-2 parsing and analysis outputs of a paper (design §4.2-§4.4,
+§6.4-§6.5; planning/2026-11-28-sprint-2.md T19).
+
+These are the paper-detail additions of the T19 contract: ``classification``, ``summary``,
+``sections``, ``analysis_status`` and the grouped artifacts live on
+:class:`~paperz.schemas.papers.PaperDetail`. T22 implements the routes that fill them; until
+then they are returned with their defaults (``None`` / empty / ``not_started``).
+
+Human overrides (design §3): a human-set paper type is never overwritten by reprocessing. The
+API exposes the effective classification (``source == human`` when overridden) plus the stored
+LLM answer as ``llm_suggestion``, so the UI can show "LLM suggests X".
+"""
+
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, Field
+
+from paperz.contracts.domain import ClassificationSource, SectionKind
+from paperz.contracts.pipeline import StepName
+
+
+class AnalysisStatus(StrEnum):
+    """Lifecycle of a paper's analysis outputs (T19 contract; T22 computes it).
+
+    - ``not_started``: no analysis output exists yet;
+    - ``running``: an ``analyze`` step is in flight (also surfaced live as the
+      ``analysis.substep`` SSE event, ``contracts.events.AnalysisProgress``);
+    - ``done``: all sub-steps current (not stale);
+    - ``stale``: outputs exist but a taxonomy/prompt/model version changed since;
+    - ``failed``: the last ``analyze`` run failed terminally.
+    """
+
+    NOT_STARTED = "not_started"
+    RUNNING = "running"
+    DONE = "done"
+    STALE = "stale"
+    FAILED = "failed"
+
+
+class TypeRef(BaseModel):
+    """A reference to a taxonomy row (``paper_types`` / ``citation_types``): the stable ``key``
+    plus the display ``name`` of the version the output was produced with."""
+
+    key: str
+    name: str | None = None
+
+
+class TypeSuggestion(BaseModel):
+    """The stored LLM classification of a paper, shown next to a human override."""
+
+    primary: TypeRef
+    secondary: list[TypeRef] = Field(default_factory=list)
+
+
+class PaperClassificationOut(BaseModel):
+    """The paper's effective classification (``paper_classifications``, design §4.4).
+
+    ``source`` says who set the effective value: ``human`` when the user overrode the type (then
+    ``llm_suggestion`` carries the LLM's answer, never overwritten), ``llm`` otherwise.
+    ``stale`` is true when the taxonomy/prompt/model version changed since the row was written.
+    """
+
+    primary: TypeRef
+    secondary: list[TypeRef] = Field(default_factory=list)
+    confidence: float = Field(ge=0.0, le=1.0)
+    rationale: str | None = None
+    source: ClassificationSource
+    stale: bool = False
+    llm_suggestion: TypeSuggestion | None = None
+    """Set when ``source == human``: what the LLM last classified the paper as."""
+    model: str | None = None
+    prompt_version: int | None = None
+    updated_at: datetime | None = None
+
+
+class SummaryFieldOut(BaseModel):
+    """One field of a type-directed summary: the ordered field definition from the primary
+    type's ``summary_schema`` (``label``/``description`` from the schema's ``title`` /
+    ``description``) plus the paper's value for it."""
+
+    key: str
+    label: str
+    description: str | None = None
+    type: str = "string"
+    """JSON-schema type of the field in ``summary_schema`` (``string``, ``array``, ...)."""
+    value: str | None = None
+    """The rendered value from ``summaries.content[key]``; ``None`` when not reported."""
+
+
+class SummaryOut(BaseModel):
+    """The paper's type-directed summary (``summaries``, design §4.4): ``fields`` follow the
+    primary type's schema order (plus the secondary types' ``secondary_fields``)."""
+
+    type_key: str
+    """Primary type the summary was generated for."""
+    type_version: int
+    """Version of that ``paper_types`` row when the summary was written."""
+    fields: list[SummaryFieldOut] = Field(default_factory=list)
+    tldr: str | None = None
+    contributions: list[str] = Field(default_factory=list)
+    model: str | None = None
+    prompt_version: int | None = None
+    version: int = 1
+    """``summaries.version``: bumped on every re-summarize."""
+    stale: bool = False
+    created_at: datetime | None = None
+
+
+class SectionOut(BaseModel):
+    """One row of the paper's section outline (``paper_sections``, design §4.2), in document
+    order. The full text is not exposed; the outline is what the paper page renders."""
+
+    ordinal: int
+    kind: SectionKind
+    heading: str | None = None
+    page_from: int | None = None
+    page_to: int | None = None
+
+
+class ReprocessRequest(BaseModel):
+    """``POST /papers/{id}/reprocess`` body (design §11): which pipeline steps to re-run.
+
+    ``steps = None`` means all steps. The reprocess goes through ``queue_items`` (kind
+    ``reprocess``, priority 80) so the one-paper-at-a-time rule holds (design §6.7); human
+    overrides are never overwritten.
+    """
+
+    steps: list[StepName] | None = None
