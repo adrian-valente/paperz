@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * Get Models
-         * @description The model per LLM task (``llm.models``). T19 stub returns the sprint-2 defaults.
+         * @description The model per LLM task (the ``llm.models`` settings value merged over the sprint-2
+         *     defaults).
          */
         get: operations["get_models_api_v1_admin_models_get"];
         put?: never;
@@ -34,8 +35,10 @@ export interface paths {
         get?: never;
         /**
          * Put Model
-         * @description Set the model for one task (stored in the ``llm.models`` settings value; outputs produced
-         *     with the old model are not automatically stale). T19 stub echoes the submitted model.
+         * @description Set the model for one task (any LiteLLM model id string is accepted; stored in the
+         *     ``llm.models`` settings value). Outputs produced with the old model are not automatically
+         *     stale. The response carries a ``warning`` when LiteLLM's price table has no entry for the
+         *     model (and ``llm.prices`` does not set one).
          */
         put: operations["put_model_api_v1_admin_models__task__put"];
         post?: never;
@@ -54,8 +57,7 @@ export interface paths {
         };
         /**
          * List Prompts
-         * @description The active template of every task that has one. T22 reads ``prompt_templates`` where
-         *     ``active``; T19 stub returns one active version per chat task.
+         * @description The active template of every task that has one, ordered by task.
          */
         get: operations["list_prompts_api_v1_admin_prompts_get"];
         put?: never;
@@ -77,8 +79,7 @@ export interface paths {
         /**
          * Put Prompt
          * @description Create ``version + 1`` of the task's template from ``body``, make it active, and mark
-         *     outputs produced with older versions stale. T22 implements it; the T19 stub echoes the
-         *     submitted templates at ``version + 1``.
+         *     outputs produced with older versions stale. 404 for ``embed``.
          */
         put: operations["put_prompt_api_v1_admin_prompts__task__put"];
         post?: never;
@@ -99,8 +100,8 @@ export interface paths {
         put?: never;
         /**
          * Activate Prompt
-         * @description Make ``body.version`` the active version of the task's template. T22 implements it; the
-         *     T19 stub echoes the example at the requested version.
+         * @description Make ``body.version`` the active version of the task's template and re-mark stale
+         *     outputs. 404 for ``embed`` or an unknown version.
          */
         post: operations["activate_prompt_api_v1_admin_prompts__task__activate_post"];
         delete?: never;
@@ -118,8 +119,8 @@ export interface paths {
         };
         /**
          * List Prompt Versions
-         * @description All versions of one task's template, newest first. T19 stub returns versions 2 (active)
-         *     and 1.
+         * @description All versions of one task's template, newest first. 404 for a task without templates
+         *     (``embed``).
          */
         get: operations["list_prompt_versions_api_v1_admin_prompts__task__versions_get"];
         put?: never;
@@ -141,9 +142,10 @@ export interface paths {
         put?: never;
         /**
          * Reprocess Bulk
-         * @description Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``)
-         *     as a ``reprocess`` queue item (priority 80, ``steps`` subset). T19 stub returns a fixed
-         *     example count.
+         * @description Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all`` —
+         *     always only papers with a PDF, never ``needs_pdf`` ones) as a ``reprocess`` queue item
+         *     (priority 80, ``steps`` subset), so the one-paper-at-a-time rule holds (design §6.7).
+         *     Papers that already have an open queue item are skipped.
          */
         post: operations["reprocess_bulk_api_v1_admin_reprocess_post"];
         delete?: never;
@@ -162,13 +164,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Estimate Reprocess
+         * Estimate Reprocess Route
          * @description The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI
-         *     before confirming (design §6.7). T22 computes ``papers x median cost per analyzed paper``
-         *     from ``llm_usage`` (fallback constant before any data exists). T19 stub returns a fixed
-         *     example.
+         *     before confirming (design §6.7): papers x median cost per analyzed paper from ``llm_usage``,
+         *     or the documented fallback constant when no cost data exists yet (``basis`` says which).
          */
-        post: operations["estimate_reprocess_api_v1_admin_reprocess_estimate_post"];
+        post: operations["estimate_reprocess_route_api_v1_admin_reprocess_estimate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -184,8 +185,7 @@ export interface paths {
         };
         /**
          * List Citation Types
-         * @description The active version of every citation type, ordered by key. T22 reads ``citation_types``
-         *     where ``active``; T19 stub returns the seven defaults at version 1.
+         * @description The active version of every citation type, ordered by key.
          */
         get: operations["list_citation_types_api_v1_admin_taxonomy_citation_types_get"];
         put?: never;
@@ -206,9 +206,8 @@ export interface paths {
         get?: never;
         /**
          * Put Citation Type
-         * @description Create ``version + 1`` of the citation type (version 1 when the key is new); dependent
-         *     citation classifications are marked stale. T22 implements it; the T19 stub echoes the
-         *     example with ``version + 1``.
+         * @description Create ``version + 1`` of the citation type (version 1 when the key is new), activate it,
+         *     and mark dependent citation classifications stale.
          */
         put: operations["put_citation_type_api_v1_admin_taxonomy_citation_types__key__put"];
         post?: never;
@@ -229,8 +228,7 @@ export interface paths {
         put?: never;
         /**
          * Activate Citation Type
-         * @description Make ``body.version`` the active version of the citation type. T22 implements it; the
-         *     T19 stub echoes the example at the requested version.
+         * @description Make ``body.version`` the active version of the citation type. 404 when unknown.
          */
         post: operations["activate_citation_type_api_v1_admin_taxonomy_citation_types__key__activate_post"];
         delete?: never;
@@ -248,8 +246,7 @@ export interface paths {
         };
         /**
          * List Paper Types
-         * @description The active version of every paper type, ordered by key. T22 reads ``paper_types`` where
-         *     ``active``; T19 stub returns the six defaults at version 1.
+         * @description The active version of every paper type, ordered by key.
          */
         get: operations["list_paper_types_api_v1_admin_taxonomy_paper_types_get"];
         put?: never;
@@ -271,8 +268,8 @@ export interface paths {
         /**
          * Put Paper Type
          * @description Create ``version + 1`` of the paper type (version 1 when the key is new), copying the
-         *     previous version's fields and applying the body's changes; dependent outputs are marked
-         *     stale. T22 implements it; the T19 stub echoes the example with ``version + 1``.
+         *     previous version's fields and applying the body's changes, activate it, and mark dependent
+         *     outputs stale. Returns the new version.
          */
         put: operations["put_paper_type_api_v1_admin_taxonomy_paper_types__key__put"];
         post?: never;
@@ -293,8 +290,8 @@ export interface paths {
         put?: never;
         /**
          * Activate Paper Type
-         * @description Make ``body.version`` the active version of the paper type (all other versions become
-         *     inactive). T22 implements it; the T19 stub echoes the example at the requested version.
+         * @description Make ``body.version`` the active version of the paper type (all other versions of the key
+         *     become inactive) and re-mark dependent outputs stale. 404 when the key/version is unknown.
          */
         post: operations["activate_paper_type_api_v1_admin_taxonomy_paper_types__key__activate_post"];
         delete?: never;
@@ -312,9 +309,8 @@ export interface paths {
         };
         /**
          * Get Usage
-         * @description LLM usage aggregated by ``group_by`` (``task`` | ``model`` | ``day``), optionally bounded
-         *     by ``from``/``to``. T22 runs the aggregation over ``llm_usage``; the T19 stub returns fixed
-         *     example buckets for the requested grouping.
+         * @description LLM usage aggregated by ``group_by`` (``task`` | ``model`` | ``day``, UTC calendar days),
+         *     optionally bounded by ``from``/``to`` on ``llm_usage.created_at``.
          */
         get: operations["get_usage_api_v1_admin_usage_get"];
         put?: never;
@@ -569,12 +565,10 @@ export interface paths {
         head?: never;
         /**
          * Patch Citation
-         * @description Human citation-type override (design §11, §6.5(d)). T22 writes ``citation_classifications``
-         *     rows with ``source = human`` for ``body.types`` (reprocessing never overwrites them; the LLM
-         *     rows stay visible as ``llm_suggestion``) and returns the updated edge; 404 for an unknown
-         *     citation id.
-         *
-         *     T19 stub: returns the example edge with the override applied.
+         * @description Human citation-type override (design §11, §6.5(d)). Replaces the edge's
+         *     ``citation_classifications`` rows with ``source = human`` for ``body.types`` (resolved
+         *     against the active ``citation_types`` rows; 404 on an unknown key) and returns the updated
+         *     edge. The ``llm`` rows are never touched, so they stay visible as ``llm_suggestion``.
          */
         patch: operations["patch_citation_api_v1_citations__citation_id__patch"];
         trace?: never;
@@ -710,14 +704,14 @@ export interface paths {
         /**
          * Get Local Graph
          * @description The compact local graph (design §9.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)
-         *     returns the paper's ego graph; ``scope=library`` returns the whole library when it is small
-         *     (``center``/``hops`` ignored). Nodes carry the primary type (color), in-library citation
-         *     count (size) and status (``needs_pdf`` renders dashed); edges carry their citation types
-         *     (color). The response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes
-         *     were dropped.
+         *     returns the paper's ego graph (recursive CTE over ``citations`` in both directions, only
+         *     in-library papers — papers that are not unexplored stubs, see :mod:`paperz.graph`);
+         *     ``scope=library`` returns all ``ready``/``needs_pdf`` papers (``center``/``hops`` ignored).
+         *     Nodes carry the effective primary type (color), in-library citation count (size) and status
+         *     (``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The
+         *     response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.
          *
-         *     T19 stub: returns the example graph. T22 implements the query (recursive CTE, 422 when
-         *     ``scope=ego`` without ``center``).
+         *     422 when ``scope=ego`` without ``center``; 404 for an unknown center paper.
          */
         get: operations["get_local_graph_api_v1_graph_local_get"];
         put?: never;
@@ -799,13 +793,12 @@ export interface paths {
         head?: never;
         /**
          * Patch Paper
-         * @description Human overrides on a paper (design §11). Sprint 2: the paper-type override — T22 writes
-         *     a ``paper_classifications`` row with ``source = human`` (never overwritten by reprocessing;
-         *     the LLM answer stays visible as ``llm_suggestion``) and returns the updated detail. Setting
-         *     ``primary_type = null`` clears the override. 404 for an unknown paper.
-         *
-         *     T19 stub: returns the example detail with the override applied, without touching the
-         *     database.
+         * @description Human overrides on a paper (design §11). The paper-type override upserts the
+         *     ``paper_classifications`` row with ``source = human`` — reprocessing never touches it, and
+         *     the LLM's answer stays visible as ``llm_suggestion`` in the detail response. Setting
+         *     ``primary_type = null`` (with no other field set) clears the human override, making the LLM
+         *     classification effective again. 404 for an unknown paper or an unknown type key; the ``llm``
+         *     row is never modified.
          */
         patch: operations["patch_paper_api_v1_papers__paper_id__patch"];
         trace?: never;
@@ -821,7 +814,9 @@ export interface paths {
          * List Citations
          * @description ``direction=out``: the paper's references; ``direction=in``: the in-library papers that
          *     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
-         *     reference-only metadata); unresolvable references carry only ``raw_reference``.
+         *     reference-only metadata); unresolvable references carry only ``raw_reference``. Edges carry
+         *     their effective citation types (human override wins), the LLM suggestion when overridden,
+         *     and the structured citation contexts.
          */
         get: operations["list_citations_api_v1_papers__paper_id__citations_get"];
         put?: never;
@@ -866,11 +861,15 @@ export interface paths {
         put?: never;
         /**
          * Reprocess Paper
-         * @description Re-run pipeline steps for one paper (design §11): T22 enqueues a ``reprocess``
-         *     ``queue_items`` row (priority 80, ``steps`` subset, ``start_step``) and returns the updated
-         *     detail; 404 for an unknown paper, 409 when an open item already exists for it.
+         * @description Re-run pipeline steps for one paper (design §11): enqueues a ``reprocess``
+         *     ``queue_items`` row at priority 80 with ``start_step`` = the first requested step and
+         *     ``queue_items.steps`` = the requested subset (set on the returned item id in the same
+         *     transaction — the frozen ``Enqueuer`` protocol has no ``steps`` argument; see
+         *     :func:`paperz.admin.reprocess.enqueue_reprocess`) and returns the updated detail.
          *
-         *     T19 stub: returns the example detail with a running ``reprocess`` queue item.
+         *     404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer
+         *     would otherwise overwrite the running item's kind/steps). Human overrides are never
+         *     overwritten by the reprocess itself (that is the analyze step's rule).
          */
         post: operations["reprocess_paper_api_v1_papers__paper_id__reprocess_post"];
         delete?: never;
@@ -892,8 +891,9 @@ export interface paths {
          *     then parked and failed), ETA, estimated remaining LLM cost and paused sources.
          *
          *     Sprint 2 (T19 contract, design §6.7): ``estimated_cost_usd`` is the estimated remaining LLM
-         *     cost (pending items x observed OA rate x median cost per processed paper from
-         *     ``llm_usage``). T22 computes it; until then the route returns ``null``.
+         *     cost — pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per
+         *     analyzed paper from ``llm_usage`` — ``null`` when no per-paper cost data exists yet. The
+         *     embedded paper list items also carry their effective ``primary_type`` (one batched query).
          */
         get: operations["get_queue_api_v1_queue_get"];
         put?: never;
@@ -1634,6 +1634,8 @@ export interface components {
             /** Model */
             model: string;
             task: components["schemas"]["LlmTask"];
+            /** Warning */
+            warning?: string | null;
         };
         /**
          * ModelUpdate
@@ -2660,7 +2662,7 @@ export interface operations {
             };
         };
     };
-    estimate_reprocess_api_v1_admin_reprocess_estimate_post: {
+    estimate_reprocess_route_api_v1_admin_reprocess_estimate_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -3668,7 +3670,7 @@ export interface operations {
         parameters: {
             query?: {
                 direction?: components["schemas"]["CitationDirection"];
-                /** @description Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on. T22 implements the filter; until then the parameter is accepted and ignored. */
+                /** @description Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications — human or LLM — has one of these keys). */
                 types?: string[] | null;
                 cursor?: string | null;
                 limit?: number;

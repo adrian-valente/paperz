@@ -18,6 +18,8 @@ from fastapi import status as http_status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paperz.admin import outputs as analysis
+from paperz.admin.usage import queue_estimated_cost_usd
 from paperz.auth.deps import CurrentUser
 from paperz.contracts.domain import ExplorationRunState
 from paperz.contracts.repos import CircuitBreakerRepo
@@ -28,6 +30,7 @@ from paperz.pipeline.run_counts import compute_run_counts, refresh_run
 from paperz.queue import service
 from paperz.queue.events import PgEventPublisher
 from paperz.queue.service import authors_by_paper, citing_counts, list_item
+from paperz.schemas.papers import PaperListItem
 from paperz.schemas.queue import (
     ExplorationRunCounts,
     ExplorationRunListResponse,
@@ -97,11 +100,17 @@ async def get_queue(
     then parked and failed), ETA, estimated remaining LLM cost and paused sources.
 
     Sprint 2 (T19 contract, design §6.7): ``estimated_cost_usd`` is the estimated remaining LLM
-    cost (pending items x observed OA rate x median cost per processed paper from
-    ``llm_usage``). T22 computes it; until then the route returns ``null``.
+    cost — pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per
+    analyzed paper from ``llm_usage`` — ``null`` when no per-paper cost data exists yet. The
+    embedded paper list items also carry their effective ``primary_type`` (one batched query).
     """
     overview = await service.get_overview(session, breaker=breaker)
-    overview.estimated_cost_usd = None  # T22: compute from llm_usage; null until then
+    overview.estimated_cost_usd = await queue_estimated_cost_usd(session)
+    paper_items: list[PaperListItem] = []
+    if overview.running is not None:
+        paper_items.append(overview.running.paper)
+    paper_items.extend(item.paper for item in overview.next_items)
+    await analysis.attach_primary_types(session, paper_items)
     return overview
 
 

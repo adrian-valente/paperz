@@ -1,25 +1,33 @@
 """Admin: model per LLM task and bulk reprocess with a cost estimate (design §6.7, §12).
 
-Placeholder pre-registered by T13 (planning/2026-11-28-sprint-2.md): T19 adds the schemas and
-route stubs, T22 implements them. Do not register routers anywhere else.
+Registered by T13; schemas and route stubs by T19; implemented by T22 (services in
+:mod:`paperz.admin.models` and :mod:`paperz.admin.reprocess`). Do not register routers
+anywhere else.
 
 - ``GET /admin/models`` / ``PUT /admin/models/{task}`` read and write the ``llm.models``
   settings value (sprint-2 default: ``mistral/mistral-large-4`` for every chat task,
-  ``mistral/mistral-embed`` for ``embed``), so models change without code changes.
+  ``mistral/mistral-embed`` for ``embed``), so models change without code changes. ``PUT``
+  answers with a ``warning`` when LiteLLM has no price for the submitted model id (computed only
+  when ``paperz.llm`` — T16 — is importable).
 - ``POST /admin/reprocess/estimate`` returns the cost estimate shown before a bulk reprocess
-  (pending papers x observed median cost per analyzed paper from ``llm_usage``, with a fallback
+  (papers x median cost per analyzed paper from ``llm_usage``, with a documented fallback
   constant before any data exists); ``POST /admin/reprocess`` enqueues the matching papers as
-  ``reprocess`` queue items (priority 80), so the one-paper-at-a-time rule holds.
+  ``reprocess`` queue items (priority 80), so the one-paper-at-a-time rule holds. Papers that
+  already have an open queue item are skipped.
 
-All routes require ``AdminUser``. T19 stub style (as in T8a): fixed, schema-valid examples,
-no database; T22 replaces the bodies.
+All routes require ``AdminUser``; mutations commit in the route.
 """
 
-from fastapi import APIRouter
+from typing import Annotated
 
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paperz.admin.models import get_llm_models, get_llm_prices, model_price_warning, set_llm_model
+from paperz.admin.reprocess import bulk_reprocess, estimate_reprocess
 from paperz.auth.deps import AdminUser
 from paperz.contracts.domain import LlmTask
-from paperz.contracts.llm import DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL
+from paperz.core.db import get_session
 from paperz.schemas.admin import (
     BulkReprocessRequest,
     BulkReprocessResponse,
@@ -32,53 +40,57 @@ from paperz.schemas.admin import (
 router = APIRouter(tags=["admin"])
 
 
-def _example_models() -> dict[LlmTask, str]:
-    return {
-        LlmTask.CLASSIFY_TYPE: DEFAULT_LLM_MODEL,
-        LlmTask.SUMMARIZE: DEFAULT_LLM_MODEL,
-        LlmTask.SUMMARIZE_SECTION_NOTES: DEFAULT_LLM_MODEL,
-        LlmTask.CLASSIFY_CITATIONS: DEFAULT_LLM_MODEL,
-        LlmTask.EXTRACT_ARTIFACTS: DEFAULT_LLM_MODEL,
-        LlmTask.EMBED: DEFAULT_EMBED_MODEL,
-    }
-
-
 @router.get("/admin/models", response_model=LlmModelsOut)
-async def get_models(user: AdminUser) -> LlmModelsOut:
-    """The model per LLM task (``llm.models``). T19 stub returns the sprint-2 defaults."""
-    return LlmModelsOut(models=_example_models())
+async def get_models(
+    user: AdminUser, session: Annotated[AsyncSession, Depends(get_session)]
+) -> LlmModelsOut:
+    """The model per LLM task (the ``llm.models`` settings value merged over the sprint-2
+    defaults)."""
+    return LlmModelsOut(models=await get_llm_models(session))
 
 
 @router.put("/admin/models/{task}", response_model=ModelOut)
-async def put_model(task: LlmTask, body: ModelUpdate, user: AdminUser) -> ModelOut:
-    """Set the model for one task (stored in the ``llm.models`` settings value; outputs produced
-    with the old model are not automatically stale). T19 stub echoes the submitted model."""
-    return ModelOut(task=task, model=body.model)
+async def put_model(
+    task: LlmTask,
+    body: ModelUpdate,
+    user: AdminUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ModelOut:
+    """Set the model for one task (any LiteLLM model id string is accepted; stored in the
+    ``llm.models`` settings value). Outputs produced with the old model are not automatically
+    stale. The response carries a ``warning`` when LiteLLM's price table has no entry for the
+    model (and ``llm.prices`` does not set one)."""
+    await set_llm_model(session, task, body.model)
+    warning = model_price_warning(body.model, llm_prices=await get_llm_prices(session))
+    await session.commit()
+    return ModelOut(task=task, model=body.model, warning=warning)
 
 
 @router.post("/admin/reprocess/estimate", response_model=ReprocessEstimate)
-async def estimate_reprocess(
+async def estimate_reprocess_route(
     body: BulkReprocessRequest,
     user: AdminUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ReprocessEstimate:
     """The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI
-    before confirming (design §6.7). T22 computes ``papers x median cost per analyzed paper``
-    from ``llm_usage`` (fallback constant before any data exists). T19 stub returns a fixed
-    example."""
-    return ReprocessEstimate(
-        papers=12,
-        estimated_cost_usd=0.84,
-        basis="12 papers x 0.07 USD median cost per analyzed paper "
-        "(n=34 analyzed papers in llm_usage)",
-    )
+    before confirming (design §6.7): papers x median cost per analyzed paper from ``llm_usage``,
+    or the documented fallback constant when no cost data exists yet (``basis`` says which)."""
+    papers, cost, basis = await estimate_reprocess(session, body.filter)
+    return ReprocessEstimate(papers=papers, estimated_cost_usd=cost, basis=basis)
 
 
 @router.post("/admin/reprocess", response_model=BulkReprocessResponse)
 async def reprocess_bulk(
     body: BulkReprocessRequest,
     user: AdminUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> BulkReprocessResponse:
-    """Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``)
-    as a ``reprocess`` queue item (priority 80, ``steps`` subset). T19 stub returns a fixed
-    example count."""
-    return BulkReprocessResponse(enqueued=12, filter=body.filter)
+    """Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all`` —
+    always only papers with a PDF, never ``needs_pdf`` ones) as a ``reprocess`` queue item
+    (priority 80, ``steps`` subset), so the one-paper-at-a-time rule holds (design §6.7).
+    Papers that already have an open queue item are skipped."""
+    enqueued = await bulk_reprocess(
+        session, filter_=body.filter, steps=body.steps, enqueued_by=user.id
+    )
+    await session.commit()
+    return BulkReprocessResponse(enqueued=enqueued, filter=body.filter)

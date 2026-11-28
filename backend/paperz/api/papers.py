@@ -14,15 +14,16 @@ paper becomes a seed at depth 0, an ``exploration_runs`` row is created and the 
 enqueued at ``Priority.USER_ADDED``.
 """
 
-from datetime import UTC, date, datetime
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi import status as http_status
-from sqlalchemy import or_, select, text
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paperz.admin import outputs as analysis
+from paperz.admin.reprocess import enqueue_reprocess, open_item_exists
 from paperz.api.files import get_blob_store
 from paperz.auth.deps import CurrentUser
 from paperz.contracts.blobstore import BlobStore
@@ -34,12 +35,17 @@ from paperz.contracts.domain import (
     PdfStatus,
     QueueItemKind,
     QueueItemState,
-    SectionKind,
     SourceName,
 )
 from paperz.contracts.pipeline import Priority
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
+from paperz.models.analysis import (
+    CitationClassification,
+    CitationType,
+    PaperClassification,
+    PaperType,
+)
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.models.queue import ExplorationRun, QueueItem
 from paperz.pipeline import pdf_fetch
@@ -62,27 +68,15 @@ from paperz.queue.service import (
     list_item,
     position_of,
 )
-from paperz.schemas.analysis import (
-    AnalysisStatus,
-    PaperClassificationOut,
-    ReprocessRequest,
-    SectionOut,
-    SummaryFieldOut,
-    SummaryOut,
-    TypeRef,
-    TypeSuggestion,
-)
+from paperz.schemas.analysis import ReprocessRequest
 from paperz.schemas.papers import (
     AddPaperRequest,
     AddPaperResponse,
     ArtifactOut,
     AuthorOut,
     CitationDirection,
-    CitationEdge,
     CitationsResponse,
-    CitationTargetKind,
     PaperDetail,
-    PaperListItem,
     PaperListResponse,
     PaperPatchRequest,
     PaperQueueStatus,
@@ -125,23 +119,6 @@ def _artifact_out(artifact: Artifact) -> ArtifactOut:
         source=artifact.source if artifact.source is not None else SourceName.HUMAN,
         label=artifact.label,
     )
-
-
-def _contexts(raw: Any) -> list[str]:
-    """``citations.contexts`` is jsonb (design §4.3); the API exposes the plain sentences."""
-    if isinstance(raw, list):
-        return [str(item) for item in raw]
-    return []
-
-
-def _source_names(raw: list[str] | None) -> list[SourceName]:
-    names: list[SourceName] = []
-    for value in raw or []:
-        try:
-            names.append(SourceName(value))
-        except ValueError:
-            continue  # unknown source label in old rows: skip rather than fail the response
-    return names
 
 
 async def _max_depth(session: AsyncSession) -> int:
@@ -213,7 +190,10 @@ async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus
 
 
 async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
-    """The full paper page: authors, artifacts, live queue status, provenance."""
+    """The full paper page: authors, artifacts (flat and grouped by kind), live queue status,
+    provenance, and the sprint-2 analysis outputs (effective classification with the LLM
+    suggestion, latest summary rendered with the type schema, section outline, analysis
+    status) — all read from the T14 tables by :mod:`paperz.admin.outputs`."""
     authors = await authors_by_paper(session, [paper.id])
     artifacts = (
         (
@@ -257,8 +237,10 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
         field_sources=paper.field_sources or {},
         artifacts=artifacts_out,
         artifacts_by_kind=artifacts_by_kind,
-        # Sprint-2 analysis fields (T19 contract): classification/summary/sections/analysis_status
-        # stay at their defaults here; T22 fills them from the sprint-2 tables.
+        classification=await analysis.classification_out(session, paper.id),
+        summary=await analysis.summary_out(session, paper.id),
+        sections=await analysis.sections_out(session, paper.id),
+        analysis_status=await analysis.analysis_status(session, paper),
         queue=await _queue_status(session, paper),
         discovered_from=paper.discovered_from,
         added_by=paper.added_by,
@@ -423,6 +405,8 @@ async def list_papers(
     authors = await authors_by_paper(session, [p.id for p in page])
     counts = await citing_counts(session, [p.id for p in page])
     items = [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in page]
+    # Sprint 2: the effective primary type of each row, resolved in one batched query (no N+1).
+    items = await analysis.attach_primary_types(session, items)
     return PaperListResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
 
 
@@ -449,8 +433,8 @@ async def list_citations(
         list[str] | None,
         Query(
             description="Sprint 2 (T19 contract): only edges classified with these "
-            "citation-type keys, e.g. ?types=uses_method&types=builds_on. T22 implements the "
-            "filter; until then the parameter is accepted and ignored."
+            "citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when "
+            "any of its stored classifications — human or LLM — has one of these keys)."
         ),
     ] = None,
     cursor: Annotated[str | None, Query()] = None,
@@ -458,7 +442,9 @@ async def list_citations(
 ) -> CitationsResponse:
     """``direction=out``: the paper's references; ``direction=in``: the in-library papers that
     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
-    reference-only metadata); unresolvable references carry only ``raw_reference``."""
+    reference-only metadata); unresolvable references carry only ``raw_reference``. Edges carry
+    their effective citation types (human override wins), the LLM suggestion when overridden,
+    and the structured citation contexts."""
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
@@ -468,48 +454,25 @@ async def list_citations(
         stmt = stmt.where(Citation.citing_id == paper_id)
     else:
         stmt = stmt.where(Citation.cited_id == paper_id)
+    if types:
+        # An edge matches when any of its classifications (either source) uses one of the keys.
+        stmt = stmt.where(
+            select(1)
+            .select_from(CitationClassification)
+            .join(CitationType, CitationType.id == CitationClassification.citation_type_id)
+            .where(
+                CitationClassification.citation_id == Citation.id,
+                CitationType.key.in_(types),
+            )
+            .exists()
+        )
     stmt = (
         stmt.order_by(Citation.created_at.asc(), Citation.id.asc()).offset(offset).limit(limit + 1)
     )
     rows = (await session.execute(stmt)).scalars().all()
     has_more = len(rows) > limit
     page = rows[:limit]
-
-    paper_ids = {paper_id}
-    for row in page:
-        paper_ids.add(row.citing_id)
-        if row.cited_id is not None:
-            paper_ids.add(row.cited_id)
-    papers = (await session.execute(select(Paper).where(Paper.id.in_(paper_ids)))).scalars().all()
-    by_id = {p.id: p for p in papers}
-    authors = await authors_by_paper(session, list(paper_ids))
-    counts = await citing_counts(session, list(paper_ids))
-
-    def item_of(paper: Paper) -> PaperListItem:
-        return list_item(paper, authors.get(paper.id, []), citing_count=counts.get(paper.id, 0))
-
-    items: list[CitationEdge] = []
-    for row in page:
-        citing = by_id[row.citing_id]
-        cited = by_id.get(row.cited_id) if row.cited_id is not None else None
-        if cited is None:
-            kind = CitationTargetKind.UNRESOLVED
-        elif cited.status == PaperStatus.QUEUED:
-            # Not processed yet: only reference-list metadata (title/IDs), no artifacts.
-            kind = CitationTargetKind.STUB
-        else:
-            kind = CitationTargetKind.LIBRARY
-        items.append(
-            CitationEdge(
-                id=row.id,
-                citing=item_of(citing),
-                cited=item_of(cited) if cited is not None else None,
-                kind=kind,
-                raw_reference=row.raw_reference,
-                sources=_source_names(row.sources),
-                contexts=_contexts(row.contexts),
-            )
-        )
+    items = await analysis.edges_out(session, page)
     return CitationsResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
 
 
@@ -586,178 +549,22 @@ async def upload_pdf(
 
 
 # ---------------------------------------------------------------------------
-# Sprint 2 stubs (T19 contract; T22 implements the real routes)
+# Sprint 2 (T19 contract, implemented by T22): human overrides and reprocess
 # ---------------------------------------------------------------------------
-#
-# Like the T8a stubs, these return fixed, schema-valid example data and never touch the
-# database, so the frontend (T23) can be built against the contract now. T22 replaces the
-# handler bodies; paths, request/response models and status codes are the contract. The stubs
-# answer any paper id with the example (T22 returns 404 for unknown papers).
-
-S2_STUB_AUTHOR_ID = UUID("b0b0b0b0-1111-4111-8111-111111111111")
-S2_STUB_ARTIFACT_BASE = UUID("c0c0c0c0-1111-4111-8111-111111111110")
-S2_STUB_T0 = datetime(2026, 11, 20, 9, 30, 0, tzinfo=UTC)
-S2_STUB_T1 = datetime(2026, 11, 28, 16, 45, 0, tzinfo=UTC)
-S2_STUB_REPROCESS_ITEM_ID = UUID("77777777-1111-4111-8111-111111111111")
 
 
-def _s2_example_detail(paper_id: UUID, *, human_override: bool) -> PaperDetail:
-    """The example paper detail the sprint-2 stubs return: a fully analyzed paper (method),
-    with a human type override when ``human_override`` (then the LLM answer shows as
-    ``llm_suggestion``)."""
-    landing = ArtifactOut(
-        id=UUID(int=S2_STUB_ARTIFACT_BASE.int + 1),
-        kind=ArtifactKind.LANDING_URL,
-        url="https://arxiv.org/abs/1706.03762",
-        source=SourceName.ARXIV,
-    )
-    pdf = ArtifactOut(
-        id=UUID(int=S2_STUB_ARTIFACT_BASE.int + 2),
-        kind=ArtifactKind.PDF,
-        storage_key="pdf/9f/86/d0/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00.pdf",
-        sha256="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        mime="application/pdf",
-        source=SourceName.UNPAYWALL,
-        label="Publisher PDF",
-    )
-    dataset = ArtifactOut(
-        id=UUID(int=S2_STUB_ARTIFACT_BASE.int + 3),
-        kind=ArtifactKind.DATASET,
-        url="https://doi.org/10.5281/zenodo.1234567",
-        source=SourceName.LLM_EXTRACTED,
-        label="WikiText-103 preprocessed (Zenodo)",
-    )
-    code = ArtifactOut(
-        id=UUID(int=S2_STUB_ARTIFACT_BASE.int + 4),
-        kind=ArtifactKind.CODE,
-        url="https://github.com/example/attention",
-        source=SourceName.REGEX_EXTRACTED,
-        label="Reference implementation",
-    )
-    artifacts = [landing, pdf, dataset, code]
-    by_kind: dict[ArtifactKind, list[ArtifactOut]] = {}
-    for artifact in artifacts:
-        by_kind.setdefault(artifact.kind, []).append(artifact)
-    classification = PaperClassificationOut(
-        primary=TypeRef(key="method", name="Method / tool / algorithm"),
-        secondary=[TypeRef(key="observation", name="Observation / new data")],
-        confidence=0.8,
-        rationale="The paper proposes a new architecture and evaluates it on translation "
-        "benchmarks.",
-        source=ClassificationSource.HUMAN if human_override else ClassificationSource.LLM,
-        stale=False,
-        llm_suggestion=TypeSuggestion(
-            primary=TypeRef(key="observation", name="Observation / new data"),
-            secondary=[],
+async def _active_paper_type(session: AsyncSession, key: str) -> PaperType:
+    """The active ``paper_types`` row for ``key``; raises 404 when unknown."""
+    row = (
+        await session.execute(
+            select(PaperType).where(PaperType.key == key, PaperType.active.is_(True))
         )
-        if human_override
-        else None,
-        model="mistral/mistral-large-4",
-        prompt_version=1,
-        updated_at=S2_STUB_T1,
-    )
-    summary = SummaryOut(
-        type_key="method",
-        type_version=1,
-        fields=[
-            SummaryFieldOut(
-                key="problem",
-                label="Problem",
-                description="What problem the method solves.",
-                type="string",
-                value="Sequential computation in RNNs limits parallelization and long-range "
-                "dependencies.",
-            ),
-            SummaryFieldOut(
-                key="key_idea",
-                label="Key idea",
-                type="string",
-                value="Replace recurrence with multi-head self-attention.",
-            ),
-            SummaryFieldOut(
-                key="evaluation",
-                label="Evaluation",
-                description="Datasets, baselines, metrics.",
-                type="object",
-                value="WMT 2014 English-German: 28.4 BLEU (+2.0 over prior best); "
-                "English-French: 41.0 BLEU.",
-            ),
-            SummaryFieldOut(
-                key="code_availability",
-                label="Code availability",
-                type="string",
-                value="Reference implementation linked in the paper.",
-            ),
-        ],
-        tldr="The Transformer replaces recurrence with self-attention, training faster and "
-        "reaching state-of-the-art BLEU on WMT 2014 translation.",
-        contributions=[
-            "First sequence model based entirely on attention",
-            "28.4 BLEU on WMT 2014 En-De, +2.0 over the previous best",
-        ],
-        model="mistral/mistral-large-4",
-        prompt_version=1,
-        version=1,
-        stale=False,
-        created_at=S2_STUB_T1,
-    )
-    sections = [
-        SectionOut(
-            ordinal=0, kind=SectionKind.ABSTRACT, heading="Abstract", page_from=1, page_to=1
-        ),
-        SectionOut(
-            ordinal=1, kind=SectionKind.INTRO, heading="1 Introduction", page_from=1, page_to=3
-        ),
-        SectionOut(
-            ordinal=2,
-            kind=SectionKind.METHODS,
-            heading="3 Model Architecture",
-            page_from=3,
-            page_to=7,
-        ),
-        SectionOut(
-            ordinal=3,
-            kind=SectionKind.RESULTS,
-            heading="5.1 Machine translation",
-            page_from=7,
-            page_to=9,
-        ),
-        SectionOut(
-            ordinal=4, kind=SectionKind.DISCUSSION, heading="6 Conclusion", page_from=10, page_to=10
-        ),
-    ]
-    return PaperDetail(
-        id=paper_id,
-        title="Attention Is All You Need",
-        abstract="The dominant sequence transduction models are based on complex recurrent or "
-        "convolutional neural networks...",
-        authors=[AuthorOut(id=S2_STUB_AUTHOR_ID, name="Ashish Vaswani", s2_author_id="1741101")],
-        year=2017,
-        venue="NeurIPS",
-        publication_date=date(2017, 12, 6),
-        ids=ExternalIds(doi="10.48550/arxiv.1706.03762", arxiv_id="1706.03762"),
-        citation_key="vaswani2017attention",
-        is_seed=True,
-        min_depth=0,
-        status=PaperStatus.READY,
-        pdf_status=PdfStatus.FOUND,
-        field_sources={
-            "title": SourceName.S2,
-            "abstract": SourceName.S2,
-            "venue": SourceName.CROSSREF,
-        },
-        artifacts=artifacts,
-        artifacts_by_kind=by_kind,
-        classification=classification,
-        summary=summary,
-        sections=sections,
-        analysis_status=AnalysisStatus.DONE,
-        queue=None,
-        discovered_from=None,
-        added_by=None,
-        created_at=S2_STUB_T0,
-        updated_at=S2_STUB_T1,
-    )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND, detail=f"unknown paper type key: {key}"
+        )
+    return row
 
 
 @router.patch("/papers/{paper_id}", response_model=PaperDetail)
@@ -767,15 +574,84 @@ async def patch_paper(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PaperDetail:
-    """Human overrides on a paper (design §11). Sprint 2: the paper-type override — T22 writes
-    a ``paper_classifications`` row with ``source = human`` (never overwritten by reprocessing;
-    the LLM answer stays visible as ``llm_suggestion``) and returns the updated detail. Setting
-    ``primary_type = null`` clears the override. 404 for an unknown paper.
-
-    T19 stub: returns the example detail with the override applied, without touching the
-    database.
-    """
-    return _s2_example_detail(paper_id, human_override=body.primary_type is not None)
+    """Human overrides on a paper (design §11). The paper-type override upserts the
+    ``paper_classifications`` row with ``source = human`` — reprocessing never touches it, and
+    the LLM's answer stays visible as ``llm_suggestion`` in the detail response. Setting
+    ``primary_type = null`` (with no other field set) clears the human override, making the LLM
+    classification effective again. 404 for an unknown paper or an unknown type key; the ``llm``
+    row is never modified."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    if body.primary_type is None:
+        if (
+            body.secondary_types is not None
+            or body.confidence is not None
+            or body.rationale is not None
+        ):
+            raise HTTPException(
+                status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="primary_type is required to set secondary_types/confidence/rationale; "
+                "send primary_type: null alone to clear the override",
+            )
+        await session.execute(
+            delete(PaperClassification).where(
+                PaperClassification.paper_id == paper_id,
+                PaperClassification.source == ClassificationSource.HUMAN,
+            )
+        )
+    else:
+        primary = await _active_paper_type(session, body.primary_type)
+        secondary_keys = body.secondary_types or []
+        secondary_rows = (
+            (
+                await session.execute(
+                    select(PaperType).where(
+                        PaperType.key.in_(secondary_keys), PaperType.active.is_(True)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        known = {row.key for row in secondary_rows}
+        unknown = [key for key in secondary_keys if key not in known]
+        if unknown:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail=f"unknown paper type keys: {', '.join(sorted(unknown))}",
+            )
+        # A human override defaults to full confidence (the user decided); the LLM row is kept.
+        confidence = body.confidence if body.confidence is not None else 1.0
+        existing = (
+            await session.execute(
+                select(PaperClassification).where(
+                    PaperClassification.paper_id == paper_id,
+                    PaperClassification.source == ClassificationSource.HUMAN,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            session.add(
+                PaperClassification(
+                    paper_id=paper_id,
+                    primary_type_id=primary.id,
+                    secondary_type_ids=[row.id for row in secondary_rows],
+                    confidence=confidence,
+                    rationale=body.rationale,
+                    source=ClassificationSource.HUMAN,
+                    paper_type_version=primary.version,
+                )
+            )
+        else:
+            existing.primary_type_id = primary.id
+            existing.secondary_type_ids = [row.id for row in secondary_rows]
+            existing.confidence = confidence
+            existing.rationale = body.rationale
+            existing.paper_type_version = primary.version
+        await session.flush()
+    await session.commit()
+    return await _detail(session, paper)
 
 
 @router.post("/papers/{paper_id}/reprocess", response_model=PaperDetail)
@@ -785,25 +661,29 @@ async def reprocess_paper(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PaperDetail:
-    """Re-run pipeline steps for one paper (design §11): T22 enqueues a ``reprocess``
-    ``queue_items`` row (priority 80, ``steps`` subset, ``start_step``) and returns the updated
-    detail; 404 for an unknown paper, 409 when an open item already exists for it.
+    """Re-run pipeline steps for one paper (design §11): enqueues a ``reprocess``
+    ``queue_items`` row at priority 80 with ``start_step`` = the first requested step and
+    ``queue_items.steps`` = the requested subset (set on the returned item id in the same
+    transaction — the frozen ``Enqueuer`` protocol has no ``steps`` argument; see
+    :func:`paperz.admin.reprocess.enqueue_reprocess`) and returns the updated detail.
 
-    T19 stub: returns the example detail with a running ``reprocess`` queue item.
-    """
-    detail = _s2_example_detail(paper_id, human_override=False)
-    detail.analysis_status = AnalysisStatus.RUNNING
-    detail.queue = PaperQueueStatus(
-        item_id=S2_STUB_REPROCESS_ITEM_ID,
-        kind=QueueItemKind.REPROCESS,
-        state=QueueItemState.RUNNING,
-        current_step="analyze",
-        priority=Priority.MANUAL_REPROCESS,
-        depth=detail.min_depth,
-        position=None,
-        attempts=0,
-        last_error=None,
-        enqueued_at=S2_STUB_T1,
-        started_at=S2_STUB_T1,
+    404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer
+    would otherwise overwrite the running item's kind/steps). Human overrides are never
+    overwritten by the reprocess itself (that is the analyze step's rule)."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    if await open_item_exists(session, paper_id):
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail="paper already has an open queue item",
+        )
+    await enqueue_reprocess(
+        session,
+        paper_id=paper_id,
+        depth=paper.min_depth,
+        steps=body.steps,
+        enqueued_by=user.id,
     )
-    return detail
+    await session.commit()
+    return await _detail(session, paper)

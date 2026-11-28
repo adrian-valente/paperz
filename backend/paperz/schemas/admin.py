@@ -146,6 +146,10 @@ class ModelUpdate(BaseModel):
 class ModelOut(BaseModel):
     task: LlmTask
     model: str
+    warning: str | None = None
+    """T22 (additive to the T19 contract): set when LiteLLM's price table has no entry for the
+    model (and ``llm.prices`` does not override it), so its ``llm_usage`` cost is recorded as
+    null. Only computed when ``paperz.llm`` (T16) is importable; otherwise ``None``."""
 
 
 # --------------------------------------------------------------------------- bulk reprocess
