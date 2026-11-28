@@ -1,15 +1,19 @@
 /**
- * The library table (objective 8): title (links to the paper page), first author, year, venue,
- * status badge, PDF indicator, seed/depth, and when it was added. Cursor pagination via
+ * The library table (objective 8 + sprint 2 / T23): title (links to the paper page), first
+ * author, year, venue, the paper-type column (badge + "analysis stale" indicator), status
+ * badge, PDF indicator, seed/depth, and when it was added. Cursor pagination via
  * "Load more". Rows refresh live: `paper.status` SSE events invalidate the `["papers"]`
- * queries (T9's `useEvents`).
+ * queries (T9's `useEvents`). The type filter is applied client-side over the loaded pages
+ * (`matchesTypeFilter`) because the list endpoint has no `primary_type` parameter.
  */
 
 import { Link } from "@tanstack/react-router";
 
+import { AnalysisStaleIndicator } from "@/components/papers/analysis-progress";
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
+import { PaperTypeBadge } from "@/components/papers/type-badge";
 import { usePaperList } from "@/components/papers/use-papers";
-import type { LibraryQueryFilters } from "@/routes/library/library-filter-state";
+import { matchesTypeFilter, type LibraryQueryFilters } from "@/routes/library/library-filter-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +28,14 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 
-export function LibraryTable({ filters }: { filters: LibraryQueryFilters }) {
+export function LibraryTable({
+  filters,
+  typeFilter,
+}: {
+  filters: LibraryQueryFilters;
+  /** Paper-type key, "unanalyzed", or "all"; applied client-side. */
+  typeFilter?: string;
+}) {
   const query = usePaperList(filters);
 
   if (query.isPending) {
@@ -44,7 +55,9 @@ export function LibraryTable({ filters }: { filters: LibraryQueryFilters }) {
     );
   }
 
-  const items = query.data.pages.flatMap((page) => page.items);
+  const items = query.data.pages
+    .flatMap((page) => page.items)
+    .filter((paper) => matchesTypeFilter(paper, typeFilter ?? "all"));
 
   return (
     <div className="flex flex-col gap-3">
@@ -55,6 +68,7 @@ export function LibraryTable({ filters }: { filters: LibraryQueryFilters }) {
             <TableHead>First author</TableHead>
             <TableHead className="w-16">Year</TableHead>
             <TableHead>Venue</TableHead>
+            <TableHead>Type</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>PDF</TableHead>
             <TableHead>Origin</TableHead>
@@ -78,6 +92,16 @@ export function LibraryTable({ filters }: { filters: LibraryQueryFilters }) {
               </TableCell>
               <TableCell>{paper.year ?? "—"}</TableCell>
               <TableCell className="max-w-48 truncate">{paper.venue ?? "—"}</TableCell>
+              <TableCell>
+                <div className="flex items-center gap-1.5">
+                  {paper.primary_type != null ? (
+                    <PaperTypeBadge type={paper.primary_type} />
+                  ) : (
+                    <span className="text-sm text-muted-foreground">—</span>
+                  )}
+                  <AnalysisStaleIndicator paperId={paper.id} />
+                </div>
+              </TableCell>
               <TableCell>
                 <PaperStatusBadge status={paper.status} />
               </TableCell>

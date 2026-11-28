@@ -1,20 +1,26 @@
 /**
- * Paper page (`/papers/$paperId`, objective 8): metadata with per-field source hints (design
- * §13.1), external ID links (incl. the Semantic Scholar page when `ids.s2_id` is set),
- * artifacts (landing URL, PDF download), the live queue status panel, references and
- * in-library cited-by. `paper.status` and queue SSE events invalidate these queries, so the
- * page updates live while the paper is processed.
+ * Paper page (`/papers/$paperId`, objective 8 + sprint 2 / T23): metadata with per-field source
+ * hints (design §13.1), external ID links (incl. the Semantic Scholar page when `ids.s2_id` is
+ * set), the type badge with its human override, live analysis progress (SSE `analysis.substep`),
+ * the type-directed summary, grouped artifacts, the live queue status panel, and references /
+ * in-library cited-by with citation-type chips, the override popover and context hover cards.
+ * `paper.status` and queue SSE events invalidate these queries, so the page updates live while
+ * the paper is processed.
  */
 
 import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 
-import { ArtifactLinks } from "@/components/papers/artifacts";
+import { GroupedArtifacts } from "@/components/papers/artifacts-grouped";
+import { AnalysisProgress } from "@/components/papers/analysis-progress";
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
 import { CitationList } from "@/components/papers/citations";
 import { ExternalIdLinks } from "@/components/papers/external-ids";
 import { FieldSourceHint } from "@/components/papers/field-source";
 import { QueueStatusPanel } from "@/components/papers/queue-status";
+import { ReprocessMenu } from "@/components/papers/reprocess-menu";
+import { SummaryCard } from "@/components/papers/summary";
+import { PaperTypeOverride } from "@/components/papers/type-badge";
 import { ApiRequestError, usePaper, type SourceName } from "@/components/papers/use-papers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -106,11 +112,13 @@ export function PaperPage() {
               <FieldSourceHint source={fieldSources.title} />
             </span>
           </h1>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <PaperStatusBadge status={paper.status} />
             <PdfStatusBadge status={paper.pdf_status} />
+            <ReprocessMenu paperId={paper.id} />
           </div>
         </div>
+        <PaperTypeOverride paper={paper} />
         <p className="text-muted-foreground">{authors || "No authors recorded"}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <MetaItem label="Year" value={paper.year ?? "—"} source={fieldSources.year} />
@@ -158,12 +166,19 @@ export function PaperPage() {
         </CardContent>
       </Card>
 
+      <AnalysisProgress paperId={paper.id} status={paper.analysis_status} />
+
+      <SummaryCard
+        summary={paper.summary ?? null}
+        typeName={paper.classification?.primary?.name ?? null}
+      />
+
       <Card>
         <CardHeader>
           <CardTitle>Artifacts</CardTitle>
         </CardHeader>
         <CardContent>
-          <ArtifactLinks artifacts={paper.artifacts ?? []} />
+          <GroupedArtifacts artifacts={paper.artifacts} artifactsByKind={paper.artifacts_by_kind} />
         </CardContent>
       </Card>
 

@@ -1,15 +1,19 @@
 /**
- * Library filters (objective 8): status, needs-PDF, seed vs. explored, year range, title
- * search and the "Show unexplored references" toggle (T26: beyond-max-depth stubs that were
- * never processed are hidden by default). The backend applies the filters (ILIKE title
- * search, cursor pagination).
+ * Library filters (objective 8 + sprint 2): status, needs-PDF, seed vs. explored, year range,
+ * title search, the "Show unexplored references" toggle (T26: beyond-max-depth stubs that were
+ * never processed are hidden by default) and the paper-type filter (T23: client-side over the
+ * loaded pages — the list endpoint has no type parameter). The backend applies the other filters
+ * (ILIKE title search, cursor pagination).
  */
 
 import type { PaperStatus } from "@/components/papers/use-papers";
+import { DEFAULT_PAPER_TYPES, paperTypeLabel } from "@/components/papers/paper-type-colors";
 import {
   INITIAL_FILTERS,
   STATUS_LABELS,
   STATUS_OPTIONS_LIST,
+  TYPE_FILTER_ALL,
+  TYPE_FILTER_UNANALYZED,
   type LibraryFilterState,
   type SeedFilter,
 } from "@/routes/library/library-filter-state";
@@ -102,6 +106,26 @@ export function LibraryFilters({
         <Label htmlFor="library-show-unexplored" className="cursor-pointer font-normal">
           Show unexplored references
         </Label>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label id="library-type-label">Type</Label>
+        <Select
+          value={value.type}
+          onValueChange={(next) => onChange({ ...value, type: next })}
+        >
+          <SelectTrigger aria-labelledby="library-type-label" className="w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={TYPE_FILTER_ALL}>All types</SelectItem>
+            <SelectItem value={TYPE_FILTER_UNANALYZED}>Not classified</SelectItem>
+            {DEFAULT_PAPER_TYPES.map((paperType) => (
+              <SelectItem key={paperType.key} value={paperType.key}>
+                {paperTypeLabel(paperType.key, paperType.name)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="library-year-from">Year from</Label>

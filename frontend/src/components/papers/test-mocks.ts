@@ -87,7 +87,9 @@ export function makePdfArtifact(overrides: Partial<ArtifactOut> = {}): ArtifactO
   };
 }
 
-export function makeDetail(overrides: Partial<PaperDetail> = {}): PaperDetail {
+export function makeDetail(
+  overrides: Partial<PaperDetail> & Partial<PaperListItem> = {},
+): PaperDetail {
   const listItem = makeListItem(overrides as Partial<PaperListItem>);
   return {
     ...listItem,

@@ -230,7 +230,11 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
     try:
 
         async def mid_pdf_search() -> bool:
-            return (await _current_step(committed_db, paper.id)) == "pdf_search"
+            # The runner commits ``current_step`` before calling the step, so also wait for the
+            # step handler's log line: killing in between would leave the line unwritten.
+            in_step = (await _current_step(committed_db, paper.id)) == "pdf_search"
+            logged = log1.exists() and f"pdf_search:{paper.id}" in log1.read_text()
+            return in_step and logged
 
         await wait_until(mid_pdf_search, 60, sm)
         child1.send_signal(signal.SIGKILL)

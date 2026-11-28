@@ -20,15 +20,28 @@ export type PaperStatus = components["schemas"]["PaperStatus"];
 export type PdfStatus = components["schemas"]["PdfStatus"];
 export type SourceName = components["schemas"]["SourceName"];
 export type ArtifactOut = components["schemas"]["ArtifactOut"];
+export type ArtifactKind = components["schemas"]["ArtifactKind"];
 export type ExternalIds = components["schemas"]["ExternalIds"];
 export type PaperListItem = components["schemas"]["PaperListItem"];
 export type PaperDetail = components["schemas"]["PaperDetail"];
 export type PaperQueueStatus = components["schemas"]["PaperQueueStatus"];
 export type CitationDirection = components["schemas"]["CitationDirection"];
 export type CitationsResponse = components["schemas"]["CitationsResponse"];
+export type CitationEdge = components["schemas"]["CitationEdge"];
+export type CitationTypeAssignment = components["schemas"]["CitationTypeAssignment"];
+export type CitationContext = components["schemas"]["CitationContext"];
+export type CitationPatchRequest = components["schemas"]["CitationPatchRequest"];
 export type PaperListResponse = components["schemas"]["PaperListResponse"];
 export type PdfUploadResponse = components["schemas"]["PdfUploadResponse"];
 export type AddPaperResponse = components["schemas"]["AddPaperResponse"];
+export type PaperClassificationOut = components["schemas"]["PaperClassificationOut"];
+export type TypeRef = components["schemas"]["TypeRef"];
+export type SummaryOut = components["schemas"]["SummaryOut"];
+export type SummaryFieldOut = components["schemas"]["SummaryFieldOut"];
+export type AnalysisStatus = components["schemas"]["AnalysisStatus"];
+export type StepName = components["schemas"]["StepName"];
+export type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
+export type ReprocessRequest = components["schemas"]["ReprocessRequest"];
 
 /** Library page size; matches the API's default `limit`. */
 export const PAPERS_PAGE_SIZE = 50;
@@ -171,4 +184,103 @@ export function useUploadPdf(paperId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
     },
   });
+}
+
+/**
+ * `PATCH /api/v1/papers/{paper_id}` — the human paper-type override (design §11). The response
+ * is the updated paper detail, so it is written straight into the detail cache; the library
+ * lists are invalidated too (their `primary_type` column changes).
+ */
+export function usePatchPaper(paperId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: PaperPatchRequest): Promise<PaperDetail> =>
+      unwrap<PaperDetail>(
+        api.PATCH("/api/v1/papers/{paper_id}", {
+          params: { path: { paper_id: paperId } },
+          body,
+        }),
+      ),
+    onSuccess: (paper) => {
+      queryClient.setQueryData(queryKeys.papers.detail(paperId), paper);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.papers.lists() });
+    },
+  });
+}
+
+/**
+ * `POST /api/v1/papers/{paper_id}/reprocess` — re-run pipeline steps for one paper (design §11).
+ * `steps: null` (or an empty body) means all steps. The response is the updated detail with the
+ * new `reprocess` queue item, which the queue panel then shows live.
+ */
+export function useReprocessPaper(paperId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ReprocessRequest): Promise<PaperDetail> =>
+      unwrap<PaperDetail>(
+        api.POST("/api/v1/papers/{paper_id}/reprocess", {
+          params: { path: { paper_id: paperId } },
+          body,
+        }),
+      ),
+    onSuccess: (paper) => {
+      queryClient.setQueryData(queryKeys.papers.detail(paperId), paper);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.papers.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
+    },
+  });
+}
+
+/**
+ * `PATCH /api/v1/citations/{citation_id}` — the human citation-type override of one edge
+ * (design §11). Every `["papers", "citations", …]` query is invalidated, so both the
+ * references and the cited-by lists of every open paper page refresh.
+ */
+export function usePatchCitation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      citationId,
+      body,
+    }: {
+      citationId: string;
+      body: CitationPatchRequest;
+    }): Promise<CitationEdge> =>
+      unwrap<CitationEdge>(
+        api.PATCH("/api/v1/citations/{citation_id}", {
+          params: { path: { citation_id: citationId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["papers", "citations"] });
+    },
+  });
+}
+
+/**
+ * The paper detail from the cache only — `enabled: false`, so it never fires a request of its
+ * own; it subscribes to the detail query the paper page owns. Used by the library table's
+ * "analysis stale" indicator: a row shows stale once its detail is in the cache (visited page).
+ */
+export function useCachedPaperDetail(paperId: string) {
+  return useQuery({
+    queryKey: queryKeys.papers.detail(paperId),
+    queryFn: () =>
+      unwrap<PaperDetail>(
+        api.GET("/api/v1/papers/{paper_id}", { params: { path: { paper_id: paperId } } }),
+      ),
+    enabled: false,
+    staleTime: Infinity,
+  });
+}
+
+/** Whether a paper detail marks its analysis outputs stale (status, classification or summary). */
+export function isAnalysisStale(detail: PaperDetail | null | undefined): boolean {
+  if (detail == null) return false;
+  return (
+    detail.analysis_status === "stale" ||
+    detail.classification?.stale === true ||
+    detail.summary?.stale === true
+  );
 }

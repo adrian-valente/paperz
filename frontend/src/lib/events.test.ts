@@ -13,6 +13,7 @@ describe("parseEvent", () => {
         error: null,
       },
       { type: "queue.step", item_id: "i", paper_id: "p", step: "resolve", started_at: "2026-11-26T10:00:00Z" },
+      { type: "analysis.substep", item_id: "i", paper_id: "p", substep: "summarize" },
       { type: "queue.state", paused: true, concurrency: 1, reason: "lunch" },
       { type: "paper.status", paper_id: "p", status: "ready" },
       {
@@ -51,6 +52,15 @@ describe("queryKeysForEvent", () => {
     expect(queryKeysForEvent(parseEvent(JSON.stringify({ type: "queue.item", item_id: "i", paper_id: "p", state: "queued", priority: 1, error: null }))!)).toEqual([queryKeys.queue()]);
     expect(queryKeysForEvent(parseEvent(JSON.stringify({ type: "queue.step", item_id: "i", paper_id: "p", step: "resolve", started_at: "t" }))!)).toEqual([queryKeys.queue()]);
     expect(queryKeysForEvent(parseEvent(JSON.stringify({ type: "queue.state", paused: false, concurrency: 1, reason: null }))!)).toEqual([queryKeys.queue()]);
+  });
+
+  it("maps analysis.substep to the affected paper's detail query", () => {
+    expect(
+      queryKeysForEvent(
+        parseEvent(JSON.stringify({ type: "analysis.substep", item_id: "i", paper_id: "p", substep: "classify_citations" }))!,
+      ),
+    ).toEqual([queryKeys.papers.detail("p")]);
+    expect(queryKeys.papers.detail("p")).toEqual(["papers", "detail", "p"]);
   });
 
   it("maps paper.status to all papers queries (lists and details)", () => {

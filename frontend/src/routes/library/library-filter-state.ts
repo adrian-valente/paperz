@@ -1,17 +1,26 @@
 /**
  * Library filter state (UI level) and its conversion to the `GET /api/v1/papers` query
  * parameters. Kept separate from the filter components so those only export components.
+ *
+ * Sprint 2 (T23): the paper-type filter is applied client-side over the loaded pages
+ * (`matchesTypeFilter`) — the list endpoint has no `primary_type` query parameter yet.
  */
 
-import type { LibraryFilters, PaperStatus } from "@/components/papers/use-papers";
+import type { LibraryFilters, PaperListItem, PaperStatus } from "@/components/papers/use-papers";
 
 export type SeedFilter = "all" | "seed" | "explored";
+
+/** The type filter's special values; anything else is a paper-type key. */
+export const TYPE_FILTER_ALL = "all";
+export const TYPE_FILTER_UNANALYZED = "unanalyzed";
 
 export interface LibraryFilterState {
   q: string;
   status: PaperStatus | "all";
   needsPdf: boolean;
   seed: SeedFilter;
+  /** Paper-type key, "unanalyzed", or "all"; filtered client-side, not sent to the API. */
+  type: string;
   yearFrom: string;
   yearTo: string;
   /** "Show unexplored references": also list the beyond-max-depth stubs (T26). */
@@ -23,6 +32,7 @@ export const INITIAL_FILTERS: LibraryFilterState = {
   status: "all",
   needsPdf: false,
   seed: "all",
+  type: TYPE_FILTER_ALL,
   yearFrom: "",
   yearTo: "",
   showUnexplored: false,
@@ -82,4 +92,11 @@ export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters
     year_to: parseYear(state.yearTo),
     show_unexplored: state.showUnexplored ? true : undefined,
   };
+}
+
+/** Whether a library row matches the type filter (client-side; not an API parameter). */
+export function matchesTypeFilter(paper: PaperListItem, filter: string): boolean {
+  if (filter === TYPE_FILTER_ALL) return true;
+  if (filter === TYPE_FILTER_UNANALYZED) return paper.primary_type == null;
+  return paper.primary_type?.key === filter;
 }

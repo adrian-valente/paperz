@@ -1,0 +1,126 @@
+/**
+ * The type-directed summary card of the paper page (design §4.4, §6.5(b), §9.1): `tldr`
+ * prominent, `contributions` as a list, and the schema fields in the order the API sends them
+ * (`SummaryFieldOut` carries the type schema's label/description, so the layout follows the
+ * primary type without the frontend hard-coding field definitions). A `null` value renders as
+ * "Not reported"; list-typed values render as lists.
+ */
+
+import { SparklesIcon } from "lucide-react";
+
+import { paperTypeColor, paperTypeLabel } from "@/components/papers/paper-type-colors";
+import { summaryFieldItems } from "@/components/papers/summary-fields";
+import type { SummaryFieldOut, SummaryOut } from "@/components/papers/use-papers";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+function FieldValue({ field }: { field: SummaryFieldOut }) {
+  const items = summaryFieldItems(field);
+  if (field.value == null || field.value === "") {
+    return <span className="text-sm italic text-muted-foreground">Not reported</span>;
+  }
+  if (items != null && items.length > 1) {
+    return (
+      <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <p className="text-sm leading-relaxed whitespace-pre-line">
+      {items != null ? items[0] : field.value}
+    </p>
+  );
+}
+
+export function SummaryCard({
+  summary,
+  typeName,
+}: {
+  summary: SummaryOut | null;
+  /** Display name of the summary's primary type (from the classification, when present). */
+  typeName?: string | null;
+}) {
+  if (summary == null) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Summary</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            No summary yet — the paper has not been analyzed.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const label = paperTypeLabel(summary.type_key, typeName);
+  const color = paperTypeColor(summary.type_key);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          Summary
+          <Badge
+            variant="outline"
+            style={{ borderColor: color, color }}
+            title={`Primary type: ${summary.type_key}`}
+          >
+            <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+            {label}
+          </Badge>
+          {summary.stale && (
+            <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-400">
+              stale
+            </Badge>
+          )}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        {summary.tldr != null && summary.tldr !== "" && (
+          <p className="border-l-2 pl-3 text-[15px] font-medium leading-relaxed" data-testid="summary-tldr">
+            {summary.tldr}
+          </p>
+        )}
+        {summary.contributions != null && summary.contributions.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <SparklesIcon className="size-4 text-muted-foreground" aria-hidden />
+              Contributions
+            </h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
+              {summary.contributions.map((contribution, index) => (
+                <li key={index}>{contribution}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <dl className="flex flex-col gap-3">
+          {(summary.fields ?? []).map((field) => (
+            <div key={field.key} className="flex flex-col gap-1">
+              <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {field.label}
+                {field.description != null && field.description !== "" && (
+                  <span className="normal-case font-normal"> — {field.description}</span>
+                )}
+              </dt>
+              <dd>
+                <FieldValue field={field} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          {summary.model != null && <span>model {summary.model} · </span>}
+          prompt v{summary.prompt_version ?? "?"} · summary v{summary.version} · type v
+          {summary.type_version}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}

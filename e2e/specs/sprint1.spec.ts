@@ -94,8 +94,11 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   // 3. Watch the seed reach `ready` in the library UI (live updates, no reloads).
   const seedRow = page.locator("tbody tr", { hasText: SEED_TITLE });
   await expect(seedRow).toBeVisible({ timeout: 30_000 });
-  // Status is the 5th column (Title, First author, Year, Venue, Status, ...).
-  await expect(seedRow.locator("td").nth(4)).toContainText("Ready", { timeout: 180_000 });
+  // Find the Status column by its header (sprint 2 added a Type column before it).
+  const headers = (await page.locator("thead th").allTextContents()).map((h) => h.trim());
+  const statusColumn = headers.indexOf("Status");
+  expect(statusColumn, "the library table has a Status column").toBeGreaterThanOrEqual(0);
+  await expect(seedRow.locator("td").nth(statusColumn)).toContainText("Ready", { timeout: 180_000 });
   // Objective 4: the OA seed got its PDF downloaded and stored.
   await expect
     .poll(async () => (await getPaper(page, seedId)).pdf_status, { timeout: 30_000 })

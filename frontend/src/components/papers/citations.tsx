@@ -5,11 +5,19 @@
  * - `library` — the other side is a full library paper, linked to its page;
  * - `stub` — a discovered reference that exists as a stub paper, linked with its status;
  * - `unresolved` — only `raw_reference` text is known.
+ *
+ * Sprint 2 (T23): every edge also shows its citation-type chips with the human override
+ * popover (`PATCH /citations/{id}`) and its in-text citation contexts in a hover card.
  */
 
 import { Link } from "@tanstack/react-router";
 
 import { PaperStatusBadge } from "@/components/papers/badges";
+import {
+  CitationContexts,
+  CitationTypeChips,
+  CitationTypeOverridePopover,
+} from "@/components/papers/citation-types";
 import { sourceLabel } from "@/components/papers/meta";
 import { useCitations, type CitationDirection } from "@/components/papers/use-papers";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -88,14 +96,11 @@ export function CitationList({
             {edge.raw_reference != null && (
               <p className="text-xs text-muted-foreground italic">{edge.raw_reference}</p>
             )}
-            {(edge.contexts ?? []).map((context, index) => (
-              <blockquote
-                key={index}
-                className="border-l-2 pl-2 text-xs text-muted-foreground italic"
-              >
-                {context}
-              </blockquote>
-            ))}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <CitationTypeChips edge={edge} />
+              <CitationTypeOverridePopover edge={edge} />
+              <CitationContexts edge={edge} />
+            </div>
           </li>
         );
       })}

@@ -44,7 +44,7 @@ export function LibraryPage() {
         <AddPaperDialog />
       </header>
       <LibraryFilters value={filterState} onChange={setFilterState} />
-      <LibraryTable filters={filters} />
+      <LibraryTable filters={filters} typeFilter={filterState.type} />
     </section>
   );
 }

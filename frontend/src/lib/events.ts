@@ -63,6 +63,14 @@ export interface QueueStepChangedEvent {
   started_at: string;
 }
 
+export interface AnalysisProgressEvent {
+  type: "analysis.substep";
+  item_id: string;
+  paper_id: string;
+  /** An `AnalysisSubstepName` value (classify_type, summarize, classify_citations, ...). */
+  substep: string;
+}
+
 export interface QueueStateChangedEvent {
   type: "queue.state";
   paused: boolean;
@@ -95,6 +103,7 @@ export interface SourcePausedEvent {
 export type PaperzEvent =
   | QueueItemChangedEvent
   | QueueStepChangedEvent
+  | AnalysisProgressEvent
   | QueueStateChangedEvent
   | PaperStatusChangedEvent
   | ExplorationRunChangedEvent
@@ -103,6 +112,7 @@ export type PaperzEvent =
 export const EVENT_TYPES = [
   "queue.item",
   "queue.step",
+  "analysis.substep",
   "queue.state",
   "paper.status",
   "exploration_run",
@@ -133,6 +143,8 @@ export function parseEvent(data: string): PaperzEvent | null {
 /**
  * TanStack Query keys to invalidate for an event, by event type. Queue events refresh the
  * queue view; paper status changes refresh every papers query (lists and details);
+ * `analysis.substep` refreshes the affected paper's detail (the paper page shows live
+ * progress and the refreshed classification/summary/artifacts when the sub-step lands);
  * exploration-run events refresh the runs and the queue; source events refresh source state.
  */
 export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknown[])[] {
@@ -141,6 +153,8 @@ export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknow
     case "queue.step":
     case "queue.state":
       return [queryKeys.queue()];
+    case "analysis.substep":
+      return [queryKeys.papers.detail(event.paper_id)];
     case "paper.status":
       return [queryKeys.papers.all];
     case "exploration_run":
