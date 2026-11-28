@@ -1,6 +1,8 @@
 /**
- * Library filters (objective 8): status, needs-PDF, seed vs. explored, year range and title
- * search. The backend applies the filters (ILIKE title search, cursor pagination).
+ * Library filters (objective 8): status, needs-PDF, seed vs. explored, year range, title
+ * search and the "Show unexplored references" toggle (T26: beyond-max-depth stubs that were
+ * never processed are hidden by default). The backend applies the filters (ILIKE title
+ * search, cursor pagination).
  */
 
 import type { PaperStatus } from "@/components/papers/use-papers";
@@ -88,6 +90,18 @@ export function LibraryFilters({
             <SelectItem value="explored">Explored references</SelectItem>
           </SelectContent>
         </Select>
+      </div>
+      <div className="flex items-center gap-2 pb-2">
+        <input
+          id="library-show-unexplored"
+          type="checkbox"
+          checked={value.showUnexplored}
+          onChange={(event) => onChange({ ...value, showUnexplored: event.target.checked })}
+          className="size-4 accent-primary"
+        />
+        <Label htmlFor="library-show-unexplored" className="cursor-pointer font-normal">
+          Show unexplored references
+        </Label>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="library-year-from">Year from</Label>

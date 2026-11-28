@@ -755,6 +755,9 @@ export interface paths {
         /**
          * List Papers
          * @description The library list: all filters, ILIKE title search and cursor (offset) pagination.
+         *
+         *     By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
+         *     ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
          */
         get: operations["list_papers_api_v1_papers_get"];
         put?: never;
@@ -3530,6 +3533,8 @@ export interface operations {
                 year_from?: number | null;
                 year_to?: number | null;
                 q?: string | null;
+                /** @description Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued — the `unexplored` bucket of the exploration-run counts). Default false: they are hidden. */
+                show_unexplored?: boolean;
                 /** @description Opaque cursor from a previous response. */
                 cursor?: string | null;
                 limit?: number;

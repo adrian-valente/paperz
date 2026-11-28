@@ -1,6 +1,6 @@
 /** Account overview tab: who is signed in. */
 
-import type { User } from "@/lib/auth-api";
+import type { User } from "@/api/auth-api";
 import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

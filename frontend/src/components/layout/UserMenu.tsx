@@ -7,7 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown, LogOut, UserRound } from "lucide-react";
 
 import { useLogout, useSession } from "@/lib/auth";
-import type { User } from "@/lib/auth-api";
+import type { User } from "@/api/auth-api";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

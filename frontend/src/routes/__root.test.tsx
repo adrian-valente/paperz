@@ -6,12 +6,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 
-import * as authApi from "@/lib/auth-api";
-import type { User } from "@/lib/auth-api";
+import * as authApi from "@/api/auth-api";
+import type { User } from "@/api/auth-api";
 import { createAppRouter } from "@/router";
 
-vi.mock("@/lib/auth-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth-api")>();
+vi.mock("@/api/auth-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/auth-api")>();
   return { ...actual, fetchMe: vi.fn(), fetchSetupRequired: vi.fn() };
 });
 

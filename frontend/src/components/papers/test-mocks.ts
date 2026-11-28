@@ -11,7 +11,7 @@
  */
 
 import type { components } from "@/api/schema";
-import type { User } from "@/lib/auth-api";
+import type { User } from "@/api/auth-api";
 
 type PaperListItem = components["schemas"]["PaperListItem"];
 type PaperDetail = components["schemas"]["PaperDetail"];

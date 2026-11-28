@@ -13,7 +13,10 @@ Cross-process correctness (the point of storing this state in Postgres at all):
   ``SELECT ... FOR UPDATE`` + ``UPDATE`` in one transaction make the refill computation and the
   token take atomic — two processes can never both spend the same token. Times come from the
   database clock (``now()``), not from the app host, so processes with skewed wall clocks still
-  share one bucket.
+  share one bucket. The bucket's ``current_rate`` column (migration 0009) holds the AIMD-adapted
+  rate: :meth:`PgRateLimitRepo.acquire` refills with it (clamped into ``[floor, configured max]``)
+  and :meth:`PgRateLimitRepo.adjust_rate` moves it (halved on a 429, small step up on a 2xx),
+  so every process shares the same adapted rate.
 - **Circuit breaker** (``source_breakers``, migration 0004): every state change is a single
   ``INSERT ... ON CONFLICT DO UPDATE`` statement (with ``RETURNING`` for the failure counter), so
   the consecutive-failure count is exact no matter how many processes record failures at once.
@@ -40,6 +43,11 @@ from paperz.contracts.repos import (
     CacheRepo,
     CircuitBreakerRepo,
     RateLimitRepo,
+)
+from paperz.core.ratelimit import (
+    AIMD_DECREASE_FACTOR,
+    aimd_floor,
+    aimd_increase_step,
 )
 from paperz.models.ops import ExternalCache, RateLimitBucket
 from paperz.models.source_breakers import SourceBreaker
@@ -156,6 +164,11 @@ class PgRateLimitRepo:
     the database clock, and — if a whole token is available — decremented, all inside one
     transaction. Concurrent acquirers serialize on the row lock, so a token can never be spent
     twice.
+
+    The bucket also stores the AIMD-adapted ``current_rate`` (T26): :meth:`acquire` refills with
+    ``min(max(current_rate, floor), rate_per_s)`` and persists the clamped value, and
+    :meth:`adjust_rate` moves it. ``rate_per_s`` passed by the caller is always the *configured
+    maximum* — the ceiling the bucket never exceeds (license §5.1, design §13.1).
     """
 
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
@@ -165,10 +178,13 @@ class PgRateLimitRepo:
         """Try to take one token from ``source``'s bucket.
 
         Returns ``0.0`` when the token was taken, otherwise the seconds to wait before retrying
-        (``(1 - tokens) / rate_per_s``).
+        (``(1 - tokens) / effective_rate``), where ``effective_rate`` is the stored current rate
+        clamped into ``[aimd_floor(rate_per_s), rate_per_s]`` (``rate_per_s`` itself when no
+        adapted rate is stored yet).
         """
         if rate_per_s <= 0:
             raise ValueError(f"rate_per_s must be positive, got {rate_per_s}")
+        floor = aimd_floor(rate_per_s)
         async with self._sessionmaker.begin() as session:
             # First use: create the bucket full. Concurrent first uses do not conflict.
             await session.execute(
@@ -180,6 +196,7 @@ class PgRateLimitRepo:
                 await session.execute(
                     select(
                         RateLimitBucket.tokens,
+                        RateLimitBucket.current_rate,
                         RateLimitBucket.updated_at,
                         func.now().label("db_now"),
                     )
@@ -187,20 +204,64 @@ class PgRateLimitRepo:
                     .with_for_update()
                 )
             ).one()
+            stored = row.current_rate
+            # Clamp the stored rate into [floor, configured max]; NULL means "the configured max".
+            effective_rate = rate_per_s if stored is None else min(max(stored, floor), rate_per_s)
             elapsed_s = (row.db_now - row.updated_at).total_seconds()
-            refilled = min(float(burst), row.tokens + elapsed_s * rate_per_s)
+            refilled = min(float(burst), row.tokens + elapsed_s * effective_rate)
             if refilled >= 1.0:
                 wait_s = 0.0
                 new_tokens = refilled - 1.0
             else:
                 new_tokens = refilled
-                wait_s = (1.0 - refilled) / rate_per_s
+                wait_s = (1.0 - refilled) / effective_rate
             await session.execute(
                 update(RateLimitBucket)
                 .where(RateLimitBucket.source == source)
-                .values(tokens=new_tokens, updated_at=row.db_now)
+                .values(
+                    tokens=new_tokens,
+                    current_rate=effective_rate,
+                    updated_at=row.db_now,
+                )
             )
         return wait_s
+
+    async def adjust_rate(
+        self, source: SourceName, *, max_rate_per_s: float, throttled: bool
+    ) -> float:
+        """AIMD (T26): record one response outcome on ``source``'s shared bucket rate.
+
+        ``throttled=True`` (a 429) multiplies the stored rate by :data:`AIMD_DECREASE_FACTOR`,
+        down to the floor; ``throttled=False`` (a 2xx) adds :func:`aimd_increase_step`, up to
+        ``max_rate_per_s``. The row is created on first use with the configured max (``NULL``
+        current_rate means max), the update happens under the row lock in one transaction, so
+        all processes converge on the same rate. Returns the new current rate.
+        """
+        if max_rate_per_s <= 0:
+            raise ValueError(f"max_rate_per_s must be positive, got {max_rate_per_s}")
+        floor = aimd_floor(max_rate_per_s)
+        step = aimd_increase_step(max_rate_per_s)
+        async with self._sessionmaker.begin() as session:
+            await session.execute(
+                insert(RateLimitBucket)
+                .values(source=source, updated_at=func.now())
+                .on_conflict_do_nothing(index_elements=[RateLimitBucket.source])
+            )
+            base = func.coalesce(RateLimitBucket.current_rate, max_rate_per_s)
+            new_rate = (
+                func.greatest(floor, func.least(max_rate_per_s, base) * AIMD_DECREASE_FACTOR)
+                if throttled
+                else func.least(max_rate_per_s, func.greatest(floor, base) + step)
+            )
+            row = (
+                await session.execute(
+                    update(RateLimitBucket)
+                    .where(RateLimitBucket.source == source)
+                    .values(current_rate=new_rate, updated_at=func.now())
+                    .returning(RateLimitBucket.current_rate)
+                )
+            ).one()
+        return float(row.current_rate)
 
 
 class PgCircuitBreakerRepo:

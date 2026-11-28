@@ -17,6 +17,16 @@ mechanisms on top of a plain ``httpx.AsyncClient``:
    (shared across processes), so the pipeline waits instead of hammering the source. A 404 or
    any other 4xx is a definitive answer, not a failure, and resets the counter.
 
+**S2 throttling vs. outages (T26).** S2's key answers ~55-60% of requests with 429 *at any pace*
+(live run, 2026-11-27). Those 429s still count towards the circuit breaker, but S2's *default*
+threshold is raised to :data:`S2_BREAKER_FAILURE_THRESHOLD`: at a 55% 429 rate, 5 consecutive 429s
+occur by chance every few requests and kept the breaker tripping even though the source was up,
+while 20 consecutive failures need a sustained outage (P(20 straight 429s at 55% ≈ 6e-6).
+Throttling itself is handled by the AIMD rate adaptation (see :mod:`paperz.core.ratelimit`) plus
+the usual backoff; repeated hard failures (5xx, timeouts) still open the breaker. The configured
+rate remains the ceiling the bucket never exceeds (license §5.1, design §13.1); there is never a
+fallback to unauthenticated requests.
+
 The repos are the frozen contracts from ``paperz.contracts.repos``; the Postgres-backed
 implementations land with T1, tests use the in-memory fakes.
 """
@@ -36,7 +46,12 @@ import httpx
 from paperz.contracts.domain import SourceName
 from paperz.contracts.repos import CachedResponse, CacheRepo, CircuitBreakerRepo, RateLimitRepo
 from paperz.contracts.sources import SourceError, SourceUnavailable
-from paperz.core.ratelimit import RateLimitSpec, acquire_token
+from paperz.core.ratelimit import (
+    ADAPTIVE_RATE_SOURCES,
+    AdaptiveRateLimitRepo,
+    RateLimitSpec,
+    acquire_token,
+)
 from paperz.core.settings import Settings
 
 USER_AGENT_APP = "paperz/0.1.0"
@@ -50,6 +65,21 @@ MAX_DELAY_S = 300.0
 # Circuit breaker (design §6.2): 5 consecutive 429/5xx responses open the breaker for 10 min.
 BREAKER_FAILURE_THRESHOLD = 5
 BREAKER_OPEN_S = 600.0
+
+#: S2's default breaker threshold (T26). The key observes a ~55-60% 429 rate at any pace (live
+#: run, 2026-11-27): with the plain threshold of 5, five consecutive 429s happen by chance every
+#: few requests and kept the breaker tripping although the source was up. 20 consecutive failures
+#: need a sustained outage (P(20 straight 429s at 55% ≈ 6e-6), so throttling no longer opens the
+#: breaker — AIMD + backoff handle it — while repeated hard failures (5xx, timeouts) still do.
+S2_BREAKER_FAILURE_THRESHOLD = 20
+
+
+def default_breaker_threshold(source: SourceName) -> int:
+    """The circuit-breaker failure threshold used when the caller does not pass one explicitly:
+    :data:`S2_BREAKER_FAILURE_THRESHOLD` for S2 (see T26 note above), the plain
+    :data:`BREAKER_FAILURE_THRESHOLD` for every other source."""
+    return S2_BREAKER_FAILURE_THRESHOLD if source == SourceName.S2 else BREAKER_FAILURE_THRESHOLD
+
 
 # Query parameters that must never reach a cache key, a fixture or a log line (design §13.1).
 SENSITIVE_QUERY_PARAMS = frozenset({"email", "mailto", "api_key", "apikey", "key", "token"})
@@ -202,7 +232,7 @@ class SourceHttpClient:
         rng: Rng = random.uniform,
         on_trip: OnTrip | None = None,
         on_fetch: OnFetch | None = None,
-        breaker_threshold: int = BREAKER_FAILURE_THRESHOLD,
+        breaker_threshold: int | None = None,
         breaker_open_s: float = BREAKER_OPEN_S,
     ) -> None:
         self.source = source
@@ -217,8 +247,26 @@ class SourceHttpClient:
         self._rng = rng
         self._on_trip = on_trip
         self._on_fetch = on_fetch
-        self._breaker_threshold = breaker_threshold
+        # None = the source's default (S2's is higher, see S2_BREAKER_FAILURE_THRESHOLD).
+        self._breaker_threshold = (
+            breaker_threshold
+            if breaker_threshold is not None
+            else default_breaker_threshold(source)
+        )
         self._breaker_open_s = breaker_open_s
+
+    async def _note_rate_outcome(self, *, throttled: bool) -> None:
+        """Feed one response outcome to the AIMD rate adaptation, when the source has one and
+        the repo implements :class:`AdaptiveRateLimitRepo` (the Postgres repo does; the in-memory
+        fakes do not, and are skipped). The configured ``rate`` stays the ceiling: the repo
+        clamps the stored rate into ``[floor, rate.rate_per_s]`` (license §5.1, design §13.1)."""
+        if self.source not in ADAPTIVE_RATE_SOURCES:
+            return
+        if not isinstance(self._rate_limiter, AdaptiveRateLimitRepo):
+            return
+        await self._rate_limiter.adjust_rate(
+            self.source, max_rate_per_s=self._rate.rate_per_s, throttled=throttled
+        )
 
     async def request(
         self,
@@ -272,6 +320,7 @@ class SourceHttpClient:
                     self._on_fetch(method, str(request.url), response)
                 if 200 <= response.status_code < 300:
                     await self._breaker.record_success(self.source)
+                    await self._note_rate_outcome(throttled=False)
                     if key is not None and response.status_code == 200:
                         await self._cache.set(
                             key,
@@ -291,7 +340,9 @@ class SourceHttpClient:
                     await self._breaker.record_success(self.source)
                     return response
                 last_error = f"HTTP {response.status_code}"
-                # 429 or 5xx: count towards the circuit breaker.
+                # 429 or 5xx: count towards the circuit breaker (S2's default threshold is
+                # higher — see S2_BREAKER_FAILURE_THRESHOLD) and, for adaptive sources, feed
+                # the AIMD rate adaptation (T26).
                 failures = await self._breaker.record_failure(self.source)
                 if failures >= self._breaker_threshold:
                     until = self._clock() + timedelta(seconds=self._breaker_open_s)
@@ -299,6 +350,8 @@ class SourceHttpClient:
                     if self._on_trip is not None:
                         await self._on_trip(self.source, until)
                     raise SourceUnavailable(self.source, self._breaker_open_s, last_error) from None
+                if response.status_code == 429:
+                    await self._note_rate_outcome(throttled=True)
                 retry_after = parse_retry_after(response.headers.get("retry-after"), self._clock())
             else:
                 retry_after = None

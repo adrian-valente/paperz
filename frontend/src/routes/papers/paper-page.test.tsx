@@ -10,7 +10,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { components } from "@/api/schema";
-import * as authApi from "@/lib/auth-api";
+import * as authApi from "@/api/auth-api";
 import { createAppRouter } from "@/router";
 import {
   EMPTY_QUEUE_OVERVIEW,
@@ -28,8 +28,8 @@ vi.mock("@/lib/api", async () => {
   return { api: mockApi };
 });
 
-vi.mock("@/lib/auth-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth-api")>();
+vi.mock("@/api/auth-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/auth-api")>();
   return { ...actual, fetchMe: vi.fn(), fetchSetupRequired: vi.fn() };
 });
 

@@ -8,7 +8,8 @@
 import { Link } from "@tanstack/react-router";
 
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
-import { usePaperList, type LibraryFilters } from "@/components/papers/use-papers";
+import { usePaperList } from "@/components/papers/use-papers";
+import type { LibraryQueryFilters } from "@/routes/library/library-filter-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 
-export function LibraryTable({ filters }: { filters: LibraryFilters }) {
+export function LibraryTable({ filters }: { filters: LibraryQueryFilters }) {
   const query = usePaperList(filters);
 
   if (query.isPending) {

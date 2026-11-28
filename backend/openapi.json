@@ -4930,7 +4930,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.",
+        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.\n\nBy default the unexplored stubs (beyond max depth, never processed) are hidden; pass\n``show_unexplored=true`` to include them (the library's \"Show unexplored references\" toggle).",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -5033,6 +5033,18 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "description": "Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued \u2014 the `unexplored` bucket of the exploration-run counts). Default false: they are hidden.",
+            "in": "query",
+            "name": "show_unexplored",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued \u2014 the `unexplored` bucket of the exploration-run counts). Default false: they are hidden.",
+              "title": "Show Unexplored",
+              "type": "boolean"
             }
           },
           {

@@ -10,14 +10,20 @@ function state(overrides: Partial<LibraryFilterState> = {}): LibraryFilterState 
 }
 
 describe("toLibraryFilters", () => {
-  it("maps the initial state to no filters", () => {
+  it("maps the initial state to no filters (unexplored stubs hidden by default)", () => {
     expect(toLibraryFilters(state())).toEqual({
       q: undefined,
       status: undefined,
       is_seed: undefined,
       year_from: undefined,
       year_to: undefined,
+      show_unexplored: undefined,
     });
+  });
+
+  it("maps the unexplored toggle to show_unexplored=true", () => {
+    expect(toLibraryFilters(state({ showUnexplored: true })).show_unexplored).toBe(true);
+    expect(toLibraryFilters(state({ showUnexplored: false })).show_unexplored).toBeUndefined();
   });
 
   it("trims and drops an empty search", () => {

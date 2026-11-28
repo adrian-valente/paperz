@@ -10,11 +10,18 @@ sessionmaker for the Postgres repos (:func:`~paperz.core.source_repos.build_pg_r
 :class:`~paperz.contracts.sources.PdfCandidateProvider`), and
 :func:`~paperz.core.blobstore.create_blob_store`. Tests inject fakes (``contracts.fakes``)
 through the keyword arguments instead.
+
+The returned :class:`StepRegistry` is a plain ``dict`` of steps plus the resources ``build_steps``
+itself created (the SQLAlchemy engine and the shared ``httpx.AsyncClient`` behind the source
+clients): :meth:`StepRegistry.aclose` closes them, and the worker calls it on shutdown (T26), so
+no connection pool or HTTP connection is left dangling. Injected collaborators are never
+closed — the caller owns them.
 """
 
 from collections.abc import Mapping
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+import httpx
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import SourceName
@@ -34,8 +41,42 @@ __all__ = [
     "ExploreStep",
     "PdfSearchStep",
     "ResolveStep",
+    "StepRegistry",
     "build_steps",
 ]
+
+
+class StepRegistry(dict[StepName, Step]):
+    """The step mapping returned by :func:`build_steps`, carrying the resources it created.
+
+    Behaves exactly like the ``dict[StepName, Step]`` it is (the queue registry and
+    :class:`~paperz.pipeline.base.Pipeline` consume it as a mapping); :meth:`aclose` additionally
+    closes the engine and HTTP client that ``build_steps`` built itself, so a worker shutdown
+    leaves nothing open (T26). Closing is idempotent.
+    """
+
+    def __init__(
+        self,
+        steps: Mapping[StepName, Step],
+        *,
+        engine: AsyncEngine | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        super().__init__(steps)
+        self._engine = engine
+        self._http_client = http_client
+        self._closed = False
+
+    async def aclose(self) -> None:
+        """Close the resources ``build_steps`` created (shared HTTP client, engine). Never
+        touches injected collaborators. Safe to call more than once."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._http_client is not None:
+            await self._http_client.aclose()
+        if self._engine is not None:
+            await self._engine.dispose()
 
 
 def build_steps(
@@ -45,34 +86,43 @@ def build_steps(
     clients: Mapping[SourceName, SourceClient] | None = None,
     pdf_candidates: PdfCandidateProvider | None = None,
     blob_store: BlobStore | None = None,
-) -> dict[StepName, Step]:
+) -> StepRegistry:
     """Build the sprint-1 step registry: ``resolve``, ``pdf_search``, ``explore`` (real) and
     ``parse``/``analyze`` (no-ops).
 
     No required arguments: production collaborators come from ``get_settings()`` — a
     sessionmaker over the Postgres repos, ``build_sources(...)`` with those repos, and the blob
-    store from ``settings``. (The engine created here lives as long as the worker process; the
-    worker builds the steps once at startup.) Tests pass fakes via the keyword arguments.
+    store from ``settings``. The engine and the shared HTTP client created here are owned by the
+    returned :class:`StepRegistry` and closed by its :meth:`StepRegistry.aclose` (the worker
+    calls it on shutdown). Tests pass fakes via the keyword arguments; injected collaborators
+    are not closed.
     """
     settings = settings if settings is not None else get_settings()
+    engine: AsyncEngine | None = None
     if sessionmaker is None:
         engine = create_engine(settings)
         sessionmaker = create_sessionmaker(engine)
+    http_client: httpx.AsyncClient | None = None
     if clients is None or pdf_candidates is None:
         cache, rate_limiter, breaker = build_pg_repos(sessionmaker)
         built = build_sources(settings, cache=cache, rate_limiter=rate_limiter, breaker=breaker)
+        http_client = built.http_client
         if clients is None:
             clients = {client.name: client for client in built.all_clients()}
         if pdf_candidates is None:
             pdf_candidates = built.pdf_candidates
     if blob_store is None:
         blob_store = create_blob_store(settings)
-    return {
-        StepName.RESOLVE: ResolveStep(clients=clients, settings=settings),
-        StepName.PDF_SEARCH: PdfSearchStep(
-            pdf_candidates=pdf_candidates, blob_store=blob_store, settings=settings
-        ),
-        StepName.PARSE: NoopStep(StepName.PARSE),
-        StepName.ANALYZE: NoopStep(StepName.ANALYZE),
-        StepName.EXPLORE: ExploreStep(clients=clients),
-    }
+    return StepRegistry(
+        {
+            StepName.RESOLVE: ResolveStep(clients=clients, settings=settings),
+            StepName.PDF_SEARCH: PdfSearchStep(
+                pdf_candidates=pdf_candidates, blob_store=blob_store, settings=settings
+            ),
+            StepName.PARSE: NoopStep(StepName.PARSE),
+            StepName.ANALYZE: NoopStep(StepName.ANALYZE),
+            StepName.EXPLORE: ExploreStep(clients=clients),
+        },
+        engine=engine,
+        http_client=http_client,
+    )

@@ -6,6 +6,9 @@ Not a test module itself (the filename does not start with ``test_``). Fixtures 
     {"request": {"method", "url"},
      "response": {"status", "content_type", "body"},
      "note": "recorded live ..." | "hand-written ..."}
+
+Only directories named after a ``SourceName`` hold envelopes; other directories (e.g. ``grobid/``
+with recorded TEI documents) are skipped by ``build_fixture_index``.
 """
 
 import json
@@ -94,12 +97,20 @@ def fixture_key_of_envelope(envelope: dict[str, Any]) -> FixtureKey:
 def build_fixture_index(
     sources: list[SourceName] | None = None,
 ) -> dict[FixtureKey, dict[str, Any]]:
-    """Map (host, method, path, scrubbed params) -> fixture envelope, for the given sources."""
+    """Map (host, method, path, scrubbed params) -> fixture envelope, for the given sources.
+
+    Directories under ``tests/fixtures/`` that are not a :class:`SourceName` (e.g. ``grobid/``,
+    which holds recorded TEI documents rather than HTTP response envelopes) are skipped.
+    """
     index: dict[FixtureKey, dict[str, Any]] = {}
     for source_dir in sorted(FIXTURES_DIR.iterdir()):
         if not source_dir.is_dir():
             continue
-        if sources is not None and SourceName(source_dir.name) not in sources:
+        try:
+            source_name = SourceName(source_dir.name)
+        except ValueError:
+            continue  # not a source's fixture directory (e.g. grobid/ TEI recordings)
+        if sources is not None and source_name not in sources:
             continue
         for path in sorted(source_dir.glob("*.json")):
             envelope = json.loads(path.read_text())

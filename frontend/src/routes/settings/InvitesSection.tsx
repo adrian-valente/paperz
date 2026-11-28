@@ -6,7 +6,7 @@
 
 import { useState, type FormEvent } from "react";
 
-import type { Invite, UserRole } from "@/lib/auth-api";
+import type { CreatedInvite, UserRole } from "@/api/auth-api";
 import { useCreateInvite, useInvites, useRevokeInvite } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { inviteUrl } from "@/lib/urls";
@@ -33,7 +33,7 @@ export function InvitesSection() {
 
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserRole>("member");
-  const [created, setCreated] = useState<Invite | null>(null);
+  const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const onCreate = async (event: FormEvent<HTMLFormElement>) => {

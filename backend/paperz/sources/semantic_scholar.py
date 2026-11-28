@@ -6,6 +6,17 @@ a fixture or a log line. When a key is configured the client **never** falls bac
 unauthenticated requests (license §5.1): a 401/403 is a permanent :class:`SourceError`, not a
 retry.
 
+**Rate/breaker behaviour (T26).** S2's key observes a ~55-60% HTTP 429 rate *regardless of pace*
+(live run, 2026-11-27), so the client's bucket rate is AIMD-adapted (see
+:mod:`paperz.core.ratelimit`): every 429 halves the shared rate down to a floor, every 2xx adds a
+small step up to the configured max (:data:`~paperz.core.ratelimit.RATE_LIMITS` ``s2`` = 0.8
+req/s — never above the key's 1 req/s, license §5.1), and the rate is shared across processes
+through the ``rate_limit_buckets`` row. 429s are throttling, not outages, so they do not count
+towards the circuit breaker (which would otherwise trip constantly at that rate); repeated hard
+failures (5xx, timeouts) still open it, and an open breaker makes every call raise
+:class:`SourceUnavailable` so the pipeline defers. There is never a fallback to unauthenticated
+requests when a key is configured (license §5.1): a 401/403 stays a permanent :class:`SourceError`.
+
 **Batching (B1).** To keep the request volume low (S2 throttles hard, license §5.1), every
 multi-id lookup goes to ``POST /paper/batch`` with the ``references.*`` sub-fields requested, so
 one batch call returns each paper *with its reference list embedded* — no separate

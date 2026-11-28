@@ -28,7 +28,7 @@ import {
   type SetupRequest,
   type SignupRequest,
   type User,
-} from "@/lib/auth-api";
+} from "@/api/auth-api";
 import { queryKeys } from "@/lib/query-keys";
 
 /**

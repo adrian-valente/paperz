@@ -29,6 +29,14 @@ global range. **Residual risk (accepted):** a *hostname* that resolves to a priv
 (DNS rebinding or a hostile record) is not detected, because the check runs on the URL string
 before any DNS lookup; when ``settings.http_mock_url`` is set (T12a mock sources), the mock
 transport rewrites the request and the guard applies to the original pasted URL only.
+
+**Outages vs. refusals (T26).** A landing-page *outage* — the fetch fails at the transport level
+(timeout, connection error) or answers 5xx — raises :class:`SourceUnavailable` from
+:func:`resolve_landing_page`, so the resolve step's runner **defers** the queue item (design
+§6.7) instead of failing the paper after its retries. A *refusal* (401/403/429 or a
+bot-challenge page) is different: retrying cannot help, so it keeps F1's behaviour (the Crossref
+title fallback, then a permanent failure when nothing matches). A ``SourceUnavailable`` raised by
+the fallback searcher itself (its circuit breaker open) propagates the same way.
 """
 
 import ipaddress
@@ -41,13 +49,21 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from lxml import html as lxml_html
 
-from paperz.contracts.sources import Identifier, IdKind, SourcePaper, UnresolvedUrl
+from paperz.contracts.domain import SourceName
+from paperz.contracts.sources import (
+    Identifier,
+    IdKind,
+    SourcePaper,
+    SourceUnavailable,
+    UnresolvedUrl,
+)
 from paperz.core.http import create_http_client
 from paperz.core.settings import Settings
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
 
 __all__ = [
     "MAX_PAGE_BYTES",
+    "OUTAGE_RETRY_AFTER_S",
     "PAGE_TIMEOUT",
     "SEARCH_ROWS",
     "TITLE_MATCH_MIN_RATIO",
@@ -61,6 +77,9 @@ __all__ = [
     "slug_title_phrase",
     "token_set_ratio",
 ]
+
+#: How long the runner waits before retrying a landing-page outage (design §6.7 defer).
+OUTAGE_RETRY_AFTER_S = 300.0
 
 #: Upper bound on how many bytes of the page are read. Meta tags live in ``<head>``, so a
 #: couple of hundred KB is plenty; large pages (some publisher pages inline megabytes of JSON)
@@ -424,6 +443,11 @@ async def resolve_landing_page(
     The fetchability check applies to the original ``target.url``; when
     ``settings.http_mock_url`` is set, the mock transport rewrites the request afterwards, so
     mocked publisher URLs keep working.
+
+    Raises :class:`SourceUnavailable` when the page fetch is an **outage** (transport error or
+    timeout, HTTP 5xx) — the resolve step's runner turns that into a defer, not a failure (T26).
+    Refusals (401/403/429, bot-challenge pages) do not raise; they keep F1's fallback-then-
+    permanent-failure behaviour.
     """
     host = (urlsplit(target.url).hostname or "").lower()
     if not is_fetchable_url(target.url):
@@ -441,6 +465,16 @@ async def resolve_landing_page(
     finally:
         if own_client:
             await http.aclose()
+    if status is None or status >= 500:
+        # Outage (T26): the site is down or too slow — defer, don't fail the paper. The source
+        # label is ``human`` because the URL was pasted by a user; there is no SourceName for
+        # arbitrary publisher pages.
+        reason = f"HTTP {status}" if status is not None else "connection error or timeout"
+        raise SourceUnavailable(
+            SourceName.HUMAN,
+            OUTAGE_RETRY_AFTER_S,
+            f"landing page {host} is unavailable ({reason})",
+        )
     refused = status in _REFUSED_STATUSES if status is not None else False
     if page is not None and _looks_like_bot_challenge(page):
         refused = True
@@ -463,10 +497,16 @@ async def resolve_unresolved_url(
     settings: Settings,
     client: httpx.AsyncClient | None = None,
 ) -> Identifier | None:
-    """Resolve a publisher landing page to an :class:`Identifier` via its meta tags.
+    """Best-effort variant of :func:`resolve_landing_page`: returns the identifier, or ``None``
+    when the page has no usable meta tag, cannot be fetched, or the URL is rejected by
+    :func:`is_fetchable_url`.
 
-    Thin wrapper around :func:`resolve_landing_page` without the Crossref title fallback:
-    returns the identifier, or ``None`` when the page has no usable meta tag, cannot be fetched,
-    or the URL is rejected by :func:`is_fetchable_url`.
+    Unlike :func:`resolve_landing_page` (which the resolve *step* calls and which raises
+    :class:`SourceUnavailable` on a landing-page outage so the queue item defers, T26), this
+    helper never raises for an outage — "cannot be fetched" simply yields ``None``, its
+    documented contract.
     """
-    return (await resolve_landing_page(target, settings=settings, client=client)).identifier
+    try:
+        return (await resolve_landing_page(target, settings=settings, client=client)).identifier
+    except SourceUnavailable:
+        return None

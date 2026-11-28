@@ -7,12 +7,15 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
   shutdown requeues the item it was working on so a restart resumes it from
   ``papers.last_completed_step``;
 - a `Procrastinate <https://procrastinate.readthedocs.io>`_ worker on the ``maintenance`` lane
-  (queue), concurrency 1, with no tasks yet — sprint 2 adds review-page rebuilds, re-embedding
-  and other background work there (design §6.7 "Other work"). Its tables are created by
-  migration ``0005_T6_procrastinate``.
+  (queue), concurrency 1, which runs the registered maintenance tasks — currently
+  :func:`register_maintenance_tasks`'s daily ``evict_expired`` job that physically deletes the
+  expired ``external_cache`` rows (design §6.2, §6.7 "Other work"; its tables are created by
+  migration ``0005_T6_procrastinate``). Periodic tasks are deferred by the worker's own
+  periodic deferrer, so they run on this lane like any other job.
 
-Steps are injected: :func:`paperz.queue.registry.build_default_steps` uses T7's real steps from
-``paperz.pipeline.steps`` once they land, and no-op steps until then.
+Steps are injected: :func:`paperz.pipeline.steps.build_steps` builds them (T7's real steps), and
+the resources it creates (shared HTTP client, engine) are closed on shutdown through the
+returned :class:`~paperz.pipeline.steps.StepRegistry`'s ``aclose`` (T26).
 """
 
 import asyncio
@@ -23,12 +26,15 @@ from procrastinate import App
 from procrastinate.psycopg_connector import PsycopgConnector
 from procrastinate.worker import Worker
 from psycopg import conninfo as psycopg_conninfo
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
+from paperz.core.source_repos import PgCacheRepo
 from paperz.pipeline.base import Pipeline
+from paperz.pipeline.steps import build_steps
 from paperz.queue.dispatcher import Dispatcher
-from paperz.queue.registry import MAINTENANCE_QUEUE, build_default_steps
+from paperz.queue.registry import MAINTENANCE_QUEUE
 
 logger = logging.getLogger("paperz.worker")
 
@@ -36,6 +42,13 @@ logger = logging.getLogger("paperz.worker")
 #: Postgres schema holding Procrastinate's own tables (migration 0005). Its bundled SQL uses
 #: unqualified names, so every Procrastinate connection must run with this search_path.
 PROCRASTINATE_SCHEMA = "procrastinate"
+
+#: Name of the daily cache-eviction maintenance task (Procrastinate task name).
+EVICT_EXPIRED_CACHE_TASK = "evict-expired-cache"
+
+#: Daily at 04:00 UTC — reads never return expired rows (``PgCacheRepo.get`` filters on
+#: ``expires_at``, now indexed), so physically evicting them once a day is plenty (design §6.2).
+EVICT_EXPIRED_CACHE_CRON = "0 4 * * *"
 
 
 def procrastinate_dsn(database_url: str) -> str:
@@ -54,12 +67,35 @@ def build_procrastinate_app(settings: Settings) -> App:
     return App(connector=connector)
 
 
+def register_maintenance_tasks(app: App, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """Register the maintenance-lane tasks on ``app`` (T26).
+
+    ``evict_expired`` runs daily (cron :data:`EVICT_EXPIRED_CACHE_CRON`) on the ``maintenance``
+    queue: it physically deletes the ``external_cache`` rows whose TTL has passed
+    (``PgCacheRepo.evict_expired``; reads already ignore them, this reclaims the disk). The
+    worker's periodic deferrer schedules it; Procrastinate's unique periodic defer makes sure
+    concurrent workers defer it only once per scheduled time.
+    """
+
+    @app.periodic(cron=EVICT_EXPIRED_CACHE_CRON)
+    @app.task(queue=MAINTENANCE_QUEUE, name=EVICT_EXPIRED_CACHE_TASK)
+    async def evict_expired_cache(timestamp: int) -> int:
+        removed = await PgCacheRepo(sessionmaker).evict_expired()
+        logger.info(
+            "evict_expired_cache: removed %d expired external_cache rows (scheduled at %d)",
+            removed,
+            timestamp,
+        )
+        return removed
+
+
 async def run() -> None:
     settings = get_settings()
     engine = create_engine(settings)
     sessionmaker = create_sessionmaker(engine)
 
-    pipeline = Pipeline(build_default_steps())
+    steps = build_steps(settings=settings, sessionmaker=sessionmaker)
+    pipeline = Pipeline(steps)
     dispatcher = Dispatcher(sessionmaker, pipeline)
 
     stop = asyncio.Event()
@@ -68,6 +104,7 @@ async def run() -> None:
         loop.add_signal_handler(sig, stop.set)
 
     proc_app = build_procrastinate_app(settings)
+    register_maintenance_tasks(proc_app, sessionmaker)
     await proc_app.open_async()
     proc_worker = Worker(
         proc_app,
@@ -96,6 +133,8 @@ async def run() -> None:
         proc_worker.stop()  # type: ignore[no-untyped-call]
         await proc_task
         await proc_app.close_async()
+        # Close the resources build_steps created (shared HTTP client, its own engine).
+        await steps.aclose()
         await engine.dispose()
         logger.info("paperz worker stopped")
 

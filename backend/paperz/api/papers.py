@@ -20,7 +20,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi import status as http_status
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.api.files import get_blob_store
@@ -368,12 +368,27 @@ async def list_papers(
     year_from: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     year_to: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+    show_unexplored: Annotated[
+        bool,
+        Query(
+            description=(
+                "Also return the unexplored reference stubs: papers discovered beyond the "
+                "current exploration.max_depth that have never been processed (no queue item, "
+                "status queued — the `unexplored` bucket of the exploration-run counts). "
+                "Default false: they are hidden."
+            )
+        ),
+    ] = False,
     cursor: Annotated[
         str | None, Query(description="Opaque cursor from a previous response.")
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> PaperListResponse:
-    """The library list: all filters, ILIKE title search and cursor (offset) pagination."""
+    """The library list: all filters, ILIKE title search and cursor (offset) pagination.
+
+    By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
+    ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
+    """
     offset = _parse_cursor(cursor)
     stmt = select(Paper)
     if status is not None:
@@ -388,6 +403,19 @@ async def list_papers(
         stmt = stmt.where(Paper.year <= year_to)
     if q is not None:
         stmt = stmt.where(Paper.title.ilike(f"%{_escape_like(q)}%", escape="\\"))
+    if not show_unexplored:
+        # Hide the unexplored stubs (T26): papers beyond the current max depth that were never
+        # processed — no queue item ever existed for them and their status is still `queued`.
+        # Mirrors the `unexplored` bucket of `pipeline.run_counts.compute_run_counts`.
+        max_depth = await exploration_max_depth(session)
+        has_item = select(QueueItem.id).where(QueueItem.paper_id == Paper.id).exists()
+        stmt = stmt.where(
+            or_(
+                Paper.min_depth <= max_depth,
+                Paper.status != PaperStatus.QUEUED,
+                has_item,
+            )
+        )
     stmt = stmt.order_by(Paper.created_at.desc(), Paper.id.desc()).offset(offset).limit(limit + 1)
     papers = (await session.execute(stmt)).scalars().all()
     has_more = len(papers) > limit

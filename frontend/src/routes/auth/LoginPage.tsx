@@ -7,7 +7,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 
-import { AuthApiError } from "@/lib/auth-api";
+import { AuthApiError } from "@/api/auth-api";
 import { useLogin, useSession, useSetupRequired } from "@/lib/auth";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";

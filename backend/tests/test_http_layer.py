@@ -214,9 +214,11 @@ async def test_timeouts_are_retried() -> None:
 
 
 async def test_circuit_breaker_opens_after_5_consecutive_failures_and_is_shared() -> None:
+    # Crossref keeps the plain default threshold of 5 (S2's default is higher since T26 — see
+    # test_t26_aimd.py).
     h = Harness()
-    http_a = h.source_http(SourceName.S2)
-    http_b = h.source_http(SourceName.S2)  # same breaker repo == "another process"
+    http_a = h.source_http(SourceName.CROSSREF)
+    http_b = h.source_http(SourceName.CROSSREF)  # same breaker repo == "another process"
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -225,24 +227,24 @@ async def test_circuit_breaker_opens_after_5_consecutive_failures_and_is_shared(
             return httpx.Response(429, request=request)
         return httpx.Response(200, json={"ok": True}, request=request)
 
-    with mocked_sources([], extra={key_for("GET", S2_PAPER_URL): handler}):
+    with mocked_sources([], extra={key_for("GET", CROSSREF_URL): handler}):
         with pytest.raises(SourceUnavailable) as exc_info:
-            await http_a.request("GET", S2_PAPER_URL)
+            await http_a.request("GET", CROSSREF_URL)
         assert exc_info.value.retry_after_s == BREAKER_OPEN_S
         assert calls["n"] == 5  # tripped on the 5th consecutive 429/5xx
-        assert h.trips == [(SourceName.S2, h.clock() + timedelta(seconds=BREAKER_OPEN_S))]
+        assert h.trips == [(SourceName.CROSSREF, h.clock() + timedelta(seconds=BREAKER_OPEN_S))]
 
         # The other "process" sees the open breaker without making any HTTP call.
         with pytest.raises(SourceUnavailable):
-            await http_b.request("GET", S2_PAPER_URL)
+            await http_b.request("GET", CROSSREF_URL)
         assert calls["n"] == 5
 
         # After the 10-minute pause the breaker closes and requests flow again.
         h.clock.advance(BREAKER_OPEN_S + 1)
-        response = await http_b.request("GET", S2_PAPER_URL)
+        response = await http_b.request("GET", CROSSREF_URL)
         assert response.status_code == 200
         assert calls["n"] == 6
-        assert await h.breaker.open_until(SourceName.S2) is None
+        assert await h.breaker.open_until(SourceName.CROSSREF) is None
     await h.aclose()
 
 

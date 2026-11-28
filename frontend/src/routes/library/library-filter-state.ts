@@ -14,6 +14,8 @@ export interface LibraryFilterState {
   seed: SeedFilter;
   yearFrom: string;
   yearTo: string;
+  /** "Show unexplored references": also list the beyond-max-depth stubs (T26). */
+  showUnexplored: boolean;
 }
 
 export const INITIAL_FILTERS: LibraryFilterState = {
@@ -23,6 +25,7 @@ export const INITIAL_FILTERS: LibraryFilterState = {
   seed: "all",
   yearFrom: "",
   yearTo: "",
+  showUnexplored: false,
 };
 
 const STATUS_OPTIONS: PaperStatus[] = [
@@ -58,8 +61,18 @@ function parseYear(value: string): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
+/**
+ * The `GET /api/v1/papers` query parameters the library sends. Extends the shared
+ * `LibraryFilters` with the unexplored-stubs toggle (T26): by default the API hides the
+ * papers beyond the current max depth that were never processed; `show_unexplored=true`
+ * includes them.
+ */
+export interface LibraryQueryFilters extends LibraryFilters {
+  show_unexplored?: boolean;
+}
+
 /** UI filter state → API query parameters. The needs-PDF toggle forces `status=needs_pdf`. */
-export function toLibraryFilters(state: LibraryFilterState): LibraryFilters {
+export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters {
   const q = state.q.trim();
   return {
     q: q === "" ? undefined : q,
@@ -67,5 +80,6 @@ export function toLibraryFilters(state: LibraryFilterState): LibraryFilters {
     is_seed: state.seed === "all" ? undefined : state.seed === "seed",
     year_from: parseYear(state.yearFrom),
     year_to: parseYear(state.yearTo),
+    show_unexplored: state.showUnexplored ? true : undefined,
   };
 }

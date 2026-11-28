@@ -6,7 +6,7 @@
 
 import { useState, type FormEvent } from "react";
 
-import type { ApiTokenCreated } from "@/lib/auth-api";
+import type { ApiTokenCreated } from "@/api/auth-api";
 import { useCreateToken, useRevokeToken, useTokens } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";

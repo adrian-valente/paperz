@@ -3,14 +3,14 @@
  * every filter maps to the right `GET /api/v1/papers` query parameter, the debounced title
  * search, cursor pagination ("Load more"), and adding a paper shows "added" vs. "already in
  * library" with a link. The API client is mocked (`@/lib/api`), the session comes from a mocked
- * `@/lib/auth-api`.
+ * `@/api/auth-api`.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import * as authApi from "@/lib/auth-api";
+import * as authApi from "@/api/auth-api";
 import { createAppRouter } from "@/router";
 import {
   installDomStubs,
@@ -27,8 +27,8 @@ vi.mock("@/lib/api", async () => {
   return { api: mockApi };
 });
 
-vi.mock("@/lib/auth-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth-api")>();
+vi.mock("@/api/auth-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/auth-api")>();
   return { ...actual, fetchMe: vi.fn(), fetchSetupRequired: vi.fn() };
 });
 
@@ -193,6 +193,14 @@ describe("LibraryPage — filters", () => {
       expect(screen.queryByText("Deep Residual Learning")).not.toBeInTheDocument(),
     );
     expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
+  });
+
+  it("the unexplored toggle sends show_unexplored=true", async () => {
+    renderAt("/library");
+    await screen.findByText("Attention Is All You Need");
+    expect(lastListQuery().show_unexplored).toBeUndefined();
+    await userEvent.click(screen.getByLabelText("Show unexplored references"));
+    await waitFor(() => expect(lastListQuery().show_unexplored).toBe(true));
   });
 
   it("debounces the title search into q", async () => {

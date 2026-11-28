@@ -1,6 +1,6 @@
 /**
  * Queue page tests (T11). The generated client (`@/lib/api`) and the auth module
- * (`@/lib/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
+ * (`@/api/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
  * `ExplorationRunView` fixtures, as T8a's stub routes would return them.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,13 +10,13 @@ import userEvent from "@testing-library/user-event";
 import type { Mock } from "vitest";
 
 import type { components } from "@/api/schema";
-import * as authApi from "@/lib/auth-api";
-import type { User } from "@/lib/auth-api";
+import * as authApi from "@/api/auth-api";
+import type { User } from "@/api/auth-api";
 import { api } from "@/lib/api";
 import { createAppRouter } from "@/router";
 
-vi.mock("@/lib/auth-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth-api")>();
+vi.mock("@/api/auth-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/auth-api")>();
   return { ...actual, fetchMe: vi.fn(), fetchSetupRequired: vi.fn() };
 });
 
