@@ -796,6 +796,12 @@ export interface components {
         /**
          * ExplorationRunCounts
          * @description ``exploration_runs.counts`` (design §4.6), kept up to date by the explore step (T7).
+         *
+         *     The buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +
+         *     ``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not
+         *     get one at the current max depth (reference stubs discovered beyond ``max_depth``) — they
+         *     are discovered, but not pending work, so the UI's progress is
+         *     ``(ready + needs_pdf + failed) / (discovered - unexplored)`` (C1).
          */
         ExplorationRunCounts: {
             /**
@@ -823,6 +829,11 @@ export interface components {
              * @default 0
              */
             ready: number;
+            /**
+             * Unexplored
+             * @default 0
+             */
+            unexplored: number;
         };
         /** ExplorationRunListResponse */
         ExplorationRunListResponse: {

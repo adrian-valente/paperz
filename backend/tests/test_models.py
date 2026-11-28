@@ -313,7 +313,7 @@ async def test_settings_table_is_writable(db_session: AsyncSession) -> None:
             select(Setting).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
         )
     ).scalar_one()
-    assert setting.value == 2
+    assert setting.value == 1  # seeded 2 by migration 0002, moved to 1 by 0006 (C1)
     setting.value = 3
     await db_session.flush()
     db_session.expire_all()

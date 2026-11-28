@@ -54,6 +54,7 @@ from paperz.models.ops import Setting
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAlias, PaperAuthor
 from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
 from paperz.pipeline.base import Pipeline
+from paperz.pipeline.max_depth import DEFAULT_EXPLORATION_MAX_DEPTH
 from paperz.pipeline.run_counts import compute_run_counts
 from paperz.pipeline.steps import build_steps
 from paperz.pipeline.steps.explore import ExploreStep
@@ -246,11 +247,12 @@ async def committed_sm(settings: Settings) -> AsyncIterator[async_sessionmaker[A
                 )
                 await session.execute(delete(Paper).where(Paper.id.in_(paper_ids)))
                 await session.execute(delete(Author).where(Author.name.like("RV7 %")))
-            # restore the seeded max depth (this test raises it to 3)
+            # restore the seeded max depth (this test raises it to 3; the seeded default is 1
+            # since C1, migration 0006)
             await session.execute(
                 update(Setting)
                 .where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
-                .values(value=2)
+                .values(value=DEFAULT_EXPLORATION_MAX_DEPTH)
             )
         await engine.dispose()
 

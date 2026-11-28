@@ -101,16 +101,14 @@ async def test_ensure_citation_key_assigns_and_suffixes(db_session: AsyncSession
 
     ids = (p1.id, p2.id)
     db_session.expire_all()
-    keys = (
+    # Compare per id, not by row order: ``created_at`` is the transaction timestamp, so p1 and
+    # p2 tie on it and ORDER BY created_at alone is non-deterministic (flaky under load).
+    keys = dict(
         (
-            await db_session.execute(
-                select(Paper.citation_key).where(Paper.id.in_(ids)).order_by(Paper.created_at)
-            )
-        )
-        .scalars()
-        .all()
+            await db_session.execute(select(Paper.id, Paper.citation_key).where(Paper.id.in_(ids)))
+        ).all()
     )
-    assert keys == [k1, k2]
+    assert keys == {ids[0]: k1, ids[1]: k2}
 
 
 @pytest.mark.db

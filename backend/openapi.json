@@ -504,7 +504,7 @@
         "type": "object"
       },
       "ExplorationRunCounts": {
-        "description": "``exploration_runs.counts`` (design \u00a74.6), kept up to date by the explore step (T7).",
+        "description": "``exploration_runs.counts`` (design \u00a74.6), kept up to date by the explore step (T7).\n\nThe buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +\n``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not\nget one at the current max depth (reference stubs discovered beyond ``max_depth``) \u2014 they\nare discovered, but not pending work, so the UI's progress is\n``(ready + needs_pdf + failed) / (discovered - unexplored)`` (C1).",
         "properties": {
           "discovered": {
             "default": 0,
@@ -529,6 +529,11 @@
           "ready": {
             "default": 0,
             "title": "Ready",
+            "type": "integer"
+          },
+          "unexplored": {
+            "default": 0,
+            "title": "Unexplored",
             "type": "integer"
           }
         },

@@ -82,6 +82,7 @@ async def _run_view(session: AsyncSession, run: ExplorationRun) -> ExplorationRu
             ready=int(raw.get("ready", 0)),
             needs_pdf=int(raw.get("needs_pdf", 0)),
             failed=int(raw.get("failed", 0)),
+            unexplored=int(raw.get("unexplored", 0)),
         ),
     )
 

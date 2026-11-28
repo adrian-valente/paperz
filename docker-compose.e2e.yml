@@ -8,6 +8,11 @@
 # queue behaviour is observable. api and worker run with PAPERZ_HTTP_MOCK_URL pointed at it,
 # and the worker runs with 2 replicas to prove the one-paper-at-a-time invariant.
 #
+# C1: the seeded default exploration depth is 1 (migration 0006), but `make e2e` pins this
+# stack's `exploration.max_depth` back to 2 (SQL on the postgres service after `up --wait`),
+# so the suite keeps enough queued items to exercise pause/bump and keeps testing "no queue
+# item deeper than max depth".
+#
 # Runtime: Colima (VZ + Rosetta), not Docker Desktop — see AGENTS.md. All base images ship
 # linux/arm64 builds, so this also works natively on CI's amd64 runners via emulation-free
 # multi-arch pulls.

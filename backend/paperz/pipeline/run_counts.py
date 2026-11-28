@@ -1,14 +1,16 @@
-"""Exploration-run progress counts (design §4.6, §6.6; T7).
+"""Exploration-run progress counts (design §4.6, §6.6; T7, C1).
 
 An :class:`~paperz.models.queue.ExplorationRun` tracks how far the exploration of one seed got.
 ``exploration_runs.counts`` holds ``discovered`` / ``queued`` / ``ready`` / ``needs_pdf`` /
-``failed``; this module keeps it fresh:
+``failed`` / ``unexplored``; this module keeps it fresh:
 
 - :func:`compute_run_counts` derives the counts from the run's papers — the seed, the papers of
   its queue items, and every paper discovered from them (the ``discovered_from`` closure) —
-  bucketed by current ``status``: ``ready``, ``needs_pdf``, ``failed``, and ``queued`` for
-  everything still in flight (``queued``..``exploring``) or never enqueued (stubs of parked
-  papers).
+  bucketed by current ``status``: ``ready``, ``needs_pdf``, ``failed``, ``queued`` for
+  everything still in flight, and ``unexplored`` for the reference stubs discovered **beyond the
+  current max depth**, which have no queue item and will not get one at that depth (they were
+  the "998 queued papers that will never be processed" on the live run; C1 moved them out of
+  ``queued`` so the progress bar can reach 100%).
 - :func:`refresh_run` stores the counts on the run, marks the run ``done`` once it has no open
   (queued/running/parked) items left, and publishes ``ExplorationRunChanged`` on the caller's
   transaction. The explore step calls it at its end and the pdf_search step when it parks a
@@ -28,6 +30,7 @@ from paperz.contracts.events import ExplorationRunChanged
 from paperz.contracts.pipeline import EventPublisher
 from paperz.models.papers import Paper
 from paperz.models.queue import ExplorationRun, QueueItem
+from paperz.pipeline.max_depth import exploration_max_depth
 
 __all__ = [
     "OPEN_ITEM_STATES",
@@ -36,8 +39,17 @@ __all__ = [
     "refresh_run",
 ]
 
-#: The count keys stored in ``exploration_runs.counts`` (design §6.6).
-RUN_COUNT_KEYS: tuple[str, ...] = ("discovered", "queued", "ready", "needs_pdf", "failed")
+#: The count keys stored in ``exploration_runs.counts`` (design §6.6). The status buckets
+#: (``ready`` / ``needs_pdf`` / ``failed`` / ``queued`` / ``unexplored``) partition
+#: ``discovered``.
+RUN_COUNT_KEYS: tuple[str, ...] = (
+    "discovered",
+    "queued",
+    "ready",
+    "needs_pdf",
+    "failed",
+    "unexplored",
+)
 
 #: Queue-item states that keep an exploration run open (parked ``needs_pdf`` papers can still be
 #: resumed by an upload, so they are open, not terminal).
@@ -84,15 +96,32 @@ async def compute_run_counts(session: AsyncSession, run_id: UUID) -> dict[str, i
     """Derive the run's counts from its papers (see :func:`_run_paper_ids`).
 
     ``discovered`` is the number of distinct papers of the run (the seed included, plus every
-    paper discovered from them); every paper is then bucketed by its current status into
-    ``ready`` / ``needs_pdf`` / ``failed`` / ``queued`` (anything still in flight or never
-    enqueued), so the buckets sum to ``discovered``.
+    paper discovered from them); every paper is then bucketed into exactly one of the status
+    buckets, so the buckets sum to ``discovered``:
+
+    - ``ready`` / ``needs_pdf`` / ``failed`` by current status;
+    - ``unexplored`` for papers with **no queue item** whose ``min_depth`` is deeper than the
+      current ``exploration.max_depth`` — reference stubs discovered beyond the max depth, which
+      no explore step will ever enqueue at that depth (this is what keeps the progress bar
+      honest: they are discovered, but they are not pending work);
+    - ``queued`` for everything else still in flight or awaiting enqueue (stubs of papers that
+      are themselves queued/parked and may still expand).
     """
     paper_ids = await _run_paper_ids(session, run_id)
     counts: dict[str, int] = dict.fromkeys(RUN_COUNT_KEYS, 0)
     if not paper_ids:
         return counts
     papers = (await session.execute(select(Paper).where(Paper.id.in_(paper_ids)))).scalars().all()
+    item_papers = set(
+        (
+            await session.execute(
+                select(QueueItem.paper_id).where(QueueItem.paper_id.in_(paper_ids)).distinct()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    max_depth = await exploration_max_depth(session)
     for paper in papers:
         counts["discovered"] += 1
         if paper.status == PaperStatus.READY:
@@ -101,6 +130,8 @@ async def compute_run_counts(session: AsyncSession, run_id: UUID) -> dict[str, i
             counts["needs_pdf"] += 1
         elif paper.status == PaperStatus.FAILED:
             counts["failed"] += 1
+        elif paper.id not in item_papers and paper.min_depth > max_depth:
+            counts["unexplored"] += 1
         else:
             counts["queued"] += 1
     return counts

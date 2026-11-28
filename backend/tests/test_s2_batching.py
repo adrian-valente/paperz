@@ -289,9 +289,10 @@ async def committed_sm(settings: Settings) -> AsyncIterator[async_sessionmaker[A
 
 @pytest.fixture(autouse=True)
 async def _restore_max_depth(committed_sm: async_sessionmaker[AsyncSession]) -> AsyncIterator[None]:
-    """The max-depth setting is committed state: always restore the seeded default of 2."""
+    """The max-depth setting is committed state: always restore the seeded default of 1 (C1,
+    migration 0006)."""
     yield
-    await _set_max_depth(committed_sm, 2)
+    await _set_max_depth(committed_sm, 1)
 
 
 async def drain(dispatcher: Dispatcher) -> None:
@@ -448,7 +449,7 @@ async def test_depth_1_seed_with_63_references_costs_at_most_3_s2_requests(
 async def test_depth_2_s2_requests_are_bounded_by_batches_per_level(
     committed_sm: async_sessionmaker[AsyncSession], settings: Settings
 ) -> None:
-    await _set_max_depth(committed_sm, 2)  # the seeded default
+    await _set_max_depth(committed_sm, 2)  # depth 2 explicitly (the seeded default is 1 since C1)
     before_ids = await _paper_ids_before(committed_sm)
     harness = Harness()
     s2_requests: list[tuple[str, str]] = []

@@ -31,7 +31,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | File storage | S3-compatible interface; default local volume, optional MinIO/S3 |
 | Metadata sources | Semantic Scholar (primary graph), Crossref (DOI metadata/references), arXiv, bioRxiv/medRxiv, PubMed/PMC |
 | PDF acquisition | **Open access only**: arXiv, bioRxiv, PMC OA, S2 `openAccessPdf`, Unpaywall (see §13 assumption). Otherwise the paper waits for an upload |
-| Exploration | **Backward only** (references), **fixed depth, default 2**, counted from user-added seeds; bulk imports count as seeds |
+| Exploration | **Backward only** (references), **fixed depth, default 1** (changed from 2 at the sprint-1 close — see §6.6), counted from user-added seeds; bulk imports count as seeds |
 | No PDF found | **Fully paused**: no LLM work and no further exploration from that paper until a PDF is uploaded |
 | LLM | Provider-agnostic via LiteLLM; model configurable per task; structured (JSON-schema) outputs |
 | LLM input | Full text when a PDF is available (processing requires it, see above) |
@@ -315,12 +315,12 @@ Default citation types:
 
 ### 6.6 Auto-exploration
 
-- When a paper reaches `exploring` with `min_depth < max_depth` (default 2), the worker creates each referenced paper as a lightweight `queued` row (title/IDs from the reference list only) and adds a `queue_items` entry with depth `min_depth + 1`. Referenced papers that already exist only have their `min_depth` lowered, if the new path is shorter, and their queued item is re-prioritized. Nothing else happens to them until the dispatcher picks them.
+- When a paper reaches `exploring` with `min_depth < max_depth` (default **1** — the sprint-1 close decision, migration 0006; it used to be 2), the worker creates each referenced paper as a lightweight `queued` row (title/IDs from the reference list only) and adds a `queue_items` entry with depth `min_depth + 1`. Referenced papers that already exist only have their `min_depth` lowered, if the new path is shorter, and their queued item is re-prioritized. Nothing else happens to them until the dispatcher picks them.
 - If a paper's `min_depth` decreases (for example, a user adds it explicitly, making it depth 0) and it is already `ready`, exploration re-runs for it.
 - Exploration is backward only. A "show papers citing this" button fetches forward citations from S2 for display, without ingesting them unless the user clicks "add".
-- Each `exploration_runs` row tracks discovered, ready, `needs_pdf`, and failed counts per seed, and the UI shows them as progress.
-- Expected volume: about 40 references per paper. With ~30–50% open-access coverage, a seed yields roughly 40 depth-1 papers and about 15–20 processed depth-1 papers, which lead to ~600–800 depth-2 papers. Exploration stops at depth 2, so depth-2 papers are processed but not expanded.
-- Throughput with concurrency 1: about 30–90 s per paper with a PDF (GROBID ~10 s, LLM steps ~20–60 s) and a few seconds for papers that end in `needs_pdf`. One depth-2 seed therefore takes roughly **4–10 hours** to drain. Seeds are prioritized (§6.7), so the papers you add yourself are always processed within minutes.
+- Each `exploration_runs` row tracks discovered, queued, unexplored, ready, `needs_pdf`, and failed counts per seed, and the UI shows them as progress. `unexplored` counts the discovered reference stubs beyond the current max depth — they have no queue item and will not get one at that depth, so the progress bar is `(ready + needs_pdf + failed) / (discovered - unexplored)` and can reach 100% (added at the sprint-1 close; they used to be counted as `queued`, which could never drain).
+- Expected volume: about 40 references per paper. With ~30–50% open-access coverage, a seed at the default depth 1 yields roughly 40 depth-1 papers (about 15–20 of them get a PDF and are processed). With `max_depth = 2`, those processed depth-1 papers lead to ~600–800 depth-2 papers, which are processed but not expanded.
+- Throughput with concurrency 1: about 30–90 s per paper with a PDF (GROBID ~10 s, LLM steps ~20–60 s) and a few seconds for papers that end in `needs_pdf`. A seed at the default depth 1 therefore drains in minutes; at depth 2 it takes roughly **4–10 hours**. Seeds are prioritized (§6.7), so the papers you add yourself are always processed within minutes.
 - An exploration run can be paused or cancelled from the UI. Cancelling sets its pending queue items to `cancelled`. The papers stay as unprocessed stubs, which can be re-enqueued later.
 
 ### 6.7 Processing queue and concurrency
@@ -521,8 +521,8 @@ Source: [S2 API License Agreement](https://www.semanticscholar.org/product/api/l
 
 | Risk | Impact | Mitigation / note |
 |---|---|---|
-| Depth 2 × bulk imports | A 500-paper Zotero import could discover hundreds of thousands of papers. | Concurrency 1 bounds the *rate* of spend, and the queue view shows ETA and estimated cost, with pause/cancel per run. An **estimate is shown before an import runs**, and the import dialog offers a per-import depth override. Default stays at 2. |
-| Throughput | With one paper at a time, a depth-2 seed takes hours, and a large import could take weeks to drain. | Seeds and resumed papers are prioritized, so interactive use stays responsive. Concurrency can be raised in settings. |
+| Depth 2 × bulk imports | A 500-paper Zotero import could discover hundreds of thousands of papers. | Concurrency 1 bounds the *rate* of spend, and the queue view shows ETA and estimated cost, with pause/cancel per run. An **estimate is shown before an import runs**, and the import dialog offers a per-import depth override. Default stays at 1. |
+| Throughput | With one paper at a time, a seed at depth 2 takes hours, and a large import could take weeks to drain. | Seeds and resumed papers are prioritized, so interactive use stays responsive. Concurrency can be raised in settings. |
 | Fully paused no-PDF papers | References of paywalled papers are never fetched, so the graph has holes behind them. | "Needs PDF" queue sorted by impact; the browser extension uploads PDFs. A later option could add metadata-only expansion for paused papers. |
 | S2 rate limits and terms | Without a key, S2 rate limits are shared and unpredictable. Exceeding or circumventing the limits can get access suspended (license §5.1). | An S2 API key is configured in settings. Global rate limiter, backoff, circuit breaker, response cache. No keyless fallback. See §13.1. |
 | S2 data licensing | Some S2 data is licensed CC BY-NC. paperz is non-commercial (§17, Q7), so this is compatible today. It becomes a problem only if paperz is ever used commercially or offered to others. | Per-field provenance stays in place, so S2-derived fields can be swapped for Crossref/arXiv/PubMed data if the use case changes. |
@@ -573,7 +573,7 @@ paperz/
 ## 16. Milestones
 
 1. **Foundation.** Compose stack, auth, papers CRUD, DOI/arXiv/URL ingestion, S2/Crossref/arXiv resolution, OA PDF fetch, blob store, library UI.
-2. **Parsing, queue and graph.** GROBID parsing, citation contexts, paper queue + dispatcher + queue view, depth-2 exploration, Needs-PDF inbox, local graph view.
+2. **Parsing, queue and graph.** GROBID parsing, citation contexts, paper queue + dispatcher + queue view, reference exploration (default depth 1), Needs-PDF inbox, local graph view.
 3. **LLM analysis.** LiteLLM layer, paper-type classification, type-directed summaries, citation-type classification, admin taxonomy/prompt editing, usage dashboard.
 4. **Labels and reviews.** Pools, auto-labelling with dedup, merge tool, scheduled review pages with revisions.
 5. **Reading and search.** PDF reader + annotations, hybrid search, chat.

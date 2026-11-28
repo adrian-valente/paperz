@@ -31,18 +31,17 @@ from paperz.contracts.domain import (
     PdfStatus,
     QueueItemKind,
     QueueItemState,
-    SettingKey,
     SourceName,
 )
 from paperz.contracts.pipeline import Priority
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
-from paperz.models.ops import Setting
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.models.queue import ExplorationRun, QueueItem
 from paperz.pipeline import pdf_fetch
 from paperz.pipeline.dedup import ID_COLUMNS, find_existing
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
+from paperz.pipeline.max_depth import exploration_max_depth
 from paperz.pipeline.pdf_fetch import InvalidPdfError, PaperNotFound, attach_uploaded_pdf
 from paperz.pipeline.upsert import (
     identifier_lock_key,
@@ -76,9 +75,6 @@ from paperz.schemas.papers import (
 )
 
 router = APIRouter(tags=["papers"])
-
-#: Fallback when the ``exploration.max_depth`` settings row is missing (migration 0002 seeds 2).
-DEFAULT_MAX_DEPTH = 2
 
 
 def _parse_cursor(cursor: str | None) -> int:
@@ -134,13 +130,9 @@ def _source_names(raw: list[str] | None) -> list[SourceName]:
 
 
 async def _max_depth(session: AsyncSession) -> int:
-    """``exploration.max_depth`` from the runtime ``settings`` table (design §4.6)."""
-    value = (
-        await session.execute(
-            select(Setting.value).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
-        )
-    ).scalar_one_or_none()
-    return DEFAULT_MAX_DEPTH if value is None else int(value)
+    """``exploration.max_depth`` from the runtime ``settings`` table (design §4.6; the shared
+    reader in :mod:`paperz.pipeline.max_depth` owns the fallback)."""
+    return await exploration_max_depth(session)
 
 
 async def _advisory_lock(session: AsyncSession, key: str) -> None:

@@ -28,7 +28,7 @@ from paperz.contracts.domain import PaperStatus, QueueItemKind, QueueItemState
 from paperz.contracts.pipeline import StepName
 from paperz.core.settings import Settings
 from paperz.models.papers import Paper
-from paperz.models.queue import QueueItem
+from paperz.models.queue import QueueItem, QueueState
 from paperz.queue.enqueue import PgEnqueuer
 from tests.test_queue_support import CommittedDB, paper_kwargs
 from tests.test_queue_support import committed_db as committed_db  # fixture re-export
@@ -120,13 +120,16 @@ async def test_two_dispatcher_processes_never_exceed_concurrency(
 
     log1 = tmp_path / "child1.log"
     log2 = tmp_path / "child2.log"
+    # The children's lifetime and the monitor budget must absorb full-suite CPU contention
+    # (parallel worktrees running their own suites on the shared 4-CPU VM): 25 s was tight
+    # enough to flake under load. 120 s proves the same invariant with headroom.
     children = [
         await spawn_child(
             settings,
             "--mode",
             "run-for",
             "--seconds",
-            "25",
+            "120",
             "--step-delay",
             "0.3",
             "--log",
@@ -137,7 +140,7 @@ async def test_two_dispatcher_processes_never_exceed_concurrency(
             "--mode",
             "run-for",
             "--seconds",
-            "25",
+            "120",
             "--step-delay",
             "0.3",
             "--log",
@@ -147,7 +150,7 @@ async def test_two_dispatcher_processes_never_exceed_concurrency(
     try:
         # monitor: the number of running items must never exceed concurrency (1)
         max_running = 0
-        deadline = time.monotonic() + 25
+        deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             max_running = max(max_running, await running_count(committed_db))
             states = [await item_state(committed_db, p.id) for p in papers]
@@ -160,7 +163,7 @@ async def test_two_dispatcher_processes_never_exceed_concurrency(
             states = [await item_state(committed_db, p.id) for p in papers]
             return all(st is QueueItemState.DONE for st in states)
 
-        await wait_until(all_done, 30, sm)
+        await wait_until(all_done, 150, sm)
     finally:
         for child in children:
             if child.returncode is None:
@@ -202,19 +205,25 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
 
     log1 = tmp_path / "killed.log"
     log2 = tmp_path / "restarted.log"
-    # child 1: pdf_search blocks for 30 s; we SIGKILL it mid-step
+    # child 1: pdf_search blocks for a long time; we SIGKILL it mid-step. The window must be
+    # much larger than any parent-side scheduling delay: under full-suite CPU contention the
+    # parent event loop can be starved for tens of seconds between observing
+    # ``current_step=pdf_search`` and delivering the SIGKILL — with a 30 s window the kill could
+    # then land after the step finished and the post-kill asserts flaked (seen once in 4
+    # full-suite runs, never in isolation). 300 s makes that race practically impossible while
+    # proving exactly the same thing: killed mid-step, resumed from ``resolve``.
     child1 = await spawn_child(
         settings,
         "--mode",
         "run-for",
         "--seconds",
-        "60",
+        "600",
         "--step-delay",
         "0.05",
         "--slow-step",
         "pdf_search",
         "--slow-seconds",
-        "30",
+        "300",
         "--log",
         str(log1),
     )
@@ -223,21 +232,45 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
         async def mid_pdf_search() -> bool:
             return (await _current_step(committed_db, paper.id)) == "pdf_search"
 
-        await wait_until(mid_pdf_search, 15, sm)
+        await wait_until(mid_pdf_search, 60, sm)
         child1.send_signal(signal.SIGKILL)
         await child1.wait()
         assert child1.returncode == -signal.SIGKILL
-        # the item is still running, with a heartbeat from the dead process
+        # the item is still running, with a heartbeat from the dead process. The asserts dump
+        # the whole queue table on failure, so an interference from another test's committed
+        # rows (or a leftover process) is visible in the failure output instead of guessing.
         async with sm() as session:
             item = (
                 await session.execute(select(QueueItem).where(QueueItem.paper_id == paper.id))
             ).scalar_one()
-        assert item.state is QueueItemState.RUNNING
-        assert item.current_step is StepName.PDF_SEARCH
-        assert item.attempts == 0
-        async with sm() as session:
-            row = (await session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
-        assert row.last_completed_step is StepName.RESOLVE  # resolve committed before the kill
+            dump = (
+                await session.execute(
+                    select(
+                        QueueItem.id,
+                        QueueItem.paper_id,
+                        QueueItem.state,
+                        QueueItem.current_step,
+                        QueueItem.attempts,
+                        QueueItem.heartbeat_at,
+                        QueueItem.started_at,
+                        QueueItem.not_before,
+                    )
+                )
+            ).all()
+            qs = (await session.execute(select(QueueState))).scalar_one()
+            paper_row = (
+                await session.execute(select(Paper).where(Paper.id == paper.id))
+            ).scalar_one()
+        snapshot = (
+            f"item={item.state}/{item.current_step}/attempts={item.attempts} "
+            f"last_completed={paper_row.last_completed_step} "
+            f"| all_items={dump} | queue_state={qs.paused}/{qs.concurrency}"
+        )
+        assert item.state is QueueItemState.RUNNING, snapshot
+        assert item.current_step is StepName.PDF_SEARCH, snapshot
+        assert item.attempts == 0, snapshot
+        # resolve committed before the kill
+        assert paper_row.last_completed_step is StepName.RESOLVE, snapshot
 
         # child 2: small stale threshold -> reclaims the stale running item and resumes
         child2 = await spawn_child(
@@ -245,7 +278,7 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
             "--mode",
             "run-for",
             "--seconds",
-            "20",
+            "300",
             "--step-delay",
             "0.05",
             "--stale",
@@ -257,9 +290,9 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
         async def is_done() -> bool:
             return (await item_state(committed_db, paper.id)) is QueueItemState.DONE
 
-        await wait_until(is_done, 20, sm)
+        await wait_until(is_done, 120, sm)
         child2.send_signal(signal.SIGTERM)
-        await asyncio.wait_for(child2.wait(), timeout=15)
+        await asyncio.wait_for(child2.wait(), timeout=30)
         assert child2.returncode == 0  # clean exit on SIGTERM
     finally:
         if child1.returncode is None:

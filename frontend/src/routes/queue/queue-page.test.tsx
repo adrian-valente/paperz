@@ -124,7 +124,9 @@ const RUN: ExplorationRunView = {
   max_depth: 2,
   state: "active",
   started_at: "2026-11-26T09:30:00Z",
-  counts: { discovered: 12, queued: 2, ready: 8, needs_pdf: 1, failed: 1 },
+  // 4 of the 16 discovered papers are beyond the max depth (unexplored): the progress bar
+  // uses (ready + needs_pdf + failed) / (discovered - unexplored) = 10 / 12 (C1).
+  counts: { discovered: 16, queued: 2, ready: 8, needs_pdf: 1, failed: 1, unexplored: 4 },
 };
 
 function mockApi(overview: QueueOverview, runs: ExplorationRunView[] = [RUN]) {
@@ -237,6 +239,7 @@ describe("QueuePage — rendering", () => {
     expect(await screen.findByText("Seed Paper")).toBeInTheDocument();
     expect(screen.getByText("10 of 12 processed")).toBeInTheDocument();
     expect(screen.getByText("8 ready")).toBeInTheDocument();
+    expect(screen.getByText("4 unexplored (beyond max depth)")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "83");
   });
 

@@ -110,4 +110,5 @@ async def test_run_counts_exclude_papers_of_other_runs(db_session: AsyncSession)
         "ready": 1,
         "needs_pdf": 0,
         "failed": 0,
+        "unexplored": 0,
     }

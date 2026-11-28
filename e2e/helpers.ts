@@ -88,7 +88,8 @@ export function makePdfBuffer(): Buffer {
 /**
  * Polls `GET /api/v1/queue` for the whole test and records the sprint invariants: never more
  * than one `running` queue item (although 2 worker replicas run), and never any queue item
- * deeper than `exploration.max_depth = 2`.
+ * deeper than `exploration.max_depth` — which `make e2e` pins to 2 on the e2e stack (the seeded
+ * default is 1 since C1, migration 0006), so depth-2 items exist and depth 3 is the violation.
  *
  * Depth is tracked on queue *items* (``counts.by_depth`` + ``next_items``), not on papers:
  * depth-2 papers legitimately leave un-enqueued reference stubs at `min_depth = 3` (T7's

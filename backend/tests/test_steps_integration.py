@@ -41,6 +41,7 @@ from paperz.contracts.domain import (
     PdfStatus,
     QueueItemKind,
     QueueItemState,
+    SettingKey,
     SourceName,
 )
 from paperz.contracts.fakes import FakePdfCandidateProvider, FakeSourceClient, InMemoryBlobStore
@@ -55,6 +56,7 @@ from paperz.contracts.sources import (
     SourceRef,
 )
 from paperz.core.settings import Settings
+from paperz.models.ops import Setting
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAlias, PaperAuthor
 from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
 from paperz.pipeline.base import Pipeline
@@ -198,6 +200,28 @@ def make_pdf_provider() -> FakePdfCandidateProvider:
             PdfCandidate(url=f"https://pdf.example/{doi}.pdf", source=SourceName.S2)
         ]
     return FakePdfCandidateProvider(candidates)
+
+
+@pytest.fixture(autouse=True)
+async def _exploration_max_depth_2(
+    committed_sm: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[None]:
+    """This integration test exercises depth-2 exploration, so it sets
+    ``exploration.max_depth = 2`` explicitly (the seeded default is 1 since C1, migration 0006)
+    and restores the seeded 1 afterwards."""
+    async with committed_sm() as session, session.begin():
+        await session.execute(
+            update(Setting).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH).values(value=2)
+        )
+    try:
+        yield
+    finally:
+        async with committed_sm() as session, session.begin():
+            await session.execute(
+                update(Setting)
+                .where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
+                .values(value=1)
+            )
 
 
 @pytest.fixture
@@ -435,10 +459,15 @@ async def test_pipeline_steps_end_to_end_with_real_dispatcher(
         # ... and recomputing them now gives the exact partition of the run's papers.
         assert await compute_run_counts(session, run_id) == {
             "discovered": 1 + N_REFS + len(D2_DOIS) + n_stubs,
-            "queued": n_stubs,  # the never-enqueued stubs
+            # The never-enqueued stubs of the parked paywalled paper (min_depth 2 <= max_depth
+            # 2: they may still be enqueued after a PDF upload) stay ``queued`` ...
+            "queued": 2,
             "ready": N_REFS + len(D2_DOIS),  # everything except the paywalled one
             "needs_pdf": 1,
             "failed": 0,
+            # ... while the depth-3 candidates of the depth-2 papers are beyond the max depth:
+            # no item is ever created for them, so C1 counts them as ``unexplored``.
+            "unexplored": 2,
         }
         # The last refresh ran while the last item was still running, and the parked item is
         # detached from the run, so the stored state is still active until the next refresh

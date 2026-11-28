@@ -25,6 +25,7 @@ const ZERO_COUNTS: ExplorationRunCounts = {
   ready: 0,
   needs_pdf: 0,
   failed: 0,
+  unexplored: 0,
 };
 
 function runStateVariant(state: ExplorationRunView["state"]): "default" | "secondary" | "outline" {
@@ -42,7 +43,10 @@ function RunRow({
 }) {
   const counts = run.counts ?? ZERO_COUNTS;
   const processed = counts.ready + counts.needs_pdf + counts.failed;
-  const pct = counts.discovered > 0 ? (100 * processed) / counts.discovered : 0;
+  // Papers discovered beyond the max depth (`unexplored`) are not pending work, so they are
+  // excluded from the denominator — otherwise the bar could never reach 100% (C1).
+  const explorable = Math.max(0, counts.discovered - counts.unexplored);
+  const pct = explorable > 0 ? (100 * processed) / explorable : 0;
   const cancellable = run.state === "active" || run.state === "paused";
 
   return (
@@ -91,13 +95,14 @@ function RunRow({
           )}
         </div>
       </div>
-      <ProgressBar value={pct} label={`${processed} of ${counts.discovered} processed`} />
+      <ProgressBar value={pct} label={`${processed} of ${explorable} processed`} />
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span>{counts.discovered} discovered</span>
         <span>{counts.queued} queued</span>
         <span>{counts.ready} ready</span>
         <span>{counts.needs_pdf} needs PDF</span>
         <span>{counts.failed} failed</span>
+        <span>{counts.unexplored} unexplored (beyond max depth)</span>
         <span>max depth {run.max_depth}</span>
         <span>started {formatDateTime(run.started_at)}</span>
       </div>

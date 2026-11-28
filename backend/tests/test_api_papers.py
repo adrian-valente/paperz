@@ -126,7 +126,7 @@ async def test_add_paper_by_doi_creates_seed_run_and_queue_item(
         .all()
     )
     assert len(runs) == 1
-    assert runs[0].max_depth == 2  # seeded exploration.max_depth
+    assert runs[0].max_depth == 1  # seeded exploration.max_depth (migration 0006, C1)
     assert runs[0].state.value == "active"
     items = (
         (await db.execute(select(QueueItem).where(QueueItem.paper_id == stored.id))).scalars().all()

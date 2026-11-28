@@ -152,7 +152,7 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
         row.key: row.value for row in (await db_session.execute(sa.select(Setting))).scalars()
     }
     assert settings == {
-        SettingKey.EXPLORATION_MAX_DEPTH: 2,
+        SettingKey.EXPLORATION_MAX_DEPTH: 1,  # seeded 2 by 0002, moved to 1 by 0006 (C1)
         SettingKey.QUEUE_CONCURRENCY: 1,
     }
 
@@ -231,6 +231,6 @@ async def test_migration_up_down_up_on_temporary_database(settings: Settings) ->
         )
         assert settings_count == 2
         max_depth = await scalar("SELECT value FROM settings WHERE key = 'exploration.max_depth'")
-        assert max_depth == 2  # jsonb 2
+        assert max_depth == 1  # jsonb 1: seeded 2 by 0002, moved to 1 by 0006 (C1)
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

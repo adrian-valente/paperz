@@ -183,6 +183,7 @@ async def test_pdf_search_parks_needs_pdf_and_refreshes_run(
         "ready": 0,
         "needs_pdf": 1,
         "failed": 0,
+        "unexplored": 0,
     }
     # The run still has an open (parked) item: not done yet, but the event was published.
     assert refreshed.state == ExplorationRunState.ACTIVE

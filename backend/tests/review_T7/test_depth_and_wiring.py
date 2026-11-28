@@ -11,10 +11,10 @@ These tests are expected to PASS (regression coverage for the invariant-preservi
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.domain import PaperStatus, QueueItemKind, SourceName
+from paperz.contracts.domain import PaperStatus, QueueItemKind, SettingKey, SourceName
 from paperz.contracts.fakes import (
     FakePdfCandidateProvider,
     FakeSourceClient,
@@ -24,11 +24,22 @@ from paperz.contracts.fakes import (
 )
 from paperz.contracts.pipeline import PIPELINE_ORDER, Priority, StepContext, StepName
 from paperz.core.settings import Settings
+from paperz.models.ops import Setting
 from paperz.models.papers import Citation, Paper
 from paperz.pipeline.base import NoopStep
 from paperz.pipeline.steps import ExploreStep, build_steps
 
 pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+async def max_depth_2(db_session: AsyncSession) -> None:
+    """These review tests exercise depth-2 semantics; set ``exploration.max_depth = 2``
+    explicitly (the seeded default is 1 since C1, migration 0006)."""
+    await db_session.execute(
+        update(Setting).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH).values(value=2)
+    )
+    await db_session.flush()
 
 
 def _ctx(
@@ -69,7 +80,7 @@ async def _seed_with_citation(
 
 
 async def test_explore_bases_depth_on_min_depth_not_stale_item_depth(
-    db_session: AsyncSession,
+    db_session: AsyncSession, max_depth_2: None
 ) -> None:
     """Item depth 2, but the paper's min_depth was lowered to 0 (re-added as a seed) and
     max_depth is 2: children must be enqueued at depth 1, never at depth 3."""
@@ -86,7 +97,7 @@ async def test_explore_bases_depth_on_min_depth_not_stale_item_depth(
 
 
 async def test_explore_never_enqueues_deeper_than_max_depth(
-    db_session: AsyncSession,
+    db_session: AsyncSession, max_depth_2: None
 ) -> None:
     """Item depth 2 with min_depth lowered to 1, max_depth 2: children at depth 2, not 3."""
     seed, cited = await _seed_with_citation(db_session, min_depth=1)

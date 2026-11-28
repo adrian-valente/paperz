@@ -1,7 +1,8 @@
 """The ``explore`` pipeline step (design §5, §6.6; T7, prefetch B1).
 
 When the paper's ``min_depth < max_depth`` (``exploration.max_depth`` from the ``settings``
-table, default 2), the step enqueues every **resolved** citation (``citations`` rows with
+table, default 1 — the sprint-1 close decision, migration 0006), the step enqueues every
+**resolved** citation (``citations`` rows with
 ``cited_id``) of the paper with ``ctx.enqueue``: kind ``process``, priority
 ``Priority.exploration(new_depth)``, depth ``new_depth = min(ctx.depth, paper.min_depth) + 1``
 (the shorter of the item's depth and ``min_depth``, so no item deeper than ``max_depth`` is
@@ -35,37 +36,17 @@ import logging
 from collections.abc import Mapping, Sequence
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.domain import PaperStatus, PdfStatus, QueueItemKind, SettingKey, SourceName
+from paperz.contracts.domain import PaperStatus, PdfStatus, QueueItemKind, SourceName
 from paperz.contracts.pipeline import Priority, StepContext, StepName, StepResult
 from paperz.contracts.sources import ExternalIds, SourceClient, SourceError
-from paperz.models.ops import Setting
 from paperz.models.papers import Citation, Paper
+from paperz.pipeline.max_depth import DEFAULT_EXPLORATION_MAX_DEPTH, exploration_max_depth
 from paperz.pipeline.run_counts import refresh_run
 
 __all__ = ["DEFAULT_EXPLORATION_MAX_DEPTH", "ExploreStep", "exploration_max_depth"]
 
 logger = logging.getLogger(__name__)
-
-#: Fallback when the ``settings`` row is missing (migration 0002 seeds it with 2).
-DEFAULT_EXPLORATION_MAX_DEPTH = 2
-
-
-async def exploration_max_depth(session: AsyncSession) -> int:
-    """The configured ``exploration.max_depth`` (design §6.6), default
-    :data:`DEFAULT_EXPLORATION_MAX_DEPTH`."""
-    value = (
-        await session.execute(
-            select(Setting.value).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
-        )
-    ).scalar_one_or_none()
-    if value is None:
-        return DEFAULT_EXPLORATION_MAX_DEPTH
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return DEFAULT_EXPLORATION_MAX_DEPTH
 
 
 def _ids_of(paper: Paper) -> ExternalIds:

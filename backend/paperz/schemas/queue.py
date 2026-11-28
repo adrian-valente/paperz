@@ -96,13 +96,21 @@ class QueueItemPatch(BaseModel):
 
 
 class ExplorationRunCounts(BaseModel):
-    """``exploration_runs.counts`` (design §4.6), kept up to date by the explore step (T7)."""
+    """``exploration_runs.counts`` (design §4.6), kept up to date by the explore step (T7).
+
+    The buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +
+    ``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not
+    get one at the current max depth (reference stubs discovered beyond ``max_depth``) — they
+    are discovered, but not pending work, so the UI's progress is
+    ``(ready + needs_pdf + failed) / (discovered - unexplored)`` (C1).
+    """
 
     discovered: int = 0
     queued: int = 0
     ready: int = 0
     needs_pdf: int = 0
     failed: int = 0
+    unexplored: int = 0
 
 
 class ExplorationRunView(BaseModel):
