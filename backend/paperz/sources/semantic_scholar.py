@@ -606,6 +606,9 @@ class SemanticScholarClient(BaseSourceClient):
             data = response.json()
         except ValueError as exc:
             raise SourceError(SourceName.S2, f"{SEARCH_MATCH_PATH}: invalid JSON ({exc})") from exc
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            # The documented shape: {"data": [{...paper fields..., "matchScore": float}]}.
+            data = data["data"][0] if data["data"] else None
         if not isinstance(data, dict) or not data.get("paperId"):
             # Not a paper object (elided/malformed payload): treat as "no match".
             logger.warning("s2: search/match returned a non-paper payload, treating as no match")

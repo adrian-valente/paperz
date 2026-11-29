@@ -193,3 +193,43 @@ async def test_mock_crossref_title_search_answers_no_match() -> None:
         response = await client.get("/_/api.crossref.org/works?query.bibliographic=anything&rows=5")
     assert response.status_code == 200
     assert response.json()["message"]["items"] == []
+
+
+async def test_search_match_unwraps_the_documented_data_envelope() -> None:
+    # Shape of a real S2 response (observed live): the best match wrapped in {"data": [...]}.
+    h = Harness()
+    s2, _ = make_clients(h)
+    body = {"data": [{**cola_paper_body(), "matchScore": 115.8}]}
+    extra = {s2_match_key(COLA_TITLE): httpx.Response(200, json=body)}
+    with mocked_sources([SourceName.S2], extra=extra):
+        paper = await s2.search_match(COLA_TITLE)
+    assert paper is not None
+    assert paper.title == "Corpus of Linguistic Acceptability"
+    assert paper.year == 2018
+    await h.aclose()
+
+
+async def test_search_match_empty_data_envelope_is_no_match() -> None:
+    h = Harness()
+    s2, _ = make_clients(h)
+    extra = {s2_match_key(COLA_TITLE): httpx.Response(200, json={"data": []})}
+    with mocked_sources([SourceName.S2], extra=extra):
+        assert await s2.search_match(COLA_TITLE) is None
+    await h.aclose()
+
+
+async def test_mock_s2_search_match_uses_the_data_envelope() -> None:
+    from urllib.parse import quote
+
+    from paperz.devtools.mock_sources import create_app
+    from tests.test_mock_sources import asgi_client
+
+    app = create_app(synthetic=True)
+    async with asgi_client(app) as client:
+        response = await client.get(
+            "/_/api.semanticscholar.org/graph/v1/paper/search/match?query="
+            + quote("Corpus of linguistic acceptability")
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data"][0]["title"] == "Corpus of linguistic acceptability"

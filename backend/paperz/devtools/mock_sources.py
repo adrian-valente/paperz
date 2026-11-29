@@ -723,7 +723,8 @@ async def synthetic_dispatch(
             # non-synthetic mode (a 404 there is exactly S2's "no match" answer, and recorded
             # fixtures win via the fixture index above).
             if path == f"{S2_GRAPH_PREFIX}search/match":
-                return JSONResponse(synthetic_s2_search_match(params.get("query", "")))
+                match = synthetic_s2_search_match(params.get("query", ""))
+                return JSONResponse({"data": [{**match, "matchScore": 100.0}]})
             references = re.fullmatch(r"/graph/v1/paper/(.+)/references", path)
             if references is not None:
                 parent = references.group(1)
