@@ -37,6 +37,7 @@ Write semantics (binding; see the ``Artifact`` docstring in :mod:`paperz.models.
 writes only in ``ctx.session`` and never commits.
 """
 
+import json
 import logging
 import re
 from uuid import UUID
@@ -54,6 +55,7 @@ from paperz.models.analysis import PaperSection
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Artifact, Paper
 from paperz.pipeline.artifacts_regex import extract_artifact_hits
+from paperz.pipeline.steps.analyze.common import latest_summary
 from paperz.schemas.llm_outputs import ExtractArtifactsOutput, LlmArtifactKind
 
 __all__ = ["ExtractArtifactsSubstep", "resolver_url"]
@@ -155,6 +157,37 @@ async def _availability_sections(session: AsyncSession, paper_id: UUID) -> list[
     )
 
 
+async def _availability_inputs(session: AsyncSession, paper_id: UUID) -> list[dict[str, str]]:
+    """The availability texts the LLM judges candidates against: the paper's availability
+    sections, plus the ``*_availability`` fields of its latest summary (when the paper states
+    "code and models are available at ..." outside an availability section, e.g. in the
+    introduction, only the summary carries that statement)."""
+    inputs = [
+        {
+            "heading": section.heading or section.kind.value,
+            "kind": section.kind.value,
+            "text": section.text,
+        }
+        for section in await _availability_sections(session, paper_id)
+    ]
+    summary = await latest_summary(session, paper_id)
+    if summary is not None:
+        for field, value in sorted((summary.content or {}).items()):
+            if not field.endswith("_availability"):
+                continue
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            if value is None or not text.strip():
+                continue
+            inputs.append(
+                {
+                    "heading": f"Summary: {field.replace('_', ' ')}",
+                    "kind": field,
+                    "text": text,
+                }
+            )
+    return inputs
+
+
 async def _regex_candidates(session: AsyncSession, paper_id: UUID) -> list[Artifact]:
     """T20's regex-pass hits for this paper (``source = regex_extracted``), stable order."""
     return list(
@@ -194,7 +227,7 @@ class ExtractArtifactsSubstep:
         when there is nothing to extract, or every regex candidate is covered by an
         ``llm_extracted`` artifact and at least one exists."""
         session = ctx.session
-        sections = await _availability_sections(session, ctx.paper_id)
+        sections = await _availability_inputs(session, ctx.paper_id)
         candidates = await _regex_candidates(session, ctx.paper_id)
         if not sections and not candidates:
             return True
@@ -210,7 +243,7 @@ class ExtractArtifactsSubstep:
         paper = await session.get(Paper, ctx.paper_id)
         if paper is None:
             raise LookupError(f"paper {ctx.paper_id} not found")
-        sections = await _availability_sections(session, ctx.paper_id)
+        sections = await _availability_inputs(session, ctx.paper_id)
         candidates = await _regex_candidates(session, ctx.paper_id)
         if not sections and not candidates:
             return  # nothing to extract: no LLM call
@@ -219,14 +252,7 @@ class ExtractArtifactsSubstep:
         messages = render_prompt(
             template,
             title=paper.title or "(untitled)",
-            availability_sections=[
-                {
-                    "heading": section.heading or section.kind.value,
-                    "kind": section.kind.value,
-                    "text": section.text,
-                }
-                for section in sections
-            ],
+            availability_sections=sections,
             regex_hits=[
                 {
                     "reference": reference,

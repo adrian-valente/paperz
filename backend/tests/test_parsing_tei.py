@@ -336,3 +336,14 @@ def test_expand_targets(target: str | None, text: str, expected: list[str]) -> N
 def test_expand_targets_caps_pathological_ranges() -> None:
     # "[1-999]" would expand past the cap: only the endpoints survive, no explosion.
     assert expand_targets("#b0", "[1-999]", {f"b{i}" for i in range(1000)}) == ["b0", "b998"]
+
+
+def test_url_refs_use_their_target_not_the_line_broken_text() -> None:
+    # GROBID keeps the PDF's line break inside the link text ("https://github.com/  google-
+    # research/bert"); the section text must carry the clean URL from the ref's target so the
+    # regex artifact pass can find the paper's own repository.
+    doc = parse_tei(BERT_TEI)
+    text = " ".join(section.text for section in doc.sections)
+    assert "https://github.com/google-research/bert" in text
+    assert "https://github.com/ google-research/bert" not in text
+    assert "https://github.com/tensorflow/tensor2tensor" in text  # plain footnote text unchanged

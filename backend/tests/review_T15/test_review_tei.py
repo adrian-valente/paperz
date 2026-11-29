@@ -13,7 +13,7 @@ from lxml import etree
 
 from paperz.contracts.domain import SectionKind
 from paperz.parsing.sections import classify_heading, is_fragment_head
-from paperz.parsing.tei import parse_tei
+from paperz.parsing.tei import _norm_text, parse_tei
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 GROBID_DIR = FIXTURES / "grobid"
@@ -38,11 +38,6 @@ def _nearest(el: etree._Element, name: str) -> etree._Element | None:
     return None
 
 
-def _norm(el: etree._Element) -> str:
-    parts = (t.decode() if isinstance(t, bytes) else t for t in el.itertext())
-    return " ".join("".join(parts).split())
-
-
 # --- 1. No body text may be silently dropped -----------------------------------
 
 
@@ -63,7 +58,9 @@ def test_no_body_sentence_is_dropped(name: str) -> None:
     for s in text_el.iter(T + "s"):
         if _nearest(s, "listBibl") is not None:
             continue
-        t = _norm(s)
+        # Same text rules as the parser (URL refs read as their target), so a sentence counts as
+        # kept when the parser kept it, whatever its link text looked like.
+        t = _norm_text(s)
         if t and not any(t in st for st in texts):
             lost.append(t[:80])
     assert not lost, f"{len(lost)} sentences dropped, e.g. {lost[:3]}"

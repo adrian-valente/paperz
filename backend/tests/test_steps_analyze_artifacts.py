@@ -20,7 +20,7 @@ from paperz.contracts.domain import ArtifactKind, LlmTask, SectionKind, SourceNa
 from paperz.contracts.fakes import FakeLlmClient, LlmResponder, RecordingPublisher
 from paperz.contracts.llm import LlmMessage, LlmUnavailable
 from paperz.llm.defaults import ensure_defaults
-from paperz.models.analysis import PaperSection
+from paperz.models.analysis import PaperSection, PaperType, Summary
 from paperz.models.papers import Artifact, Paper
 from paperz.pipeline.steps.analyze.extract_artifacts import (
     ExtractArtifactsSubstep,
@@ -448,3 +448,77 @@ async def test_llm_unavailable_propagates_and_changes_nothing(db_session: AsyncS
     rows = await all_artifacts(db_session, paper.id)
     assert len(rows) == 1 and rows[0].id == candidate.id
     assert rows[0].source is SourceName.REGEX_EXTRACTED
+
+
+async def test_summary_availability_fields_reach_the_llm(db_session: AsyncSession) -> None:
+    # BERT states "The code and pre-trained models are available at <repo>" in its introduction,
+    # not in an availability section: the summary's code_availability field carries it to the
+    # LLM, which can then keep the paper's own repo and reject a cited tool's.
+    paper = await make_paper(db_session, title="BERT")
+    method = (
+        await db_session.execute(
+            select(PaperType).where(PaperType.key == "method", PaperType.active.is_(True))
+        )
+    ).scalar_one()
+    db_session.add(
+        Summary(
+            paper_id=paper.id,
+            version=1,
+            primary_type_id=method.id,
+            content={
+                "problem": "unidirectional pre-training",
+                "code_availability": "https://github.com/google-research/bert",
+                "contributions": [],
+            },
+        )
+    )
+    own = "https://github.com/google-research/bert"
+    tool = "https://github.com/tensorflow/tensor2tensor"
+    await make_artifact(db_session, paper, url=own, label=f"{own} (intro)")
+    await make_artifact(db_session, paper, url=tool, label=f"{tool} (methods)")
+    llm = FakeLlmClient(
+        {
+            LlmTask.EXTRACT_ARTIFACTS: artifacts_responder(
+                {
+                    own: (LlmArtifactKind.CODE, "BERT code and models"),
+                    tool: (LlmArtifactKind.IRRELEVANT, None),
+                }
+            )
+        }
+    )
+    substep = ExtractArtifactsSubstep()
+    ctx = make_ctx(db_session, paper.id, llm)
+    assert not await substep.is_current(ctx)
+    await substep.run(ctx)
+
+    prompt = "\n".join(message["content"] for message in llm.calls[0].messages)
+    assert "Summary: code availability" in prompt
+    assert own in prompt
+    rows = await all_artifacts(db_session, paper.id)
+    assert [(row.url, row.source, row.kind) for row in rows] == [
+        (own, SourceName.LLM_EXTRACTED, ArtifactKind.CODE)
+    ]
+    assert await substep.is_current(ctx)
+
+
+async def test_null_summary_availability_is_not_an_input(db_session: AsyncSession) -> None:
+    paper = await make_paper(db_session)
+    method = (
+        await db_session.execute(
+            select(PaperType).where(PaperType.key == "method", PaperType.active.is_(True))
+        )
+    ).scalar_one()
+    db_session.add(
+        Summary(
+            paper_id=paper.id,
+            version=1,
+            primary_type_id=method.id,
+            content={"code_availability": None, "problem": "x"},
+        )
+    )
+    llm = FakeLlmClient()
+    substep = ExtractArtifactsSubstep()
+    ctx = make_ctx(db_session, paper.id, llm)
+    assert await substep.is_current(ctx)  # nothing to extract
+    await substep.run(ctx)
+    assert llm.calls == []

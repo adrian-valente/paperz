@@ -80,10 +80,34 @@ _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 MAX_RANGE_EXPANSION = 50
 
 
+def _is_url_ref(element: etree._Element) -> bool:
+    return (
+        isinstance(element.tag, str)
+        and etree.QName(element).localname == "ref"
+        and element.get("type") == "url"
+        and (element.get("target") or "").startswith(("http://", "https://"))
+    )
+
+
+def _text_parts(element: etree._Element) -> Iterator[str]:
+    """Text of ``element`` and its descendants in document order. A ``<ref type="url">`` yields
+    its ``target`` instead of its text: GROBID keeps the PDF's line breaks inside the link text
+    (``https://github.com/  google-research/bert``), which no URL pattern can match, while the
+    target holds the clean URL."""
+    if _is_url_ref(element):
+        yield f" {element.get('target')} "
+    elif element.text:
+        yield element.text
+    if not _is_url_ref(element):
+        for child in element:
+            yield from _text_parts(child)
+            if child.tail:
+                yield child.tail
+
+
 def _norm_text(element: etree._Element) -> str:
-    """All text content of an element, whitespace-collapsed (``itertext`` yields str | bytes)."""
-    parts = (t.decode() if isinstance(t, bytes) else t for t in element.itertext())
-    return " ".join("".join(parts).split())
+    """All text content of an element, whitespace-collapsed (URL refs replaced by their target)."""
+    return " ".join("".join(_text_parts(element)).split())
 
 
 def coords_pages(coords: str | None) -> list[int]:
