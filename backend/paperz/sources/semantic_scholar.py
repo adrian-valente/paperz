@@ -47,6 +47,12 @@ with ``references=None``) never overwrites an entry that carries a reference lis
 a full entry across all of a paper's ids. ``get_papers`` only accepts entries that carry a
 reference list. :meth:`SemanticScholarClient.cached_paper` is a pure cache read (no HTTP) used by
 the PDF-candidate provider to get S2's ``openAccessPdf``.
+
+**Title search (PR "resolve unresolved references").** :meth:`SemanticScholarClient.search_match`
+calls ``GET /paper/search/match?query=...`` — S2's single best match for a free-text title query
+(404 when there is none) — to resolve raw citations whose paper S2's reference list did not carry
+an id for. It goes through the same HTTP layer (AIMD rate limiter, response cache, breaker), and a
+found paper is stored in the per-identifier cache as a not-full entry.
 """
 
 import json
@@ -102,6 +108,12 @@ the size of a single response, so 500 papers with references risks oversized res
 typical paper's prefetch (one id per cited paper) still fits in one request."""
 
 REFERENCES_PAGE_SIZE = 100
+
+#: S2's ``GET /paper/search/match`` — the single best-matching paper for a free-text query
+#: (used to resolve raw citations by title, PR "resolve unresolved references"): 404 when S2 has
+#: no match. The response is one plain paper object (same shape as ``GET /paper/{id}``), not a
+#: paginated wrapper.
+SEARCH_MATCH_PATH = "/paper/search/match"
 
 #: S2's ``POST /paper/batch`` error body when **none** of the requested ids is known (matched
 #: case-insensitively as a substring of the ``error`` field). Unknown ids in a mixed batch come
@@ -557,6 +569,54 @@ class SemanticScholarClient(BaseSourceClient):
                 )
                 await self._cache_store_result(identifiers[index], paper, stored)
         return results
+
+    async def search_match(self, query: str, *, fields: str = PAPER_FIELDS) -> SourcePaper | None:
+        """``GET /paper/search/match?query=<query>&fields=<fields>`` — the single best-matching
+        paper for a free-text (title) query, or ``None`` on 404 (S2 has no match).
+
+        Used to resolve raw citations by title (PR "resolve unresolved references"). Goes
+        through the same HTTP layer as every other call, so the AIMD rate limiter, the response
+        cache and the circuit breaker all apply. A found paper is stored in the per-identifier
+        cache under its own ids as a not-full entry (a search/match response carries no reference
+        list), so later ``get_paper`` lookups of the same paper are served without HTTP.
+        """
+        query = query.strip()
+        if not query:
+            return None
+        response = await self._http.request(
+            "GET",
+            f"{self._base_url}{SEARCH_MATCH_PATH}",
+            params={"query": query, "fields": fields},
+            headers=self._headers,
+        )
+        if response.status_code == 404:
+            return None
+        if response.status_code in (401, 403):
+            # Never retry without the key: that would circumvent the rate limits (license §5.1).
+            raise SourceError(
+                SourceName.S2,
+                f"HTTP {response.status_code} for {SEARCH_MATCH_PATH}: check PAPERZ_S2_API_KEY",
+            )
+        if not 200 <= response.status_code < 300:
+            raise SourceError(
+                SourceName.S2,
+                f"HTTP {response.status_code} for {SEARCH_MATCH_PATH}?query={query[:120]}",
+            )
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise SourceError(SourceName.S2, f"{SEARCH_MATCH_PATH}: invalid JSON ({exc})") from exc
+        if not isinstance(data, dict) or not data.get("paperId"):
+            # Not a paper object (elided/malformed payload): treat as "no match".
+            logger.warning("s2: search/match returned a non-paper payload, treating as no match")
+            return None
+        paper = _to_source_paper(data)
+        if self._cache is not None:
+            # A search/match response has no reference list: store the not-full variant under
+            # the paper's own ids (never downgrades a full entry).
+            stored = paper.model_copy(update={"references": None})
+            await self._cache_store_paper(paper, stored)
+        return paper
 
     async def get_references(self, identifier: Identifier) -> list[SourceRef] | None:
         """The reference list via ``GET /paper/{id}/references`` (the fallback when a batch's

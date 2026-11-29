@@ -441,7 +441,10 @@ async def test_depth_1_seed_with_63_references_costs_at_most_3_s2_requests(
             .scalars()
             .all()
         )
-        assert len(total) == 63  # 63 recorded references: 59 resolved + 4 raw
+        # 63 recorded references: 59 resolved + 4 id-less. Two of the id-less ones are S2 junk
+        # (sentence fragments of BERT stored as "references") and are filtered by the resolve
+        # step (PR "resolve unresolved references"), so 61 citations remain: 59 resolved + 2 raw.
+        assert len(total) == 61
     by_depth = await _items_by_depth(committed_sm, before_ids)
     assert by_depth == {0: 1, 1: n_children()}  # no depth-2 items at max depth 1
 

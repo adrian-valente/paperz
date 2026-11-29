@@ -38,14 +38,16 @@ The recorded fixtures only cover six papers; once exploration reaches references
 fixture, lookups 404. With ``--synthetic``, any request no fixture covers is answered by a small
 deterministic generator keyed on a hash of the identifier instead:
 
-- S2 ``/paper/{id}``, ``/paper/{id}/references`` and ``POST /paper/batch`` (answered **per
+- S2 ``/paper/{id}``, ``/paper/{id}/references``, ``POST /paper/batch`` and
+  ``/paper/search/match`` (title search; the answer's title is the query itself) (answered **per
   requested id**, from the recorded single-paper fixtures when one exists for that id, so batch
   responses always match the requested length; when the batch's ``fields`` ask for
   ``references.*``, each paper object also carries its reference list **embedded** as bare paper
   objects — derived from the recorded ``/references`` fixture for that id when one exists, else
   from the synthetic generator);
-- Crossref ``/works/{doi}``, arXiv ``/api/query``, bioRxiv ``/details/...``, NCBI
-  ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``;
+- Crossref ``/works/{doi}`` and ``/works?query.bibliographic`` (always no match), arXiv
+  ``/api/query``, bioRxiv ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC
+  ``/search``, Unpaywall ``/v2/{doi}``;
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
   :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
 
@@ -372,6 +374,36 @@ def synthetic_s2_paper(paper_id: str) -> dict[str, Any]:
     }
 
 
+def synthetic_s2_search_match(query: str) -> dict[str, Any]:
+    """A synthetic S2 ``/paper/search/match`` answer for ``query``: one paper whose title is the
+    query itself (a match endpoint returns the best match for the query), with deterministic
+    synthetic authors/year/ids derived from the query hash — so a raw reference that a real S2
+    would resolve resolves in the mock too."""
+    seed = f"search:{' '.join(query.split()).lower()}"
+    s2_id = _synthetic_s2_id(seed)
+    doi = SYNTHETIC_DOI_PREFIX + _synth_hash(seed)[:12]
+    return {
+        "paperId": s2_id,
+        "title": query.strip(),
+        "authors": [
+            {"name": name, "authorId": str(_synth_int(seed + "#" + name) % 10**9)}
+            for name in _synthetic_author_names(seed)
+        ],
+        "year": _synthetic_year(seed),
+        "venue": _synthetic_venue(seed),
+        "abstract": _synthetic_abstract(seed),
+        "externalIds": {"DOI": doi, "CorpusId": _synth_int(seed)},
+        "url": f"https://www.semanticscholar.org/paper/{s2_id}",
+        "publicationDate": _synthetic_date(seed),
+        "referenceCount": 3 + _synth_int(seed) % 3,
+        "openAccessPdf": (
+            {"url": _synthetic_pdf_url(seed), "status": "GREEN", "license": "cc-by"}
+            if synthetic_is_oa(doi)
+            else {"url": "", "status": "CLOSED"}
+        ),
+    }
+
+
 def synthetic_reference_papers(parent_id: str) -> list[dict[str, Any]]:
     """The bare cited-paper objects for ``parent_id``'s reference list — the shape S2 uses when
     references are embedded in a paper/batch response (``references.*`` fields), i.e. without
@@ -687,6 +719,11 @@ async def synthetic_dispatch(
         if method == "POST" and path == f"{S2_GRAPH_PREFIX}batch":
             return await _synthetic_s2_batch(request, s2_paper_fixtures, s2_refs_fixtures)
         if method == "GET":
+            # The title-search match endpoint (PR "resolve unresolved references"): unknown in
+            # non-synthetic mode (a 404 there is exactly S2's "no match" answer, and recorded
+            # fixtures win via the fixture index above).
+            if path == f"{S2_GRAPH_PREFIX}search/match":
+                return JSONResponse(synthetic_s2_search_match(params.get("query", "")))
             references = re.fullmatch(r"/graph/v1/paper/(.+)/references", path)
             if references is not None:
                 parent = references.group(1)
@@ -700,6 +737,9 @@ async def synthetic_dispatch(
             paper = re.fullmatch(r"/graph/v1/paper/(.+)", path)
             if paper is not None:
                 return JSONResponse(synthetic_s2_paper(paper.group(1)))
+    elif host == CROSSREF_HOST and path == "/works":
+        # Bibliographic (title) search: the mock knows no title matches.
+        return JSONResponse({"status": "ok", "message": {"items": [], "total-results": 0}})
     elif host == CROSSREF_HOST and path.startswith("/works/"):
         doi = unquote(path[len("/works/") :])
         return JSONResponse({"status": "ok", "message": synthetic_crossref_work(doi)})

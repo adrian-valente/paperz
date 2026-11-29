@@ -128,7 +128,12 @@ class CrossrefClient(BaseSourceClient):
             raise SourceError(
                 SourceName.CROSSREF, f"GET /works/{doi} -> HTTP {response.status_code}"
             )
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise SourceError(
+                SourceName.CROSSREF, f"GET /works/{doi}: invalid JSON ({exc})"
+            ) from exc
         message = data.get("message") if isinstance(data, dict) else None
         return message if isinstance(message, dict) else None
 
@@ -228,7 +233,12 @@ class CrossrefClient(BaseSourceClient):
                 SourceName.CROSSREF,
                 f"GET /works?query.bibliographic -> HTTP {response.status_code}",
             )
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise SourceError(
+                SourceName.CROSSREF, f"GET /works?query.bibliographic: invalid JSON ({exc})"
+            ) from exc
         message = data.get("message") if isinstance(data, dict) else None
         items = message.get("items") if isinstance(message, dict) else None
         if not isinstance(items, list):

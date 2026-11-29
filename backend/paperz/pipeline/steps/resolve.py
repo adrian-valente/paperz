@@ -28,11 +28,15 @@ For the paper of the current queue item, ``resolve``:
    is kept and stores what is available. A reference with a resolvable id becomes (or matches) a
    stub paper via ``upsert_paper`` (metadata from the reference only, status ``queued``,
    ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference without one
-   keeps ``raw_reference`` and ``cited_id = NULL``. ``sources`` are kept per source. Running
-   resolve twice must not duplicate citations, so existing edges are matched (by ``cited_id``,
-   resp. ``raw_reference``) and only merged — into whichever ``contexts`` shape the edge already
-   carries (the legacy dict, or the canonical list T20's parse step writes; see
-   :func:`_merge_contexts`).
+   keeps ``raw_reference`` and ``cited_id = NULL`` — unless its title fails the plausibility
+   heuristic (:func:`~paperz.pipeline.reference_resolution.is_plausible_reference_title`), in
+   which case it is S2 junk (a sentence fragment of the citing paper stored as a "reference") and
+   is not stored at all; entries with ids are never dropped. ``sources`` are kept per source.
+   Running resolve twice must not duplicate citations, so existing edges are matched (by
+   ``cited_id``, resp. ``raw_reference``) and only merged — into whichever ``contexts`` shape the
+   edge already carries (the legacy dict, or the canonical list T20's parse step writes; see
+   :func:`_merge_contexts`). Raw references left here are resolved by title search at the end of
+   the parse step (:mod:`paperz.pipeline.reference_resolution`).
 
 :class:`~paperz.contracts.sources.SourceUnavailable` propagates: the runner defers the item
 (design §6.7) instead of failing it.
@@ -68,6 +72,7 @@ from paperz.models.papers import Artifact, Citation, Paper, PaperAuthor
 from paperz.models.queue import QueueItem
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.dedup import ID_COLUMNS
+from paperz.pipeline.reference_resolution import is_plausible_reference_title
 from paperz.pipeline.resolve_url import BibliographicSearcher, resolve_landing_page
 from paperz.pipeline.upsert import merge_papers, upsert_paper
 
@@ -470,6 +475,7 @@ class ResolveStep:
         )
         resolved: dict[UUID, Citation] = {}
         raw: dict[str, Citation] = {}
+        filtered = 0
         for row in existing:
             if row.cited_id is not None:
                 resolved[row.cited_id] = row
@@ -508,6 +514,17 @@ class ResolveStep:
                 else:
                     _merge_edge(edge, ref_source or SourceName.S2, ref)
             else:
+                # Junk filter (PR "resolve unresolved references"): an id-less reference whose
+                # title is not a plausible title (S2 sometimes stores sentence fragments of the
+                # citing paper as "references", e.g. "We provide examples of the pre-training
+                # tasks in the following") is not stored as a citation at all. Entries WITH ids
+                # are never dropped by this check.
+                if ref.title is not None and not is_plausible_reference_title(ref.title):
+                    filtered += 1
+                    logger.info(
+                        "resolve: dropping implausible id-less reference title %r", ref.title[:120]
+                    )
+                    continue
                 text = ref.raw or _compose_raw(ref)
                 if not text:
                     continue
@@ -524,4 +541,10 @@ class ResolveStep:
                     raw[text] = edge
                 else:
                     _merge_edge(edge, ref_source or SourceName.S2, ref)
+        if filtered:
+            logger.info(
+                "resolve: filtered %d implausible id-less reference entries of paper %s",
+                filtered,
+                citing_id,
+            )
         await session.flush()

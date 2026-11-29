@@ -5,16 +5,21 @@ For every :class:`~paperz.contracts.parsing.ParsedReference` of the parsed docum
 bibliography order:
 
 1. **match an existing citation edge of this paper** by DOI, then arXiv id, then PMID (of the
-   edge's cited paper), then title against the cited papers of the existing edges — exact
-   normalized-title equality first, else the order-aware fuzzy similarity
-   (:func:`title_similarity`, threshold :data:`TITLE_SIMILARITY_THRESHOLD`) with year ±1, and in
-   both cases only when the best candidate is **unique** (ties -> no match, never an arbitrary
-   edge) — and finally by title containment in an existing *unresolved* edge's
-   ``raw_reference``. A match merges the reference's in-text mentions into
-   ``citations.contexts`` (deduplicated by sentence, each element carrying
-   ``{"sentence", "section_kind", "page", "source": "grobid"}``) and adds ``grobid`` to
-   ``citations.sources``. Existing S2 contexts are kept (the legacy sprint-1 dict shape is
-   converted to the list shape, preserving intents/is_influential).
+   edge's cited paper), then title against the cited papers of the existing edges — strict
+   title equivalence (:func:`titles_equivalent`: canonical equality, subtitle truncation before
+   a ``:``/`` - ``, or similarity >= :data:`TITLE_SIMILARITY_THRESHOLD`; a strict superset title
+   with extra trailing words — "X in French", "X (v2)" — is a *different* work and never
+   matches) with year ±1, and in that case only when the best candidate is **unique** (ties ->
+   no match, never an arbitrary edge). Titles that are a strict superset in the *truncation*
+   direction only — the reference's title is the shorter one contained in the stored title
+   (GROBID truncates: "Distributed representations of words and phrases" vs the stored
+   "... and their compositionality", "and" vs "&") — still match when the first-author surnames
+   agree (both must be known) and the years are compatible. Finally, a match by title
+   containment in an existing *unresolved* edge's ``raw_reference``. A match merges the
+   reference's in-text mentions into ``citations.contexts`` (deduplicated by sentence, each
+   element carrying ``{"sentence", "section_kind", "page", "source": "grobid"}``) and adds
+   ``grobid`` to ``citations.sources``. Existing S2 contexts are kept (the legacy sprint-1 dict
+   shape is converted to the list shape, preserving intents/is_influential).
 2. **no matching edge**: resolve the reference to a paper with
    :func:`~paperz.pipeline.dedup.find_existing` (ID match, aliases, fuzzy title). If a paper is
    found (and is not the citing paper itself — self-citations are skipped), create the edge to
@@ -45,7 +50,8 @@ The sprint-1 resolve step wrote a legacy dict ``{source: {"contexts": [...], "in
 metadata was machine-extracted from the PDF text.
 """
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
@@ -57,19 +63,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.domain import SourceName
 from paperz.contracts.parsing import CitationMention, ParsedDocument, ParsedReference
 from paperz.contracts.sources import ExternalIds, SourceAuthor, SourcePaper
-from paperz.models.papers import Citation, Paper
+from paperz.models.papers import Author, Citation, Paper, PaperAuthor
+from paperz.pipeline.citation_keys import author_surname
 from paperz.pipeline.dedup import find_existing, normalize_title
 from paperz.pipeline.upsert import upsert_paper
 
 __all__ = [
+    "CONTAINMENT_MIN_WORDS",
     "GROBID_SOURCE",
     "REFERENCE_YEAR_TOLERANCE",
     "TITLE_SIMILARITY_THRESHOLD",
     "ReferenceMatchStats",
     "apply_grobid_references",
+    "canonical_title",
     "context_elements",
     "synthesize_raw_reference",
     "title_similarity",
+    "titles_equivalent",
 ]
 
 #: ``citations.sources`` value written for GROBID-derived data (design §4.3). Not a SourceName
@@ -83,8 +93,37 @@ GROBID_SOURCE = "grobid"
 #: papers.
 TITLE_SIMILARITY_THRESHOLD = 0.9
 
+#: A strict superset title (one canonical title followed by extra whole words) is a different
+#: work, never a match; the truncation-style containment allowed for GROBID references requires
+#: the shorter (contained) title to have at least this many words, so short generic fragments
+#: cannot ride on it.
+CONTAINMENT_MIN_WORDS = 5
+
 #: A reference's year and the cited paper's year may differ by one (preprint vs published).
 REFERENCE_YEAR_TOLERANCE = 1
+
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+#: Subtitle separators: the part after the first one is the subtitle.
+_SUBTITLE_SEPARATORS = (":", " - ", " \u2014 ", " \u2013 ")
+
+#: Subtitle content that marks a *different* work rather than a subtitle of the same one
+#: ("X: a reply", "X - revisited", "X: v2").
+_RESPONSE_SUBTITLE_RE = re.compile(
+    r"(?i)\b(reply|replies|comment|comments|response|responses|note|addendum|"
+    r"corrigendum|revisited|revision|version|v\d+(?:\.\d+)?)\b"
+)
+
+
+def canonical_title(title: str) -> str:
+    """The canonical form used for title *matching* (distinct from
+    :func:`~paperz.pipeline.dedup.normalize_title`, which only lowercases and collapses
+    whitespace and is used for lock keys): lowercased, ``&`` expanded to ``and``, every other
+    non-alphanumeric run collapsed to a single space. Punctuation, ``&`` vs ``and``, casing and
+    trailing periods therefore cannot make two spellings of one title differ.
+    """
+    expanded = title.lower().replace("&", " and ")
+    return _NON_ALNUM_RE.sub(" ", expanded).strip()
 
 
 def title_similarity(a: str, b: str) -> float:
@@ -93,12 +132,64 @@ def title_similarity(a: str, b: str) -> float:
 
     Unlike a token-set Dice coefficient, word order matters: 1.0 only for equal normalized
     titles, and reordered titles ("Dog bites man" vs "Man bites dog" ~0.54) score far below
-    :data:`TITLE_SIMILARITY_THRESHOLD`, so an anagram title cannot fuzzy-match.
+    :data:`TITLE_SIMILARITY_THRESHOLD`, so an anagram title cannot fuzzy-match. Pass
+    :func:`canonical_title` forms for punctuation-insensitive comparison (see
+    :func:`titles_equivalent`).
     """
     na, nb = normalize_title(a), normalize_title(b)
     if not na or not nb:
         return 0.0
     return SequenceMatcher(None, na, nb).ratio()
+
+
+def _main_part(title: str) -> tuple[str, str]:
+    """``(main, subtitle)`` of a raw title: split at the first subtitle separator (``:``,
+    `` - ``, em/en dash); the subtitle is empty when there is none."""
+    for sep in _SUBTITLE_SEPARATORS:
+        idx = title.find(sep)
+        if idx > 0:
+            return title[:idx], title[idx + len(sep) :]
+    return title, ""
+
+
+def titles_equivalent(a: str, b: str) -> bool:
+    """Whether two titles are **essentially the same title** — the strict rule a reference may
+    attach to / resolve to a paper under.
+
+    Equivalent when:
+
+    - the canonical titles are equal (punctuation/case/``&``/trailing periods normalized away);
+    - one title is the other's *main part* (before a ``:``/`` - `` subtitle separator) —
+      subtitle truncation ("Attention is all you need" vs "Attention is all you need: the
+      transformer") — unless the subtitle is a response/version marker ("X: a reply",
+      "X - revisited", "X: v2"), which denotes a different work;
+    - otherwise, when the canonical similarity is >= :data:`TITLE_SIMILARITY_THRESHOLD` (small
+      OCR/typo differences).
+
+    **Not** equivalent: a strict superset — one canonical title followed by extra whole words
+    ("X in French", "X (v2)", "X revisited") — those denote a different work, at any
+    similarity. (Truncation-style containment in the other direction — a stored title longer
+    than the reference's — is handled separately, with author corroboration, in
+    :func:`_match_edge_by_title`.)
+    """
+    ca, cb = canonical_title(a), canonical_title(b)
+    if not ca or not cb:
+        return False
+    if ca == cb:
+        return True
+    # Subtitle truncation: one side is the other's main part.
+    main_a, sub_a = _main_part(a)
+    main_b, sub_b = _main_part(b)
+    ca_main, cb_main = canonical_title(main_a), canonical_title(main_b)
+    if ca_main and cb_main and ca_main == cb_main and (ca == ca_main or cb == cb_main):
+        subtitle = sub_a if ca != ca_main else sub_b
+        if not _RESPONSE_SUBTITLE_RE.search(subtitle):
+            return True
+    # Strict superset (extra whole trailing words): a different work.
+    if cb.startswith(ca + " ") or ca.startswith(cb + " "):
+        return False
+    # Small OCR/typo differences.
+    return title_similarity(ca, cb) >= TITLE_SIMILARITY_THRESHOLD
 
 
 def _year_compatible(ref_year: int | None, paper_year: int | None) -> bool:
@@ -235,52 +326,81 @@ def _merge_into_edge(edge: Citation, mentions: Sequence[CitationMention]) -> int
 
 
 def _match_edge_by_title(
-    ref: ParsedReference, candidates: Sequence[tuple[Paper, Citation]]
+    ref: ParsedReference,
+    candidates: Sequence[tuple[Paper, Citation]],
+    first_authors: Mapping[UUID, str | None] | None = None,
 ) -> Citation | None:
     """Match an existing edge by title (year ±1) among the edges' cited papers.
 
-    Exact normalized-title equality wins, but only when **unique** (two cited papers with the
-    same title are ambiguous -> no match). Otherwise the best fuzzy match
-    (:func:`title_similarity` >= threshold) is used, again only when **unique**: ties mean the
-    reference cannot be attributed confidently, so no edge is matched rather than an arbitrary
-    one.
+    Comparison runs on :func:`canonical_title` forms, so punctuation, ``&`` vs ``and``, casing
+    and trailing periods cannot hide a match. A reference may only attach to an edge whose
+    cited paper carries **essentially the same title** (:func:`titles_equivalent`); a strict
+    superset title ("X in French", "X (v2)") is a different work and never matches. Every tier
+    requires the winner to be **unique** — ties mean the reference cannot be attributed
+    confidently, so no edge is matched rather than an arbitrary one.
+
+    Tiers, in order:
+
+    1. exact canonical-title equality;
+    2. :func:`titles_equivalent` (subtitle truncation before ``:``/`` - ``, or canonical
+       similarity >= :data:`TITLE_SIMILARITY_THRESHOLD` for OCR/typo slack);
+    3. truncation-style containment: the *reference's* title is the shorter one, a strict prefix
+       of the stored title with >= :data:`CONTAINMENT_MIN_WORDS` words (GROBID truncates:
+       "Distributed representations of words and phrases" vs the stored "... and their
+       compositionality") — and then only when **both** first-author surnames are known and
+       equal (when either is unknown, the strict tiers above are required; there is no
+       year-only fallback on loose titles).
     """
     if not ref.title:
         return None
-    wanted = normalize_title(ref.title)
-    compatible: list[tuple[str, Citation]] = []
+    wanted = canonical_title(ref.title)
+    if not wanted:
+        return None
+    ref_surname = author_surname(ref.authors[0]) if ref.authors else None
+    compatible: list[tuple[str, Citation, Paper]] = []
     for paper, edge in candidates:
         if not paper.title or not _year_compatible(ref.year, paper.year):
             continue
-        compatible.append((normalize_title(paper.title), edge))
-    exact = [edge for title, edge in compatible if title == wanted]
+        compatible.append((canonical_title(paper.title), edge, paper))
+    exact = [edge for title, edge, _ in compatible if title == wanted]
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
         return None  # ambiguous: several cited papers carry the exact same title
-    scored: list[tuple[float, Citation]] = []
-    for title, edge in compatible:
-        sim = title_similarity(ref.title, title)
-        if sim >= TITLE_SIMILARITY_THRESHOLD:
-            scored.append((sim, edge))
-    if not scored:
+    equivalent = [edge for title, edge, _ in compatible if titles_equivalent(ref.title, title)]
+    if len(equivalent) == 1:
+        return equivalent[0]
+    if len(equivalent) > 1:
         return None
-    best_sim = max(sim for sim, _ in scored)
-    winners = [edge for sim, edge in scored if sim == best_sim]
-    return winners[0] if len(winners) == 1 else None
+    # Truncation containment (ref shorter, stored title longer) with surname corroboration.
+    if ref_surname is not None and len(wanted.split()) >= CONTAINMENT_MIN_WORDS:
+        truncated: list[tuple[float, Citation]] = []
+        for title, edge, paper in compatible:
+            if not title.startswith(wanted + " "):
+                continue
+            name = first_authors.get(paper.id) if first_authors is not None else None
+            paper_surname = author_surname(name) if name else None
+            if paper_surname is None or paper_surname != ref_surname:
+                continue
+            truncated.append((title_similarity(wanted, title), edge))
+        if truncated:
+            best_sim = max(sim for sim, _ in truncated)
+            winners = [edge for sim, edge in truncated if sim == best_sim]
+            return winners[0] if len(winners) == 1 else None
+    return None
 
 
 def _match_raw_edge(ref: ParsedReference, raw_edges: Sequence[Citation]) -> Citation | None:
     """An existing unresolved edge (``cited_id IS NULL``) whose ``raw_reference`` contains the
-    reference's title (normalized, either direction) — the same reference S2/Crossref already
+    reference's title (canonical, either direction) — the same reference S2/Crossref already
     stored without ids."""
     if not ref.title:
         return None
-    wanted = normalize_title(ref.title)
+    wanted = canonical_title(ref.title)
     if len(wanted) < 8:
         return None  # too short to be a reliable containment test
     for edge in raw_edges:
-        hay = normalize_title(edge.raw_reference or "")
+        hay = canonical_title(edge.raw_reference or "")
         # An empty raw_reference ("" in wanted is always True) must not swallow the reference.
         if len(hay) < 8:
             continue
@@ -313,6 +433,7 @@ async def apply_grobid_references(
     )
     cited_ids = [e.cited_id for e in edges if e.cited_id is not None]
     cited_papers: dict[UUID, Paper] = {}
+    first_authors: dict[UUID, str | None] = {}
     if cited_ids:
         cited_papers = {
             p.id: p
@@ -320,6 +441,17 @@ async def apply_grobid_references(
             .scalars()
             .all()
         }
+        # First-author names of the cited papers, for the surname-corroborated secondary title
+        # match (position 0 is the first author; legacy rows may disagree, hence limit(1)).
+        author_rows = (
+            await session.execute(
+                select(PaperAuthor.paper_id, Author.name)
+                .join(Author, Author.id == PaperAuthor.author_id)
+                .where(PaperAuthor.paper_id.in_(cited_ids), PaperAuthor.position == 0)
+                .order_by(PaperAuthor.paper_id)
+            )
+        ).all()
+        first_authors = {paper_id: name for paper_id, name in author_rows}
     by_doi: dict[str, Citation] = {}
     by_arxiv: dict[str, Citation] = {}
     by_pmid: dict[str, Citation] = {}
@@ -348,9 +480,10 @@ async def apply_grobid_references(
             edge = by_arxiv[ref.arxiv_id]
         elif ref.pmid and ref.pmid in by_pmid:
             edge = by_pmid[ref.pmid]
-        # 1b. fuzzy title + year against the existing edges' cited papers.
+        # 1b. fuzzy title + year (author-corroborated when close) against the existing edges'
+        # cited papers.
         if edge is None:
-            edge = _match_edge_by_title(ref, titled)
+            edge = _match_edge_by_title(ref, titled, first_authors)
         # 1c. an unresolved raw edge for the same reference (title contained in raw_reference).
         if edge is None:
             edge = _match_raw_edge(ref, raw_edges)

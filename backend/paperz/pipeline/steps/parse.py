@@ -14,7 +14,16 @@ For a paper with a stored PDF the step:
    embeddings stay NULL for T21a);
 5. matches the parsed references to the paper's citations and merges the in-text mentions into
    ``citations.contexts`` (:mod:`paperz.pipeline.references`);
-6. runs the regex artifact pass (:mod:`paperz.pipeline.artifacts_regex`).
+6. runs the regex artifact pass (:mod:`paperz.pipeline.artifacts_regex`);
+7. resolves the paper's remaining **raw** citations (``cited_id IS NULL``) by title search
+   (:func:`~paperz.pipeline.reference_resolution.resolve_raw_references`): S2
+   ``/paper/search/match``, then Crossref bibliographic search, accepted only on a confident
+   title/year/first-author match. The pass is bounded (at most
+   :data:`~paperz.pipeline.reference_resolution.MAX_SEARCHES_PER_PAPER` source queries per
+   paper), rate-limited through the source clients (AIMD + breaker), caches its search results
+   in ``external_cache``, and never fails the step on source unavailability — unresolved
+   references simply stay raw. **Reprocessing the ``parse`` step re-runs this resolution**, which
+   is the way to run it on already-parsed papers (no separate endpoint).
 
 **Error mapping** (the runner's contract, ``paperz.pipeline.base``):
 
@@ -38,6 +47,7 @@ build always builds one from ``settings.grobid_url``); without one it keeps the 
 """
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -48,12 +58,15 @@ from paperz.contracts.blobstore import BlobNotFound, BlobStore
 from paperz.contracts.domain import ArtifactKind, SourceName
 from paperz.contracts.parsing import GrobidClient, GrobidRejected, ParsedDocument
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
+from paperz.contracts.repos import CacheRepo
+from paperz.contracts.sources import SourceClient
 from paperz.models.analysis import PaperSection, PaperText
 from paperz.models.papers import Artifact, Paper
 from paperz.parsing.tei import parse_tei
 from paperz.pipeline.artifacts_regex import extract_artifact_hits, store_regex_artifacts
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.chunking import build_chunks, store_chunks
+from paperz.pipeline.reference_resolution import resolve_raw_references
 from paperz.pipeline.references import apply_grobid_references
 
 __all__ = ["TEI_EXT", "TEI_NAMESPACE", "ParseStep", "select_pdf_artifact"]
@@ -105,13 +118,27 @@ async def select_pdf_artifact(session: AsyncSession, paper_id: UUID) -> Artifact
 
 class ParseStep:
     """The ``parse`` step: PDF → GROBID TEI → ``paper_texts``/``paper_sections``/``chunks``/
-    citation contexts/regex artifacts."""
+    citation contexts/regex artifacts/raw-citation resolution by title search.
+
+    ``clients``/``cache`` are the source clients (and the ``external_cache`` repo) used by the
+    raw-citation resolution pass at the end of the step; when no clients are injected the pass
+    is skipped (tests that do not exercise it).
+    """
 
     name = StepName.PARSE
 
-    def __init__(self, *, grobid: GrobidClient, blob_store: BlobStore) -> None:
+    def __init__(
+        self,
+        *,
+        grobid: GrobidClient,
+        blob_store: BlobStore,
+        clients: Mapping[SourceName, SourceClient] | None = None,
+        cache: CacheRepo | None = None,
+    ) -> None:
         self._grobid = grobid
         self._blob_store = blob_store
+        self._clients = clients
+        self._cache = cache
 
     async def run(self, ctx: StepContext) -> StepResult:
         session = ctx.session
@@ -166,11 +193,22 @@ class ParseStep:
             doc.sections, reference_texts=[ref.raw or "" for ref in doc.references]
         )
         n_artifacts = await store_regex_artifacts(session, paper.id, hits)
+        resolution_stats = None
+        if self._clients is not None:
+            resolution_stats = await resolve_raw_references(
+                session,
+                citing=paper,
+                clients=self._clients,
+                doc=doc,
+                depth=ctx.depth,
+                cache=self._cache,
+            )
         await session.flush()
 
         logger.info(
             "parse step: paper %s parsed with GROBID %s: %d sections, %d chunks, "
-            "%d references (%d matched, %d edges created, %d stubs, %d raw), %d regex artifacts",
+            "%d references (%d matched, %d edges created, %d stubs, %d raw), %d regex artifacts, "
+            "raw-citation resolution: %d raw (%d resolved, %d merged, %d searches%s)",
             paper.id,
             result.grobid_version or doc.grobid_version,
             len(doc.sections),
@@ -181,6 +219,11 @@ class ParseStep:
             ref_stats.stubs_created,
             ref_stats.raw_edges_created,
             n_artifacts,
+            resolution_stats.raw if resolution_stats else 0,
+            resolution_stats.resolved if resolution_stats else 0,
+            resolution_stats.merged_into_existing if resolution_stats else 0,
+            resolution_stats.searches if resolution_stats else 0,
+            ", capped" if resolution_stats and resolution_stats.capped else "",
         )
         return StepResult.proceed()
 

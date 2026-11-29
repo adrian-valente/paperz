@@ -37,6 +37,7 @@ from paperz.contracts.domain import SourceName
 from paperz.contracts.llm import LlmClient, PromptRepo
 from paperz.contracts.parsing import GrobidClient
 from paperz.contracts.pipeline import Step, StepName
+from paperz.contracts.repos import CacheRepo
 from paperz.contracts.sources import PdfCandidateProvider, SourceClient
 from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
@@ -143,9 +144,12 @@ def build_steps(
     http_client: httpx.AsyncClient | None = None
     owned_grobid: GrobidClient | None = None
     owned_llm: LlmClient | None = None
+    cache_repo: CacheRepo | None = None
     if clients is None or pdf_candidates is None:
-        cache, rate_limiter, breaker = build_pg_repos(sessionmaker)
-        built = build_sources(settings, cache=cache, rate_limiter=rate_limiter, breaker=breaker)
+        cache_repo, rate_limiter, breaker = build_pg_repos(sessionmaker)
+        built = build_sources(
+            settings, cache=cache_repo, rate_limiter=rate_limiter, breaker=breaker
+        )
         http_client = built.http_client
         if clients is None:
             clients = {client.name: client for client in built.all_clients()}
@@ -163,9 +167,11 @@ def build_steps(
         blob_store = create_blob_store(settings)
     # The parse step runs only when a GROBID client is configured: the full build above always
     # builds one; a build with injected source collaborators and no ``grobid`` argument keeps the
-    # sprint-1 NoopStep placeholder for ``parse`` (tests that do not exercise parsing).
+    # sprint-1 NoopStep placeholder for ``parse`` (tests that do not exercise parsing). The
+    # source clients and the cache repo feed the parse step's raw-citation resolution pass
+    # (title search at the end of the step).
     parse_step: Step = (
-        ParseStep(grobid=grobid, blob_store=blob_store)
+        ParseStep(grobid=grobid, blob_store=blob_store, clients=clients, cache=cache_repo)
         if grobid is not None
         else NoopStep(StepName.PARSE)
     )
