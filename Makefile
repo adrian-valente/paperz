@@ -21,7 +21,7 @@ E2E_WEB_PORT ?= 18080
 
 .PHONY: help install dev dev-db dev-api dev-web migrate lint lint-backend lint-frontend fmt \
 	test test-backend test-frontend test-db-up test-db-down openapi openapi-check \
-	e2e e2e-down
+	e2e e2e-down llm-eval
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
@@ -102,3 +102,13 @@ e2e: ## Build the isolated E2E stack (docker-compose.e2e.yml) and run the Playwr
 
 e2e-down: ## Stop and remove the E2E stack (volumes included)
 	$(E2E_COMPOSE) down -v
+
+# Opt-in, costs real money: runs the real prompts (T17) on papers of the live library inside the
+# running stack's worker, which already has PAPERZ_MISTRAL_API_KEY from .env, and copies the
+# Markdown report to planning/eval/. Usage: make llm-eval PAPERS="<id> <id>" [LIBRARY=3] [LABEL=x]
+llm-eval: ## Opt-in: eval the real prompts on live-library papers (needs the dev stack + Mistral key)
+	docker compose exec -T worker python -m paperz.devtools.llm_eval \
+		$(foreach p,$(PAPERS),--paper $(p)) $(if $(LIBRARY),--library $(LIBRARY)) \
+		--label $(or $(LABEL),run) --out /tmp/llm-eval
+	mkdir -p planning/eval
+	docker compose cp worker:/tmp/llm-eval/. planning/eval/

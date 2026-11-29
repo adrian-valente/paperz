@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import PaperStatus, QueueItemState
@@ -30,6 +31,16 @@ from tests.test_api_support import client as client  # fixture re-export
 from tests.test_api_support import db as db  # fixture re-export
 
 pytestmark = pytest.mark.db
+
+
+@pytest.fixture(autouse=True)
+async def _clear_t17_seeded_taxonomy(db: AsyncSession) -> None:
+    """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
+    / ``prompt_templates``. These tests create their own taxonomy rows with the same keys, so each
+    test starts from empty tables (the outer transaction rolls the delete back)."""
+    for table in ("prompt_templates", "citation_types", "paper_types"):
+        await db.execute(text(f"DELETE FROM {table}"))
+
 
 CENTER = UUID("11111111-1111-4111-8111-111111111111")
 

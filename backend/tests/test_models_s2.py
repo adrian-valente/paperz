@@ -47,6 +47,15 @@ EXPECTED_S2_TABLES = {
 }
 
 
+@pytest.fixture(autouse=True)
+async def _clear_t17_seeded_taxonomy(db_session: AsyncSession) -> None:
+    """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
+    / ``prompt_templates``. These tests create their own taxonomy rows with the same keys, so each
+    test starts from empty tables (the outer transaction rolls the delete back)."""
+    for table in ("prompt_templates", "citation_types", "paper_types"):
+        await db_session.execute(text(f"DELETE FROM {table}"))
+
+
 async def make_user(db_session: AsyncSession, email: str = "alice@example.com") -> User:
     user = User(email=email, password_hash="argon2id$placeholder", name="Alice")
     db_session.add(user)
