@@ -1,0 +1,550 @@
+"""Mock LLM endpoint (T18): an OpenAI/Mistral-compatible ``/v1/chat/completions`` and
+``/v1/embeddings`` that answer **deterministically and schema-validly**, so the E2E stack can
+run the full analysis pipeline with no real provider and no network.
+
+Point the app at it with ``PAPERZ_LLM_API_BASE=http://mock:8099/llm/v1`` (LiteLLM then posts to
+``<api_base>/chat/completions`` and ``<api_base>/embeddings``). The base may also be given
+without the ``/v1`` segment; both spellings are served (as are the bare ``/v1/...`` and
+``/chat/completions`` paths, in case the base is the mock root).
+
+Chat completions
+----------------
+
+The request's ``response_format.json_schema.schema`` is read and a **deterministic, schema-valid
+JSON object** is generated from it by :func:`generate_from_schema`, a small generator over the
+JSON-Schema subset Pydantic emits (and LiteLLM forwards): ``object`` (``properties``,
+``required``, ``additionalProperties`` false/dict), ``array`` (``items``, ``prefixItems``,
+``minItems``/``maxItems``), ``string`` (``enum``, ``format`` uri/email/date/uuid), ``number``,
+``integer`` (``minimum``/``maximum``, exclusive bounds), ``boolean``, ``enum``, ``const``,
+``$ref`` into ``$defs``/``definitions``, and nullability via ``anyOf`` or ``type`` lists.
+Strings are derived from the field name and a hash of the whole request, so outputs are **stable
+per input** and differ across inputs. Enums pick a hash-based member.
+
+Edge-id echo: when the schema has an array whose items carry a string ``edge_id`` (or ``id``)
+field and the prompt's user message contains a JSON list of edge ids (strings, or objects with
+an ``edge_id``/``id`` key — how T21b's ``classify_citations`` prompt batches edges), the mock
+returns **one array item per edge id**, in order, with that field set to the id.
+
+The response is the OpenAI chat-completion shape LiteLLM expects (``choices[0].message.content``
+holds the JSON string) with a ``usage`` object (tokens approximated at 4 chars/token). No API key
+is checked; none is ever logged.
+
+Embeddings
+----------
+
+``POST .../embeddings`` returns one deterministic unit vector of length
+:data:`~paperz.contracts.llm.EMBEDDING_DIM` per input text, computed with
+:func:`paperz.contracts.fakes.fake_embedding` (the same function the contract fake uses, so
+mock-LLM embeddings and fake-client embeddings agree), with ``index`` per item.
+
+This module is a dev tool: it is only mounted by :mod:`paperz.devtools.mock_sources`.
+"""
+
+import hashlib
+import json
+import logging
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+
+from paperz.contracts.fakes import fake_embedding
+
+logger = logging.getLogger("paperz.devtools.mock_llm")
+
+__all__ = [
+    "LLM_CHAT_PATHS",
+    "LLM_EMBEDDING_PATHS",
+    "attach_llm_routes",
+    "complete_from_request",
+    "embeddings_from_request",
+    "extract_echo_ids",
+    "generate_from_schema",
+]
+
+#: Every path spelling under which the mock serves the chat endpoint (base with/without ``/v1``,
+#: with/without the ``/llm`` mount segment used by ``docker-compose.e2e.yml``).
+LLM_CHAT_PATHS = (
+    "/llm/v1/chat/completions",
+    "/llm/chat/completions",
+    "/v1/chat/completions",
+    "/chat/completions",
+)
+LLM_EMBEDDING_PATHS = tuple(
+    path.replace("chat/completions", "embeddings") for path in LLM_CHAT_PATHS
+)
+
+#: Property names treated as the per-item id when echoing edge ids (T21b's batch prompt).
+ECHO_ID_PROPERTIES = ("edge_id", "id")
+
+_STRING_WORDS = (
+    "mock",
+    "synthetic",
+    "deterministic",
+    "sample",
+    "result",
+    "evidence",
+    "paper",
+    "analysis",
+    "value",
+    "example",
+)
+
+
+def _hash_int(text: str) -> int:
+    return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:16], 16)
+
+
+def _pick(seed: str, options: Sequence[Any]) -> Any:
+    """Deterministically pick one of ``options`` for ``seed``."""
+    return options[_hash_int(seed) % len(options)]
+
+
+def _resolve_ref(root: Any, ref: str) -> Any:
+    """Resolve a local ``#/...`` JSON-pointer ``$ref`` against ``root`` (``$defs`` included)."""
+    if not ref.startswith("#/"):
+        return None
+    node: Any = root
+    for part in ref[2:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict):
+            node = node.get(part)
+        elif isinstance(node, list) and part.isdigit():
+            node = node[int(part)]
+        else:
+            return None
+    return node
+
+
+def _merge_all_of(schema: dict[str, Any], root: Any) -> dict[str, Any]:
+    """Shallow-merge an ``allOf`` list (plus the sibling keys) into one schema."""
+    merged: dict[str, Any] = {k: v for k, v in schema.items() if k != "allOf"}
+    for sub in schema.get("allOf") or []:
+        if not isinstance(sub, dict):
+            continue
+        if isinstance(sub.get("$ref"), str):
+            target = _resolve_ref(root, sub["$ref"])
+            if isinstance(target, dict):
+                sub = {**target, **{k: v for k, v in sub.items() if k != "$ref"}}
+        for key, value in sub.items():
+            if key == "properties" and isinstance(value, dict):
+                existing = merged.setdefault("properties", {})
+                if isinstance(existing, dict):
+                    existing.update(value)
+            elif key == "required" and isinstance(value, list):
+                existing = merged.setdefault("required", [])
+                if isinstance(existing, list):
+                    existing.extend(v for v in value if v not in existing)
+            else:
+                merged[key] = value
+    return merged
+
+
+def _is_null_schema(schema: Any) -> bool:
+    if not isinstance(schema, dict):
+        return False
+    if schema.get("type") == "null" or (
+        schema.get("const") is None and "enum" in schema and all(v is None for v in schema["enum"])
+    ):
+        return True
+    types = schema.get("type")
+    return isinstance(types, list) and set(types) == {"null"}
+
+
+def _string_value(schema: dict[str, Any], *, seed: str, field: str) -> str:
+    """A deterministic string derived from the field name and the request hash."""
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
+    short = digest[:8]
+    fmt = schema.get("format")
+    if fmt in ("uri", "url"):
+        value = f"https://example.org/{short}"
+    elif fmt == "email":
+        value = f"user{short}@example.org"
+    elif fmt == "date":
+        value = "2024-05-17"
+    elif fmt == "date-time":
+        value = "2024-05-17T12:00:00Z"
+    elif fmt == "uuid":
+        value = str(uuid.UUID(digest[:32]))
+    else:
+        words = [field.replace("_", " ").strip() or "value"]
+        words.extend(
+            _pick(f"{seed}:w{i}", _STRING_WORDS) for i in range(3 + _hash_int(seed + ":n") % 4)
+        )
+        value = " ".join(words) + f" ({short})."
+    min_length = schema.get("minLength")
+    if (
+        isinstance(min_length, int)
+        and len(value) < min_length
+        and fmt
+        not in (
+            "uri",
+            "url",
+            "email",
+            "date",
+            "date-time",
+            "uuid",
+        )
+    ):
+        value = value + " padding" * (min_length // 8 + 1)
+        value = value[: max(min_length, len(value))]
+    max_length = schema.get("maxLength")
+    if isinstance(max_length, int) and fmt is None and len(value) > max_length > 0:
+        value = value[:max_length]
+    return value
+
+
+def _int_value(schema: dict[str, Any], *, seed: str) -> int:
+    lo = schema.get("minimum", 0)
+    hi = schema.get("maximum", 100)
+    exclusive_lo = schema.get("exclusiveMinimum")
+    exclusive_hi = schema.get("exclusiveMaximum")
+    if isinstance(exclusive_lo, (int, float)) and not isinstance(exclusive_lo, bool):
+        lo = exclusive_lo + 1
+    if isinstance(exclusive_hi, (int, float)) and not isinstance(exclusive_hi, bool):
+        hi = exclusive_hi - 1
+    if not isinstance(lo, (int, float)) or isinstance(lo, bool):
+        lo = 0
+    if not isinstance(hi, (int, float)) or isinstance(hi, bool):
+        hi = 100
+    hi = max(hi, lo)
+    return int(lo) + _hash_int(seed) % max(1, int(hi) - int(lo) + 1)
+
+
+def _number_value(schema: dict[str, Any], *, seed: str) -> float:
+    lo = schema.get("minimum", 0.0)
+    hi = schema.get("maximum", 1.0)
+    if not isinstance(lo, (int, float)) or isinstance(lo, bool):
+        lo = 0.0
+    if not isinstance(hi, (int, float)) or isinstance(hi, bool):
+        hi = 1.0
+    hi = max(float(hi), float(lo))
+    return round(float(lo) + (_hash_int(seed) % 1001) / 1000.0 * (float(hi) - float(lo)), 4)
+
+
+def _echo_id_property(items: Any) -> str | None:
+    """The ``edge_id``/``id`` string property of an array's ``items`` schema, if any."""
+    if not isinstance(items, dict):
+        return None
+    props = items.get("properties")
+    if not isinstance(props, dict):
+        return None
+    for name in ECHO_ID_PROPERTIES:
+        sub = props.get(name)
+        if isinstance(sub, dict) and (
+            sub.get("type") == "string" or "enum" in sub or "const" in sub
+        ):
+            return name
+    return None
+
+
+def generate_from_schema(
+    schema: Any,
+    *,
+    seed: str,
+    root: Any = None,
+    path: str = "root",
+    echo_ids: list[str] | None = None,
+) -> Any:
+    """Generate a deterministic, schema-valid value for ``schema``.
+
+    ``seed`` makes the output stable per request; ``echo_ids`` (mutated when consumed) carries
+    the edge ids to echo into the first array whose items have an ``edge_id``/``id`` field.
+    """
+    if root is None:
+        root = schema
+    if not isinstance(schema, dict):
+        return None
+    if "$ref" in schema:
+        target = _resolve_ref(root, str(schema["$ref"]))
+        if target is None:
+            return None
+        siblings = {k: v for k, v in schema.items() if k != "$ref"}
+        if siblings:
+            target = {**target, **siblings} if isinstance(target, dict) else siblings
+        return generate_from_schema(target, seed=seed, root=root, path=path, echo_ids=echo_ids)
+    if "allOf" in schema:
+        schema = _merge_all_of(schema, root)
+    if "const" in schema:
+        return schema["const"]
+    if "enum" in schema and isinstance(schema["enum"], list) and schema["enum"]:
+        return _pick(f"{seed}:{path}:enum", list(schema["enum"]))
+    for combiner in ("anyOf", "oneOf"):
+        options = schema.get(combiner)
+        if isinstance(options, list) and options:
+            non_null = [s for s in options if not _is_null_schema(s)]
+            pool = non_null if non_null else list(options)
+            chosen = _pick(f"{seed}:{path}:{combiner}", pool)
+            return generate_from_schema(chosen, seed=seed, root=root, path=path, echo_ids=echo_ids)
+
+    type_value = schema.get("type")
+    if isinstance(type_value, list):
+        non_null = [t for t in type_value if t != "null"]
+        type_value = _pick(f"{seed}:{path}:type", non_null or list(type_value))
+    if type_value is None:
+        if "properties" in schema or "required" in schema:
+            type_value = "object"
+        elif "items" in schema or "prefixItems" in schema:
+            type_value = "array"
+        else:
+            type_value = "string"
+
+    if type_value == "object":
+        props = schema.get("properties")
+        props = props if isinstance(props, dict) else {}
+        required = schema.get("required")
+        required = set(required) if isinstance(required, list) else set()
+        obj: dict[str, Any] = {}
+        for name, sub in props.items():
+            if name in required or _hash_int(f"{seed}:{path}:{name}:include") % 2 == 0:
+                obj[name] = generate_from_schema(
+                    sub, seed=seed, root=root, path=f"{path}.{name}", echo_ids=echo_ids
+                )
+        additional = schema.get("additionalProperties", True)
+        if isinstance(additional, dict):
+            for i in range(_hash_int(f"{seed}:{path}:additional") % 3):
+                key = f"extra_{_hash_int(f'{seed}:{path}:additional:{i}') % 1000}"
+                obj[key] = generate_from_schema(
+                    additional, seed=seed, root=root, path=f"{path}.{key}", echo_ids=None
+                )
+        return obj
+
+    if type_value == "array":
+        prefix = schema.get("prefixItems")
+        out: list[Any] = []
+        if isinstance(prefix, list):
+            for i, sub in enumerate(prefix):
+                out.append(
+                    generate_from_schema(
+                        sub, seed=seed, root=root, path=f"{path}[{i}]", echo_ids=echo_ids
+                    )
+                )
+        items = schema.get("items")
+        id_prop = _echo_id_property(items)
+        if id_prop is not None and echo_ids:
+            # One item per echoed edge id, in the prompt's order, id field set to the id.
+            for edge_id in echo_ids:
+                item = generate_from_schema(
+                    items,
+                    seed=f"{seed}:{path}:{edge_id}",
+                    root=root,
+                    path=f"{path}[{edge_id}]",
+                    echo_ids=None,
+                )
+                if isinstance(item, dict):
+                    item[id_prop] = edge_id
+                out.append(item)
+            return out
+        min_items = schema.get("minItems", 0)
+        max_items = schema.get("maxItems")
+        if not isinstance(min_items, int) or min_items < 0:
+            min_items = 0
+        if isinstance(max_items, int) and max_items >= min_items:
+            count = min_items + _hash_int(f"{seed}:{path}:count") % min(
+                3, max_items - min_items + 1
+            )
+        else:
+            count = min_items + (1 if min_items == 0 else 0) + _hash_int(f"{seed}:{path}:count") % 2
+        if isinstance(items, dict):
+            for i in range(count):
+                out.append(
+                    generate_from_schema(
+                        items, seed=seed, root=root, path=f"{path}[{i}]", echo_ids=echo_ids
+                    )
+                )
+        return out
+
+    field = path.rsplit(".", 1)[-1].strip("[]0123456789") or "value"
+    if type_value == "string":
+        return _string_value(schema, seed=f"{seed}:{path}", field=field)
+    if type_value == "integer":
+        return _int_value(schema, seed=f"{seed}:{path}")
+    if type_value == "number":
+        return _number_value(schema, seed=f"{seed}:{path}")
+    if type_value == "boolean":
+        return _hash_int(f"{seed}:{path}:bool") % 2 == 0
+    if type_value == "null":
+        return None
+    return None
+
+
+def extract_echo_ids(messages: Sequence[Any]) -> list[str]:
+    """Edge ids listed in the prompt's user messages: every JSON array whose items are all
+    strings or objects with an ``edge_id``/``id`` key counts, in order, deduplicated."""
+    ids: list[str] = []
+    decoder = json.JSONDecoder()
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        text = message.get("content")
+        if not isinstance(text, str) or "[" not in text:
+            continue
+        scanned = 0
+        for index, char in enumerate(text):
+            if char != "[":
+                continue
+            scanned += 1
+            if scanned > 64:  # bound the work on very long prompts
+                break
+            try:
+                parsed, _end = decoder.raw_decode(text, index)
+            except ValueError:
+                continue
+            if not isinstance(parsed, list) or not parsed:
+                continue
+            candidates: list[str] = []
+            for item in parsed:
+                if isinstance(item, str):
+                    candidates.append(item)
+                elif isinstance(item, dict):
+                    candidate = next(
+                        (item[k] for k in ECHO_ID_PROPERTIES if isinstance(item.get(k), str)), None
+                    )
+                    if candidate is not None:
+                        candidates.append(candidate)
+                else:
+                    candidates = []  # not an id list (numbers, nested objects, ...)
+                    break
+            for candidate in candidates:
+                if candidate not in ids:
+                    ids.append(candidate)
+    return ids
+
+
+def _approx_tokens(text: str) -> int:
+    return max(1, len(text) // 4)
+
+
+def _response_schema(body: dict[str, Any]) -> tuple[Any, str]:
+    """The ``(schema, name)`` of the request's ``response_format``, or ``(None, "")``."""
+    response_format = body.get("response_format")
+    if not isinstance(response_format, dict):
+        return None, ""
+    if response_format.get("type") == "json_schema":
+        json_schema = response_format.get("json_schema")
+        if isinstance(json_schema, dict):
+            schema = json_schema.get("schema")
+            name = json_schema.get("name")
+            return (schema if isinstance(schema, dict) else None), str(name or "")
+    return None, ""
+
+
+def complete_from_request(body: dict[str, Any]) -> dict[str, Any]:
+    """Build the OpenAI chat-completion response for one request body (deterministic per body)."""
+    model = str(body.get("model") or "mock-llm")
+    raw_messages = body.get("messages")
+    messages: list[Any] = list(raw_messages) if isinstance(raw_messages, list) else []
+    schema, schema_name = _response_schema(body)
+    canonical = json.dumps(
+        {"model": model, "messages": messages, "response_format": body.get("response_format")},
+        sort_keys=True,
+        default=str,
+    )
+    seed = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    echo_ids = extract_echo_ids(messages)
+    if schema is not None:
+        content_obj = generate_from_schema(schema, seed=seed, echo_ids=echo_ids)
+    else:
+        content_obj = {"mock_llm_note": f"no json_schema response format requested ({seed[:8]})"}
+    content = json.dumps(content_obj, ensure_ascii=False)
+    prompt_tokens = sum(
+        _approx_tokens(str(m.get("content", ""))) for m in messages if isinstance(m, dict)
+    )
+    completion_tokens = _approx_tokens(content)
+    logger.info(
+        "mock llm: chat completion model=%s schema=%s echo_ids=%d seed=%s",
+        model,
+        schema_name or "-",
+        len(echo_ids),
+        seed[:12],
+    )
+    return {
+        "id": f"chatcmpl-{seed[:12]}",
+        "object": "chat.completion",
+        "created": 1_700_000_000 + _hash_int(seed) % 100_000_000,
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": content},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
+def embeddings_from_request(body: dict[str, Any]) -> dict[str, Any]:
+    """Build the OpenAI embeddings response for one request body (deterministic per body)."""
+    model = str(body.get("model") or "mock-embed")
+    raw_input = body.get("input")
+    if isinstance(raw_input, str):
+        texts = [raw_input]
+    elif isinstance(raw_input, list):
+        texts = [item if isinstance(item, str) else str(item) for item in raw_input]
+    else:
+        texts = []
+    prompt_tokens = sum(_approx_tokens(text) for text in texts)
+    logger.info("mock llm: embeddings model=%s inputs=%d", model, len(texts))
+    return {
+        "object": "list",
+        "data": [
+            {"object": "embedding", "index": index, "embedding": fake_embedding(text)}
+            for index, text in enumerate(texts)
+        ],
+        "model": model,
+        "usage": {"prompt_tokens": prompt_tokens, "total_tokens": prompt_tokens},
+    }
+
+
+async def _read_json_body(request: Request) -> dict[str, Any] | JSONResponse:
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": {
+                    "message": "mock llm: malformed JSON body",
+                    "type": "invalid_request_error",
+                }
+            },
+        )
+    if not isinstance(body, dict):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": {
+                    "message": "mock llm: body must be a JSON object",
+                    "type": "invalid_request_error",
+                }
+            },
+        )
+    return body
+
+
+def attach_llm_routes(app: FastAPI) -> None:
+    """Mount the mock LLM endpoints on ``app`` (call before any catch-all route)."""
+
+    async def chat_completions(request: Request) -> Response:
+        body = await _read_json_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        return JSONResponse(complete_from_request(body))
+
+    async def embeddings(request: Request) -> Response:
+        body = await _read_json_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        return JSONResponse(embeddings_from_request(body))
+
+    for path in LLM_CHAT_PATHS:
+        app.add_api_route(path, chat_completions, methods=["POST"], include_in_schema=False)
+    for path in LLM_EMBEDDING_PATHS:
+        app.add_api_route(path, embeddings, methods=["POST"], include_in_schema=False)

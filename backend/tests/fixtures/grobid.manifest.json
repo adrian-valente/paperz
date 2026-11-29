@@ -20,7 +20,8 @@
       "style": "ML, author-year in-text citations, numeric-style section numbering, appendix",
       "grobid_version": "0.9.1",
       "recorded_at": "2026-11-28",
-      "note": "recorded by T13 from the live dev-stack GROBID 0.9.1-crf with exactly the options above"
+      "note": "recorded by T13 from the live dev-stack GROBID 0.9.1-crf with exactly the options above",
+      "pdf_sha256": "5692a5514787a8c6727b4ff3b726a3385798bc68e12138d1d4af83947e2acf6e"
     },
     "arxiv_1706_03762_attention": {
       "file": "arxiv_1706_03762_attention.tei.xml",

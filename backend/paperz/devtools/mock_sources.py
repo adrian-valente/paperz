@@ -55,6 +55,20 @@ candidates (served by the generated-PDF route above) and some are paywalled (no 
 ``needs_pdf`` happens). Every reference list is guaranteed to contain at least one paywalled
 DOI. Everything is deterministic: the same identifier always yields the same paper.
 
+Sprint 2 (T18): the same service also mocks **GROBID** and the **LLM provider**, so the E2E stack
+runs the full parse + analyze pipeline with no real services (``docker-compose.e2e.yml`` points
+``PAPERZ_GROBID_URL`` at ``http://mock:8099/grobid`` and ``PAPERZ_LLM_API_BASE`` at
+``http://mock:8099/llm/v1``):
+
+- ``GET /grobid/api/isalive``, ``GET /grobid/api/version`` and
+  ``POST /grobid/api/processFulltextDocument`` (see :mod:`paperz.devtools.mock_grobid`): the
+  recorded TEI under ``tests/fixtures/grobid/`` is served by PDF sha256 (per
+  ``tests/fixtures/grobid.manifest.json``); in ``--synthetic`` mode any other PDF gets a small
+  deterministic synthetic TEI that parses into a non-trivial document;
+- ``POST /llm/v1/chat/completions`` and ``POST /llm/v1/embeddings`` (with or without the ``/v1``
+  segment; see :mod:`paperz.devtools.mock_llm`): schema-valid deterministic JSON answers for the
+  requested ``response_format`` and deterministic 1024-dim embeddings.
+
 This module is a dev tool: it is never imported by the API or the worker.
 """
 
@@ -75,6 +89,12 @@ from fastapi.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from paperz.core.http import SENSITIVE_QUERY_PARAMS
+from paperz.devtools.mock_grobid import (
+    attach_grobid_routes,
+    grobid_version_of,
+    load_tei_index,
+)
+from paperz.devtools.mock_llm import attach_llm_routes
 
 logger = logging.getLogger("paperz.devtools.mock_sources")
 
@@ -737,6 +757,16 @@ def create_app(
     misses: list[dict[str, Any]] = []
     logger.info("mock sources: %d fixtures loaded", len(index))
 
+    # T18: the recorded GROBID TEI fixtures (tests/fixtures/grobid.manifest.json), served by
+    # PDF sha256 at the mock GROBID endpoints.
+    tei_index = load_tei_index(fixtures_dir or DEFAULT_FIXTURES_DIR)
+    logger.info("mock sources: %d recorded TEI fixtures loaded", len(tei_index))
+
+    def note_miss(miss: dict[str, Any]) -> None:
+        misses.append(miss)
+        if len(misses) > MAX_MISSES_REMEMBERED:
+            del misses[: len(misses) - MAX_MISSES_REMEMBERED]
+
     # Recorded S2 single-paper GET paths (``/graph/v1/paper/<id>``), used to reproduce S2's
     # ``400 {"error": "No valid paper ids given"}`` for a batch whose every id is unknown (F1):
     # real S2 answers that 400 when none of the batch's ids is known, while unknown ids in a
@@ -780,9 +810,30 @@ def create_app(
 
     app = FastAPI(title="paperz mock sources", docs_url=None, openapi_url=None, redoc_url=None)
 
+    # T18: mock GROBID (/grobid/api/... and /api/...) and mock LLM (/llm/v1/... etc.), mounted
+    # before the catch-all below so their paths win. In synthetic mode the GROBID fallback
+    # derives its reference list from the synthetic S2 generator, so the TEI's bibliography
+    # matches what the synthetic paper cites.
+    attach_grobid_routes(
+        app,
+        tei_index=tei_index,
+        synthetic=synthetic,
+        reference_factory=synthetic_reference_items if synthetic else None,
+        on_miss=note_miss,
+        grobid_version=grobid_version_of(tei_index),
+    )
+    attach_llm_routes(app)
+
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:
-        return {"status": "ok", "fixtures": len(index), "synthetic": synthetic}
+        return {
+            "status": "ok",
+            "fixtures": len(index),
+            "synthetic": synthetic,
+            "tei_fixtures": len(tei_index),
+            "grobid_mock": True,
+            "llm_mock": True,
+        }
 
     @app.get("/misses")
     async def get_misses() -> list[dict[str, Any]]:
