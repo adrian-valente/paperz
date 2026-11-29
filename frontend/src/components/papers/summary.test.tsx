@@ -9,7 +9,7 @@ import { render, screen, within } from "@testing-library/react";
 
 import { DEFAULT_PAPER_TYPES } from "@/components/papers/paper-type-colors";
 import { SummaryCard } from "@/components/papers/summary";
-import { summaryFieldItems } from "@/components/papers/summary-fields";
+import { humanizeKey, parseSummaryValue, summaryFieldItems } from "@/components/papers/summary-fields";
 import type { SummaryFieldOut, SummaryOut } from "@/components/papers/use-papers";
 
 /** Humanized label for a field key, as a taxonomy's schema title would read. */
@@ -121,5 +121,68 @@ describe("SummaryCard — every default type's layout", () => {
   it("renders an empty state when there is no summary", () => {
     render(<SummaryCard summary={null} typeName={null} />);
     expect(screen.getByText(/No summary yet/)).toBeInTheDocument();
+  });
+});
+
+describe("structured summary values (lists and objects serialized as JSON by the API)", () => {
+  const field = (value: string | null, type = "string"): SummaryFieldOut => ({
+    key: "k",
+    label: "K",
+    type,
+    value,
+  });
+
+  it("parses objects, lists of objects and lists regardless of the declared type", () => {
+    expect(parseSummaryValue(field(null))).toEqual({ kind: "empty" });
+    expect(parseSummaryValue(field("plain text"))).toEqual({ kind: "text", text: "plain text" });
+    expect(parseSummaryValue(field('["a", "b"]', "string"))).toEqual({
+      kind: "list",
+      items: [
+        { kind: "text", text: "a" },
+        { kind: "text", text: "b" },
+      ],
+    });
+    expect(parseSummaryValue(field('{"metrics": ["F1"], "baselines": null}', "object"))).toEqual({
+      kind: "record",
+      entries: [
+        { key: "metrics", label: "Metrics", value: { kind: "list", items: [{ kind: "text", text: "F1" }] } },
+        { key: "baselines", label: "Baselines", value: { kind: "empty" } },
+      ],
+    });
+    expect(parseSummaryValue(field("[not json"))).toEqual({ kind: "text", text: "[not json" });
+    expect(humanizeKey("prior_limitations")).toBe("Prior limitations");
+  });
+
+  it("renders a method paper's evaluation object as labelled lists, not raw JSON", () => {
+    const summary: SummaryOut = {
+      ...makeSummary("method", ["problem"]),
+      fields: [
+        {
+          key: "evaluation",
+          label: "Evaluation",
+          description: "Datasets, baselines, metrics.",
+          type: "object",
+          value: JSON.stringify({
+            metrics: ["GLUE score", "SQuAD F1"],
+            datasets: ["GLUE", "SQuAD v1.1"],
+            baselines: ["OpenAI GPT"],
+          }),
+        },
+        {
+          key: "key_findings",
+          label: "Key findings",
+          type: "string",
+          value: JSON.stringify([{ finding: "21 subsets", evidence: "scRNA-seq" }]),
+        },
+      ],
+    };
+    render(<SummaryCard summary={summary} typeName="Method / tool / algorithm" />);
+    expect(screen.queryByText(/\{"metrics"/)).not.toBeInTheDocument();
+    expect(screen.getByText("Metrics")).toBeInTheDocument();
+    expect(screen.getByText("SQuAD F1").closest("ul")).not.toBeNull();
+    expect(screen.getByText("Baselines")).toBeInTheDocument();
+    // a list of objects renders each object's entries
+    expect(screen.getByText("Finding")).toBeInTheDocument();
+    expect(screen.getByText("21 subsets")).toBeInTheDocument();
   });
 });
