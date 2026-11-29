@@ -274,18 +274,24 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(classifyTypeBucket?.calls).toBeGreaterThan(0);
   await page.getByRole("link", { name: "Usage" }).click();
   await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
-  // The totals cards are the first grid; the first card is "Calls".
+  // The totals cards are the first grid; the first card is "Calls". The worker may still be
+  // processing neighbours in the background, so the page's counts are bounded by the snapshot
+  // taken above and a fresh read taken after the page rendered.
+  const parseCount = (text: string | null) => Number((text ?? "").replace(/[^0-9]/g, ""));
   const totalsGrid = page.locator("div.grid.grid-cols-2").first();
-  await expect(totalsGrid.locator("[data-slot='card']").first().locator("[data-slot='card-title']")).toHaveText(
-    new Intl.NumberFormat("en-US").format(usage.totals.calls),
-    { timeout: 30_000 },
-  );
+  const callsTitle = totalsGrid.locator("[data-slot='card']").first().locator("[data-slot='card-title']");
+  await expect(callsTitle).toHaveText(/^[0-9,]+$/, { timeout: 30_000 });
   // The buckets table lists the tasks with their call counts.
   const bucketRow = page.locator("table tbody tr", { hasText: "classify_type" }).first();
   await expect(bucketRow).toBeVisible();
-  await expect(bucketRow.locator("td").nth(1)).toHaveText(
-    new Intl.NumberFormat("en-US").format(classifyTypeBucket!.calls),
-  );
+  const shownCalls = parseCount(await callsTitle.textContent());
+  const shownClassifyType = parseCount(await bucketRow.locator("td").nth(1).textContent());
+  const usageAfter = await getUsage(page, "task");
+  const classifyTypeAfter = usageAfter.buckets.find((bucket) => bucket.key === "classify_type")!;
+  expect(shownCalls).toBeGreaterThanOrEqual(usage.totals.calls);
+  expect(shownCalls).toBeLessThanOrEqual(usageAfter.totals.calls);
+  expect(shownClassifyType).toBeGreaterThanOrEqual(classifyTypeBucket!.calls);
+  expect(shownClassifyType).toBeLessThanOrEqual(classifyTypeAfter.calls);
 
   // Admin models page: one row per LLM task with its model id.
   const models = await getModels(page);
