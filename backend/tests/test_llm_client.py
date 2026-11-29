@@ -204,6 +204,9 @@ async def test_valid_structured_output_request_shape_usage_and_cache(router: Moc
     assert body["model"] == "mistral-large-4"
     assert body["messages"] == [dict(m) for m in MESSAGES]
     assert body["response_format"]["type"] == "json_schema"
+    # mistral-large-4 is a reasoning model: paperz asks for low effort (provider default spends
+    # most output tokens on hidden reasoning).
+    assert body["reasoning_effort"] == "low"
     assert body["response_format"]["json_schema"]["name"] == "TypeAnswer"
     assert body["response_format"]["json_schema"]["strict"] is True
     assert (
@@ -368,7 +371,9 @@ async def test_model_comes_from_settings_and_prices_override_cost(router: MockRo
     )
     harness = Harness(runtime=runtime)
     result = await harness.complete()
-    assert json.loads(route.calls.last.request.content)["model"] == "custom-9"
+    custom_body = json.loads(route.calls.last.request.content)
+    assert custom_body["model"] == "custom-9"
+    assert "reasoning_effort" not in custom_body  # not a known reasoning model
     assert result.usage.model == "mistral/custom-9"
     # 11 input + 7 output tokens at $1/$2 per MTok.
     assert result.usage.cost_usd is not None

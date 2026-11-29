@@ -95,8 +95,15 @@ Clock = Callable[[], datetime]
 Sleep = Callable[[float], Awaitable[None]]
 Rng = Callable[[float, float], float]
 
-#: HTTP timeout for one chat call / one embedding batch.
-CHAT_TIMEOUT_S = 120.0
+#: HTTP timeout for one chat call / one embedding batch. Chat calls on reasoning models can
+#: legitimately take minutes (a 20-edge citation batch), so this is generous.
+CHAT_TIMEOUT_S = 300.0
+#: ``reasoning_effort`` sent to models LiteLLM marks as reasoning models (mistral-large-4 is one).
+#: The provider default spends most output tokens on hidden reasoning (live: ~8.5k output
+#: tokens per 20-edge citation batch, timing out at 120 s); paperz's tasks are extraction and
+#: classification over provided text, where "low" gives the same answers for a fraction of the
+#: tokens. ``None`` leaves the provider default.
+DEFAULT_REASONING_EFFORT: str | None = "low"
 EMBED_TIMEOUT_S = 60.0
 #: Floor for the defer delay once the retry budget is exhausted, so a flapping provider cannot
 #: make the dispatcher spin (the runner clamps to >= 1 s anyway).
@@ -277,8 +284,10 @@ class LiteLlmClient:
         rng: Rng = random.uniform,
         engine: AsyncEngine | None = None,
         prompts: PromptRepo | None = None,
+        reasoning_effort: str | None = DEFAULT_REASONING_EFFORT,
     ) -> None:
         self._settings = settings
+        self._reasoning_effort = reasoning_effort
         self._reader = reader
         self._cache = cache
         self._usage = usage
@@ -419,6 +428,17 @@ class LiteLlmClient:
             ),
         )
 
+    def _reasoning_kwargs(self, model: str) -> dict[str, str]:
+        """``{"reasoning_effort": ...}`` for reasoning models (per LiteLLM's model table), else
+        nothing: non-reasoning models would reject or ignore the parameter."""
+        if self._reasoning_effort is None:
+            return {}
+        try:
+            supported = bool(litellm.supports_reasoning(model=model))
+        except Exception:  # unknown model / LiteLLM internals changing: send nothing
+            supported = False
+        return {"reasoning_effort": self._reasoning_effort} if supported else {}
+
     async def complete_structured[OutputT: BaseModel](
         self,
         *,
@@ -508,6 +528,7 @@ class LiteLlmClient:
         got_response = False
         output: OutputT | None = None
         usage: LlmUsage | None = None
+        reasoning = self._reasoning_kwargs(model)
         try:
             for repair in (0, 1):
 
@@ -520,6 +541,7 @@ class LiteLlmClient:
                         response_format=response_format,
                         num_retries=0,  # one retry policy: ours
                         timeout=self._chat_timeout_s,
+                        **reasoning,
                     )
 
                 response = await self._request_with_retries(
