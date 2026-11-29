@@ -1,10 +1,12 @@
-"""Seed rows and helper for the default taxonomies and prompt templates (T17).
+"""Seed rows and helpers for the default taxonomies and prompt templates (T17, extended by P1).
 
 Migration ``0008_T17_seed_defaults`` and the test/fixture helper :func:`ensure_defaults` both use
 this module, so the rows exist exactly once. The tables themselves are created by T14's migration
 ``0007`` (``paperz.models.analysis`` / ``paperz.models.llm``); this module deliberately does **not**
 import those models — it declares lightweight ``sa.table(...)`` clauses with the binding column
-names of the shared schema agreement, so it works before and after T14 merges.
+names of the shared schema agreement, so it works before and after T14 merges. Migration
+``0011_P1_experiment_type`` adds the P1 rows (the ``experiment`` type, the ``classify_type``
+template v2) on top of 0008's seed; :func:`ensure_defaults` ensures both.
 
 Column notes:
 - ``prompt_templates.task`` is the native PG enum ``llm_task`` (T14 creates the type from
@@ -23,9 +25,15 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import LlmTask
+from paperz.contracts.llm import PromptTemplate
 from paperz.llm.defaults.citation_types import DEFAULT_CITATION_TYPES
-from paperz.llm.defaults.paper_types import DEFAULT_PAPER_TYPES
-from paperz.llm.defaults.templates import DEFAULT_PROMPT_TEMPLATES
+from paperz.llm.defaults.paper_types import DEFAULT_PAPER_TYPES_V1, EXPERIMENT, PaperTypeDefault
+from paperz.llm.defaults.templates import (
+    CLASSIFY_TYPE_SYSTEM,
+    CLASSIFY_TYPE_TEMPLATE_V2,
+    CLASSIFY_TYPE_USER,
+    DEFAULT_PROMPT_TEMPLATES,
+)
 
 LLM_TASK_ENUM = postgresql.ENUM(
     *[task.value for task in LlmTask],
@@ -76,22 +84,40 @@ class SeedRows:
     prompt_templates: list[dict[str, Any]]
 
 
+def paper_type_row(paper_type: PaperTypeDefault) -> dict[str, Any]:
+    """One ``paper_types`` insert row (binding column names) for ``paper_type``."""
+    return {
+        "key": paper_type.key,
+        "name": paper_type.name,
+        "description": paper_type.description,
+        "summary_schema": paper_type.summary_schema,
+        "summary_instructions": paper_type.summary_instructions,
+        "secondary_fields": list(paper_type.secondary_fields),
+        "active": True,
+        "version": paper_type.version,
+    }
+
+
+def prompt_template_row(template: PromptTemplate, *, active: bool = True) -> dict[str, Any]:
+    """One ``prompt_templates`` insert row (binding column names) for ``template``."""
+    return {
+        "task": template.task,
+        "version": template.version,
+        "system": template.system,
+        "user": template.user,
+        "active": active,
+    }
+
+
 def default_seed_rows() -> SeedRows:
-    """The default rows to insert, in table order."""
+    """The default rows to insert, in table order.
+
+    Only the **version-1** rows of migration ``0008_T17_seed_defaults``: paper types come from
+    :data:`~paperz.llm.defaults.paper_types.DEFAULT_PAPER_TYPES_V1` (the original six — later
+    types such as P1's ``experiment`` are added by their own migrations, so a downgrade of those
+    migrations removes exactly what they inserted)."""
     return SeedRows(
-        paper_types=[
-            {
-                "key": t.key,
-                "name": t.name,
-                "description": t.description,
-                "summary_schema": t.summary_schema,
-                "summary_instructions": t.summary_instructions,
-                "secondary_fields": list(t.secondary_fields),
-                "active": True,
-                "version": t.version,
-            }
-            for t in DEFAULT_PAPER_TYPES
-        ],
+        paper_types=[paper_type_row(t) for t in DEFAULT_PAPER_TYPES_V1],
         citation_types=[
             {
                 "key": t.key,
@@ -103,16 +129,7 @@ def default_seed_rows() -> SeedRows:
             }
             for t in DEFAULT_CITATION_TYPES
         ],
-        prompt_templates=[
-            {
-                "task": t.task,
-                "version": t.version,
-                "system": t.system,
-                "user": t.user,
-                "active": True,
-            }
-            for t in DEFAULT_PROMPT_TEMPLATES
-        ],
+        prompt_templates=[prompt_template_row(t) for t in DEFAULT_PROMPT_TEMPLATES],
     )
 
 
@@ -134,14 +151,83 @@ async def _missing_rows(
     return [row for row in rows if (str(row[key_name]), row["version"]) not in existing]
 
 
+async def _ensure_p1_rows(session: AsyncSession) -> None:
+    """Insert the rows migration ``0011_P1_experiment_type`` adds on top of 0008, with the same
+    guards: the ``experiment`` paper type only when no row with that key exists, and the
+    ``classify_type`` template v2 only activated when the active row of the task is still exactly
+    the shipped v1 (a user-edited prompt stays active)."""
+    key_exists = (
+        await session.execute(
+            sa.select(paper_types_table.c.key).where(paper_types_table.c.key == EXPERIMENT.key)
+        )
+    ).first()
+    if key_exists is None:
+        await session.execute(paper_types_table.insert().values(**paper_type_row(EXPERIMENT)))
+
+    v2 = CLASSIFY_TYPE_TEMPLATE_V2
+    v2_exists = (
+        await session.execute(
+            sa.select(prompt_templates_table.c.version).where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.version == v2.version,
+            )
+        )
+    ).first()
+    if v2_exists is None:
+        await session.execute(
+            prompt_templates_table.insert().values(**prompt_template_row(v2, active=False))
+        )
+
+    active_rows = (
+        await session.execute(
+            sa.select(
+                prompt_templates_table.c.version,
+                prompt_templates_table.c.system,
+                prompt_templates_table.c.user,
+            ).where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.active.is_(True),
+            )
+        )
+    ).all()
+    if any(
+        (str(system), str(user)) == (CLASSIFY_TYPE_SYSTEM, CLASSIFY_TYPE_USER)
+        for _, system, user in active_rows
+    ):
+        # deactivate the shipped v1 first (one active row per task), then activate v2
+        await session.execute(
+            prompt_templates_table.update()
+            .where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.version == 1,
+                prompt_templates_table.c.system == CLASSIFY_TYPE_SYSTEM,
+                prompt_templates_table.c.user == CLASSIFY_TYPE_USER,
+            )
+            .values(active=False)
+        )
+        await session.execute(
+            prompt_templates_table.update()
+            .where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.version == v2.version,
+                prompt_templates_table.c.system == v2.system,
+                prompt_templates_table.c.user == v2.user,
+            )
+            .values(active=True)
+        )
+
+
 async def ensure_defaults(session: AsyncSession) -> None:
-    """Idempotently insert the missing version-1 active default rows into ``paper_types``,
-    ``citation_types`` and ``prompt_templates`` (the tables of T14's migration 0007).
+    """Idempotently insert the missing default rows into ``paper_types``, ``citation_types`` and
+    ``prompt_templates`` (the tables of T14's migration 0007): the version-1 active rows of
+    migration ``0008_T17_seed_defaults`` plus the rows of migration ``0011_P1_experiment_type``
+    (the ``experiment`` type and the ``classify_type`` template v2, activated only when the active
+    template is still the shipped v1).
 
     Existing rows are left untouched — including rows a user deactivated (``active=false``): the
     defaults are only a starting point, and re-running this must never re-activate or overwrite a
-    human decision. Intended for tests and fixtures; production databases get the rows from
-    migration ``0008_T17_seed_defaults``. Does not commit.
+    human decision. Intended for tests and fixtures that need the shipped defaults back (e.g. after
+    deleting them); production databases get the rows from the migrations. Does not commit.
     """
     rows = default_seed_rows()
     for table, key_name, table_rows in (
@@ -151,3 +237,4 @@ async def ensure_defaults(session: AsyncSession) -> None:
     ):
         for row in await _missing_rows(session, table, key_name, table_rows):
             await session.execute(table.insert().values(**row))
+    await _ensure_p1_rows(session)

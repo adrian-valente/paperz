@@ -129,7 +129,15 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await expect(page.locator("[data-testid='summary-tldr']")).toBeVisible();
   const tldr = await page.locator("[data-testid='summary-tldr']").textContent();
   expect(tldr?.trim().length).toBeGreaterThan(10);
-  const fieldLabels = await summaryCard.locator("dl dt").allTextContents();
+  // Top-level fields only: object fields (e.g. an experiment's design) nest their own <dl>.
+  const fieldLabels = await summaryCard.evaluate((card) =>
+    Array.from(card.querySelectorAll("dl dt"))
+      .filter((dt) => {
+        const enclosingDd = dt.parentElement?.closest("dd");
+        return enclosingDd == null || !card.contains(enclosingDd);
+      })
+      .map((dt) => dt.textContent ?? ""),
+  );
   expect(fieldLabels.map((label) => label.split(" — ")[0].trim())).toEqual(
     analyzed.summary!.fields.map((field) => field.label),
   );

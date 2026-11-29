@@ -18,9 +18,10 @@ export interface PaperTypeStyle {
   color: string;
 }
 
-/** The six default paper types (design §6.5) with their graph colors. */
+/** The default paper types (design §6.5, plus `experiment`) with their graph colors. */
 export const DEFAULT_PAPER_TYPES: readonly PaperTypeStyle[] = [
   { key: "observation", label: "Observation / new data", color: sharedPaperTypeColor("observation") },
+  { key: "experiment", label: "Experiment", color: sharedPaperTypeColor("experiment") },
   { key: "method", label: "Method / tool / algorithm", color: sharedPaperTypeColor("method") },
   { key: "theory", label: "Theoretical framework / model", color: sharedPaperTypeColor("theory") },
   { key: "proof", label: "Proof / formal result", color: sharedPaperTypeColor("proof") },

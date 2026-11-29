@@ -1,10 +1,11 @@
 """Default prompt templates (design §6.5, §12; T17).
 
 One active ``prompt_templates`` row per chat task ships at version 1 (seeded by migration
-``0008_T17_seed_defaults``; ``embed`` has no template — it returns vectors). Each template is a
-Jinja2 ``system`` + ``user`` pair, rendered by :func:`paperz.llm.prompts.render_prompt` (T16's
-renderer, shared with the DB rows) with **StrictUndefined**, so a missing variable is a loud error,
-never an empty string.
+``0008_T17_seed_defaults``; ``embed`` has no template — it returns vectors). Higher versions
+(see :data:`DEFAULT_TEMPLATE_UPGRADES`, currently the P1 ``classify_type`` v2) are added by later
+migrations. Each template is a Jinja2 ``system`` + ``user`` pair, rendered by
+:func:`paperz.llm.prompts.render_prompt` (T16's renderer, shared with the DB rows) with
+**StrictUndefined**, so a missing variable is a loud error, never an empty string.
 
 Variables per task (all mappings are plain dicts; T21a/T21b and the eval harness build them):
 
@@ -35,6 +36,9 @@ from paperz.contracts.llm import PromptTemplate
 
 # --- classify_type ---------------------------------------------------------------------------
 
+# Version 1, seeded by migration ``0008_T17_seed_defaults``. Kept verbatim (not edited in place)
+# so migration ``0011_P1_experiment_type`` can recognize a still-pristine active template and
+# tell it apart from a user-edited one.
 CLASSIFY_TYPE_SYSTEM = """\
 You are a research librarian annotating papers for a personal research library. For each paper you
 decide its type from the taxonomy below. Answer only with the JSON object requested by the schema.
@@ -77,6 +81,47 @@ Conclusion (truncated):
 
 Section headings: {{ headings | join("; ") }}
 """
+
+# Version 2 (P1): same task, with the experiment-vs-observation decision rule added to the
+# borderline rules. Inserted and activated by migration ``0011_P1_experiment_type`` only when
+# the active version-1 template is still the shipped one.
+CLASSIFY_TYPE_SYSTEM_V2 = """\
+You are a research librarian annotating papers for a personal research library. For each paper you
+decide its type from the taxonomy below. Answer only with the JSON object requested by the schema.
+
+Decision rules:
+- Judge the paper's main contribution, not its venue, length, or number of sections.
+- Exactly one primary_type. Add secondary_types (at most two) only when a second type clearly
+applies.
+- Borderline rules:
+  - New method + new dataset: `method` when the method is the headline contribution and the dataset
+    only serves its evaluation; `observation` when the dataset or the measurements are the headline.
+  - A review that proposes a new framework: `review` primary, `theory` secondary.
+  - A benchmark paper: `method` when the contribution is a new evaluation protocol or new metrics;
+    `observation` when the contribution is the dataset or the measurements themselves.
+  - A theory paper whose headline is a proof is `proof`; an algorithm paper with a correctness or
+    complexity proof is `method` primary (the proof is supporting material).
+  - Experiment vs observation: `experiment` when the paper creates the conditions to test a
+    specific stated hypothesis — an intervention or manipulation, conditions compared against
+    controls, or a measurement designed to decide between competing explanations — and concludes
+    with a verdict on that hypothesis; `observation` when the paper collects or measures data and
+    is generally hypothesis-agnostic (a pure benchmark or dataset description is `observation`).
+  - A method paper's own evaluation of the new method (benchmarks, ablations) is NOT an
+    `experiment`; a paper that tests a hypothesis about a system with a new protocol IS an
+    `experiment` (add `method` secondary when the protocol itself is a contribution).
+- confidence: how sure you are from the given evidence alone (0-1).
+- rationale: ONE sentence quoting the decisive phrase from the title, abstract, introduction, or
+  conclusion.
+
+Taxonomy:
+{% for t in paper_types %}
+### {{ t.key }} — {{ t.name }}
+{{ t.description }}
+{% endfor %}
+"""
+
+CLASSIFY_TYPE_USER_V2 = CLASSIFY_TYPE_USER
+"""The v2 user template is unchanged from v1 (the paper excerpt); only the system rules changed."""
 
 # --- summarize -------------------------------------------------------------------------------
 
@@ -267,7 +312,23 @@ DEFAULT_PROMPT_TEMPLATES: tuple[PromptTemplate, ...] = (
         user=EXTRACT_ARTIFACTS_USER,
     ),
 )
-"""The five chat-task templates (``embed`` has none), version 1, active."""
+"""The five chat-task templates (``embed`` has none) at version 1, active — the rows seeded by
+migration ``0008_T17_seed_defaults``. Kept as the version-1 seed on purpose: later migrations add
+higher template versions on top (see :data:`DEFAULT_TEMPLATE_UPGRADES`)."""
+
+CLASSIFY_TYPE_TEMPLATE_V2 = PromptTemplate(
+    task=LlmTask.CLASSIFY_TYPE,
+    version=2,
+    system=CLASSIFY_TYPE_SYSTEM_V2,
+    user=CLASSIFY_TYPE_USER_V2,
+)
+"""The P1 version-2 ``classify_type`` template: the v1 text plus the experiment-vs-observation
+decision rule in the system prompt."""
+
+DEFAULT_TEMPLATE_UPGRADES: tuple[PromptTemplate, ...] = (CLASSIFY_TYPE_TEMPLATE_V2,)
+"""Template versions shipped **after** 0008's version-1 seed, one per later migration: migration
+``0011_P1_experiment_type`` inserts these rows (activating them only when the active row of the
+task is still the shipped version 1, so user-edited prompts are never overwritten)."""
 
 DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
     t.task: t for t in DEFAULT_PROMPT_TEMPLATES

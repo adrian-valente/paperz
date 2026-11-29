@@ -21,9 +21,9 @@ import {
 } from "@/graph/paper-type-colors";
 
 describe("paper type palette", () => {
-  it("covers the six default types with distinct colors", () => {
+  it("covers the seven default types with distinct colors", () => {
     expect(DEFAULT_PAPER_TYPES.map((type) => type.key).sort()).toEqual(
-      ["method", "observation", "opinion", "proof", "review", "theory"].sort(),
+      ["experiment", "method", "observation", "opinion", "proof", "review", "theory"].sort(),
     );
     const colors = DEFAULT_PAPER_TYPES.map((type) => type.color);
     expect(new Set(colors).size).toBe(colors.length);

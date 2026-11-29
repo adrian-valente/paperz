@@ -1,11 +1,12 @@
-"""Tests for the default taxonomies, seed rows and LLM output models (T17).
+"""Tests for the default taxonomies, seed rows and LLM output models (T17, extended by P1).
 
-Covers: the 6 default paper types and 7 citation types of design §6.5 (schema shape, field
-descriptions, secondary fields), ``merged_summary_schema``, the seed rows / ``ensure_defaults``
-(idempotent, never re-activates a deactivated row), migration ``0008_T17_seed_defaults``
-(up/down/up on a throwaway database, with and without T14's tables), and the output models in
-``paperz.schemas.llm_outputs`` (good answers validate, bad ones are rejected, JSON schemas are
-strict-mode friendly).
+Covers: the default paper types and 7 citation types of design §6.5 (schema shape, field
+descriptions, secondary fields) — the original six plus P1's ``experiment`` type —
+``merged_summary_schema``, the seed rows / ``ensure_defaults`` (idempotent, never re-activates a
+deactivated row), migration ``0008_T17_seed_defaults`` (up/down/up on a throwaway database, with
+and without T14's tables; at head, 0011 adds the ``experiment`` type and the classify_type v2
+template), and the output models in ``paperz.schemas.llm_outputs`` (good answers validate, bad ones
+are rejected, JSON schemas are strict-mode friendly).
 """
 
 import asyncio
@@ -54,7 +55,15 @@ from paperz.schemas.llm_outputs import (
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-DESIGN_PAPER_TYPE_KEYS = {"observation", "method", "theory", "proof", "review", "opinion"}
+DESIGN_PAPER_TYPE_KEYS = {
+    "observation",
+    "experiment",
+    "method",
+    "theory",
+    "proof",
+    "review",
+    "opinion",
+}
 DESIGN_PAPER_TYPE_FIELDS = {
     "observation": {
         "system_or_sample",
@@ -64,6 +73,16 @@ DESIGN_PAPER_TYPE_FIELDS = {
         "novelty",
         "data_availability",
         "caveats",
+    },
+    "experiment": {
+        "hypothesis",
+        "experimental_design",
+        "system_or_sample",
+        "measurements",
+        "results",
+        "verdict_on_hypothesis",
+        "limitations",
+        "data_availability",
     },
     "method": {
         "problem",
@@ -501,11 +520,13 @@ async def _counts(session: AsyncSession) -> dict[str, int]:
 
 
 @pytest.mark.db
-async def test_migration_0008_seeded_the_defaults(db_session: AsyncSession) -> None:
-    """``make test`` runs ``alembic upgrade head`` (chain ... -> 0007 -> 0009 -> 0008), so the
-    version-1 active default rows must be present in the test database."""
+async def test_migrations_0008_and_0011_seed_the_defaults(db_session: AsyncSession) -> None:
+    """``make test`` runs ``alembic upgrade head`` (chain ... -> 0007 -> 0009 -> 0008 -> 0010 ->
+    0011), so the version-1 active default rows must be present in the test database — the six
+    paper types and five templates of 0008, plus P1's ``experiment`` type and the classify_type
+    template v2 of 0011."""
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 6, "citation_types": 7, "prompt_templates": 5}
+    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 6}
 
     paper_types = (
         await db_session.execute(
@@ -517,6 +538,8 @@ async def test_migration_0008_seeded_the_defaults(db_session: AsyncSession) -> N
         assert row[1] == 1 and row[2] is True
     method = next(r for r in paper_types if r[0] == "method")
     assert method[3]["title"] == "MethodSummary"
+    experiment = next(r for r in paper_types if r[0] == "experiment")
+    assert experiment[3]["title"] == "ExperimentSummary"
 
     citation_types = (
         (await db_session.execute(sa.text("SELECT key FROM citation_types ORDER BY key")))
@@ -526,7 +549,7 @@ async def test_migration_0008_seeded_the_defaults(db_session: AsyncSession) -> N
     assert set(citation_types) == DESIGN_CITATION_TYPE_KEYS
 
     # prompt_templates.task is T14's native ``llm_task`` enum, and the seeded rows cover every
-    # chat task at version 1, active, with the full template text
+    # chat task, with the full template text; classify_type additionally carries 0011's v2
     udt = await db_session.execute(
         sa.text(
             "SELECT udt_name FROM information_schema.columns "
@@ -538,15 +561,19 @@ async def test_migration_0008_seeded_the_defaults(db_session: AsyncSession) -> N
         await db_session.execute(
             sa.text(
                 'SELECT task::text, version, active, length(system), length("user") '
-                "FROM prompt_templates ORDER BY 1"
+                "FROM prompt_templates ORDER BY 1, 2"
             )
         )
     ).all()
-    assert [row[0] for row in templates] == sorted(
-        task.value for task in LlmTask if task is not LlmTask.EMBED
-    )
+    chat_tasks = [task.value for task in LlmTask if task is not LlmTask.EMBED]
+    assert sorted(row[0] for row in templates) == sorted([*chat_tasks, "classify_type"])
     for row in templates:
-        assert row[1] == 1 and row[2] is True and row[3] > 100 and row[4] > 100
+        assert row[3] > 100 and row[4] > 100
+        if row[0] == "classify_type":
+            # 0011 activated v2 and deactivated the shipped v1
+            assert (row[1], row[2]) in {(1, False), (2, True)}
+        else:
+            assert row[1] == 1 and row[2] is True
 
     enum_labels = (
         (
@@ -568,8 +595,9 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     db_session: AsyncSession,
 ) -> None:
     """Against the real 0007 tables (with the migration's seed rows deleted first, inside the test
-    transaction): ensure_defaults re-inserts them, is a no-op on a second run, never re-activates
-    a deactivated row, and re-inserts a deleted one."""
+    transaction): ensure_defaults re-inserts them (0008's version-1 rows plus 0011's ``experiment``
+    type and classify_type v2, activated), is a no-op on a second run, never re-activates a
+    deactivated row, and re-inserts a deleted one."""
     await db_session.execute(prompt_templates_table.delete())
     await db_session.execute(citation_types_table.delete())
     await db_session.execute(paper_types_table.delete())
@@ -581,7 +609,7 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
 
     await ensure_defaults(db_session)
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 6, "citation_types": 7, "prompt_templates": 5}
+    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 6}
 
     rows = default_seed_rows()
     stored = (
@@ -589,13 +617,23 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
             sa.text("SELECT key, version, active FROM paper_types ORDER BY key")
         )
     ).all()
-    assert [r[0] for r in stored] == sorted(r["key"] for r in rows.paper_types)
+    assert [r[0] for r in stored] == sorted([r["key"] for r in rows.paper_types] + ["experiment"])
     assert all(r[1] == 1 and r[2] is True for r in stored)
+    # 0011's template v2 is active, the shipped v1 inactive
+    ct = (
+        await db_session.execute(
+            sa.text(
+                "SELECT version, active FROM prompt_templates WHERE task = 'classify_type' "
+                "ORDER BY version"
+            )
+        )
+    ).all()
+    assert ct == [(1, False), (2, True)]
 
     # second run: no duplicates
     await ensure_defaults(db_session)
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 6, "citation_types": 7, "prompt_templates": 5}
+    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 6}
 
     # a deactivated row stays deactivated
     await db_session.execute(
@@ -607,7 +645,27 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     )
     assert active.scalar_one() is False
     counts = await _counts(db_session)
-    assert counts["paper_types"] == 6
+    assert counts["paper_types"] == 7
+
+    # a deactivated template row is not re-activated either (here: the active v2)
+    await db_session.execute(
+        prompt_templates_table.update()
+        .where(
+            prompt_templates_table.c.task == LlmTask.CLASSIFY_TYPE,
+            prompt_templates_table.c.version == 2,
+        )
+        .values(active=False)
+    )
+    await ensure_defaults(db_session)
+    ct = (
+        await db_session.execute(
+            sa.text(
+                "SELECT version, active FROM prompt_templates WHERE task = 'classify_type' "
+                "ORDER BY version"
+            )
+        )
+    ).all()
+    assert ct == [(1, False), (2, False)]  # nothing re-activated: no active row is the shipped v1
 
     # a deleted row is re-inserted
     await db_session.execute(
@@ -673,9 +731,11 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
     await admin(f'CREATE DATABASE "{db_name}"')
     try:
         await alembic("upgrade", "head")
-        assert await sql("SELECT count(*) FROM paper_types") == [(6,)]
+        # head is 0011: 0008 seeded the six types / five templates, 0011 added `experiment` and
+        # the classify_type template v2 (activated, v1 deactivated)
+        assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(5,)]
+        assert await sql("SELECT count(*) FROM prompt_templates") == [(6,)]
         assert [
             tuple(r)
             for r in await sql(
@@ -684,15 +744,25 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         ] == sorted((k,) for k in DESIGN_PAPER_TYPE_KEYS)
         tasks = [tuple(r) for r in await sql("SELECT task::text FROM prompt_templates ORDER BY 1")]
         assert tasks == sorted(
-            (t,) for t in (task.value for task in LlmTask if task is not LlmTask.EMBED)
+            (t,)
+            for t in [task.value for task in LlmTask if task is not LlmTask.EMBED]
+            + ["classify_type"]
         )
+        assert [
+            tuple(r)
+            for r in await sql(
+                "SELECT version, active FROM prompt_templates "
+                "WHERE task = 'classify_type' ORDER BY version"
+            )
+        ] == [(1, False), (2, True)]
         # prompt_templates.task uses the llm_task enum exactly as T14's 0007 created it
         assert await sql(
             "SELECT udt_name FROM information_schema.columns "
             "WHERE table_name = 'prompt_templates' AND column_name = 'task'"
         ) == [("llm_task",)]
 
-        # downgrade 0008 -> 0009 removes exactly the defaults (the tables stay: they are 0007's)
+        # downgrade 0008 -> 0009 removes exactly the defaults (the tables stay: they are 0007's);
+        # 0011's downgrade runs first and removes what it inserted (experiment + template v2)
         await alembic("downgrade", "0009")
         assert await sql("SELECT count(*) FROM paper_types") == [(0,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(0,)]
@@ -701,8 +771,8 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
 
         # up again: the defaults are back
         await alembic("upgrade", "head")
-        assert await sql("SELECT count(*) FROM paper_types") == [(6,)]
+        assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(5,)]
+        assert await sql("SELECT count(*) FROM prompt_templates") == [(6,)]
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

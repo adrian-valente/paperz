@@ -1,6 +1,9 @@
-"""Default paper types (design §6.5a table; T17).
+"""Default paper types (design §6.5a table; T17, extended by P1).
 
-Six types ship active at version 1 (seeded by migration ``0008_T17_seed_defaults``). Each row has:
+Seven types ship active at version 1: the six of design §6.5a (seeded by migration
+``0008_T17_seed_defaults``, kept verbatim in :data:`DEFAULT_PAPER_TYPES_V1`) plus the P1
+``experiment`` type (added by migration ``0011_P1_experiment_type``; :data:`DEFAULT_PAPER_TYPES`
+is the current seven). Each row has:
 
 - ``description`` — rendered into the ``classify_type`` prompt; written as a precise definition
   plus the decision rules for the borderline cases the sprint plan calls out (a method paper with a
@@ -77,7 +80,9 @@ OBSERVATION = PaperTypeDefault(
         "Borderline: a paper introducing both a new method and a new dataset is `method` when the "
         "method is the headline contribution (the dataset only serves its evaluation) and "
         "`observation` when the dataset/measurements are the headline; a pure benchmark that "
-        "reuses existing datasets and methods and only reports measurements is `observation`."
+        "reuses existing datasets and methods and only reports measurements is `observation`; a "
+        "measurement or dataset study whose explicit purpose is to test a stated hypothesis is "
+        "`experiment`, not `observation`."
     ),
     summary_schema=_summary_schema(
         "ObservationSummary",
@@ -121,6 +126,96 @@ OBSERVATION = PaperTypeDefault(
     secondary_fields=("novelty", "data_availability", "caveats"),
 )
 
+EXPERIMENT = PaperTypeDefault(
+    key="experiment",
+    name="Experiment",
+    description=(
+        "The paper's main contribution is a controlled test of a specific, stated hypothesis: it "
+        "creates the conditions to test whether a claim holds — an intervention or manipulation, a "
+        "comparison of conditions against controls, or a measurement designed to decide between "
+        "competing explanations — and it concludes with a verdict on that hypothesis. Borderline: "
+        "an `observation` paper collects or measures data and is generally hypothesis-agnostic (it "
+        "reports what was found, not whether a prior claim holds), while a measurement study whose "
+        "explicit purpose is to test a stated hypothesis is `experiment`; a `method` paper's own "
+        "evaluation of the new method (benchmarks, ablations) is not an `experiment`, but a paper "
+        "testing a hypothesis about a system with a new protocol is `experiment` (add `method` "
+        "secondary when the protocol itself is a contribution); a pure benchmark over existing "
+        "methods and datasets stays `observation`."
+    ),
+    summary_schema=_summary_schema(
+        "ExperimentSummary",
+        {
+            "hypothesis": _text_field(
+                "The hypothesis the paper sets out to test, as the paper states it (paraphrased), "
+                "including the predicted direction when given."
+            ),
+            "experimental_design": _object_field(
+                "What makes this an experiment: the manipulation, the conditions compared, the "
+                "controls, and any randomization or blinding.",
+                {
+                    "manipulation": _text_field(
+                        "The intervention or manipulation applied — what was changed and how; null "
+                        "when the study is purely comparative (no intervention)."
+                    ),
+                    "conditions": _list_field(
+                        "The conditions compared (treatment arms, groups, scenarios), with sample "
+                        "sizes per condition where reported."
+                    ),
+                    "controls": _text_field(
+                        "The control or baseline condition(s) each condition is compared against; "
+                        "null when there is none."
+                    ),
+                    "randomization_blinding": _text_field(
+                        "Randomization, blinding, or other bias controls, where relevant; null "
+                        "when not reported or not applicable."
+                    ),
+                },
+            ),
+            "system_or_sample": _text_field(
+                "The system, organism, population, or sample the experiment runs on, with size and "
+                "selection criteria."
+            ),
+            "measurements": _list_field(
+                "What was measured in each condition, and with which metric, instrument, or assay."
+            ),
+            "results": _text_field(
+                "The main result per condition with the headline numbers (effect sizes, "
+                "differences, significance); null if the experiment reports no quantitative "
+                "outcome."
+            ),
+            "verdict_on_hypothesis": _text_field(
+                "The paper's verdict on the hypothesis — supported, refuted, or inconclusive — "
+                "with the evidence that decides it; null when the paper states no verdict."
+            ),
+            "limitations": _text_field(
+                "Limitations and threats to validity the authors themselves state."
+            ),
+            "data_availability": _text_field(
+                "Where the underlying data can be obtained (repository, accession, DOI); null if "
+                "not stated."
+            ),
+        },
+    ),
+    summary_instructions=(
+        "Fill every field from the paper's text; use null for anything the paper does not report — "
+        "never invent hypotheses, conditions, numbers, or accessions. `hypothesis` must be the "
+        "paper's own stated hypothesis, not a reformulation of its topic. `experimental_design` "
+        "records the parts that make this an experiment: the manipulation, the conditions "
+        "compared, "
+        "the controls, and any randomization or blinding — null for the parts not reported or not "
+        "applicable. `verdict_on_hypothesis` must name supported, refuted, or inconclusive and "
+        "point to the decisive evidence in `results`; if the paper hedges, say inconclusive and "
+        "why. `limitations` only contains limitations the authors state."
+    ),
+    secondary_fields=(
+        "hypothesis",
+        "experimental_design",
+        "verdict_on_hypothesis",
+        "limitations",
+        "data_availability",
+    ),
+)
+
 METHOD = PaperTypeDefault(
     key="method",
     name="Method / tool / algorithm",
@@ -132,7 +227,8 @@ METHOD = PaperTypeDefault(
         "`theory` secondary; a method paper evaluated on a new dataset is still `method` (the "
         "dataset belongs in `evaluation` and `code_availability`); a benchmark paper whose "
         "contribution is a new evaluation protocol or new metrics over existing datasets is"
-        "`method`."
+        "`method`. The method's own evaluation (benchmarks, ablations) is not an `experiment`; a "
+        "paper that tests a hypothesis about a system with a new protocol is `experiment`."
     ),
     summary_schema=_summary_schema(
         "MethodSummary",
@@ -351,7 +447,7 @@ OPINION = PaperTypeDefault(
     secondary_fields=("counterarguments_addressed", "recommendations"),
 )
 
-DEFAULT_PAPER_TYPES: tuple[PaperTypeDefault, ...] = (
+DEFAULT_PAPER_TYPES_V1: tuple[PaperTypeDefault, ...] = (
     OBSERVATION,
     METHOD,
     THEORY,
@@ -359,7 +455,21 @@ DEFAULT_PAPER_TYPES: tuple[PaperTypeDefault, ...] = (
     REVIEW,
     OPINION,
 )
-"""The six default paper types of design §6.5a, in display order."""
+"""The six version-1 default rows seeded by migration ``0008_T17_seed_defaults`` (T17), kept
+verbatim so later migrations can tell shipped rows from user-edited ones."""
+
+DEFAULT_PAPER_TYPES: tuple[PaperTypeDefault, ...] = (
+    OBSERVATION,
+    EXPERIMENT,
+    METHOD,
+    THEORY,
+    PROOF,
+    REVIEW,
+    OPINION,
+)
+"""The seven shipped default paper types (design §6.5a plus the P1 `experiment` type), in display
+order. The `experiment` row is added on top of :data:`DEFAULT_PAPER_TYPES_V1` by migration
+``0011_P1_experiment_type``, never by 0008."""
 
 PAPER_TYPES_BY_KEY: dict[str, PaperTypeDefault] = {t.key: t for t in DEFAULT_PAPER_TYPES}
 

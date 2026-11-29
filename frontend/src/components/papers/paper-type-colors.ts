@@ -17,7 +17,7 @@ export interface DefaultPaperType {
   fields: readonly string[];
 }
 
-/** The six default paper types of design §6.5(a). */
+/** The default paper types of design §6.5(a), plus `experiment` (migration 0011). */
 export const DEFAULT_PAPER_TYPES: readonly DefaultPaperType[] = [
   {
     key: "observation",
@@ -30,6 +30,20 @@ export const DEFAULT_PAPER_TYPES: readonly DefaultPaperType[] = [
       "novelty",
       "data_availability",
       "caveats",
+    ],
+  },
+  {
+    key: "experiment",
+    name: "Experiment",
+    fields: [
+      "hypothesis",
+      "experimental_design",
+      "system_or_sample",
+      "measurements",
+      "results",
+      "verdict_on_hypothesis",
+      "limitations",
+      "data_availability",
     ],
   },
   {
@@ -78,6 +92,7 @@ export const DEFAULT_PAPER_TYPES: readonly DefaultPaperType[] = [
 /** Color per default paper-type key (hex). */
 export const PAPER_TYPE_COLORS: Record<string, string> = {
   observation: "#0ea5e9",
+  experiment: "#22c55e",
   method: "#8b5cf6",
   theory: "#14b8a6",
   proof: "#6366f1",
