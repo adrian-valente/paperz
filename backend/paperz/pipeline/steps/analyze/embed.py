@@ -24,7 +24,7 @@ This sub-step is the **last** one of the ``analyze`` step and the only one that 
 provider (see the orchestrator's transaction strategy).
 """
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 
 from paperz.contracts.analysis import AnalysisContext, AnalysisSubstepName
 from paperz.contracts.domain import LlmTask
@@ -37,6 +37,7 @@ from paperz.pipeline.steps.analyze.common import (
     load_sections,
     paper_embedding_text,
 )
+from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
 
 __all__ = ["EmbedSubstep"]
 
@@ -66,27 +67,18 @@ class EmbedSubstep:
         )
 
     async def is_current(self, ctx: AnalysisContext) -> bool:
-        session = ctx.session
-        paper = await load_paper(session, ctx.paper_id)
-        model = await current_model(self._settings_reader, LlmTask.EMBED)
-        if paper.embedding is None or paper.embedding_model != model:
-            return False
-        # The paper embedding must have been computed from the latest summary's tldr.
-        summary = await latest_summary(session, paper.id)
-        expected_version = summary.version if summary is not None else None
-        if paper.embedding_summary_version != expected_version:
-            return False
-        missing = (
-            await session.execute(
-                select(func.count())
-                .select_from(Chunk)
-                .where(
-                    Chunk.paper_id == paper.id,
-                    or_(Chunk.embedding.is_(None), Chunk.embedding_model != model),
-                )
-            )
-        ).scalar_one()
-        return missing == 0
+        """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
+        — the single implementation of "is this output current", which the API's per-output
+        staleness markers also read. Current when the paper embedding exists with the current
+        model, was computed from the latest summary's tldr (``embedding_summary_version``) and
+        no chunk is missing or model-mismatched."""
+        states = await analysis_output_staleness(
+            ctx.session,
+            ctx.paper_id,
+            substeps=(AnalysisSubstepName.EMBED,),
+            models={LlmTask.EMBED: await current_model(self._settings_reader, LlmTask.EMBED)},
+        )
+        return states[0].current
 
     async def run(self, ctx: AnalysisContext) -> None:
         session = ctx.session

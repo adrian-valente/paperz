@@ -25,7 +25,7 @@ embed sub-step compares ``papers.embedding_summary_version`` with the latest sum
 and re-embeds when they diverge (see :mod:`paperz.pipeline.steps.analyze.embed`).
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, cast
 
 import litellm
@@ -55,6 +55,7 @@ from paperz.pipeline.steps.analyze.common import (
     render_task_prompt,
     secondary_field_vars,
 )
+from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
 from paperz.schemas.llm_outputs import (
     SummarizeSectionNotesOutput,
     summarize_output_model,
@@ -194,35 +195,29 @@ class SummarizeSubstep:
         self._max_input_tokens = max_input_tokens
         self._section_group_tokens = max(1, section_group_tokens)
 
+    async def _prompt_version(
+        self, task: LlmTask, taxonomy_versions: Mapping[str, int] | None
+    ) -> str:
+        """The current composite ``prompt_version`` of ``task`` via the injected ``PromptRepo``."""
+        return await current_prompt_version(self._prompts, task, taxonomy_versions)
+
     async def is_current(self, ctx: AnalysisContext) -> bool:
-        """The newest summary is not stale, was produced with the current model and the active
-        template + taxonomy versions, was written for the current **effective** classification (the
-        human row counts), and does not predate that classification."""
-        session = ctx.session
-        summary = await latest_summary(session, ctx.paper_id)
-        if summary is None or summary.stale:
-            return False
-        if summary.model != await current_model(self._settings_reader, LlmTask.SUMMARIZE):
-            return False
-        types = await load_active_paper_types(session)
-        expected = await current_prompt_version(
-            self._prompts, LlmTask.SUMMARIZE, paper_type_versions(types)
+        """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
+        — the single implementation of "is this output current", which the API's per-output
+        staleness markers also read. Current when the newest summary is not stale, was produced
+        with the current model and the active template + taxonomy versions, was written for the
+        current **effective** classification (the human row counts), and does not predate that
+        classification."""
+        states = await analysis_output_staleness(
+            ctx.session,
+            ctx.paper_id,
+            substeps=(AnalysisSubstepName.SUMMARIZE,),
+            models={
+                LlmTask.SUMMARIZE: await current_model(self._settings_reader, LlmTask.SUMMARIZE)
+            },
+            prompt_version_for=self._prompt_version,
         )
-        if summary.prompt_version != expected:
-            return False
-        effective = await effective_classification(session, ctx.paper_id)
-        if effective is None or summary.primary_type_id != effective.primary_type_id:
-            return False
-        primary = await session.get(PaperType, summary.primary_type_id)
-        if primary is None or not primary.active or summary.paper_type_version != primary.version:
-            return False
-        # A classification written after the summary (e.g. a human override in a later
-        # transaction) makes the summary outdated even when the type id is unchanged.
-        return not (
-            effective.updated_at is not None
-            and summary.created_at is not None
-            and summary.created_at < effective.updated_at
-        )
+        return states[0].current
 
     async def _load_inputs(
         self, ctx: AnalysisContext

@@ -4,6 +4,11 @@
  * `analyze` step runs, `analysis.substep` SSE events (`contracts.events.AnalysisProgress`)
  * drive the progress list live, and `queryKeysForEvent` invalidates the paper detail so the
  * classification/summary/artifacts refresh as sub-steps land.
+ *
+ * PP polish round: instead of one global stale banner, the stale state shows the compact
+ * per-output summary ("N of M analysis outputs are out of date", from
+ * `PaperDetail.analysis_outputs`) plus a "Re-run analysis" action that re-runs only the
+ * `analyze` step — current outputs are skipped automatically by the sub-steps.
  */
 
 import { useState } from "react";
@@ -12,7 +17,13 @@ import {
   ANALYSIS_SUBSTEPS,
   ANALYSIS_SUBSTEP_LABELS,
   analysisSubstepIndex,
+  staleOutputs,
+  type AnalysisOutputOut,
 } from "@/components/papers/analysis";
+import {
+  ReprocessAnalysisButton,
+  StaleOutputsSummary,
+} from "@/components/papers/output-staleness";
 import {
   isAnalysisStale,
   useCachedPaperDetail,
@@ -43,9 +54,12 @@ export function AnalysisStatusBadge({ status }: { status: AnalysisStatus }) {
 export function AnalysisProgress({
   paperId,
   status,
+  outputs,
 }: {
   paperId: string;
   status: AnalysisStatus;
+  /** The paper detail's per-output staleness (`analysis_outputs`); drives the stale summary. */
+  outputs?: AnalysisOutputOut[] | null;
 }) {
   const [currentSubstep, setCurrentSubstep] = useState<string | null>(null);
 
@@ -59,6 +73,7 @@ export function AnalysisProgress({
 
   const currentIndex = currentSubstep != null ? analysisSubstepIndex(currentSubstep) : -1;
   const running = status === "running";
+  const hasStaleOutputs = staleOutputs(outputs).length > 0;
 
   return (
     <Card>
@@ -81,10 +96,19 @@ export function AnalysisProgress({
           </p>
         )}
         {status === "stale" && (
-          <p className="text-sm text-muted-foreground">
-            The taxonomy, prompt or model changed since these outputs were written — reprocess to
-            refresh them. Human overrides are kept.
-          </p>
+          <div className="flex flex-col gap-2">
+            {hasStaleOutputs ? (
+              <>
+                <StaleOutputsSummary outputs={outputs} />
+                <ReprocessAnalysisButton paperId={paperId} />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                The taxonomy, prompt or model changed since these outputs were written — reprocess
+                to refresh them. Human overrides are kept.
+              </p>
+            )}
+          </div>
         )}
         {(running || status === "done") && (
           <ol className="flex flex-col gap-1.5" data-testid="analysis-substeps">

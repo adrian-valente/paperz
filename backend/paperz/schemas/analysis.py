@@ -107,6 +107,55 @@ class SummaryOut(BaseModel):
     created_at: datetime | None = None
 
 
+class AnalysisOutputName(StrEnum):
+    """The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step."""
+
+    TYPE = "type"
+    """The paper-type classification (``classify_type``)."""
+    SUMMARY = "summary"
+    """The type-directed summary (``summarize``)."""
+    CITATION_TYPES = "citation_types"
+    """The outgoing citations' types (``classify_citations``)."""
+    ARTIFACTS = "artifacts"
+    """The extracted dataset/code artifacts (``extract_artifacts``)."""
+    EMBEDDINGS = "embeddings"
+    """The paper and chunk embeddings (``embed``)."""
+
+
+class AnalysisOutputChange(StrEnum):
+    """Which input of an analysis output changed since the output was written."""
+
+    MISSING = "missing"
+    """The output (or part of it) has not been generated yet."""
+    PROMPT = "prompt"
+    """The task's prompt-template version moved."""
+    TAXONOMY = "taxonomy"
+    """A taxonomy row version moved, or a taxonomy key was deactivated."""
+    MODEL = "model"
+    """The model configured for the task moved."""
+    INPUTS = "inputs"
+    """An input-driven output's inputs moved (new artifact candidates, a newer summary behind
+    the embedding, a newer classification behind the summary)."""
+
+
+class AnalysisOutputOut(BaseModel):
+    """One of a paper's analysis outputs with its per-output staleness (PP polish round): computed
+    with the same rules the ``analyze`` sub-steps use for ``is_current`` (see
+    :func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is
+    exactly what a re-run of the ``analyze`` step would redo — current outputs are skipped
+    automatically."""
+
+    name: AnalysisOutputName
+    exists: bool
+    """Whether the output has been generated at all (a missing output is not "stale")."""
+    stale: bool
+    """True when the output exists but is out of date (``exists`` and not current)."""
+    changed: list[AnalysisOutputChange] = Field(default_factory=list)
+    """Which inputs changed since the output was written."""
+    reason: str | None = None
+    """Human-readable explanation of ``changed``, e.g. ``"prompt v1 → v2"``."""
+
+
 class SectionOut(BaseModel):
     """One row of the paper's section outline (``paper_sections``, design §4.2), in document
     order. The full text is not exposed; the outline is what the paper page renders."""

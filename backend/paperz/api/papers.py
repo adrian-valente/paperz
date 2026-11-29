@@ -163,7 +163,10 @@ async def _active_run_for_seed(session: AsyncSession, paper_id: UUID) -> Explora
 
 
 async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus | None:
-    """The paper's non-terminal queue item as a ``PaperQueueStatus`` (None when idle)."""
+    """The paper's queue item as a ``PaperQueueStatus``: its open (queued/running/parked) item
+    when it has one, else its most recent ``failed`` item (so the paper page can show
+    "Failed: <error>" with a retry); ``None`` when it has neither. The position is computed for
+    queued items only (the same claim filter the dispatcher uses)."""
     item = (
         await session.execute(
             select(QueueItem).where(
@@ -171,6 +174,15 @@ async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus
             )
         )
     ).scalar_one_or_none()
+    if item is None:
+        item = (
+            await session.execute(
+                select(QueueItem)
+                .where(QueueItem.paper_id == paper.id, QueueItem.state == QueueItemState.FAILED)
+                .order_by(QueueItem.finished_at.desc().nulls_last(), QueueItem.enqueued_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
     if item is None:
         return None
     position = await position_of(session, item) if item.state == QueueItemState.QUEUED else None
@@ -241,6 +253,7 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
         summary=await analysis.summary_out(session, paper.id),
         sections=await analysis.sections_out(session, paper.id),
         analysis_status=await analysis.analysis_status(session, paper),
+        analysis_outputs=await analysis.analysis_outputs_out(session, paper.id),
         queue=await _queue_status(session, paper),
         discovered_from=paper.discovered_from,
         added_by=paper.added_by,

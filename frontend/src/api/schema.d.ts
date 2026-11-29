@@ -1030,6 +1030,37 @@ export interface components {
             paper: components["schemas"]["PaperDetail"];
         };
         /**
+         * AnalysisOutputChange
+         * @description Which input of an analysis output changed since the output was written.
+         * @enum {string}
+         */
+        AnalysisOutputChange: "missing" | "prompt" | "taxonomy" | "model" | "inputs";
+        /**
+         * AnalysisOutputName
+         * @description The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step.
+         * @enum {string}
+         */
+        AnalysisOutputName: "type" | "summary" | "citation_types" | "artifacts" | "embeddings";
+        /**
+         * AnalysisOutputOut
+         * @description One of a paper's analysis outputs with its per-output staleness (PP polish round): computed
+         *     with the same rules the ``analyze`` sub-steps use for ``is_current`` (see
+         *     :func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is
+         *     exactly what a re-run of the ``analyze`` step would redo — current outputs are skipped
+         *     automatically.
+         */
+        AnalysisOutputOut: {
+            /** Changed */
+            changed?: components["schemas"]["AnalysisOutputChange"][];
+            /** Exists */
+            exists: boolean;
+            name: components["schemas"]["AnalysisOutputName"];
+            /** Reason */
+            reason?: string | null;
+            /** Stale */
+            stale: boolean;
+        };
+        /**
          * AnalysisProgress
          * @description The running item's ``analyze`` step started a sub-step (``substep`` is an
          *     ``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator.
@@ -1687,6 +1718,8 @@ export interface components {
             abstract?: string | null;
             /** Added By */
             added_by?: string | null;
+            /** Analysis Outputs */
+            analysis_outputs?: components["schemas"]["AnalysisOutputOut"][];
             /** @default not_started */
             analysis_status: components["schemas"]["AnalysisStatus"];
             /** Artifacts */
@@ -1807,7 +1840,9 @@ export interface components {
         };
         /**
          * PaperQueueStatus
-         * @description Live queue state of one paper: its non-terminal ``queue_items`` row, if any (§6.7).
+         * @description Live queue state of one paper (§6.7): its open ``queue_items`` row (``queued`` /
+         *     ``running`` / ``parked``), else its most recent ``failed`` row (so the page can show the
+         *     error with a retry); ``None`` when the paper has neither.
          */
         PaperQueueStatus: {
             /**

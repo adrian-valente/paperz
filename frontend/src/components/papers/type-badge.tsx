@@ -15,8 +15,10 @@ import {
   paperTypeColor,
   paperTypeLabel,
 } from "@/components/papers/paper-type-colors";
+import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import {
   usePatchPaper,
+  type AnalysisOutputOut,
   type PaperClassificationOut,
   type PaperDetail,
   type TypeRef,
@@ -76,8 +78,12 @@ function llmSuggestionDiffers(classification: PaperClassificationOut | null | un
 
 export function PaperTypeOverride({
   paper,
+  staleOutput,
 }: {
   paper: Pick<PaperDetail, "id" | "classification">;
+  /** The per-output staleness entry of the type classification (`analysis_outputs`), when the
+   * detail carries it; its `reason` explains which input changed. */
+  staleOutput?: AnalysisOutputOut | null;
 }) {
   const patch = usePatchPaper(paper.id);
   const classification = paper.classification;
@@ -94,15 +100,7 @@ export function PaperTypeOverride({
           {paperTypeLabel(ref.key, ref.name)}
         </Badge>
       ))}
-      {classification?.stale === true && (
-        <Badge
-          variant="outline"
-          className="border-amber-500/50 text-amber-700 dark:text-amber-400"
-          title="The taxonomy, prompt or model changed since this classification was written"
-        >
-          stale
-        </Badge>
-      )}
+      <AnalysisOutputBadge output={staleOutput} stale={classification?.stale} />
       <Select
         value={currentKey}
         onValueChange={(key) => patch.mutate({ primary_type: key })}

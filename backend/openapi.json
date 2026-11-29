@@ -49,6 +49,71 @@
         "title": "AddPaperResponse",
         "type": "object"
       },
+      "AnalysisOutputChange": {
+        "description": "Which input of an analysis output changed since the output was written.",
+        "enum": [
+          "missing",
+          "prompt",
+          "taxonomy",
+          "model",
+          "inputs"
+        ],
+        "title": "AnalysisOutputChange",
+        "type": "string"
+      },
+      "AnalysisOutputName": {
+        "description": "The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step.",
+        "enum": [
+          "type",
+          "summary",
+          "citation_types",
+          "artifacts",
+          "embeddings"
+        ],
+        "title": "AnalysisOutputName",
+        "type": "string"
+      },
+      "AnalysisOutputOut": {
+        "description": "One of a paper's analysis outputs with its per-output staleness (PP polish round): computed\nwith the same rules the ``analyze`` sub-steps use for ``is_current`` (see\n:func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is\nexactly what a re-run of the ``analyze`` step would redo \u2014 current outputs are skipped\nautomatically.",
+        "properties": {
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisOutputChange"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AnalysisOutputName"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "exists",
+          "stale"
+        ],
+        "title": "AnalysisOutputOut",
+        "type": "object"
+      },
       "AnalysisProgress": {
         "description": "The running item's ``analyze`` step started a sub-step (``substep`` is an\n``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator.",
         "properties": {
@@ -1517,6 +1582,13 @@
             ],
             "title": "Added By"
           },
+          "analysis_outputs": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisOutputOut"
+            },
+            "title": "Analysis Outputs",
+            "type": "array"
+          },
           "analysis_status": {
             "$ref": "#/components/schemas/AnalysisStatus",
             "default": "not_started"
@@ -1903,7 +1975,7 @@
         "type": "object"
       },
       "PaperQueueStatus": {
-        "description": "Live queue state of one paper: its non-terminal ``queue_items`` row, if any (\u00a76.7).",
+        "description": "Live queue state of one paper (\u00a76.7): its open ``queue_items`` row (``queued`` /\n``running`` / ``parked``), else its most recent ``failed`` row (so the page can show the\nerror with a retry); ``None`` when the paper has neither.",
         "properties": {
           "attempts": {
             "default": 0,

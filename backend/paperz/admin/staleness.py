@@ -30,6 +30,7 @@ cheap (admin operations, low frequency).
 
 import re
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -45,6 +46,9 @@ from paperz.models.analysis import (
 )
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Citation
+
+if TYPE_CHECKING:
+    from paperz.pipeline.steps.analyze.currency import OutputStaleness
 
 #: First integer in a (possibly composite) prompt-version string, e.g. ``"v3;..."`` -> 3.
 _PROMPT_VERSION_RE = re.compile(r"\d+")
@@ -173,3 +177,18 @@ async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
     ):
         ids.update((await session.execute(stmt)).scalars().all())
     return ids
+
+
+async def output_staleness(session: AsyncSession, paper_id: UUID) -> list["OutputStaleness"]:
+    """The per-output staleness of one paper's ``analyze`` outputs (one entry per sub-step, in
+    ``ANALYSIS_ORDER``), computed by the shared rule
+    :func:`paperz.pipeline.steps.analyze.currency.analysis_output_staleness` — the single
+    implementation of the currency rule, which every analyze sub-step's ``is_current`` also
+    delegates to, so the API's per-output markers and a reprocess can never disagree.
+
+    The import is lazy because the analyze package pulls in litellm, which the API process does
+    not import at startup (the same lazy-import pattern as :mod:`paperz.admin.models`' LiteLLM
+    check); the type is only needed for the annotation."""
+    from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
+
+    return await analysis_output_staleness(session, paper_id)

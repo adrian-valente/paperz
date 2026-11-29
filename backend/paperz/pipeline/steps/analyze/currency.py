@@ -1,0 +1,711 @@
+"""The single implementation of the analysis-output currency rule (design §6.5; PP follow-up).
+
+One rule, two readers: the ``analyze`` sub-steps' ``AnalysisSubstep.is_current`` (classify_type.py,
+summarize.py, classify_citations.py, extract_artifacts.py, embed.py) **delegates here**, and the
+API's per-output staleness markers (``PaperDetail.analysis_outputs``, via
+:func:`paperz.admin.staleness.output_staleness`) read the same function — so what the paper page
+marks out of date is exactly what a re-run of the ``analyze`` step redoes (the orchestrator skips
+current sub-steps), and the two can never drift.
+
+``analysis_output_staleness`` returns one :class:`OutputStaleness` per requested sub-step (all of
+:data:`~paperz.contracts.analysis.ANALYSIS_ORDER` by default; pass ``substeps`` for a subset —
+that is how each sub-step's ``is_current`` asks for just its own output). Each entry's ``current``
+is the sub-step's currency test: the stored output row exists, is not flagged stale, and was
+produced with the current model, the active prompt template + taxonomy versions (the composite
+``prompt_version``) and the still-active version of its taxonomy row — for the input-driven
+outputs (artifacts, embeddings) it is the input comparison instead (new candidates, a newer
+summary behind the embedding). ``exists`` says whether the output was generated at all; an output
+that does not exist is not "stale", it is missing. ``changed``/``reason`` explain which input
+moved (prompt / taxonomy / model / inputs / missing).
+
+Callers can override how the "current" model and composite prompt version are produced:
+``models`` (default: the ``llm.models`` setting) and ``prompt_version_for`` (default: read from
+the session's active ``prompt_templates`` row, with the shipped T17 default as fallback — the
+same fallback the T21b sub-steps use). The T21a sub-steps pass their injected ``PromptRepo`` /
+``SettingsReader`` through, so the worker and the API compute the identical version strings.
+
+This module imports :mod:`paperz.pipeline.steps.analyze.common` (never the other way round), and
+the artifact helpers that used to live in ``extract_artifacts`` moved here, so the import graph
+stays acyclic: common ← currency ← sub-steps.
+"""
+
+import json
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paperz.contracts.analysis import ANALYSIS_ORDER, AnalysisSubstepName
+from paperz.contracts.domain import ClassificationSource, LlmTask, SectionKind, SourceName
+from paperz.contracts.llm import PromptTemplate as ContractPromptTemplate
+from paperz.contracts.parsing import ParsedSection
+from paperz.llm.defaults import DEFAULT_TEMPLATES_BY_TASK
+from paperz.llm.prompts import prompt_version
+from paperz.models.analysis import (
+    Chunk,
+    CitationClassification,
+    CitationType,
+    PaperSection,
+    PaperType,
+    Summary,
+)
+from paperz.models.llm import PromptTemplate
+from paperz.models.papers import Artifact, Citation
+from paperz.pipeline.artifacts_regex import extract_artifact_hits
+from paperz.pipeline.steps.analyze.common import (
+    citation_type_versions,
+    effective_classification,
+    latest_summary,
+    llm_classification,
+    load_active_citation_types,
+    load_active_paper_types,
+    load_paper,
+    paper_type_versions,
+)
+
+__all__ = [
+    "AVAILABILITY_KINDS",
+    "OutputChange",
+    "OutputStaleness",
+    "PromptVersionFor",
+    "analysis_output_staleness",
+    "prompt_version_entries",
+    "prompt_version_template",
+    "resolver_url",
+    "session_active_template",
+    "session_prompt_version",
+]
+
+#: How the current composite ``prompt_version`` of a task is produced: ``(task, taxonomy
+#: versions) -> version string``. Defaults to the session-based loader below.
+PromptVersionFor = Callable[[LlmTask, Mapping[str, int] | None], Awaitable[str]]
+
+
+class OutputChange(StrEnum):
+    """Which input of an analysis output changed since the output was written."""
+
+    MISSING = "missing"
+    """The output (or part of it) has not been generated yet."""
+    PROMPT = "prompt"
+    """The task's prompt-template version moved."""
+    TAXONOMY = "taxonomy"
+    """A taxonomy row version moved, or a taxonomy key was deactivated."""
+    MODEL = "model"
+    """The model configured for the task moved."""
+    INPUTS = "inputs"
+    """An input-driven output's inputs moved (new artifact candidates, a newer summary behind
+    the embedding, a newer classification behind the summary)."""
+
+
+@dataclass(frozen=True)
+class OutputStaleness:
+    """The read-side state of one ``analyze`` output of a paper.
+
+    ``current`` is the matching sub-step's ``is_current`` result; ``exists`` says whether the
+    output was generated at all — a missing output is not "stale", it is missing.
+    ``changed``/``reason`` explain which input moved.
+    """
+
+    substep: AnalysisSubstepName
+    exists: bool
+    current: bool
+    changed: tuple[OutputChange, ...]
+    reason: str | None
+
+
+# --------------------------------------------------------------------------- prompt versions
+# ---------------------------------------------------------------------------
+
+
+async def session_active_template(session: AsyncSession, task: LlmTask) -> ContractPromptTemplate:
+    """The active ``prompt_templates`` row for ``task`` as a contract template, read from
+    ``session``; the shipped T17 default when the table has no active row — the same fallback
+    the T21b sub-steps' session-based template loaders use (migration 0008 always seeds an active
+    row, so the fallback only matters on a wiped table)."""
+    row = (
+        await session.execute(
+            select(PromptTemplate).where(
+                PromptTemplate.task == task, PromptTemplate.active.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        return ContractPromptTemplate(
+            task=row.task, version=row.version, system=row.system, user=row.user
+        )
+    return DEFAULT_TEMPLATES_BY_TASK[task]
+
+
+async def session_prompt_version(
+    session: AsyncSession,
+    task: LlmTask,
+    taxonomy_versions: Mapping[str, int] | None = None,
+) -> str:
+    """The composite ``prompt_version`` the active template plus ``taxonomy_versions`` produce
+    right now, read from ``session``."""
+    template = await session_active_template(session, task)
+    return prompt_version(task, template, taxonomy_versions)
+
+
+#: First integer in a (possibly composite) prompt-version string — the same rule as
+#: :func:`paperz.admin.staleness.parse_prompt_version`.
+_PROMPT_VERSION_RE = re.compile(r"\d+")
+
+
+def prompt_version_template(value: str | None) -> int | None:
+    """The template version encoded in the leading ``<task>@v<n>`` part of a composite
+    ``prompt_version`` string; ``None`` when the string carries no integer."""
+    if not value:
+        return None
+    match = _PROMPT_VERSION_RE.search(value)
+    return int(match.group()) if match else None
+
+
+def prompt_version_entries(value: str | None) -> dict[str, int]:
+    """The taxonomy entries of a composite ``prompt_version`` string — the inverse of
+    :func:`paperz.llm.prompts.prompt_version` for the ``|``-joined parts after the leading
+    ``<task>@v<n>``: ``{"paper_types:method": 2, ...}``."""
+    entries: dict[str, int] = {}
+    if not value:
+        return entries
+    for part in value.split("|")[1:]:
+        name, sep, version = part.rpartition("@v")
+        if sep and name and version.isdigit():
+            entries[name] = int(version)
+    return entries
+
+
+def _version_changes(
+    *,
+    stale_flag: bool,
+    stored_prompt_version: str | None,
+    expected_prompt_version: str,
+    stored_type_version: int | None,
+    type_row: PaperType | CitationType | None,
+    stored_model: str | None,
+    current_model: str,
+) -> tuple[tuple[OutputChange, ...], str | None]:
+    """Decompose why a stored versioned LLM output row is no longer current: prompt-template
+    version, taxonomy version (the composite's taxonomy entries and/or the row's type-row version,
+    including deactivation) and model — the same comparisons the currency rule makes. Returns
+    the changed inputs and a human-readable reason (``None`` when nothing moved)."""
+    changed: list[OutputChange] = []
+    reasons: list[str] = []
+    stored_template = prompt_version_template(stored_prompt_version)
+    expected_template = prompt_version_template(expected_prompt_version)
+    if stored_template != expected_template:
+        changed.append(OutputChange.PROMPT)
+        reasons.append(f"prompt v{stored_template} → v{expected_template}")
+    stored_entries = prompt_version_entries(stored_prompt_version)
+    expected_entries = prompt_version_entries(expected_prompt_version)
+    taxonomy_reason: str | None = None
+    for name in sorted(set(stored_entries) | set(expected_entries)):
+        if stored_entries.get(name) != expected_entries.get(name):
+            taxonomy_reason = f"{name} v{stored_entries.get(name)} → v{expected_entries.get(name)}"
+            break
+    if type_row is not None:
+        if stored_type_version is not None and stored_type_version != type_row.version:
+            taxonomy_reason = (
+                taxonomy_reason or f"{type_row.key} v{stored_type_version} → v{type_row.version}"
+            )
+        if not type_row.active and taxonomy_reason is None:
+            taxonomy_reason = f"{type_row.key} deactivated"
+    if taxonomy_reason is not None:
+        changed.append(OutputChange.TAXONOMY)
+        reasons.append(taxonomy_reason)
+    if stored_model != current_model:
+        changed.append(OutputChange.MODEL)
+        reasons.append(f"model {stored_model} → {current_model}")
+    if stale_flag and not changed:
+        # remark_stale flagged the row on a taxonomy/prompt edit; when the versions agree the
+        # flag itself is the only signal left.
+        changed.append(OutputChange.TAXONOMY)
+        reasons.append("marked stale")
+    return tuple(changed), ("; ".join(reasons) if reasons else None)
+
+
+# --------------------------------------------------------------------------- artifact inputs
+# (moved here from extract_artifacts.py so this module needs no import from the sub-steps)
+# ---------------------------------------------------------------------------
+
+#: Section kinds treated as availability sections (design §6.4).
+AVAILABILITY_KINDS = (SectionKind.DATA_AVAILABILITY, SectionKind.CODE_AVAILABILITY)
+
+
+def resolver_url(reference: str) -> str | None:
+    """Map a raw reference string to a usable, normalized link, reusing T20's regex-pass URL
+    builders (:func:`paperz.pipeline.artifacts_regex.extract_artifact_hits` over the single
+    reference as a one-line section).
+
+    When the whole reference is one regex hit (a bare DOI, an accession, a repository URL with
+    its scheme), the hit's normalized URL is returned: dataset DOIs become ``https://doi.org/...``,
+    accessions become their resolver URLs (GEO/SRA/ENA/ArrayExpress/ProteomeXchange/PDB), and
+    repository URLs are normalized the same way T20's pass normalizes them (``.git``/``www.``
+    stripped), so a verdict echoing ``https://github.com/o/r.git`` maps to the same link as a
+    candidate stored as ``https://github.com/o/r``. Any other ``http(s)`` URL passes through
+    unchanged; anything unrecognized returns ``None`` (the caller then keeps the raw string)."""
+    reference = reference.strip()
+    if reference.lower().startswith("doi:"):
+        reference = reference[4:].strip()
+    if not reference:
+        return None
+    hits = extract_artifact_hits([ParsedSection(ordinal=0, kind=SectionKind.OTHER, text=reference)])
+    for hit in hits:
+        if hit.match.lower() == reference.lower():
+            return hit.url  # the reference IS the hit: return its normalized resolver/repo URL
+    if reference.startswith(("http://", "https://")):
+        return reference
+    return None
+
+
+def _dedupe_key(url: str | None, label: str | None) -> str:
+    """The ``(paper_id, url)`` dedupe key of an artifact, falling back to the label/reference so
+    accessions and DOIs (no URL) do not collide on ``None``. Non-URL keys (raw accessions/DOIs)
+    are normalized through :func:`resolver_url` when possible, so a candidate keyed by its raw
+    identifier and the verdict row keyed by its resolver URL are the same key."""
+    raw = (url or label or "").strip()
+    if raw and not raw.startswith(("http://", "https://")):
+        resolved = resolver_url(raw)
+        if resolved is not None:
+            return resolved
+    return raw
+
+
+async def _availability_sections(session: AsyncSession, paper_id: UUID) -> list[PaperSection]:
+    return list(
+        (
+            await session.execute(
+                select(PaperSection)
+                .where(PaperSection.paper_id == paper_id, PaperSection.kind.in_(AVAILABILITY_KINDS))
+                .order_by(PaperSection.ordinal)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _availability_inputs(session: AsyncSession, paper_id: UUID) -> list[dict[str, str]]:
+    """The availability texts the LLM judges candidates against: the paper's availability
+    sections, plus the ``*_availability`` fields of its latest summary (when the paper states
+    "code and models are available at ..." outside an availability section, e.g. in the
+    introduction, only the summary carries that statement)."""
+    inputs = [
+        {
+            "heading": section.heading or section.kind.value,
+            "kind": section.kind.value,
+            "text": section.text,
+        }
+        for section in await _availability_sections(session, paper_id)
+    ]
+    summary = await latest_summary(session, paper_id)
+    if summary is not None:
+        for field, value in sorted((summary.content or {}).items()):
+            if not field.endswith("_availability"):
+                continue
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            if value is None or not text.strip():
+                continue
+            inputs.append(
+                {
+                    "heading": f"Summary: {field.replace('_', ' ')}",
+                    "kind": field,
+                    "text": text,
+                }
+            )
+    return inputs
+
+
+async def _regex_candidates(session: AsyncSession, paper_id: UUID) -> list[Artifact]:
+    """T20's regex-pass hits for this paper (``source = regex_extracted``), stable order."""
+    return list(
+        (
+            await session.execute(
+                select(Artifact)
+                .where(Artifact.paper_id == paper_id, Artifact.source == SourceName.REGEX_EXTRACTED)
+                .order_by(Artifact.created_at, Artifact.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _llm_artifacts(session: AsyncSession, paper_id: UUID) -> list[Artifact]:
+    return list(
+        (
+            await session.execute(
+                select(Artifact)
+                .where(Artifact.paper_id == paper_id, Artifact.source == SourceName.LLM_EXTRACTED)
+                .order_by(Artifact.created_at, Artifact.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+# --------------------------------------------------------------------------- the rule
+# ---------------------------------------------------------------------------
+
+
+async def analysis_output_staleness(
+    session: AsyncSession,
+    paper_id: UUID,
+    *,
+    substeps: Sequence[AnalysisSubstepName] | None = None,
+    models: Mapping[LlmTask, str] | None = None,
+    prompt_version_for: PromptVersionFor | None = None,
+) -> list[OutputStaleness]:
+    """Per-output staleness of a paper's ``analyze`` outputs, in
+    :data:`~paperz.contracts.analysis.ANALYSIS_ORDER` order — one entry per sub-step in
+    ``substeps`` (all of them by default).
+
+    This is the shared currency rule: each sub-step's ``is_current`` delegates here (passing its
+    own sub-step, model and prompt-version source), and the API's per-output stale markers read
+    the same function, so the two can never disagree.
+
+    - ``models``: the current model per task; default the ``llm.models`` setting. When
+      ``substeps`` is given, only the requested tasks' models are needed.
+    - ``prompt_version_for``: how the current composite ``prompt_version`` of a task is
+      produced; default :func:`session_prompt_version` (the session's active template row, with
+      the shipped default as fallback).
+    """
+    wanted = set(substeps) if substeps is not None else set(ANALYSIS_ORDER)
+    if models is None:
+        from paperz.admin.models import get_llm_models
+
+        models = await get_llm_models(session)
+
+    async def _pv(task: LlmTask, taxonomy_versions: Mapping[str, int] | None) -> str:
+        if prompt_version_for is not None:
+            return await prompt_version_for(task, taxonomy_versions)
+        return await session_prompt_version(session, task, taxonomy_versions)
+
+    paper = await load_paper(session, paper_id)
+    paper_types = await load_active_paper_types(session)
+    pt_versions = paper_type_versions(paper_types)
+    citation_types = await load_active_citation_types(session)
+    ct_versions = citation_type_versions(citation_types)
+    active_ct_by_key = {t.key: t for t in citation_types}
+    ct_by_id = {t.id: t for t in (await session.execute(select(CitationType))).scalars().all()}
+    summary: Summary | None = None
+    if AnalysisSubstepName.SUMMARIZE in wanted or AnalysisSubstepName.EMBED in wanted:
+        summary = await latest_summary(session, paper_id)
+
+    out: list[OutputStaleness] = []
+
+    # --- classify_type -------------------------------------------------------------
+    if AnalysisSubstepName.CLASSIFY_TYPE in wanted:
+        expected = await _pv(LlmTask.CLASSIFY_TYPE, pt_versions)
+        row = await llm_classification(session, paper_id)
+        if row is None:
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CLASSIFY_TYPE,
+                    exists=False,
+                    current=False,
+                    changed=(OutputChange.MISSING,),
+                    reason="not classified yet",
+                )
+            )
+        else:
+            primary = await session.get(PaperType, row.primary_type_id)
+            current = (
+                not row.stale
+                and row.model == models[LlmTask.CLASSIFY_TYPE]
+                and row.prompt_version == expected
+                and primary is not None
+                and primary.active
+                and row.paper_type_version == primary.version
+            )
+            changed, reason = _version_changes(
+                stale_flag=row.stale,
+                stored_prompt_version=row.prompt_version,
+                expected_prompt_version=expected,
+                stored_type_version=row.paper_type_version,
+                type_row=primary,
+                stored_model=row.model,
+                current_model=models[LlmTask.CLASSIFY_TYPE],
+            )
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CLASSIFY_TYPE,
+                    exists=True,
+                    current=current,
+                    changed=changed,
+                    reason=reason,
+                )
+            )
+
+    # --- summarize -----------------------------------------------------------------
+    if AnalysisSubstepName.SUMMARIZE in wanted:
+        expected = await _pv(LlmTask.SUMMARIZE, pt_versions)
+        if summary is None:
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.SUMMARIZE,
+                    exists=False,
+                    current=False,
+                    changed=(OutputChange.MISSING,),
+                    reason="no summary yet",
+                )
+            )
+        else:
+            effective = await effective_classification(session, paper_id)
+            primary = await session.get(PaperType, summary.primary_type_id)
+            classification_moved = (
+                effective is None
+                or summary.primary_type_id != effective.primary_type_id
+                or (
+                    effective.updated_at is not None
+                    and summary.created_at is not None
+                    and summary.created_at < effective.updated_at
+                )
+            )
+            current = (
+                not summary.stale
+                and summary.model == models[LlmTask.SUMMARIZE]
+                and summary.prompt_version == expected
+                and not classification_moved
+                and primary is not None
+                and primary.active
+                and summary.paper_type_version == primary.version
+            )
+            changed, reason = _version_changes(
+                stale_flag=summary.stale,
+                stored_prompt_version=summary.prompt_version,
+                expected_prompt_version=expected,
+                stored_type_version=summary.paper_type_version,
+                type_row=primary,
+                stored_model=summary.model,
+                current_model=models[LlmTask.SUMMARIZE],
+            )
+            if classification_moved:
+                if OutputChange.INPUTS not in changed:
+                    changed = (*changed, OutputChange.INPUTS)
+                reason = "; ".join(
+                    part
+                    for part in (
+                        reason,
+                        "the classification changed since this summary was written",
+                    )
+                    if part
+                )
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.SUMMARIZE,
+                    exists=True,
+                    current=current,
+                    changed=changed,
+                    reason=reason or None,
+                )
+            )
+
+    # --- classify_citations ---------------------------------------------------------
+    if AnalysisSubstepName.CLASSIFY_CITATIONS in wanted:
+        expected = await _pv(LlmTask.CLASSIFY_CITATIONS, ct_versions)
+        edges = (
+            (
+                await session.execute(
+                    select(Citation)
+                    .where(Citation.citing_id == paper_id)
+                    .order_by(Citation.created_at, Citation.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        edge_ids = [edge.id for edge in edges]
+        cit_rows = (
+            (
+                (
+                    await session.execute(
+                        select(CitationClassification).where(
+                            CitationClassification.citation_id.in_(edge_ids),
+                            CitationClassification.source == ClassificationSource.LLM,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if edge_ids
+            else []
+        )
+        by_edge: dict[UUID, list[CitationClassification]] = {}
+        for cit_row in cit_rows:
+            by_edge.setdefault(cit_row.citation_id, []).append(cit_row)
+        if not edges:
+            # Vacuously current, like the sub-step.
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CLASSIFY_CITATIONS,
+                    exists=bool(cit_rows),
+                    current=True,
+                    changed=(),
+                    reason=None,
+                )
+            )
+        else:
+            current = True
+            cit_changes: list[OutputChange] = []
+            cit_reasons: list[str] = []
+            missing_edges = 0
+            for edge in edges:
+                edge_rows = by_edge.get(edge.id, [])
+                if not edge_rows:
+                    current = False
+                    missing_edges += 1
+                    continue
+                for cit_row in edge_rows:
+                    type_row = ct_by_id.get(cit_row.citation_type_id)
+                    if type_row is None:
+                        current = False
+                        continue
+                    active = active_ct_by_key.get(type_row.key)
+                    row_ok = (
+                        not cit_row.stale and cit_row.model == models[LlmTask.CLASSIFY_CITATIONS]
+                    )
+                    if active is not None:
+                        row_ok = (
+                            row_ok
+                            and cit_row.citation_type_version == active.version
+                            and cit_row.prompt_version == expected
+                        )
+                    else:
+                        row_ok = row_ok and cit_row.citation_type_version == type_row.version
+                    if not row_ok:
+                        current = False
+                        row_changed, row_reason = _version_changes(
+                            stale_flag=cit_row.stale,
+                            stored_prompt_version=cit_row.prompt_version,
+                            expected_prompt_version=expected,
+                            stored_type_version=cit_row.citation_type_version,
+                            type_row=active if active is not None else type_row,
+                            stored_model=cit_row.model,
+                            current_model=models[LlmTask.CLASSIFY_CITATIONS],
+                        )
+                        for change in row_changed:
+                            if change not in cit_changes:
+                                cit_changes.append(change)
+                        if row_reason and row_reason not in cit_reasons:
+                            cit_reasons.append(row_reason)
+            if missing_edges:
+                current = False
+                if OutputChange.MISSING not in cit_changes:
+                    cit_changes.insert(0, OutputChange.MISSING)
+                cit_reasons.insert(
+                    0, f"{missing_edges} of {len(edges)} references not classified yet"
+                )
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CLASSIFY_CITATIONS,
+                    exists=bool(cit_rows),
+                    current=current,
+                    changed=tuple(cit_changes),
+                    reason="; ".join(cit_reasons) if cit_reasons else None,
+                )
+            )
+
+    # --- extract_artifacts (input-driven) -------------------------------------------
+    if AnalysisSubstepName.EXTRACT_ARTIFACTS in wanted:
+        availability_inputs = await _availability_inputs(session, paper_id)
+        candidates = await _regex_candidates(session, paper_id)
+        llm_artifact_rows = await _llm_artifacts(session, paper_id)
+        if not availability_inputs and not candidates:
+            # Nothing to extract: vacuously current, like the sub-step.
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.EXTRACT_ARTIFACTS,
+                    exists=bool(llm_artifact_rows),
+                    current=True,
+                    changed=(),
+                    reason=None,
+                )
+            )
+        else:
+            llm_keys = {_dedupe_key(r.url, r.label) for r in llm_artifact_rows}
+            uncovered = [c for c in candidates if _dedupe_key(c.url, c.label) not in llm_keys]
+            exists = bool(llm_artifact_rows)
+            current = exists and not uncovered
+            if not exists:
+                changed, reason = (OutputChange.MISSING,), "not extracted yet"
+            elif uncovered:
+                changed, reason = (
+                    (OutputChange.INPUTS,),
+                    f"{len(uncovered)} artifact candidate(s) added since the last extraction",
+                )
+            else:
+                changed, reason = (), None
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.EXTRACT_ARTIFACTS,
+                    exists=exists,
+                    current=current,
+                    changed=changed,
+                    reason=reason,
+                )
+            )
+
+    # --- embed -----------------------------------------------------------------------
+    if AnalysisSubstepName.EMBED in wanted:
+        embed_model = models[LlmTask.EMBED]
+        expected_summary_version = summary.version if summary is not None else None
+        stale_chunks = (
+            await session.execute(
+                select(func.count())
+                .select_from(Chunk)
+                .where(
+                    Chunk.paper_id == paper_id,
+                    or_(Chunk.embedding.is_(None), Chunk.embedding_model != embed_model),
+                )
+            )
+        ).scalar_one()
+        exists = paper.embedding is not None
+        current = (
+            exists
+            and paper.embedding_model == embed_model
+            and paper.embedding_summary_version == expected_summary_version
+            and stale_chunks == 0
+        )
+        if not exists:
+            embed_changed: tuple[OutputChange, ...] = (OutputChange.MISSING,)
+            embed_reason: str | None = "not embedded yet"
+        else:
+            embed_changes: list[OutputChange] = []
+            embed_reasons: list[str] = []
+            if paper.embedding_model != embed_model:
+                embed_changes.append(OutputChange.MODEL)
+                embed_reasons.append(f"model {paper.embedding_model} → {embed_model}")
+            if paper.embedding_summary_version != expected_summary_version:
+                embed_changes.append(OutputChange.INPUTS)
+                embed_reasons.append(
+                    f"embedding computed from summary v{paper.embedding_summary_version}, "
+                    f"latest summary is v{expected_summary_version}"
+                )
+            if stale_chunks:
+                embed_changes.append(
+                    OutputChange.MODEL
+                    if OutputChange.MODEL in embed_changes
+                    else OutputChange.INPUTS
+                )
+                embed_reasons.append(f"{stale_chunks} chunk(s) not embedded with the current model")
+            embed_changed = tuple(embed_changes)
+            embed_reason = "; ".join(embed_reasons) if embed_reasons else None
+        out.append(
+            OutputStaleness(
+                AnalysisSubstepName.EMBED,
+                exists=exists,
+                current=current,
+                changed=embed_changed,
+                reason=embed_reason,
+            )
+        )
+
+    out.sort(key=lambda state: ANALYSIS_ORDER.index(state.substep))
+    return out

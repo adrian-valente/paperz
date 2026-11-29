@@ -1,23 +1,26 @@
 /**
  * Paper page (`/papers/$paperId`, objective 8 + sprint 2 / T23): metadata with per-field source
  * hints (design §13.1), external ID links (incl. the Semantic Scholar page when `ids.s2_id` is
- * set), the type badge with its human override, live analysis progress (SSE `analysis.substep`),
- * the type-directed summary, grouped artifacts, the live queue status panel, and references /
- * in-library cited-by with citation-type chips, the override popover and context hover cards.
- * `paper.status` and queue SSE events invalidate these queries, so the page updates live while
- * the paper is processed.
+ * set), the type badge with its human override, the live queue status strip (SSE `queue.item` /
+ * `queue.step` / `analysis.substep` / `paper.status`), live analysis progress (SSE
+ * `analysis.substep`), the type-directed summary, grouped artifacts, per-output stale markers
+ * (`analysis_outputs`), the queue status panel, and references / in-library cited-by with
+ * citation-type chips, the override popover and context hover cards. `paper.status` and queue
+ * SSE events invalidate these queries, so the page updates live while the paper is processed.
  */
 
 import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 
+import { outputByName } from "@/components/papers/analysis";
 import { GroupedArtifacts } from "@/components/papers/artifacts-grouped";
 import { AnalysisProgress } from "@/components/papers/analysis-progress";
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
 import { CitationList } from "@/components/papers/citations";
 import { ExternalIdLinks } from "@/components/papers/external-ids";
 import { FieldSourceHint } from "@/components/papers/field-source";
-import { QueueStatusPanel } from "@/components/papers/queue-status";
+import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
+import { QueueStatusPanel, QueueStatusStrip } from "@/components/papers/queue-status";
 import { ReprocessMenu } from "@/components/papers/reprocess-menu";
 import { SummaryCard } from "@/components/papers/summary";
 import { PaperTypeOverride } from "@/components/papers/type-badge";
@@ -102,6 +105,7 @@ export function PaperPage() {
 
   const paper = query.data;
   const fieldSources = paper.field_sources ?? {};
+  const analysisOutputs = paper.analysis_outputs ?? [];
 
   return (
     <section className="flex flex-col gap-6">
@@ -120,7 +124,10 @@ export function PaperPage() {
             <OpenGraphLink paperId={paper.id} />
           </div>
         </div>
-        <PaperTypeOverride paper={paper} />
+        <PaperTypeOverride
+          paper={paper}
+          staleOutput={outputByName(analysisOutputs, "type")}
+        />
         <p className="text-muted-foreground">{authors || "No authors recorded"}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <MetaItem label="Year" value={paper.year ?? "—"} source={fieldSources.year} />
@@ -159,6 +166,8 @@ export function PaperPage() {
         </div>
       </header>
 
+      <QueueStatusStrip paperId={paper.id} queue={paper.queue ?? null} />
+
       <Card>
         <CardHeader>
           <CardTitle>External identifiers</CardTitle>
@@ -168,16 +177,24 @@ export function PaperPage() {
         </CardContent>
       </Card>
 
-      <AnalysisProgress paperId={paper.id} status={paper.analysis_status} />
+      <AnalysisProgress
+        paperId={paper.id}
+        status={paper.analysis_status}
+        outputs={analysisOutputs}
+      />
 
       <SummaryCard
         summary={paper.summary ?? null}
         typeName={paper.classification?.primary?.name ?? null}
+        staleOutput={outputByName(analysisOutputs, "summary")}
       />
 
       <Card>
         <CardHeader>
-          <CardTitle>Artifacts</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            Artifacts
+            <AnalysisOutputBadge output={outputByName(analysisOutputs, "artifacts")} />
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <GroupedArtifacts artifacts={paper.artifacts} artifactsByKind={paper.artifacts_by_kind} />
@@ -204,7 +221,10 @@ export function PaperPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>References</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            References
+            <AnalysisOutputBadge output={outputByName(analysisOutputs, "citation_types")} />
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <CitationList paperId={paper.id} direction="out" />

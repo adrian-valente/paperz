@@ -77,6 +77,7 @@ from paperz.models.analysis import (
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Citation, Paper
 from paperz.pipeline.steps.analyze.common import citation_type_versions
+from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
 from paperz.schemas.llm_outputs import classify_citations_output_model
 
 __all__ = [
@@ -292,58 +293,17 @@ class ClassifyCitationsSubstep:
     name = AnalysisSubstepName.CLASSIFY_CITATIONS
 
     async def is_current(self, ctx: AnalysisContext) -> bool:
-        """True when every outgoing citation has a non-stale ``llm`` row with the current model,
-        ``prompt_version`` and per-type ``citation_type_version`` (see module docstring)."""
-        session = ctx.session
-        edges = await _outgoing_edges(session, ctx.paper_id)
-        if not edges:
-            return True
-        runtime = await _runtime(session, LlmTask.CLASSIFY_CITATIONS)
-        active_by_key = runtime.active_by_key
-        # every taxonomy row (stored rows may point at a non-active version)
-        all_types = (await session.execute(select(CitationType))).scalars().all()
-        type_by_id = {t.id: t for t in all_types}
-        edge_ids = [edge.citation.id for edge in edges]
-        rows = (
-            (
-                await session.execute(
-                    select(CitationClassification).where(
-                        CitationClassification.citation_id.in_(edge_ids),
-                        CitationClassification.source == ClassificationSource.LLM,
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
+        — the single implementation of "is this output current", which the API's per-output
+        staleness markers also read. True when every outgoing citation has a non-stale ``llm``
+        row with the current model, ``prompt_version`` and per-type ``citation_type_version``
+        (see the module docstring); a paper with no outgoing citations is vacuously current."""
+        states = await analysis_output_staleness(
+            ctx.session,
+            ctx.paper_id,
+            substeps=(AnalysisSubstepName.CLASSIFY_CITATIONS,),
         )
-        by_edge: dict[UUID, list[CitationClassification]] = {}
-        for row in rows:
-            by_edge.setdefault(row.citation_id, []).append(row)
-        for edge in edges:
-            edge_rows = by_edge.get(edge.citation.id, [])
-            if not edge_rows:
-                return False
-            for row in edge_rows:
-                type_row = type_by_id.get(row.citation_type_id)
-                if type_row is None:
-                    return False
-                if row.stale or row.model != runtime.model:
-                    return False
-                active = active_by_key.get(type_row.key)
-                if active is not None:
-                    # The key still has an active version: the row must match it and the
-                    # composite prompt_version (which lists one entry per active key).
-                    if row.citation_type_version != active.version:
-                        return False
-                    if row.prompt_version != runtime.prompt_version:
-                        return False
-                else:
-                    # The key was deactivated entirely, so it can never appear in the composite
-                    # prompt_version; such a row's currency is governed by the stale flag
-                    # (remark_stale marks it when the key is deactivated) and its own version.
-                    if row.citation_type_version != type_row.version:
-                        return False
-        return True
+        return states[0].current
 
     async def run(self, ctx: AnalysisContext) -> None:
         """Classify every outgoing citation of the paper and replace its ``llm`` rows."""

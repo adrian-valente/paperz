@@ -39,6 +39,9 @@ export type TypeRef = components["schemas"]["TypeRef"];
 export type SummaryOut = components["schemas"]["SummaryOut"];
 export type SummaryFieldOut = components["schemas"]["SummaryFieldOut"];
 export type AnalysisStatus = components["schemas"]["AnalysisStatus"];
+export type AnalysisOutputOut = components["schemas"]["AnalysisOutputOut"];
+export type AnalysisOutputName = components["schemas"]["AnalysisOutputName"];
+export type AnalysisOutputChange = components["schemas"]["AnalysisOutputChange"];
 export type StepName = components["schemas"]["StepName"];
 export type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
 export type ReprocessRequest = components["schemas"]["ReprocessRequest"];
@@ -275,12 +278,14 @@ export function useCachedPaperDetail(paperId: string) {
   });
 }
 
-/** Whether a paper detail marks its analysis outputs stale (status, classification or summary). */
+/** Whether a paper detail marks its analysis outputs stale (status, classification, summary or
+ * any per-output entry of `analysis_outputs`). */
 export function isAnalysisStale(detail: PaperDetail | null | undefined): boolean {
   if (detail == null) return false;
   return (
     detail.analysis_status === "stale" ||
     detail.classification?.stale === true ||
-    detail.summary?.stale === true
+    detail.summary?.stale === true ||
+    (detail.analysis_outputs ?? []).some((output) => output.stale)
   );
 }

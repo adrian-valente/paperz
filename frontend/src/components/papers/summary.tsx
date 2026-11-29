@@ -10,8 +10,13 @@
 import { SparklesIcon } from "lucide-react";
 
 import { paperTypeColor, paperTypeLabel } from "@/components/papers/paper-type-colors";
+import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import { parseSummaryValue, type SummaryValue } from "@/components/papers/summary-fields";
-import type { SummaryFieldOut, SummaryOut } from "@/components/papers/use-papers";
+import type {
+  AnalysisOutputOut,
+  SummaryFieldOut,
+  SummaryOut,
+} from "@/components/papers/use-papers";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -59,10 +64,14 @@ function FieldValue({ field }: { field: SummaryFieldOut }) {
 export function SummaryCard({
   summary,
   typeName,
+  staleOutput,
 }: {
   summary: SummaryOut | null;
   /** Display name of the summary's primary type (from the classification, when present). */
   typeName?: string | null;
+  /** The per-output staleness entry of the summary (`analysis_outputs`), when the detail
+   * carries it; its `reason` explains which input changed. */
+  staleOutput?: AnalysisOutputOut | null;
 }) {
   if (summary == null) {
     return (
@@ -95,11 +104,7 @@ export function SummaryCard({
             <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
             {label}
           </Badge>
-          {summary.stale && (
-            <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-400">
-              stale
-            </Badge>
-          )}
+          <AnalysisOutputBadge output={staleOutput} stale={summary.stale} />
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">

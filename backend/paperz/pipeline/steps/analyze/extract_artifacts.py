@@ -37,7 +37,6 @@ Write semantics (binding; see the ``Artifact`` docstring in :mod:`paperz.models.
 writes only in ``ctx.session`` and never commits.
 """
 
-import json
 import logging
 import re
 from uuid import UUID
@@ -46,24 +45,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.analysis import AnalysisContext, AnalysisSubstepName
-from paperz.contracts.domain import ArtifactKind, LlmTask, SectionKind, SourceName
+from paperz.contracts.domain import ArtifactKind, LlmTask, SourceName
 from paperz.contracts.llm import PromptTemplate as ContractPromptTemplate
-from paperz.contracts.parsing import ParsedSection
 from paperz.llm.defaults import DEFAULT_TEMPLATES_BY_TASK
 from paperz.llm.prompts import prompt_version, render_prompt
-from paperz.models.analysis import PaperSection
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Artifact, Paper
-from paperz.pipeline.artifacts_regex import extract_artifact_hits
-from paperz.pipeline.steps.analyze.common import latest_summary
+from paperz.pipeline.steps.analyze.currency import (
+    _availability_inputs,
+    _dedupe_key,
+    _regex_candidates,
+    analysis_output_staleness,
+    resolver_url,
+)
 from paperz.schemas.llm_outputs import ExtractArtifactsOutput, LlmArtifactKind
 
-__all__ = ["ExtractArtifactsSubstep", "resolver_url"]
+__all__ = ["ExtractArtifactsSubstep", "_dedupe_key", "resolver_url"]
 
 logger = logging.getLogger(__name__)
-
-#: Section kinds treated as availability sections (design §6.4).
-AVAILABILITY_KINDS = (SectionKind.DATA_AVAILABILITY, SectionKind.CODE_AVAILABILITY)
 
 _URL_HOST_RE = re.compile(r"^https?://(?:github\.com|gitlab\.com|huggingface\.co)/", re.IGNORECASE)
 _DATASET_DOI_RE = re.compile(
@@ -87,45 +86,6 @@ def _reference_of(artifact: Artifact) -> str:
     return artifact.url or artifact.label or str(artifact.id)
 
 
-def resolver_url(reference: str) -> str | None:
-    """Map a raw reference string to a usable, normalized link, reusing T20's regex-pass URL
-    builders (:func:`paperz.pipeline.artifacts_regex.extract_artifact_hits` over the single
-    reference as a one-line section).
-
-    When the whole reference is one regex hit (a bare DOI, an accession, a repository URL with
-    its scheme), the hit's normalized URL is returned: dataset DOIs become ``https://doi.org/...``,
-    accessions become their resolver URLs (GEO/SRA/ENA/ArrayExpress/ProteomeXchange/PDB), and
-    repository URLs are normalized the same way T20's pass normalizes them (``.git``/``www.``
-    stripped), so a verdict echoing ``https://github.com/o/r.git`` maps to the same link as a
-    candidate stored as ``https://github.com/o/r``. Any other ``http(s)`` URL passes through
-    unchanged; anything unrecognized returns ``None`` (the caller then keeps the raw string)."""
-    reference = reference.strip()
-    if reference.lower().startswith("doi:"):
-        reference = reference[4:].strip()
-    if not reference:
-        return None
-    hits = extract_artifact_hits([ParsedSection(ordinal=0, kind=SectionKind.OTHER, text=reference)])
-    for hit in hits:
-        if hit.match.lower() == reference.lower():
-            return hit.url  # the reference IS the hit: return its normalized resolver/repo URL
-    if reference.startswith(("http://", "https://")):
-        return reference
-    return None
-
-
-def _dedupe_key(url: str | None, label: str | None) -> str:
-    """The ``(paper_id, url)`` dedupe key of an artifact, falling back to the label/reference so
-    accessions and DOIs (no URL) do not collide on ``None``. Non-URL keys (raw accessions/DOIs)
-    are normalized through :func:`resolver_url` when possible, so a candidate keyed by its raw
-    identifier and the verdict row keyed by its resolver URL are the same key."""
-    raw = (url or label or "").strip()
-    if raw and not raw.startswith(("http://", "https://")):
-        resolved = resolver_url(raw)
-        if resolved is not None:
-            return resolved
-    return raw
-
-
 async def _active_template(session: AsyncSession, task: LlmTask) -> ContractPromptTemplate:
     """The active ``prompt_templates`` row for ``task`` as the frozen contract template; the
     shipped T17 default when the table has no active row (same fallback as the eval harness)."""
@@ -143,99 +103,23 @@ async def _active_template(session: AsyncSession, task: LlmTask) -> ContractProm
     return DEFAULT_TEMPLATES_BY_TASK[task]
 
 
-async def _availability_sections(session: AsyncSession, paper_id: UUID) -> list[PaperSection]:
-    return list(
-        (
-            await session.execute(
-                select(PaperSection)
-                .where(PaperSection.paper_id == paper_id, PaperSection.kind.in_(AVAILABILITY_KINDS))
-                .order_by(PaperSection.ordinal)
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-
-async def _availability_inputs(session: AsyncSession, paper_id: UUID) -> list[dict[str, str]]:
-    """The availability texts the LLM judges candidates against: the paper's availability
-    sections, plus the ``*_availability`` fields of its latest summary (when the paper states
-    "code and models are available at ..." outside an availability section, e.g. in the
-    introduction, only the summary carries that statement)."""
-    inputs = [
-        {
-            "heading": section.heading or section.kind.value,
-            "kind": section.kind.value,
-            "text": section.text,
-        }
-        for section in await _availability_sections(session, paper_id)
-    ]
-    summary = await latest_summary(session, paper_id)
-    if summary is not None:
-        for field, value in sorted((summary.content or {}).items()):
-            if not field.endswith("_availability"):
-                continue
-            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            if value is None or not text.strip():
-                continue
-            inputs.append(
-                {
-                    "heading": f"Summary: {field.replace('_', ' ')}",
-                    "kind": field,
-                    "text": text,
-                }
-            )
-    return inputs
-
-
-async def _regex_candidates(session: AsyncSession, paper_id: UUID) -> list[Artifact]:
-    """T20's regex-pass hits for this paper (``source = regex_extracted``), stable order."""
-    return list(
-        (
-            await session.execute(
-                select(Artifact)
-                .where(Artifact.paper_id == paper_id, Artifact.source == SourceName.REGEX_EXTRACTED)
-                .order_by(Artifact.created_at, Artifact.id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-
-async def _llm_artifacts(session: AsyncSession, paper_id: UUID) -> list[Artifact]:
-    return list(
-        (
-            await session.execute(
-                select(Artifact)
-                .where(Artifact.paper_id == paper_id, Artifact.source == SourceName.LLM_EXTRACTED)
-                .order_by(Artifact.created_at, Artifact.id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-
 class ExtractArtifactsSubstep:
     """The ``extract_artifacts`` sub-step of ``analyze`` (implements ``AnalysisSubstep``)."""
 
     name = AnalysisSubstepName.EXTRACT_ARTIFACTS
 
     async def is_current(self, ctx: AnalysisContext) -> bool:
-        """Input-driven currency (artifacts carry no version columns, see module docstring): true
-        when there is nothing to extract, or every regex candidate is covered by an
-        ``llm_extracted`` artifact and at least one exists."""
-        session = ctx.session
-        sections = await _availability_inputs(session, ctx.paper_id)
-        candidates = await _regex_candidates(session, ctx.paper_id)
-        if not sections and not candidates:
-            return True
-        llm_rows = await _llm_artifacts(session, ctx.paper_id)
-        if not llm_rows:
-            return False
-        llm_keys = {_dedupe_key(row.url, row.label) for row in llm_rows}
-        return all(_dedupe_key(c.url, c.label) in llm_keys for c in candidates)
+        """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
+        — the single implementation of "is this output current", which the API's per-output
+        staleness markers also read. Input-driven (artifacts carry no version columns, see the
+        module docstring): current when there is nothing to extract, or every regex candidate is
+        covered by an ``llm_extracted`` artifact and at least one exists."""
+        states = await analysis_output_staleness(
+            ctx.session,
+            ctx.paper_id,
+            substeps=(AnalysisSubstepName.EXTRACT_ARTIFACTS,),
+        )
+        return states[0].current
 
     async def run(self, ctx: AnalysisContext) -> None:
         """One LLM pass over the availability sections + regex candidates; applies the verdicts."""

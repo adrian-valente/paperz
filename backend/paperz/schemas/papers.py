@@ -22,6 +22,7 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.sources import ExternalIds, FieldSources
 from paperz.schemas.analysis import (
+    AnalysisOutputOut,
     AnalysisStatus,
     PaperClassificationOut,
     SectionOut,
@@ -80,7 +81,9 @@ class PaperListItem(BaseModel):
 
 
 class PaperQueueStatus(BaseModel):
-    """Live queue state of one paper: its non-terminal ``queue_items`` row, if any (§6.7)."""
+    """Live queue state of one paper (§6.7): its open ``queue_items`` row (``queued`` /
+    ``running`` / ``parked``), else its most recent ``failed`` row (so the page can show the
+    error with a retry); ``None`` when the paper has neither."""
 
     item_id: UUID
     kind: QueueItemKind
@@ -90,7 +93,8 @@ class PaperQueueStatus(BaseModel):
     priority: int
     depth: int
     position: int | None = None
-    """1-based position among the pending (queued) items; None while running or terminal."""
+    """1-based position among the pending (queued) items; None while running, parked, failed or
+    terminal."""
     attempts: int = 0
     last_error: str | None = None
     enqueued_at: datetime
@@ -129,6 +133,12 @@ class PaperDetail(BaseModel):
     """Sprint 2: the parsed section outline (ordinal, kind, heading, pages)."""
     analysis_status: AnalysisStatus = AnalysisStatus.NOT_STARTED
     """Sprint 2: ``not_started | running | done | stale | failed`` (T19 contract)."""
+    analysis_outputs: list[AnalysisOutputOut] = Field(default_factory=list)
+    """PP polish round: per-output staleness of the analysis (one entry per ``analyze``
+    sub-step: type, summary, citation types, artifacts, embeddings), each with the input that
+    changed (prompt version / taxonomy version / model / inputs) — computed with the same rules
+    the analyze sub-steps use for ``is_current``. The paper page marks each output individually
+    instead of one global stale banner."""
     queue: PaperQueueStatus | None = None
     discovered_from: UUID | None = None
     """The paper this one was discovered from during exploration, if any."""

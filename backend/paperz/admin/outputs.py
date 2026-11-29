@@ -18,7 +18,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.admin.staleness import parse_prompt_version
+from paperz.admin.staleness import output_staleness, parse_prompt_version
+from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import ClassificationSource, PaperStatus, SectionKind, SourceName
 from paperz.contracts.pipeline import PIPELINE_ORDER, StepName
 from paperz.models.analysis import (
@@ -33,6 +34,9 @@ from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
 from paperz.queue.service import OPEN_STATES, authors_by_paper, citing_counts, list_item
 from paperz.schemas.analysis import (
+    AnalysisOutputChange,
+    AnalysisOutputName,
+    AnalysisOutputOut,
     AnalysisStatus,
     PaperClassificationOut,
     SectionOut,
@@ -282,6 +286,35 @@ async def sections_out(session: AsyncSession, paper_id: UUID) -> list[SectionOut
             page_to=row.page_to,
         )
         for row in rows
+    ]
+
+
+#: The API name of each analyze sub-step's per-output staleness entry.
+_OUTPUT_NAMES: dict[AnalysisSubstepName, AnalysisOutputName] = {
+    AnalysisSubstepName.CLASSIFY_TYPE: AnalysisOutputName.TYPE,
+    AnalysisSubstepName.SUMMARIZE: AnalysisOutputName.SUMMARY,
+    AnalysisSubstepName.CLASSIFY_CITATIONS: AnalysisOutputName.CITATION_TYPES,
+    AnalysisSubstepName.EXTRACT_ARTIFACTS: AnalysisOutputName.ARTIFACTS,
+    AnalysisSubstepName.EMBED: AnalysisOutputName.EMBEDDINGS,
+}
+
+
+async def analysis_outputs_out(session: AsyncSession, paper_id: UUID) -> list[AnalysisOutputOut]:
+    """The paper's per-output analysis staleness as the API renders it (PP polish round): one
+    entry per ``analyze`` sub-step, computed by the shared rule in
+    :func:`paperz.admin.staleness.output_staleness` — the same comparisons the sub-steps'
+    ``is_current`` make — so each marker says exactly what a re-run of the ``analyze`` step
+    would redo (current outputs are skipped automatically)."""
+    states = await output_staleness(session, paper_id)
+    return [
+        AnalysisOutputOut(
+            name=_OUTPUT_NAMES[state.substep],
+            exists=state.exists,
+            stale=state.exists and not state.current,
+            changed=[AnalysisOutputChange(change.value) for change in state.changed],
+            reason=state.reason,
+        )
+        for state in states
     ]
 
 

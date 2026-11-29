@@ -17,13 +17,14 @@ The row is only read/locked **after** the LLM call (load → call → write), so
 ``paper_classifications`` row lock is held while the provider is being called.
 """
 
+from collections.abc import Mapping
 from typing import Protocol, cast
 
 from paperz.contracts.analysis import AnalysisContext, AnalysisSubstepName
 from paperz.contracts.domain import ClassificationSource, LlmTask, SectionKind
 from paperz.contracts.llm import LlmError, PromptRepo
 from paperz.llm.settings import SettingsReader
-from paperz.models.analysis import PaperClassification, PaperType
+from paperz.models.analysis import PaperClassification
 from paperz.pipeline.steps.analyze.common import (
     current_model,
     current_prompt_version,
@@ -37,6 +38,7 @@ from paperz.pipeline.steps.analyze.common import (
     section_of_kind,
     truncate,
 )
+from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
 from paperz.schemas.llm_outputs import classify_type_output_model
 
 __all__ = ["ClassifyTypeSubstep"]
@@ -66,24 +68,30 @@ class ClassifyTypeSubstep:
         self._prompts = prompts
         self._settings_reader = settings_reader
 
+    async def _prompt_version(
+        self, task: LlmTask, taxonomy_versions: Mapping[str, int] | None
+    ) -> str:
+        """The current composite ``prompt_version`` of ``task`` via the injected ``PromptRepo``."""
+        return await current_prompt_version(self._prompts, task, taxonomy_versions)
+
     async def is_current(self, ctx: AnalysisContext) -> bool:
-        """The ``llm`` row exists, is not stale, and was produced with the current model, the active
-        template + taxonomy versions (the composite ``prompt_version``) and the still-active
-        version of its primary type."""
-        session = ctx.session
-        row = await llm_classification(session, ctx.paper_id)
-        if row is None or row.stale:
-            return False
-        if row.model != await current_model(self._settings_reader, LlmTask.CLASSIFY_TYPE):
-            return False
-        types = await load_active_paper_types(session)
-        expected = await current_prompt_version(
-            self._prompts, LlmTask.CLASSIFY_TYPE, paper_type_versions(types)
+        """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
+        — the single implementation of "is this output current", which the API's per-output
+        staleness markers also read. Current when the ``llm`` row exists, is not stale, and was
+        produced with the current model, the active template + taxonomy versions (the composite
+        ``prompt_version``) and the still-active version of its primary type."""
+        states = await analysis_output_staleness(
+            ctx.session,
+            ctx.paper_id,
+            substeps=(AnalysisSubstepName.CLASSIFY_TYPE,),
+            models={
+                LlmTask.CLASSIFY_TYPE: await current_model(
+                    self._settings_reader, LlmTask.CLASSIFY_TYPE
+                )
+            },
+            prompt_version_for=self._prompt_version,
         )
-        if row.prompt_version != expected:
-            return False
-        primary = await session.get(PaperType, row.primary_type_id)
-        return primary is not None and primary.active and row.paper_type_version == primary.version
+        return states[0].current
 
     async def run(self, ctx: AnalysisContext) -> None:
         session = ctx.session
