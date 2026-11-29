@@ -19,6 +19,7 @@ export function GraphCanvas({
   layout,
   animate,
   selectedId,
+  centerId,
   onSelectNode,
   adapterFactory = createCytoscapeAdapter,
   className,
@@ -27,6 +28,8 @@ export function GraphCanvas({
   layout: GraphLayoutName;
   animate: boolean;
   selectedId: string | null;
+  /** Ego center paper id: the layout centers the initial viewport on it. */
+  centerId?: string | null;
   onSelectNode: (nodeId: string | null) => void;
   /** Injectable so tests can pass a fake adapter instead of rendering a canvas. */
   adapterFactory?: GraphAdapterFactory;
@@ -57,8 +60,8 @@ export function GraphCanvas({
     const adapter = adapterRef.current;
     if (adapter == null) return;
     adapter.setElements(elements);
-    adapter.runLayout(layout, { animate });
-  }, [elements, layout, animate]);
+    adapter.runLayout(layout, { animate, centerId: centerId ?? null });
+  }, [elements, layout, animate, centerId]);
 
   useEffect(() => {
     adapterRef.current?.selectNode(selectedId);

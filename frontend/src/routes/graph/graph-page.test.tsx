@@ -1,9 +1,10 @@
 /**
  * Graph page tests (`/graph`, design §9.2): the page fetches `GET /api/v1/graph/local`
  * (ego scope from `?center=&hops=`, library scope without a center), maps the response to
- * elements through the (faked) Cytoscape adapter, applies the per-type edge filters, switches
- * layouts and hops, and opens the side panel with the tldr from `GET /papers/{id}` when a node is
- * tapped. The API is mocked via `@/lib/api`; the canvas adapter is faked via
+ * elements through the (faked) Cytoscape adapter — marking the ego center node — applies the
+ * per-type edge filters, switches layouts (fcose / by-year lane layout, passing the center id)
+ * and hops, and opens the side panel with the authors and tldr from `GET /papers/{id}` when a
+ * node is tapped. The API is mocked via `@/lib/api`; the canvas adapter is faked via
  * `@/graph/cytoscape-adapter`, so no real canvas is rendered.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -14,10 +15,11 @@ import userEvent from "@testing-library/user-event";
 import type { components } from "@/api/schema";
 import * as authApi from "@/api/auth-api";
 import type { GraphLayoutName } from "@/graph/adapter";
-import type { GraphElement } from "@/graph/mapping";
+import { CENTER_NODE_DIAMETER, type GraphElement } from "@/graph/mapping";
 import { createAppRouter } from "@/router";
 import {
   installDomStubs,
+  makeAuthor,
   makeDetail,
   mockApi,
   ok,
@@ -40,7 +42,7 @@ const hoisted = vi.hoisted(() => {
   class FakeAdapter {
     static instances: FakeAdapter[] = [];
     elements: GraphElement[] = [];
-    layouts: { layout: GraphLayoutName; animate: boolean }[] = [];
+    layouts: { layout: GraphLayoutName; animate: boolean; centerId: string | null }[] = [];
     selections: (string | null)[] = [];
     destroyed = false;
     private handler: ((nodeId: string | null) => void) | null = null;
@@ -50,8 +52,8 @@ const hoisted = vi.hoisted(() => {
     setElements(elements: readonly GraphElement[]): void {
       this.elements = [...elements];
     }
-    runLayout(layout: GraphLayoutName, options: { animate: boolean }): void {
-      this.layouts.push({ layout, animate: options.animate });
+    runLayout(layout: GraphLayoutName, options: { animate: boolean; centerId?: string | null }): void {
+      this.layouts.push({ layout, animate: options.animate, centerId: options.centerId ?? null });
     }
     onTapNode(handler: (nodeId: string | null) => void): () => void {
       this.handler = handler;
@@ -138,8 +140,11 @@ const CENTER_DETAIL = makeDetail({
 
 /** The query params of the last `GET /api/v1/graph/local` call. */
 let lastGraphQuery: Record<string, unknown> | null = null;
+/** The paper detail the mocked `GET /api/v1/papers/{paper_id}` returns for the center paper. */
+let currentDetail = CENTER_DETAIL;
 
-function installFakeGraphApi(graph: LocalGraphResponse = GRAPH) {
+function installFakeGraphApi(graph: LocalGraphResponse = GRAPH, detail: typeof CENTER_DETAIL = CENTER_DETAIL) {
+  currentDetail = detail;
   mockApi.GET.mockImplementation((path: string, options?: {
     params?: { path?: { paper_id?: string }; query?: Record<string, unknown> };
   }) => {
@@ -153,7 +158,7 @@ function installFakeGraphApi(graph: LocalGraphResponse = GRAPH) {
     }
     if (path === "/api/v1/papers/{paper_id}") {
       const id = options?.params?.path?.paper_id;
-      return Promise.resolve(id === CENTER ? ok(CENTER_DETAIL) : fail(404, "paper not found"));
+      return Promise.resolve(id === CENTER ? ok(currentDetail) : fail(404, "paper not found"));
     }
     return Promise.resolve(fail(404, `no fake for GET ${path}`));
   });
@@ -184,6 +189,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.FakeAdapter.instances = [];
   lastGraphQuery = null;
+  currentDetail = CENTER_DETAIL;
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeGraphApi();
@@ -214,13 +220,20 @@ describe("GraphPage — data loading and mapping", () => {
     const unclassified = edges.find((el) => el.data.id === `${CENTER}->${DEPTH2}`);
     expect(unclassified?.data.color).toBe("#d1d5db");
 
-    expect(adapter().layouts.at(-1)).toEqual({ layout: "fcose", animate: true });
+    expect(adapter().layouts.at(-1)).toEqual({ layout: "fcose", animate: true, centerId: CENTER });
   });
 
   it("loads the whole library when no center is given", async () => {
     renderAt("/graph");
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     expect(lastGraphQuery).toEqual({ scope: "library", center: null, hops: 1 });
+    // library scope: no center marking, no center id passed to the layout
+    expect(
+      adapter()
+        .elements.filter((el) => el.data.kind === "node")
+        .every((el) => el.data.isCenter === false),
+    ).toBe(true);
+    expect(adapter().layouts.at(-1)?.centerId).toBeNull();
   });
 
   it("shows a truncation alert when the API capped the graph", async () => {
@@ -264,6 +277,26 @@ describe("GraphPage — controls", () => {
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     await user.click(screen.getByRole("button", { name: /By year/ }));
     expect(adapter().layouts.at(-1)?.layout).toBe("by-year");
+  });
+
+  it("passes the ego center id to every layout run, and null in library scope", async () => {
+    const user = userEvent.setup();
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    expect(adapter().layouts.at(-1)).toEqual({ layout: "fcose", animate: true, centerId: CENTER });
+    await user.click(screen.getByRole("button", { name: /By year/ }));
+    expect(adapter().layouts.at(-1)).toEqual({ layout: "by-year", animate: true, centerId: CENTER });
+  });
+
+  it("marks the center node (isCenter, center diameter, label) in ego mode", async () => {
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    const center = adapter().elements.find((el) => el.data.id === CENTER);
+    const other = adapter().elements.find((el) => el.data.id === REFERENCE);
+    expect(center?.data.isCenter).toBe(true);
+    expect(center?.data.diameter).toBeGreaterThanOrEqual(CENTER_NODE_DIAMETER);
+    expect(center?.data.label).toBe("Attention Is All You Need");
+    expect(other?.data.isCenter).toBe(false);
   });
 
   it("switches hops via the search params and refetches", async () => {
@@ -328,4 +361,45 @@ describe("GraphPage — side panel", () => {
       expect(screen.queryByRole("complementary", { name: /Selected paper/ })).not.toBeInTheDocument(),
     );
   });
+});
+
+describe("GraphPage — side panel authors", () => {
+  const cases: { authors: string[]; expected: string }[] = [
+    { authors: [], expected: "No authors listed." },
+    { authors: ["Ada Lovelace"], expected: "Ada Lovelace" },
+    { authors: ["Ada Lovelace", "Bob Ross", "Carol Danvers"], expected: "Ada Lovelace, Bob Ross, Carol Danvers" },
+    { authors: ["A One", "B Two", "C Three", "D Four", "E Five"], expected: "A One, B Two, C Three et al. (5)" },
+  ];
+
+  for (const { authors, expected } of cases) {
+    it(`shows "${expected}" for ${authors.length} author(s), above the tldr`, async () => {
+      installFakeGraphApi(
+        GRAPH,
+        makeDetail({
+          id: CENTER,
+          title: "Attention Is All You Need",
+          authors: authors.map((name) => makeAuthor(name)),
+          summary: {
+            tldr: "The Transformer dispenses with recurrence entirely.",
+            type_key: "method",
+            type_version: 1,
+            version: 1,
+            stale: false,
+          },
+        }),
+      );
+      renderAt(`/graph?center=${CENTER}`);
+      await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+
+      act(() => adapter().tap(CENTER));
+      const panel = await screen.findByRole("complementary", { name: /Selected paper/ });
+      expect(await screen.findByText(expected)).toBeInTheDocument();
+      // the authors block sits above the tldr block in the panel
+      const text = panel.textContent ?? "";
+      expect(text.indexOf("Authors")).toBeGreaterThanOrEqual(0);
+      expect(text.indexOf("Authors")).toBeLessThan(text.indexOf("TL;DR"));
+      expect(text.indexOf(expected)).toBeGreaterThan(text.indexOf("Authors"));
+      expect(text.indexOf(expected)).toBeLessThan(text.indexOf("TL;DR"));
+    });
+  }
 });

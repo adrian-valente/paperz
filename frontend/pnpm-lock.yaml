@@ -23,9 +23,6 @@ importers:
       cytoscape:
         specifier: ^3.35.0
         version: 3.35.0
-      cytoscape-dagre:
-        specifier: ^4.1.0
-        version: 4.1.0(cytoscape@3.35.0)
       cytoscape-fcose:
         specifier: ^2.2.0
         version: 2.2.0(cytoscape@3.35.0)
@@ -69,9 +66,6 @@ importers:
       '@testing-library/user-event':
         specifier: ^14.6.13
         version: 14.6.13(@testing-library/dom@10.4.2)
-      '@types/cytoscape-dagre':
-        specifier: ^2.3.4
-        version: 2.3.4
       '@types/cytoscape-fcose':
         specifier: ^2.2.5
         version: 2.2.5
@@ -1332,9 +1326,6 @@ packages:
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
-  '@types/cytoscape-dagre@2.3.4':
-    resolution: {integrity: sha512-uOGXuPfPLFoKZaegjHl9oj4tqONNJuhUl180FiJgRZ35rVijBs6J4UP1Ah6mA6S46h+7pv4ICqpgfdC3EADZlw==}
-
   '@types/cytoscape-fcose@2.2.5':
     resolution: {integrity: sha512-FaM6MM5zC4Yh72E60vkpbM4tstJS90wj3u1Vq/SMiK/MShhLaMd17QkmR39S14aUWdfNSlUEfx/g/XkDdFmXDA==}
 
@@ -1602,11 +1593,6 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
-
-  cytoscape-dagre@4.1.0:
-    resolution: {integrity: sha512-wZYva0KmkIeCrUIy6u/SJgwEFHtWUuu4UqVOjJ6thtvmiNcjS9hY/4AXiIDx8k/zleVxrYCPb7TGlAyNjZ627Q==}
-    peerDependencies:
-      cytoscape: ^3.2.22
 
   cytoscape-fcose@2.2.0:
     resolution: {integrity: sha512-ki1/VuRIHFCzxWNrsshHYPs6L7TvLu3DL+TyIGEsRcvVERmxokbf5Gdk7mFxZnTdiGtnA4cfSmjZJMviqSuZrQ==}
@@ -3848,10 +3834,6 @@ snapshots:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
 
-  '@types/cytoscape-dagre@2.3.4':
-    dependencies:
-      cytoscape: 3.35.0
-
   '@types/cytoscape-fcose@2.2.5':
     dependencies:
       cytoscape: 3.35.0
@@ -4117,10 +4099,6 @@ snapshots:
   css.escape@1.5.1: {}
 
   csstype@3.2.4: {}
-
-  cytoscape-dagre@4.1.0(cytoscape@3.35.0):
-    dependencies:
-      cytoscape: 3.35.0
 
   cytoscape-fcose@2.2.0(cytoscape@3.35.0):
     dependencies:

@@ -20,8 +20,9 @@ export const GRAPH_LAYOUTS: readonly { name: GraphLayoutName; label: string }[] 
 export interface GraphAdapter {
   /** Replace all elements in one batched update (no per-element rendering on large graphs). */
   setElements(elements: readonly GraphElement[]): void;
-  /** Run a layout over the current elements. `animate` is false above the size threshold. */
-  runLayout(layout: GraphLayoutName, options: { animate: boolean }): void;
+  /** Run a layout over the current elements. `animate` is false above the size threshold;
+   * `centerId` (ego scope) makes the initial viewport center on that paper. */
+  runLayout(layout: GraphLayoutName, options: { animate: boolean; centerId?: string | null }): void;
   /** Register the node-tap handler (called with the node id, or null when the background is
    * tapped). Returns a disposer. */
   onTapNode(handler: (nodeId: string | null) => void): () => void;

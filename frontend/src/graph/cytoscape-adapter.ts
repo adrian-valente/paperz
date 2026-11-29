@@ -1,24 +1,25 @@
 /**
  * The real {@link GraphAdapter}: one Cytoscape instance on a container element, with the fcose
- * and dagre layouts registered. All styling is data-driven — `toElements` puts `color`,
- * `diameter`, `borderStyle` and `label` in each element's `data`, and the stylesheet below maps
- * them — so the mapping stays unit-testable without a canvas.
+ * layout registered and the "by year" layout computed by the pure lane layout in
+ * `lane-layout.ts` (fed to Cytoscape's `preset` layout). All styling is data-driven —
+ * `toElements` puts `color`, `diameter`, `borderStyle`, `label` and `isCenter` in each element's
+ * `data`, and the stylesheet below maps them — so the mapping stays unit-testable without a
+ * canvas.
  *
- * Performance (design §9.2, usable up to ~2k nodes): element updates go through `cy.batch`, and
- * the caller disables layout animation above `ANIMATE_NODE_THRESHOLD` nodes.
+ * Performance (design §9.2, usable up to ~2k nodes): element updates go through `cy.batch`, the
+ * caller disables layout animation above `ANIMATE_NODE_THRESHOLD` nodes, and the lane layout is
+ * O(iterations · (n + m)).
  */
 
 import cytoscape from "cytoscape";
-import dagre from "cytoscape-dagre";
-import type { DagreLayoutOptions } from "cytoscape-dagre";
 import fcose from "cytoscape-fcose";
 import type { FcoseLayoutOptions } from "cytoscape-fcose";
 
 import type { GraphAdapterFactory, GraphLayoutName } from "@/graph/adapter";
-import { makeYearColumnX, type GraphElement } from "@/graph/mapping";
+import { laneHeaderElement, planLaneLayout } from "@/graph/lane-layout";
+import type { GraphElement } from "@/graph/mapping";
 
 cytoscape.use(fcose);
-cytoscape.use(dagre);
 
 /** Static stylesheet: node/edge appearance comes entirely from element `data`. (Cytoscape's
  * style typings are stricter than the runtime JSON, hence the cast.) */
@@ -47,6 +48,40 @@ const STYLESHEET = [
       "border-width": 4,
       "border-color": "#111827",
       "background-blacken": -0.15,
+    },
+  },
+  {
+    // The ego center: thick dark outline (halo) and an always-visible bold label with a light
+    // text background so it reads on top of edges.
+    selector: "node[?isCenter]",
+    style: {
+      "border-width": 6,
+      "border-color": "#111827",
+      "font-size": 12,
+      "font-weight": "bold",
+      color: "#111827",
+      "text-background-color": "#ffffff",
+      "text-background-opacity": 0.75,
+      "text-background-padding": 2,
+      "text-background-shape": "roundrectangle",
+      "z-index": 10,
+    },
+  },
+  {
+    // Year column headers of the by-year lane layout: plain axis labels, not interactive.
+    selector: "node.year-header",
+    style: {
+      "background-opacity": 0,
+      "border-width": 0,
+      width: 12,
+      height: 12,
+      label: "data(label)",
+      "font-size": 13,
+      "font-weight": "bold",
+      color: "#6b7280",
+      "text-valign": "bottom",
+      "text-margin-y": 8,
+      events: "no",
     },
   },
   {
@@ -80,23 +115,40 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
 
   let tapHandler: ((nodeId: string | null) => void) | null = null;
   cy.on("tap", "node", (event) => {
-    tapHandler?.(String(event.target.id()));
+    // Year headers are nodes to Cytoscape; only real paper nodes open the side panel.
+    if (event.target.data("kind") === "node") tapHandler?.(String(event.target.id()));
   });
   cy.on("tap", (event) => {
     if (event.target === cy) tapHandler?.(null);
   });
 
+  let currentElements: readonly GraphElement[] = [];
+
+  /** Center the viewport on `nodeId` (the ego center), animated when layouts animate. */
+  const focusNode = (nodeId: string, animate: boolean) => {
+    const node = cy.$id(nodeId);
+    if (node.empty()) return;
+    if (animate) {
+      cy.animate({ center: { eles: node } }, { duration: 400 });
+    } else {
+      cy.center(node);
+    }
+  };
+
   return {
     setElements(elements: readonly GraphElement[]) {
+      currentElements = elements;
       // One batched update: no style recalculation or rendering per element on large graphs.
+      // Also drops the by-year column headers; runLayout re-adds them when needed.
       cy.batch(() => {
         cy.elements().remove();
         cy.add([...elements]);
       });
     },
 
-    runLayout(layout: GraphLayoutName, options: { animate: boolean }) {
+    runLayout(layout: GraphLayoutName, options: { animate: boolean; centerId?: string | null }) {
       const animate = options.animate;
+      const centerId = options.centerId ?? null;
       if (layout === "fcose") {
         const fcoseOptions: FcoseLayoutOptions = {
           name: "fcose",
@@ -110,25 +162,32 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
           // Fewer iterations on big graphs; fcose still produces a usable layout.
           numIter: cy.nodes().length > 500 ? 800 : 2500,
         };
-        cy.layout(fcoseOptions).run();
+        const run = cy.layout(fcoseOptions);
+        if (centerId != null) run.one("layoutstop", () => focusNode(centerId, animate));
+        run.run();
         return;
       }
-      // "By year": dagre ranks the citation DAG (sources above targets), and the transform snaps
-      // each node's x to its publication-year column, so the graph reads as a timeline. cytoscape-
-      // dagre cannot pin ranks per node, hence the transform instead of a rank attribute.
-      const yearX = makeYearColumnX(cy.nodes().toArray().map((node) => node.data("year") as number | null));
-      const dagreOptions: DagreLayoutOptions = {
-        name: "dagre",
-        rankDir: "TB",
+      // "By year": the pure lane layout (lane-layout.ts) computes one column per year (unknown
+      // last), non-overlapping lanes per column and a barycenter lane order that reduces edge
+      // crossings; Cytoscape's preset layout just applies the positions, and the year columns
+      // are drawn as header elements above each column.
+      const plan = planLaneLayout(currentElements, { centerId });
+      cy.batch(() => {
+        cy.elements(".year-header").remove();
+        for (const header of plan.headers) cy.add(laneHeaderElement(header));
+      });
+      const presetOptions: cytoscape.PresetLayoutOptions = {
+        name: "preset",
+        // NodePositionFunction receives the node id.
+        positions: (nodeId) => plan.positions[nodeId] ?? { x: 0, y: 0 },
+        fit: true,
+        padding: 48,
         animate,
         animationDuration: animate ? 400 : 0,
-        fit: true,
-        padding: 40,
-        nodeSep: 40,
-        rankSep: 90,
-        transform: (node, pos) => ({ x: yearX(node.data("year") as number | null), y: pos.y }),
       };
-      cy.layout(dagreOptions).run();
+      const run = cy.layout(presetOptions);
+      if (centerId != null) run.one("layoutstop", () => focusNode(centerId, animate));
+      run.run();
     },
 
     onTapNode(handler) {

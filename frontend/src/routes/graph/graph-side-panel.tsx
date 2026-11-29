@@ -1,7 +1,8 @@
 /**
  * Side panel of the graph view (design §9.2): opens when a node is tapped and shows the paper's
- * title, year, primary type, in-library citation count and its tldr — the tldr comes from
- * `GET /papers/{id}` (`summary.tldr`), fetched on selection via the shared paper query.
+ * title, year, primary type, in-library citation count, its authors (first 3, then "et al.") and
+ * its tldr — authors and tldr come from `GET /papers/{id}`, fetched on selection via the shared
+ * paper query (`authors.ts` formats the author line).
  */
 
 import { Link } from "@tanstack/react-router";
@@ -12,12 +13,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatAuthorsShort } from "@/graph/authors";
 import { paperTypeColor, paperTypeLabel } from "@/graph/paper-type-colors";
 import type { GraphNode } from "@/graph/mapping";
 
 export function GraphSidePanel({ node, onClose }: { node: GraphNode; onClose: () => void }) {
   const paper = usePaper(node.id);
   const tldr = paper.data?.summary?.tldr ?? null;
+  const authorsText = formatAuthorsShort(paper.data?.authors ?? []);
   const typeKey = node.primary_type?.key ?? null;
   const typeName = node.primary_type?.name ?? null;
 
@@ -48,6 +51,17 @@ export function GraphSidePanel({ node, onClose }: { node: GraphNode; onClose: ()
         <Badge variant="outline">
           {node.in_library_citations} in-library citation{node.in_library_citations === 1 ? "" : "s"}
         </Badge>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted-foreground">Authors</span>
+        {paper.isPending ? (
+          <Skeleton className="h-4 w-3/4" />
+        ) : authorsText != null ? (
+          <p className="text-sm">{authorsText}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">No authors listed.</p>
+        )}
       </div>
 
       <Separator />

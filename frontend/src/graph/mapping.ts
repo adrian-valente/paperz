@@ -29,10 +29,10 @@ export const ANIMATE_NODE_THRESHOLD = 500;
 export const MIN_NODE_DIAMETER = 14;
 export const MAX_NODE_DIAMETER = 56;
 
-/** Width of one year column of the "by year" layout, in px. */
-export const YEAR_COLUMN_WIDTH = 240;
-/** Vertical separation between nodes stacked in the same year column, in px. */
-export const YEAR_ROW_HEIGHT = 70;
+/** Diameter of the ego center node (at least this, so the center is unmistakable). Must stay
+ * below `LANE_ROW_HEIGHT` / `LANE_COLUMN_WIDTH` in `lane-layout.ts` so the by-year lane layout
+ * keeps node boxes disjoint. */
+export const CENTER_NODE_DIAMETER = 72;
 
 /** Per-type edge filter: an edge is visible when at least one of its types is not hidden, or —
  * when it has no types at all — when unclassified edges are shown. */
@@ -84,28 +84,35 @@ export function edgeId(edge: Pick<GraphEdge, "source" | "target">): string {
 }
 
 /** Map graph nodes/edges to Cytoscape element definitions. Style values are carried in `data`
- * (`color`, `diameter`, `borderStyle`, `label`) so the adapter's stylesheet stays static. */
+ * (`color`, `diameter`, `borderStyle`, `label`, `isCenter`) so the adapter's stylesheet stays
+ * static. `centerId` (ego scope) marks the center paper: larger node, `isCenter` for the halo
+ * style, and an always-visible label even above the label threshold. */
 export function toElements(
   nodes: readonly GraphNode[],
   edges: readonly GraphEdge[],
-  options: { showLabels: boolean },
+  options: { showLabels: boolean; centerId?: string | null },
 ): GraphElement[] {
   const showLabels = options.showLabels && nodes.length <= LABEL_NODE_THRESHOLD;
-  const nodeElements: GraphElement[] = nodes.map((node) => ({
-    data: {
-      id: node.id,
-      kind: "node",
-      label: showLabels ? (node.title ?? "(untitled)") : "",
-      title: node.title ?? "(untitled)",
-      year: node.year ?? null,
-      color: paperTypeColor(node.primary_type?.key),
-      typeLabel: node.primary_type?.name ?? node.primary_type?.key ?? null,
-      diameter: nodeDiameter(node.in_library_citations),
-      borderStyle: node.status === "needs_pdf" ? "dashed" : "solid",
-      needsPdf: node.status === "needs_pdf",
-      citations: node.in_library_citations,
-    },
-  }));
+  const centerId = options.centerId ?? null;
+  const nodeElements: GraphElement[] = nodes.map((node) => {
+    const isCenter = node.id === centerId;
+    return {
+      data: {
+        id: node.id,
+        kind: "node",
+        label: showLabels || isCenter ? (node.title ?? "(untitled)") : "",
+        title: node.title ?? "(untitled)",
+        year: node.year ?? null,
+        color: paperTypeColor(node.primary_type?.key),
+        typeLabel: node.primary_type?.name ?? node.primary_type?.key ?? null,
+        diameter: isCenter ? Math.max(nodeDiameter(node.in_library_citations), CENTER_NODE_DIAMETER) : nodeDiameter(node.in_library_citations),
+        borderStyle: node.status === "needs_pdf" ? "dashed" : "solid",
+        needsPdf: node.status === "needs_pdf",
+        citations: node.in_library_citations,
+        isCenter,
+      },
+    };
+  });
   const nodeIds = new Set(nodes.map((node) => node.id));
   const edgeElements: GraphElement[] = edges
     // Defensive: drop edges whose endpoints are not in the node list (a truncated response).
@@ -137,20 +144,6 @@ export function citationTypesInGraph(edges: readonly GraphEdge[]): string[] {
 /** Whether the graph has any unclassified (typeless) edge. */
 export function hasUnclassifiedEdges(edges: readonly GraphEdge[]): boolean {
   return edges.some((edge) => (edge.types ?? []).length === 0);
-}
-
-/** Build the year→x mapper for the "by year" layout: oldest year leftmost, one column per
- * year, papers without a year in a trailing column. Pure so it is unit-testable; the adapter
- * feeds the result to dagre's `transform`. */
-export function makeYearColumnX(years: readonly (number | null)[]): (year: number | null) => number {
-  const known = years.filter((y): y is number => y != null);
-  const minYear = known.length > 0 ? Math.min(...known) : 0;
-  const maxYear = known.length > 0 ? Math.max(...known) : 0;
-  const unknownColumn = maxYear - minYear + 1;
-  return (year) => {
-    const column = year != null && year >= minYear && year <= maxYear ? year - minYear : unknownColumn;
-    return column * YEAR_COLUMN_WIDTH;
-  };
 }
 
 /** Color used for the "unclassified" edge filter toggle (typeless edges). */

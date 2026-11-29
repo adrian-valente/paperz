@@ -1,7 +1,8 @@
 /**
  * Unit tests for the pure graph mapping (`src/graph/mapping.ts`): node size/color/dashed border,
- * edge colors and ids, the per-type edge filter, and the by-year column mapper. No canvas
- * involved — the Cytoscape instance lives behind the adapter.
+ * the ego center marking, edge colors and ids, and the per-type edge filter. No canvas
+ * involved — the Cytoscape instance lives behind the adapter. The by-year lane layout itself is
+ * tested in `lane-layout.test.ts`.
  */
 
 import { describe, expect, it } from "vitest";
@@ -11,17 +12,16 @@ import { UNCLASSIFIED_EDGE_COLOR, citationTypeColor } from "@/graph/citation-typ
 import { UNKNOWN_PAPER_TYPE_COLOR, paperTypeColor } from "@/graph/paper-type-colors";
 import {
   ANIMATE_NODE_THRESHOLD,
+  CENTER_NODE_DIAMETER,
   LABEL_NODE_THRESHOLD,
   MAX_NODE_DIAMETER,
   MIN_NODE_DIAMETER,
-  YEAR_COLUMN_WIDTH,
   citationTypesInGraph,
   defaultEdgeTypeFilter,
   edgeId,
   filterGraph,
   hasUnclassifiedEdges,
   isEdgeVisible,
-  makeYearColumnX,
   nodeDiameter,
   toElements,
   toggleEdgeType,
@@ -114,6 +114,32 @@ describe("toElements", () => {
   });
 });
 
+describe("toElements — ego center", () => {
+  it("marks the center node with isCenter and a minimum diameter, other nodes not", () => {
+    const nodes = [makeNode({ id: "c", in_library_citations: 0 }), makeNode({ id: "o", in_library_citations: 4 })];
+    const elements = toElements(nodes, [], { showLabels: true, centerId: "c" });
+    const center = elements.find((el) => el.data.id === "c");
+    const other = elements.find((el) => el.data.id === "o");
+    expect(center?.data.isCenter).toBe(true);
+    expect(center?.data.diameter).toBe(CENTER_NODE_DIAMETER); // raised above the size-based value
+    expect(center?.data.label).toBe("A Paper");
+    expect(other?.data.isCenter).toBe(false);
+    expect(other?.data.diameter).toBe(nodeDiameter(4));
+    // without a centerId nothing is marked
+    const plain = toElements(nodes, [], { showLabels: true });
+    expect(plain.every((el) => el.data.isCenter === false)).toBe(true);
+  });
+
+  it("keeps the center label visible even above the label threshold", () => {
+    const many = Array.from({ length: LABEL_NODE_THRESHOLD + 1 }, (_, i) => makeNode({ id: i === 0 ? "c" : `n${i}` }));
+    const elements = toElements(many, [], { showLabels: true, centerId: "c" });
+    const center = elements.find((el) => el.data.id === "c");
+    const other = elements.find((el) => el.data.id === "n1");
+    expect(center?.data.label).toBe("A Paper");
+    expect(other?.data.label).toBe("");
+  });
+});
+
 describe("edge filter", () => {
   const edges = [
     makeEdge({ source: "a", target: "b", types: ["uses_method"] }),
@@ -161,22 +187,6 @@ describe("graph edge type helpers", () => {
     expect(citationTypesInGraph(edges).sort()).toEqual(["supports", "uses_data"]);
     expect(hasUnclassifiedEdges(edges)).toBe(true);
     expect(hasUnclassifiedEdges([makeEdge({ types: ["background"] })])).toBe(false);
-  });
-});
-
-describe("makeYearColumnX", () => {
-  it("puts the oldest year in the first column and unknown years last", () => {
-    const yearX = makeYearColumnX([2012, 2016, 2017, null]);
-    expect(yearX(2012)).toBe(0);
-    expect(yearX(2016)).toBe(4 * YEAR_COLUMN_WIDTH);
-    expect(yearX(2017)).toBe(5 * YEAR_COLUMN_WIDTH);
-    expect(yearX(null)).toBe(6 * YEAR_COLUMN_WIDTH);
-  });
-
-  it("handles a graph with no years at all", () => {
-    const yearX = makeYearColumnX([null, null]);
-    expect(yearX(null)).toBe(YEAR_COLUMN_WIDTH);
-    expect(yearX(2020)).toBe(YEAR_COLUMN_WIDTH);
   });
 });
 

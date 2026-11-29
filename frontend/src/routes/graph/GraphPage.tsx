@@ -4,9 +4,11 @@
  *
  * Nodes are colored by primary paper type, sized by in-library citations and dashed when
  * `needs_pdf`; edges are colored by citation type with per-type filter toggles; layouts are fcose
- * and "by year"; tapping a node opens the side panel with the paper's tldr. The Cytoscape
- * instance lives behind `src/graph/adapter.ts` so the mapping and filters are unit-testable
- * without a canvas.
+ * and "by year" (a non-overlapping lane layout, one column per year, see `src/graph/lane-layout.ts`).
+ * In ego mode the center paper is unmistakable (larger node with a thick outline and an
+ * always-visible label) and the initial viewport centers on it; tapping a node opens the side
+ * panel with the paper's authors and tldr. The Cytoscape instance lives behind
+ * `src/graph/adapter.ts` so the mapping and filters are unit-testable without a canvas.
  */
 
 import { useMemo, useState } from "react";
@@ -53,8 +55,11 @@ export function GraphPage() {
     [query.data, filter],
   );
   const elements = useMemo(
-    () => (filtered != null ? toElements(filtered.nodes, filtered.edges, { showLabels: true }) : []),
-    [filtered],
+    () =>
+      filtered != null
+        ? toElements(filtered.nodes, filtered.edges, { showLabels: true, centerId: center ?? null })
+        : [],
+    [filtered, center],
   );
   const animate = (filtered?.nodes.length ?? 0) <= ANIMATE_NODE_THRESHOLD;
   const selectedNode = filtered?.nodes.find((node) => node.id === selectedId) ?? null;
@@ -111,6 +116,7 @@ export function GraphPage() {
             layout={layout}
             animate={animate}
             selectedId={selectedId}
+            centerId={center ?? null}
             onSelectNode={selectNode}
           />
           {selectedNode != null && (
