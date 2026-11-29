@@ -1,0 +1,354 @@
+/**
+ * T27 sprint-2 end-to-end scenario (planning/2026-11-28-sprint-2.md, T27 deliverable 1).
+ *
+ * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
+ * mock GROBID + mock LLM on the same mock service, two worker replicas). The scenario:
+ *
+ *   1. bootstrap the admin and add a seed paper (a synthetic-DOI seed that the mock
+ *      deterministically treats as open access, so it gets a PDF and goes through parse +
+ *      analyze);
+ *   2. wait for the seed to reach `ready` with `analysis_status = done` (parse + analyze with
+ *      the mocks), polling the API — no fixed sleeps;
+ *   3. on the paper page, assert the type badge, the analysis badge, the summary card (tldr,
+ *      contributions, the type-schema fields in order), the references list with citation-type
+ *      chips and a context hover card, and the grouped artifacts;
+ *   4. override the paper type through the UI select; assert it persists (API: source=human)
+ *      and the UI shows "LLM suggests ...";
+ *   5. reprocess via the UI menu ("Analyze (LLM)") and wait for that queue item's terminal
+ *      `queue.item` SSE event; assert the human type survived and the LLM suggestion is still
+ *      shown;
+ *   6. open the graph centered on the paper; assert the DOM node/edge counts match
+ *      `GET /api/v1/graph/local`, the canvas is mounted, and the layout/filter controls work
+ *      (DOM assertions, not canvas pixels);
+ *   7. the admin usage page shows non-zero LLM calls (cross-checked with the API), and the
+ *      admin models page lists the six LLM tasks with their models;
+ *   8. throughout, the invariant watcher asserts never more than one `running` queue item
+ *      (2 workers) and no queue item deeper than `exploration.max_depth` = 2.
+ *
+ * All waits are condition-based (waitFor / expect polling / SSE events) with generous
+ * timeouts; the only timeouts are upper bounds.
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  InvariantWatch,
+  addPaperViaUi,
+  getCitations,
+  getLocalGraph,
+  getModels,
+  getPaperDetail,
+  getUsage,
+  setupAdmin,
+  waitFor,
+  waitForAnalyzed,
+} from "../helpers";
+
+/**
+ * A synthetic seed the mock sources deterministically treat as open access
+ * (`synthetic_is_oa` in `paperz.devtools.mock_sources`), with 4 references, so the paper gets
+ * a PDF, is parsed by the mock GROBID (synthetic TEI) and analyzed by the mock LLM.
+ */
+const SEED_DOI = "10.9999/paperz-sprint2-seed";
+
+/** Display labels of the six default paper types (design §6.5(a)), as the override select shows them. */
+const PAPER_TYPE_LABELS: Record<string, string> = {
+  observation: "Observation / new data",
+  method: "Method / tool / algorithm",
+  theory: "Theory / framework",
+  proof: "Proof / formal result",
+  review: "Review / survey",
+  opinion: "Opinion / perspective",
+};
+
+/** The artifact-group headings of the paper page (`ARTIFACT_GROUPS` in artifact-groups.ts). */
+const ARTIFACT_GROUP_LABELS: Record<string, string> = {
+  pdf: "PDF",
+  landing_url: "Landing page",
+  dataset: "Datasets",
+  code: "Code",
+  supplementary: "Supplementary material",
+  other: "Other",
+};
+
+/** The six LLM tasks the models page lists (`LlmTask`). */
+const LLM_TASKS = [
+  "classify_type",
+  "summarize",
+  "summarize_section_notes",
+  "classify_citations",
+  "extract_artifacts",
+  "embed",
+];
+
+test("sprint 2 end-to-end: parse + analyze with mocks, paper page, override + reprocess, graph, admin", async ({
+  page,
+}) => {
+  const watch = new InvariantWatch(page);
+  const polling = watch.run();
+  try {
+    await runScenario(page, watch);
+  } finally {
+    // Always stop the poller, also on failure, so the worker process can exit.
+    watch.stop();
+    await polling;
+  }
+});
+
+async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
+  // 1. Bootstrap the admin and add the seed through the add-paper dialog.
+  await setupAdmin(page);
+  const seedId = await addPaperViaUi(page, SEED_DOI);
+
+  // 2. The seed reaches `ready` through parse + analyze (mock GROBID + mock LLM): poll the
+  //    paper detail until the analysis is done.
+  const analyzed = await waitForAnalyzed(page, seedId, {
+    description: "the seed reaches ready with analysis done (parse + analyze via the mocks)",
+    timeoutMs: 300_000,
+  });
+  expect(analyzed.pdf_status).toBe("found");
+  const classification = analyzed.classification;
+  expect(classification, "the analyzed seed has a classification").not.toBeNull();
+  expect(classification!.source).toBe("llm");
+  const llmTypeKey = classification!.primary.key;
+  expect(analyzed.summary, "the analyzed seed has a summary").not.toBeNull();
+  expect(analyzed.summary!.fields.length).toBeGreaterThan(0);
+
+  // 3. The paper page: type badge, analysis badge, summary card, references with citation-type
+  //    chips + context hover, grouped artifacts.
+  await page.goto(`/papers/${seedId}`);
+  await expect(page.locator("h1")).toContainText(analyzed.title ?? "");
+  await expect(page.locator(`[data-analysis-status="done"]`)).toBeVisible();
+  // The type badge carries the effective primary type key in a data attribute.
+  await expect(page.locator("[data-type-key]")).toHaveAttribute("data-type-key", llmTypeKey);
+
+  // Summary card: tldr, contributions, and the type-schema fields rendered in order.
+  const summaryCard = page
+    .locator("[data-testid='summary-tldr']")
+    .locator("xpath=ancestor::div[@data-slot='card'][1]");
+  await expect(page.locator("[data-testid='summary-tldr']")).toBeVisible();
+  const tldr = await page.locator("[data-testid='summary-tldr']").textContent();
+  expect(tldr?.trim().length).toBeGreaterThan(10);
+  const fieldLabels = await summaryCard.locator("dl dt").allTextContents();
+  expect(fieldLabels.map((label) => label.split(" — ")[0].trim())).toEqual(
+    analyzed.summary!.fields.map((field) => field.label),
+  );
+  const contributions = analyzed.summary!.contributions;
+  expect(contributions.length).toBeGreaterThanOrEqual(1);
+  await expect(summaryCard).toContainText(contributions[0]);
+
+  // References: citation-type chips on the edges, and a context hover card on an edge that has
+  // in-text citation contexts.
+  const outEdges = await getCitations(page, seedId, "out");
+  expect(outEdges.length, "the seed has outgoing citations").toBeGreaterThanOrEqual(1);
+  const typedEdges = outEdges.filter((edge) => edge.types.length > 0);
+  expect(typedEdges.length, "some references carry citation-type chips").toBeGreaterThanOrEqual(1);
+  const referencesCard = cardByTitle(page, "References");
+  await expect(referencesCard.locator("[data-citation-type]").first()).toBeVisible();
+  const edgeWithContexts = outEdges.find(
+    (edge) => edge.context_details.length > 0 || edge.contexts.length > 0,
+  );
+  expect(edgeWithContexts, "some reference has citation contexts").toBeDefined();
+  const contextButton = referencesCard
+    .getByRole("button", { name: /citation context/ })
+    .first();
+  await contextButton.hover();
+  const hoverCard = page.locator("[data-slot='hover-card-content']");
+  await expect(hoverCard.locator("blockquote").first()).toBeVisible({ timeout: 15_000 });
+  const hoverText = await hoverCard.locator("blockquote").first().textContent();
+  expect(hoverText?.trim().length).toBeGreaterThan(10);
+
+  // Artifacts: grouped sections matching the API's artifacts_by_kind (the seed always has the
+  // PDF and the landing page, plus whatever the mock LLM extracted).
+  const artifactKinds = Object.keys(analyzed.artifacts_by_kind).filter(
+    (kind) => (analyzed.artifacts_by_kind[kind]?.length ?? 0) > 0,
+  );
+  expect(artifactKinds.length).toBeGreaterThan(0);
+  const artifactsCard = cardByTitle(page, "Artifacts");
+  await expect(artifactsCard.getByText("No artifacts yet.")).toBeHidden();
+  for (const kind of artifactKinds) {
+    await expect(
+      artifactsCard.locator("h3", { hasText: ARTIFACT_GROUP_LABELS[kind] ?? kind }),
+    ).toBeVisible();
+  }
+
+  // 4. Override the paper type through the UI select: pick a default type different from the
+  //    LLM's classification, so "LLM suggests ..." has something to show.
+  const overrideKey = Object.keys(PAPER_TYPE_LABELS).find((key) => key !== llmTypeKey)!;
+  await page.getByLabel("Override paper type").click();
+  await page.getByRole("option", { name: PAPER_TYPE_LABELS[overrideKey] }).click();
+  await waitFor(
+    async () => {
+      const detail = await getPaperDetail(page, seedId);
+      return (
+        detail.classification?.source === "human" && detail.classification.primary.key === overrideKey
+      );
+    },
+    { description: "the type override persists (source=human, primary=override)", timeoutMs: 30_000 },
+  );
+  await expect(page.locator(`[data-type-key="${overrideKey}"]`)).toBeVisible();
+  const suggestion = page.locator("[data-testid='llm-suggestion']");
+  await expect(suggestion).toBeVisible();
+  await expect(suggestion).toContainText("LLM suggests");
+
+  // 5. Reprocess the analyze step through the UI menu, and wait for that exact queue item's
+  //    terminal SSE event (the POST response carries the new reprocess item id).
+  await startItemEventLog(page);
+  await page.getByRole("button", { name: "Reprocess" }).click();
+  const [reprocessResponse] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${seedId}/reprocess`),
+    ),
+    page.getByRole("menuitem", { name: "Analyze (LLM)" }).click(),
+  ]);
+  expect(reprocessResponse.ok(), "the reprocess POST succeeded").toBe(true);
+  const reprocessBody = (await reprocessResponse.json()) as {
+    queue: { item_id: string } | null;
+  };
+  const reprocessItemId = reprocessBody.queue?.item_id;
+  expect(reprocessItemId, "the reprocess response carries the new queue item").toBeDefined();
+  await waitFor(
+    async () =>
+      (await itemEvents(page)).some(
+        (event) =>
+          event.item_id === reprocessItemId && (event.state === "done" || event.state === "failed"),
+      ),
+    {
+      description: "the reprocess (analyze) queue item reaches a terminal state",
+      timeoutMs: 300_000,
+    },
+  );
+  const reprocessed = await getPaperDetail(page, seedId);
+  expect(reprocessed.queue).toBeNull();
+  expect(reprocessed.analysis_status).toBe("done");
+  expect(reprocessed.classification?.source).toBe("human");
+  expect(reprocessed.classification?.primary.key).toBe(overrideKey);
+  expect(reprocessed.classification?.llm_suggestion?.primary.key).toBe(llmTypeKey);
+  // The page still shows the human type with the LLM suggestion next to it.
+  await expect(page.locator(`[data-type-key="${overrideKey}"]`)).toBeVisible();
+  await expect(page.locator("[data-testid='llm-suggestion']")).toContainText("LLM suggests");
+
+  // 6. The graph view, centered on the seed paper (the "Open graph" link uses hops=1).
+  await page.getByRole("link", { name: "Open graph" }).click();
+  await expect(page).toHaveURL(/\/graph\?center=/);
+  await expect(page.getByRole("heading", { name: "Graph" })).toBeVisible();
+  const graph = await getLocalGraph(page, `scope=ego&center=${seedId}&hops=1`);
+  expect(graph.nodes.length, "the ego graph has the seed and its references").toBeGreaterThanOrEqual(2);
+  // The header's "N nodes, M edges" is DOM, not canvas pixels: it must match the API response.
+  const countText = page.locator("header span", { hasText: "nodes," });
+  await expect(countText).toContainText(`${graph.nodes.length} nodes, ${graph.edges.length} edges`, {
+    timeout: 30_000,
+  });
+  // The canvas container is mounted and has a real size.
+  const canvas = page.locator("[data-testid='graph-canvas']");
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox?.width).toBeGreaterThan(200);
+  expect(canvasBox?.height).toBeGreaterThan(200);
+  // Controls are DOM: scope links, both layouts, and the edge-type filter toggles.
+  await expect(page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "By year" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Force (fcose)" })).toBeVisible();
+  const edgeFilters = page.getByRole("group", { name: "Edge type filters" });
+  const edgeTypeKeys = [...new Set(graph.edges.flatMap((edge) => edge.types))];
+  for (const key of edgeTypeKeys) {
+    await expect(edgeFilters.getByRole("button", { name: citationTypeLabel(key) })).toBeVisible();
+  }
+  // Switching the layout and toggling one edge type off are DOM-observable: the edge count
+  // drops to the number of edges that still pass the filter (nodes are always kept).
+  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "By year" }).click();
+  if (edgeTypeKeys.length > 0) {
+    const hidden = edgeTypeKeys[0];
+    await edgeFilters.getByRole("button", { name: citationTypeLabel(hidden) }).click();
+    const remaining = graph.edges.filter(
+      (edge) => edge.types.length === 0 || edge.types.some((type) => type !== hidden),
+    ).length;
+    await expect(countText).toContainText(`${graph.nodes.length} nodes, ${remaining} edges`, {
+      timeout: 30_000,
+    });
+  }
+
+  // 7. Admin usage page: non-zero LLM calls, cross-checked with the API.
+  const usage = await getUsage(page, "task");
+  expect(usage.totals.calls, "the mock LLM was called during the run").toBeGreaterThan(0);
+  const classifyTypeBucket = usage.buckets.find((bucket) => bucket.key === "classify_type");
+  expect(classifyTypeBucket?.calls).toBeGreaterThan(0);
+  await page.getByRole("link", { name: "Usage" }).click();
+  await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
+  // The totals cards are the first grid; the first card is "Calls".
+  const totalsGrid = page.locator("div.grid.grid-cols-2").first();
+  await expect(totalsGrid.locator("[data-slot='card']").first().locator("[data-slot='card-title']")).toHaveText(
+    new Intl.NumberFormat("en-US").format(usage.totals.calls),
+    { timeout: 30_000 },
+  );
+  // The buckets table lists the tasks with their call counts.
+  const bucketRow = page.locator("table tbody tr", { hasText: "classify_type" }).first();
+  await expect(bucketRow).toBeVisible();
+  await expect(bucketRow.locator("td").nth(1)).toHaveText(
+    new Intl.NumberFormat("en-US").format(classifyTypeBucket!.calls),
+  );
+
+  // Admin models page: one row per LLM task with its model id.
+  const models = await getModels(page);
+  await page.getByRole("link", { name: "Models" }).click();
+  await expect(page.getByRole("heading", { name: "Models" })).toBeVisible();
+  const modelRows = page.locator("table tbody tr");
+  await expect(modelRows).toHaveCount(LLM_TASKS.length, { timeout: 30_000 });
+  for (const task of LLM_TASKS) {
+    const row = page.locator("table tbody tr", { hasText: task }).first();
+    await expect(row.locator("td").first()).toHaveText(task);
+    await expect(row).toContainText(models[task]);
+  }
+
+  // 8. Invariants held for the whole run: at most one `running` item (2 workers), no depth-3
+  //    queue items.
+  expect(watch.violations).toEqual([]);
+  expect(watch.maxRunning).toBeLessThanOrEqual(1);
+  expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
+}
+
+/** The page card whose title is exactly `title` (hasText is a case-insensitive substring match,
+ * so the Analysis card's "Extract artifacts" would also match "Artifacts" — match the title
+ * exactly instead). */
+function cardByTitle(page: Page, title: string): ReturnType<Page["locator"]> {
+  return page
+    .locator("div[data-slot='card-title']", { hasText: new RegExp(`^${title}$`, "i") })
+    .locator("xpath=ancestor::div[@data-slot='card'][1]");
+}
+
+/** "background" -> "Background" (the chip/filter label, `citationTypeLabel`). */
+function citationTypeLabel(key: string): string {
+  return key
+    .split("_")
+    .map((part, index) => (index === 0 ? part.charAt(0).toUpperCase() + part.slice(1) : part))
+    .join(" ");
+}
+
+/** One `queue.item` SSE event as seen by the page: item id + new state. */
+interface ItemEvent {
+  item_id: string;
+  state: string;
+}
+
+/**
+ * Start recording `queue.item` events from the app's SSE stream (`/api/v1/events`, the same
+ * channel the UI's `useEvents()` uses) into `window.__itemEvents` — the same technique as the
+ * sprint-1 spec, so a terminal event of a specific item cannot be missed by a poll cycle.
+ */
+async function startItemEventLog(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __itemEvents?: ItemEvent[] };
+    w.__itemEvents = [];
+    const source = new EventSource("/api/v1/events");
+    source.addEventListener("queue.item", (ev) => {
+      const data = JSON.parse((ev as MessageEvent).data) as ItemEvent;
+      w.__itemEvents!.push({ item_id: data.item_id, state: data.state });
+    });
+  });
+}
+
+/** The `queue.item` events recorded since {@link startItemEventLog}. */
+async function itemEvents(page: Page): Promise<ItemEvent[]> {
+  return page.evaluate(
+    () => (window as unknown as { __itemEvents?: ItemEvent[] }).__itemEvents ?? [],
+  );
+}

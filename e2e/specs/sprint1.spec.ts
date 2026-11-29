@@ -30,10 +30,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   InvariantWatch,
+  addPaperViaUi,
   getPaper,
   getQueue,
   listPapers,
   makePdfBuffer,
+  setupAdmin,
   waitFor,
   type QueueItemView,
 } from "../helpers";
@@ -41,12 +43,6 @@ import {
 /** A recorded-fixture seed paper (DOI + arXiv + PubMed/PMC): fixtures win over synthetic. */
 const SEED_IDENTIFIER = "10.1038/nature12373";
 const SEED_TITLE = "Nanometer scale thermometry in a living cell";
-
-const ADMIN = {
-  name: "E2E Admin",
-  email: "admin@e2e.test",
-  password: "correct-horse-battery-staple",
-};
 
 test("sprint 1 end-to-end: seed to ready, exploration, queue controls, needs_pdf resume", async ({
   page,
@@ -64,14 +60,7 @@ test("sprint 1 end-to-end: seed to ready, exploration, queue controls, needs_pdf
 
 async function runScenario(page: import("@playwright/test").Page, watch: InvariantWatch): Promise<void> {
   // 1. Bootstrap the admin through /setup (first signup becomes admin).
-  await page.goto("/setup");
-  await page.getByLabel("Name").fill(ADMIN.name);
-  await page.getByLabel("Email").fill(ADMIN.email);
-  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
-  await page.getByLabel("Repeat password").fill(ADMIN.password);
-  await page.getByRole("button", { name: "Create admin account" }).click();
-  await expect(page).toHaveURL(/\/library$/);
-  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await setupAdmin(page);
 
   // Marker proving later UI updates are live (SSE) and not full page reloads.
   await page.evaluate(() => {
@@ -79,17 +68,7 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   });
 
   // 2. Add the seed through the add-paper dialog.
-  await page.getByRole("button", { name: "Add paper" }).click();
-  const addDialog = page.getByRole("dialog");
-  await addDialog.getByLabel("Identifier or URL").fill(SEED_IDENTIFIER);
-  await addDialog.getByRole("button", { name: "Add paper" }).click();
-  const resultLink = addDialog.getByRole("link", { name: /^Open / });
-  await expect(resultLink).toBeVisible({ timeout: 30_000 });
-  await expect(addDialog.getByText("Added to your library")).toBeVisible();
-  const seedHref = await resultLink.getAttribute("href");
-  expect(seedHref).toMatch(/^\/papers\//);
-  const seedId = seedHref!.split("/").pop()!;
-  await page.keyboard.press("Escape");
+  const seedId = await addPaperViaUi(page, SEED_IDENTIFIER);
 
   // 3. Watch the seed reach `ready` in the library UI (live updates, no reloads).
   const seedRow = page.locator("tbody tr", { hasText: SEED_TITLE });

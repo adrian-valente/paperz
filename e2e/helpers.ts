@@ -1,11 +1,11 @@
 /**
- * Helpers for the T12b Playwright suite: authenticated API access through the page's own
- * request context (session cookie included), event-based waits, a PDF buffer that passes the
- * backend's upload validation, and the invariant watcher that polls `GET /api/v1/queue` for
- * the whole run.
+ * Helpers for the Playwright suites (sprint 1: T12b; sprint 2: T27): authenticated API access
+ * through the page's own request context (session cookie included), the shared UI bootstrap
+ * (admin setup, add-paper dialog), event-based waits, a PDF buffer that passes the backend's
+ * upload validation, and the invariant watcher that polls `GET /api/v1/queue` for the whole run.
  */
 
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 export interface QueueItemView {
   id: string;
@@ -51,6 +51,212 @@ export async function getPaper(page: Page, id: string): Promise<PaperListItem> {
   const response = await page.request.get(`/api/v1/papers/${id}`);
   if (!response.ok()) throw new Error(`GET /api/v1/papers/${id} -> HTTP ${response.status()}`);
   return (await response.json()) as PaperListItem;
+}
+
+// --- Shared UI/API bootstrap (sprint 1 spec + sprint 2 spec) -------------------------------
+
+/** The admin account both specs bootstrap through `/setup` (first signup becomes admin). */
+export const E2E_ADMIN = {
+  name: "E2E Admin",
+  email: "admin@e2e.test",
+  password: "correct-horse-battery-staple",
+};
+
+/**
+ * Bootstrap the admin session and land on `/library`. On a fresh stack (as `make e2e` starts
+ * it) this is the `/setup` flow (first signup becomes admin); when another spec already created
+ * the admin on the same stack (`/setup` then bounces to `/login`), sign in with the same
+ * credentials instead.
+ */
+export async function setupAdmin(page: Page): Promise<void> {
+  const setupRequired = await page.request
+    .get("/api/v1/auth/setup-required")
+    .then((r) => r.json() as Promise<{ setup_required: boolean }>)
+    .catch(() => null);
+  if (setupRequired !== null && !setupRequired.setup_required) {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(E2E_ADMIN.email);
+    await page.getByLabel("Password", { exact: true }).fill(E2E_ADMIN.password);
+    await page.getByRole("button", { name: "Log in" }).click();
+  } else {
+    await page.goto("/setup");
+    await page.getByLabel("Name").fill(E2E_ADMIN.name);
+    await page.getByLabel("Email").fill(E2E_ADMIN.email);
+    await page.getByLabel("Password", { exact: true }).fill(E2E_ADMIN.password);
+    await page.getByLabel("Repeat password").fill(E2E_ADMIN.password);
+    await page.getByRole("button", { name: "Create admin account" }).click();
+  }
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+}
+
+/**
+ * Add a paper through the library's add-paper dialog and return its id (parsed from the
+ * dialog's "Open …" link). Waits for the dialog's success state.
+ */
+export async function addPaperViaUi(page: Page, identifier: string): Promise<string> {
+  await page.getByRole("button", { name: "Add paper" }).click();
+  const addDialog = page.getByRole("dialog");
+  await addDialog.getByLabel("Identifier or URL").fill(identifier);
+  await addDialog.getByRole("button", { name: "Add paper" }).click();
+  const resultLink = addDialog.getByRole("link", { name: /^Open / });
+  await expect(resultLink).toBeVisible({ timeout: 30_000 });
+  await expect(addDialog.getByText("Added to your library")).toBeVisible();
+  const seedHref = await resultLink.getAttribute("href");
+  expect(seedHref).toMatch(/^\/papers\//);
+  await page.keyboard.press("Escape");
+  return seedHref!.split("/").pop()!;
+}
+
+// --- Sprint-2 API views (paper analysis outputs, citations, graph, admin) ----------------------
+
+export interface TypeRefView {
+  key: string;
+  name: string | null;
+}
+
+export interface ClassificationView {
+  primary: TypeRefView;
+  secondary: TypeRefView[];
+  confidence: number;
+  rationale: string | null;
+  source: "llm" | "human";
+  stale: boolean;
+  llm_suggestion: { primary: TypeRefView; secondary: TypeRefView[] } | null;
+}
+
+export interface SummaryView {
+  type_key: string;
+  fields: { key: string; label: string; value: string | null }[];
+  tldr: string | null;
+  contributions: string[];
+  stale: boolean;
+  version: number;
+}
+
+export interface ArtifactView {
+  id: string;
+  kind: string;
+  url: string | null;
+  label: string | null;
+  source: string;
+}
+
+export interface PaperDetailView extends PaperListItem {
+  classification: ClassificationView | null;
+  summary: SummaryView | null;
+  artifacts: ArtifactView[];
+  artifacts_by_kind: Record<string, ArtifactView[]>;
+  analysis_status: "not_started" | "running" | "done" | "stale" | "failed";
+  queue: { item_id: string; state: string; current_step: string | null } | null;
+}
+
+/** `GET /api/v1/papers/{id}` (full detail, with the sprint-2 analysis outputs). */
+export async function getPaperDetail(page: Page, id: string): Promise<PaperDetailView> {
+  const response = await page.request.get(`/api/v1/papers/${id}`);
+  if (!response.ok()) throw new Error(`GET /api/v1/papers/${id} -> HTTP ${response.status()}`);
+  return (await response.json()) as PaperDetailView;
+}
+
+export interface CitationTypeAssignmentView {
+  key: string;
+  confidence: number;
+  source: "llm" | "human";
+  rationale: string | null;
+}
+
+export interface CitationEdgeView {
+  id: string;
+  kind: "library" | "stub" | "unresolved";
+  cited: { id: string; title: string | null } | null;
+  contexts: string[];
+  context_details: { sentence: string; section_kind: string | null; page: number | null }[];
+  types: CitationTypeAssignmentView[];
+  human_override: boolean;
+  llm_suggestion: CitationTypeAssignmentView[];
+}
+
+/** `GET /api/v1/papers/{id}/citations?direction=out|in`. */
+export async function getCitations(
+  page: Page,
+  id: string,
+  direction: "out" | "in",
+): Promise<CitationEdgeView[]> {
+  const response = await page.request.get(
+    `/api/v1/papers/${id}/citations?direction=${direction}&limit=200`,
+  );
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/papers/${id}/citations -> HTTP ${response.status()}`);
+  }
+  return ((await response.json()) as { items: CitationEdgeView[] }).items;
+}
+
+export interface GraphNodeView {
+  id: string;
+  title: string | null;
+  primary_type: TypeRefView | null;
+  status: string;
+  in_library_citations: number;
+}
+
+export interface GraphEdgeView {
+  source: string;
+  target: string;
+  types: string[];
+}
+
+export interface LocalGraphView {
+  nodes: GraphNodeView[];
+  edges: GraphEdgeView[];
+  truncated: boolean;
+}
+
+/** `GET /api/v1/graph/local?...` (e.g. `scope=ego&center=<id>&hops=1` or `scope=library`). */
+export async function getLocalGraph(page: Page, query: string): Promise<LocalGraphView> {
+  const response = await page.request.get(`/api/v1/graph/local?${query}`);
+  if (!response.ok()) throw new Error(`GET /api/v1/graph/local?${query} -> HTTP ${response.status()}`);
+  return (await response.json()) as LocalGraphView;
+}
+
+export interface UsageView {
+  group_by: string;
+  buckets: { key: string; calls: number; input_tokens: number; output_tokens: number; cost_usd: number | null }[];
+  totals: { calls: number; input_tokens: number; output_tokens: number; cost_usd: number | null };
+}
+
+/** `GET /api/v1/admin/usage?group_by=task|model|day`. */
+export async function getUsage(page: Page, groupBy: "task" | "model" | "day"): Promise<UsageView> {
+  const response = await page.request.get(`/api/v1/admin/usage?group_by=${groupBy}`);
+  if (!response.ok()) throw new Error(`GET /api/v1/admin/usage -> HTTP ${response.status()}`);
+  return (await response.json()) as UsageView;
+}
+
+/** `GET /api/v1/admin/models`. */
+export async function getModels(page: Page): Promise<Record<string, string>> {
+  const response = await page.request.get("/api/v1/admin/models");
+  if (!response.ok()) throw new Error(`GET /api/v1/admin/models -> HTTP ${response.status()}`);
+  return ((await response.json()) as { models: Record<string, string> }).models;
+}
+
+/**
+ * Poll the paper detail until the paper is `ready` with its analysis `done` (parse + analyze
+ * completed), and return the final detail. Generous timeout: the queue is one-paper-at-a-time
+ * and exploration items may run first.
+ */
+export async function waitForAnalyzed(
+  page: Page,
+  id: string,
+  opts: WaitForOptions,
+): Promise<PaperDetailView> {
+  let detail: PaperDetailView | null = null;
+  await waitFor(
+    async () => {
+      detail = await getPaperDetail(page, id);
+      return detail.status === "ready" && detail.analysis_status === "done";
+    },
+    opts,
+  );
+  return detail!;
 }
 
 export interface WaitForOptions {
