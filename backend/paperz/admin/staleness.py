@@ -44,6 +44,7 @@ from paperz.models.analysis import (
     Summary,
 )
 from paperz.models.llm import PromptTemplate
+from paperz.models.papers import Citation
 
 #: First integer in a (possibly composite) prompt-version string, e.g. ``"v3;..."`` -> 3.
 _PROMPT_VERSION_RE = re.compile(r"\d+")
@@ -160,11 +161,15 @@ async def remark_stale(session: AsyncSession) -> None:
 
 async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
     """Papers that have at least one stale analysis output (any table) — the ``stale``
-    reprocess filter's core predicate."""
+    reprocess filter's core predicate. Citation classifications hang off ``citations``, so the
+    paper is the edge's ``citing_id``."""
     ids: set[UUID] = set()
     for stmt in (
         select(PaperClassification.paper_id).where(PaperClassification.stale.is_(True)),
         select(Summary.paper_id).where(Summary.stale.is_(True)),
+        select(Citation.citing_id)
+        .join(CitationClassification, CitationClassification.citation_id == Citation.id)
+        .where(CitationClassification.stale.is_(True)),
     ):
         ids.update((await session.execute(stmt)).scalars().all())
     return ids

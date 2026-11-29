@@ -19,11 +19,13 @@ model. The models here are therefore written for **strict JSON-schema mode**:
 Field-level ``description``s are taken from the type's schema properties, so the response schema
 the model sees carries the same labels/tooltips the frontend renders.
 
-Consumers: T16 (sends ``output_model.model_json_schema()``), T21a/T21b (pass the model), T17's eval
+Consumers: T16 (sends ``output_model.model_json_schema()``), T21a/T21b (pass the model — the
+classification models are built per call with the active taxonomy keys as a ``Literal`` enum,
+see :func:`classify_type_output_model` / :func:`classify_citations_output_model`), T17's eval
 harness and tests (validate with ``FakeLlmClient``).
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal, cast
 
@@ -247,18 +249,116 @@ def summarize_output_model(
     )
 
 
+# --- taxonomy-enum output models (structured output cannot produce unknown keys) --------------
+
+
+def _literal_of(keys: Sequence[str]) -> Any:
+    """A dynamic ``Literal[...]`` over ``keys`` (deduplicated, order kept)."""
+    values = tuple(dict.fromkeys(keys))
+    if not values:
+        raise ValueError("at least one taxonomy key is required to build an enum output model")
+    return cast(Any, Literal[values])  # dynamic Literal; runtime-valid, invisible to mypy
+
+
+def classify_type_output_model(paper_type_keys: Sequence[str]) -> type[BaseModel]:
+    """The ``classify_type`` output model for one call, with the **active paper-type keys as a
+    ``Literal`` enum**: ``primary_type`` must be one of them and ``secondary_types`` a list of
+    them, so strict structured output cannot produce an unknown key (the free-string static
+    :class:`ClassifyTypeOutput` is kept for the eval harness; the sub-step builds this per-call
+    model from the live taxonomy). Same strict-mode rules: ``extra="forbid"``, every field
+    required, no defaults."""
+    key_literal = _literal_of(paper_type_keys)
+    return create_model(
+        "ClassifyTypeOutput",
+        __config__=ConfigDict(extra="forbid"),
+        primary_type=(
+            key_literal,
+            Field(description="Key of the primary paper type, exactly as given in the taxonomy."),
+        ),
+        secondary_types=(
+            list[key_literal],  # type: ignore[valid-type]  # dynamic Literal item type
+            Field(description="Keys of up to two secondary paper types; [] when none apply."),
+        ),
+        confidence=(
+            float,
+            Field(ge=0.0, le=1.0, description="Confidence in the primary type, 0-1."),
+        ),
+        rationale=(
+            str,
+            Field(
+                description=(
+                    "One sentence naming the evidence (a phrase from the title/abstract/intro) "
+                    "that decides the type."
+                )
+            ),
+        ),
+    )
+
+
+def classify_citations_output_model(citation_type_keys: Sequence[str]) -> type[BaseModel]:
+    """The ``classify_citations`` output model for one call, with the **active citation-type keys
+    as a ``Literal`` enum** on each edge's ``types`` list, so structured output cannot produce an
+    unknown citation type (same strict-mode rules as the static :class:`ClassifyCitationsOutput`,
+    which is kept for the eval harness)."""
+    key_literal = _literal_of(citation_type_keys)
+    edge_model = create_model(
+        "CitationEdgeClassification",
+        __config__=ConfigDict(extra="forbid"),
+        edge_id=(str, Field(description="The edge id from the input, echoed unchanged.")),
+        types=(
+            list[key_literal],  # type: ignore[valid-type]  # dynamic Literal item type
+            Field(
+                description=(
+                    "One or more citation type keys (multi-label); ['background'] with low "
+                    "confidence when the edge cannot be judged."
+                )
+            ),
+        ),
+        confidence=(
+            float,
+            Field(ge=0.0, le=1.0, description="Confidence in the assigned types, 0-1."),
+        ),
+        rationale=(
+            str,
+            Field(
+                description=(
+                    "One or two sentences quoting or paraphrasing the context sentence(s) "
+                    "that justify the types."
+                )
+            ),
+        ),
+    )
+    return create_model(
+        "ClassifyCitationsOutput",
+        __config__=ConfigDict(extra="forbid"),
+        edges=(list[edge_model], Field(min_length=1)),
+    )
+
+
 def output_model_for(
-    task: LlmTask, summary_schema: Mapping[str, Any] | None = None
+    task: LlmTask,
+    summary_schema: Mapping[str, Any] | None = None,
+    *,
+    paper_type_keys: Sequence[str] | None = None,
+    citation_type_keys: Sequence[str] | None = None,
 ) -> type[BaseModel]:
     """The output model a caller passes to ``LlmClient.complete_structured`` for ``task``.
     ``summarize`` needs the paper's effective ``summary_schema``; ``embed`` has no output model
-    (it returns vectors)."""
+    (it returns vectors). Pass the active taxonomy keys to get the enum-constrained models
+    (:func:`classify_type_output_model` / :func:`classify_citations_output_model`); without them
+    the static free-string models are returned (eval harness)."""
     if task is LlmTask.CLASSIFY_TYPE:
-        return ClassifyTypeOutput
+        return (
+            classify_type_output_model(paper_type_keys) if paper_type_keys else ClassifyTypeOutput
+        )
     if task is LlmTask.SUMMARIZE_SECTION_NOTES:
         return SummarizeSectionNotesOutput
     if task is LlmTask.CLASSIFY_CITATIONS:
-        return ClassifyCitationsOutput
+        return (
+            classify_citations_output_model(citation_type_keys)
+            if citation_type_keys
+            else ClassifyCitationsOutput
+        )
     if task is LlmTask.EXTRACT_ARTIFACTS:
         return ExtractArtifactsOutput
     if task is LlmTask.SUMMARIZE:

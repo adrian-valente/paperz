@@ -1,5 +1,9 @@
-"""Sprint-1 pipeline steps (design §5, §6.7; T7): ``resolve``, ``pdf_search``, ``explore``, and
-since T20 the real ``parse`` step (``analyze`` stays a no-op until T21a).
+"""Pipeline steps (design §5, §6.7; T7 sprint-1 steps, T20 ``parse``, T21a/T21b ``analyze``).
+
+``resolve``, ``pdf_search`` and ``explore`` are the sprint-1 steps; ``parse`` is T20's real
+:class:`~paperz.pipeline.steps.parse.ParseStep` whenever a GROBID client is available, and
+``analyze`` is T21a/T21b's :class:`~paperz.pipeline.steps.analyze.AnalyzeStep` orchestrator
+whenever an LLM client is available (both built in production, injected in tests).
 
 :func:`build_steps` exposes the steps for the worker (``paperz.queue.registry`` loads it with no
 arguments). With no arguments it builds its collaborators from :func:`get_settings`: a
@@ -7,17 +11,20 @@ sessionmaker for the Postgres repos (:func:`~paperz.core.source_repos.build_pg_r
 :func:`~paperz.sources.build_sources` on those repos (which also provides the
 :class:`~paperz.contracts.sources.PdfCandidateProvider`), the GROBID client
 (:func:`~paperz.parsing.build_grobid_client`, built together with the source clients so E2E can
-point ``PAPERZ_GROBID_URL`` at the mock), and :func:`~paperz.core.blobstore.create_blob_store`.
-Tests inject fakes (``contracts.fakes``) through the keyword arguments instead — including
-``grobid``; when the source clients are injected and no ``grobid`` is given, no GROBID client is
-built and ``parse`` keeps the sprint-1 :class:`~paperz.pipeline.base.NoopStep` placeholder (tests
-that do not exercise parsing).
+point ``PAPERZ_GROBID_URL`` at the mock), the blob store
+:func:`~paperz.core.blobstore.create_blob_store`, and the LLM client
+(:func:`~paperz.llm.build_llm_client` over the same sessionmaker, so the analyze step's Postgres
+repos share the worker's engine). Tests inject fakes (``contracts.fakes``) through the keyword
+arguments instead — including ``grobid`` and ``llm``; when the source clients are injected and no
+``grobid``/``llm`` is given, no GROBID/LLM client is built and ``parse``/``analyze`` keep the
+sprint-1 :class:`~paperz.pipeline.base.NoopStep` placeholders (tests that do not exercise
+parsing/analysis).
 
 The returned :class:`StepRegistry` is a plain ``dict`` of steps plus the resources ``build_steps``
 itself created (the SQLAlchemy engine, the shared ``httpx.AsyncClient`` behind the source
-clients, and the GROBID client): :meth:`StepRegistry.aclose` closes them, and the worker calls it
-on shutdown (T26), so no connection pool or HTTP connection is left dangling. Injected
-collaborators are never closed — the caller owns them.
+clients, the GROBID client and the LLM client): :meth:`StepRegistry.aclose` closes them, and the
+worker calls it on shutdown (T26), so no connection pool, HTTP connection or client is left
+dangling. Injected collaborators are never closed — the caller owns them.
 """
 
 from collections.abc import Mapping
@@ -27,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import SourceName
+from paperz.contracts.llm import LlmClient, PromptRepo
 from paperz.contracts.parsing import GrobidClient
 from paperz.contracts.pipeline import Step, StepName
 from paperz.contracts.sources import PdfCandidateProvider, SourceClient
@@ -34,8 +42,11 @@ from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
 from paperz.core.source_repos import build_pg_repos
+from paperz.llm import DbSettingsReader, PgPromptRepo, build_llm_client
+from paperz.llm.settings import SettingsReader
 from paperz.parsing import build_grobid_client
 from paperz.pipeline.base import NoopStep
+from paperz.pipeline.steps.analyze import AnalyzeStep
 from paperz.pipeline.steps.explore import ExploreStep
 from paperz.pipeline.steps.parse import ParseStep
 from paperz.pipeline.steps.pdf_search import PdfSearchStep
@@ -43,6 +54,7 @@ from paperz.pipeline.steps.resolve import ResolveStep
 from paperz.sources import build_sources
 
 __all__ = [
+    "AnalyzeStep",
     "ExploreStep",
     "ParseStep",
     "PdfSearchStep",
@@ -57,8 +69,8 @@ class StepRegistry(dict[StepName, Step]):
 
     Behaves exactly like the ``dict[StepName, Step]`` it is (the queue registry and
     :class:`~paperz.pipeline.base.Pipeline` consume it as a mapping); :meth:`aclose` additionally
-    closes the engine, HTTP client and GROBID client that ``build_steps`` built itself, so a
-    worker shutdown leaves nothing open (T26). Closing is idempotent.
+    closes the engine, HTTP client, GROBID client and LLM client that ``build_steps`` built
+    itself, so a worker shutdown leaves nothing open (T26). Closing is idempotent.
     """
 
     def __init__(
@@ -68,16 +80,18 @@ class StepRegistry(dict[StepName, Step]):
         engine: AsyncEngine | None = None,
         http_client: httpx.AsyncClient | None = None,
         grobid: GrobidClient | None = None,
+        llm_client: LlmClient | None = None,
     ) -> None:
         super().__init__(steps)
         self._engine = engine
         self._http_client = http_client
         self._grobid = grobid
+        self._llm_client = llm_client
         self._closed = False
 
     async def aclose(self) -> None:
-        """Close the resources ``build_steps`` created (shared HTTP client, GROBID client,
-        engine). Never touches injected collaborators. Safe to call more than once."""
+        """Close the resources ``build_steps`` created (shared HTTP client, GROBID client, LLM
+        client, engine). Never touches injected collaborators. Safe to call more than once."""
         if self._closed:
             return
         self._closed = True
@@ -85,6 +99,10 @@ class StepRegistry(dict[StepName, Step]):
             await self._http_client.aclose()
         if self._grobid is not None:
             aclose = getattr(self._grobid, "aclose", None)
+            if callable(aclose):
+                await aclose()
+        if self._llm_client is not None:
+            aclose = getattr(self._llm_client, "aclose", None)
             if callable(aclose):
                 await aclose()
         if self._engine is not None:
@@ -99,18 +117,23 @@ def build_steps(
     pdf_candidates: PdfCandidateProvider | None = None,
     blob_store: BlobStore | None = None,
     grobid: GrobidClient | None = None,
+    llm: LlmClient | None = None,
+    prompts: PromptRepo | None = None,
+    settings_reader: SettingsReader | None = None,
 ) -> StepRegistry:
-    """Build the step registry: ``resolve``, ``pdf_search``, ``parse``, ``explore`` (real) and
-    ``analyze`` (no-op until T21a).
+    """Build the step registry: ``resolve``, ``pdf_search``, ``parse``, ``analyze``, ``explore``
+    (the last three real when their collaborator is available, no-op otherwise).
 
     No required arguments: production collaborators come from ``get_settings()`` — a
     sessionmaker over the Postgres repos, ``build_sources(...)`` with those repos, the GROBID
-    client from ``settings.grobid_url``, and the blob store from ``settings``. The engine, the
-    shared HTTP client and the GROBID client created here are owned by the returned
-    :class:`StepRegistry` and closed by its :meth:`StepRegistry.aclose` (the worker calls it on
-    shutdown). Tests pass fakes via the keyword arguments; injected collaborators are not
-    closed. When the source clients are injected and ``grobid`` is not, no GROBID client is
-    built and the parse step skips parsing (see the module docstring).
+    client from ``settings.grobid_url``, the blob store from ``settings``, and the LLM client
+    built by :func:`~paperz.llm.build_llm_client` from the same sessionmaker. The engine, the
+    shared HTTP client, the GROBID client and the LLM client created here are owned by the
+    returned :class:`StepRegistry` and closed by its :meth:`StepRegistry.aclose` (the worker
+    calls it on shutdown). Tests pass fakes via the keyword arguments; injected collaborators
+    are not closed. When the source clients are injected and neither ``grobid`` nor ``llm`` is
+    given, no GROBID/LLM client is built and ``parse``/``analyze`` stay no-ops (see the module
+    docstring).
     """
     settings = settings if settings is not None else get_settings()
     engine: AsyncEngine | None = None
@@ -119,6 +142,7 @@ def build_steps(
         sessionmaker = create_sessionmaker(engine)
     http_client: httpx.AsyncClient | None = None
     owned_grobid: GrobidClient | None = None
+    owned_llm: LlmClient | None = None
     if clients is None or pdf_candidates is None:
         cache, rate_limiter, breaker = build_pg_repos(sessionmaker)
         built = build_sources(settings, cache=cache, rate_limiter=rate_limiter, breaker=breaker)
@@ -130,6 +154,11 @@ def build_steps(
         if grobid is None:
             owned_grobid = build_grobid_client(settings)
             grobid = owned_grobid
+        if llm is None:
+            # Production wiring: the analyze step's LLM client over the registry's sessionmaker
+            # (closed by StepRegistry.aclose together with the engine).
+            owned_llm = build_llm_client(settings, sessionmaker)
+            llm = owned_llm
     if blob_store is None:
         blob_store = create_blob_store(settings)
     # The parse step runs only when a GROBID client is configured: the full build above always
@@ -140,6 +169,18 @@ def build_steps(
         if grobid is not None
         else NoopStep(StepName.PARSE)
     )
+    # Same rule for the analyze step and its LLM client (tests that do not exercise analysis).
+    analyze_step: Step = (
+        AnalyzeStep(
+            llm=llm,
+            prompts=prompts if prompts is not None else PgPromptRepo(sessionmaker),
+            settings_reader=(
+                settings_reader if settings_reader is not None else DbSettingsReader(sessionmaker)
+            ),
+        )
+        if llm is not None
+        else NoopStep(StepName.ANALYZE)
+    )
     return StepRegistry(
         {
             StepName.RESOLVE: ResolveStep(clients=clients, settings=settings),
@@ -147,10 +188,11 @@ def build_steps(
                 pdf_candidates=pdf_candidates, blob_store=blob_store, settings=settings
             ),
             StepName.PARSE: parse_step,
-            StepName.ANALYZE: NoopStep(StepName.ANALYZE),
+            StepName.ANALYZE: analyze_step,
             StepName.EXPLORE: ExploreStep(clients=clients),
         },
         engine=engine,
         http_client=http_client,
         grobid=owned_grobid,
+        llm_client=owned_llm,
     )

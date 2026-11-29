@@ -120,6 +120,10 @@ class Paper(Base):
     # analyze step embeds the paper. Dimension is EMBEDDING_DIM (mistral-embed, 1024).
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     embedding_model: Mapped[str | None] = mapped_column(Text)
+    # T21a (migration 0010): which ``summaries`` version the paper embedding was computed from, so
+    # the embed sub-step can tell an outdated embedding (new tldr after a re-summarize) from a
+    # current one without anyone writing ``papers`` before the last LLM call of the step.
+    embedding_summary_version: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

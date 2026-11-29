@@ -18,6 +18,7 @@ from paperz.contracts.domain import LlmTask
 from paperz.contracts.llm import LlmCacheRepo, LlmUsage, PromptRepo, UsageRecorder
 from paperz.core.settings import Settings
 from paperz.llm.client import LiteLlmClient, build_llm_client, create_llm_client
+from paperz.llm.defaults import ensure_defaults
 from paperz.llm.pg_repos import PgLlmCacheRepo, PgPromptRepo, PgUsageRecorder
 from paperz.llm.settings import DbSettingsReader
 from paperz.models.llm import LlmCache
@@ -50,6 +51,10 @@ async def pg() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     await clean()
     yield sessionmaker
     await clean()
+    # The cleanup deletes committed prompt_templates rows, including migration 0008's seeds that
+    # other tests rely on: put the defaults back.
+    async with sessionmaker.begin() as session:
+        await ensure_defaults(session)
     await engine.dispose()
 
 
