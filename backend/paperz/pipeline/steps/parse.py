@@ -1,0 +1,237 @@
+"""The ``parse`` pipeline step (design §5, §6.4; T20).
+
+For a paper with a stored PDF the step:
+
+1. picks the paper's PDF artifact (preferring the **published version's** PDF when several
+   exist — a preprint-server copy, ``source`` arXiv/bioRxiv, loses against a publisher/Unpaywall/
+   uploaded one; newest first within a group) and reads the bytes from the blob store;
+2. calls GROBID's ``processFulltextDocument`` through the
+   :class:`~paperz.contracts.parsing.GrobidClient` and parses the TEI with
+   :func:`~paperz.parsing.tei.parse_tei`;
+3. stores the raw TEI in the blob store (namespace ``tei``) and upserts ``paper_texts``;
+4. **replaces** ``paper_sections`` and ``chunks`` for the paper (idempotent re-parse) — sections
+   from the parsed document, chunks from :mod:`paperz.pipeline.chunking` (``tsv`` filled,
+   embeddings stay NULL for T21a);
+5. matches the parsed references to the paper's citations and merges the in-text mentions into
+   ``citations.contexts`` (:mod:`paperz.pipeline.references`);
+6. runs the regex artifact pass (:mod:`paperz.pipeline.artifacts_regex`).
+
+**Error mapping** (the runner's contract, ``paperz.pipeline.base``):
+
+- :class:`~paperz.contracts.parsing.GrobidRejected` (corrupt/encrypted/not-a-PDF) →
+  :class:`~paperz.pipeline.base.PermanentStepError` with a clear message — retrying cannot help;
+- :class:`~paperz.contracts.parsing.GrobidUnavailable` propagates → the runner defers (no attempt
+  consumed);
+- :class:`~paperz.parsing.client.GrobidServerError` propagates → ordinary failure, consumes
+  attempts;
+- GROBID returning unparseable XML → permanent failure of the file;
+- a paper reaching parse **without a stored PDF is a bug** (pdf_search parks ``needs_pdf`` before
+  parse) → :class:`PermanentStepError` with a clear message.
+
+The step runs inside the runner's per-step transaction and never commits. The raw TEI is written
+to the blob store *before* that transaction commits: the store is content-addressed (same bytes
+-> same key), so a step that fails or is rolled back later leaves at most an orphan blob under
+the TEI namespace, which is harmless and simply overwritten on the next successful parse.
+``build_steps`` registers the step only when a ``GrobidClient`` is configured (the production
+build always builds one from ``settings.grobid_url``); without one it keeps the sprint-1
+``NoopStep`` placeholder.
+"""
+
+import logging
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paperz.contracts.blobstore import BlobNotFound, BlobStore
+from paperz.contracts.domain import ArtifactKind, SourceName
+from paperz.contracts.parsing import GrobidClient, GrobidRejected, ParsedDocument
+from paperz.contracts.pipeline import StepContext, StepName, StepResult
+from paperz.models.analysis import PaperSection, PaperText
+from paperz.models.papers import Artifact, Paper
+from paperz.parsing.tei import parse_tei
+from paperz.pipeline.artifacts_regex import extract_artifact_hits, store_regex_artifacts
+from paperz.pipeline.base import PermanentStepError
+from paperz.pipeline.chunking import build_chunks, store_chunks
+from paperz.pipeline.references import apply_grobid_references
+
+__all__ = ["TEI_EXT", "TEI_NAMESPACE", "ParseStep", "select_pdf_artifact"]
+
+logger = logging.getLogger(__name__)
+
+#: Blob-store namespace of the raw GROBID TEI (the PDF lives under ``pdf/``, see
+#: ``paperz.pipeline.pdf_fetch``).
+TEI_NAMESPACE = "tei"
+TEI_EXT = "xml"
+
+#: PDF artifacts from preprint servers lose against publisher/Unpaywall/uploaded copies when
+#: several PDFs exist for one paper (design §4.1: the published PDF is preferred for parsing).
+_PREPRINT_PDF_SOURCES = frozenset({SourceName.ARXIV, SourceName.BIORXIV})
+
+
+async def select_pdf_artifact(session: AsyncSession, paper_id: UUID) -> Artifact | None:
+    """The paper's PDF artifact to parse, or ``None`` when it has no stored PDF.
+
+    Preference order when several exist: non-preprint sources first (a preprint-server copy is
+    the accepted manuscript, not the published version), then the most recently added. Only
+    artifacts with a ``storage_key`` (bytes actually in the blob store) are considered.
+    """
+    rows = (
+        (
+            await session.execute(
+                select(Artifact)
+                .where(
+                    Artifact.paper_id == paper_id,
+                    Artifact.kind == ArtifactKind.PDF,
+                    Artifact.storage_key.is_not(None),
+                )
+                .order_by(Artifact.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not rows:
+        return None
+
+    def rank(artifact: Artifact) -> tuple[bool, float]:
+        preprint = artifact.source in _PREPRINT_PDF_SOURCES
+        created = artifact.created_at.timestamp() if artifact.created_at else 0.0
+        return (preprint, -created)
+
+    return min(rows, key=rank)
+
+
+class ParseStep:
+    """The ``parse`` step: PDF → GROBID TEI → ``paper_texts``/``paper_sections``/``chunks``/
+    citation contexts/regex artifacts."""
+
+    name = StepName.PARSE
+
+    def __init__(self, *, grobid: GrobidClient, blob_store: BlobStore) -> None:
+        self._grobid = grobid
+        self._blob_store = blob_store
+
+    async def run(self, ctx: StepContext) -> StepResult:
+        session = ctx.session
+        paper = await session.get(Paper, ctx.paper_id)
+        if paper is None:
+            raise LookupError(f"paper {ctx.paper_id} not found")
+
+        artifact = await select_pdf_artifact(session, paper.id)
+        if artifact is None:
+            raise PermanentStepError(
+                f"paper {paper.id} reached the parse step without a stored PDF "
+                f"(pdf_status={paper.pdf_status.value}); this is a pipeline bug — the pdf_search "
+                "step should have parked it as needs_pdf or stored a PDF"
+            )
+        assert artifact.storage_key is not None  # select_pdf_artifact filters on it
+        try:
+            pdf = await self._blob_store.get(artifact.storage_key)
+        except BlobNotFound as exc:
+            raise PermanentStepError(
+                f"the PDF blob {artifact.storage_key} of paper {paper.id} "
+                f"({artifact.url or 'uploaded'}) is missing from the blob store: {exc}"
+            ) from exc
+
+        try:
+            result = await self._grobid.process_fulltext(pdf)
+        except GrobidRejected as exc:
+            raise PermanentStepError(
+                f"GROBID cannot parse the PDF of paper {paper.id} "
+                f"({artifact.url or artifact.storage_key}): {exc}"
+            ) from exc
+        # GrobidUnavailable propagates (the runner defers); GrobidServerError propagates
+        # (ordinary failure, consumes attempts).
+
+        try:
+            doc = parse_tei(result.tei)
+        except ValueError as exc:
+            raise PermanentStepError(
+                f"GROBID returned unparseable TEI for paper {paper.id}: {exc}"
+            ) from exc
+
+        tei_blob = await self._blob_store.put(
+            result.tei.encode("utf-8"), namespace=TEI_NAMESPACE, ext=TEI_EXT
+        )
+        await self._upsert_paper_text(
+            session, paper.id, tei_blob.key, result.grobid_version or doc.grobid_version
+        )
+        section_ids = await self._replace_sections(session, paper.id, doc)
+        chunks = build_chunks(doc.sections, mentions=doc.mentions)
+        n_chunks = await store_chunks(session, paper.id, section_ids, chunks)
+        ref_stats = await apply_grobid_references(session, citing=paper, doc=doc, depth=ctx.depth)
+        hits = extract_artifact_hits(
+            doc.sections, reference_texts=[ref.raw or "" for ref in doc.references]
+        )
+        n_artifacts = await store_regex_artifacts(session, paper.id, hits)
+        await session.flush()
+
+        logger.info(
+            "parse step: paper %s parsed with GROBID %s: %d sections, %d chunks, "
+            "%d references (%d matched, %d edges created, %d stubs, %d raw), %d regex artifacts",
+            paper.id,
+            result.grobid_version or doc.grobid_version,
+            len(doc.sections),
+            n_chunks,
+            ref_stats.references,
+            ref_stats.matched_edges,
+            ref_stats.edges_created,
+            ref_stats.stubs_created,
+            ref_stats.raw_edges_created,
+            n_artifacts,
+        )
+        return StepResult.proceed()
+
+    async def _upsert_paper_text(
+        self,
+        session: AsyncSession,
+        paper_id: UUID,
+        tei_storage_key: str,
+        grobid_version: str | None,
+    ) -> None:
+        """Upsert the ``paper_texts`` row (``paper_id`` is the PK, so a re-parse updates it)."""
+        row = await session.get(PaperText, paper_id)
+        parsed_at = datetime.now(UTC)
+        if row is None:
+            session.add(
+                PaperText(
+                    paper_id=paper_id,
+                    tei_storage_key=tei_storage_key,
+                    parsed_at=parsed_at,
+                    grobid_version=grobid_version,
+                )
+            )
+        else:
+            row.tei_storage_key = tei_storage_key
+            row.parsed_at = parsed_at
+            row.grobid_version = grobid_version
+        await session.flush()
+
+    async def _replace_sections(
+        self, session: AsyncSession, paper_id: UUID, doc: ParsedDocument
+    ) -> dict[int, UUID]:
+        """REPLACE the paper's ``paper_sections`` with the parsed document's sections
+        (idempotent re-parse: old sections — and their chunks, via the FK cascade — go first).
+
+        Returns ``{section ordinal: row id}`` for the chunk inserts.
+        """
+        await session.execute(delete(PaperSection).where(PaperSection.paper_id == paper_id))
+        await session.flush()
+        section_ids: dict[int, UUID] = {}
+        for section in doc.sections:
+            row = PaperSection(
+                paper_id=paper_id,
+                ordinal=section.ordinal,
+                kind=section.kind,
+                heading=section.heading,
+                number=section.number,
+                text=section.text,
+                page_from=section.page_from,
+                page_to=section.page_to,
+            )
+            session.add(row)
+            await session.flush()
+            section_ids[section.ordinal] = row.id
+        return section_ids

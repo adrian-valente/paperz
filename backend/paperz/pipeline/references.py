@@ -1,0 +1,424 @@
+"""Matching of GROBID's parsed references to the paper's existing ``citations`` (design §4.3,
+§6.4 step 3; T20 — the core of the parse step).
+
+For every :class:`~paperz.contracts.parsing.ParsedReference` of the parsed document, in GROBID's
+bibliography order:
+
+1. **match an existing citation edge of this paper** by DOI, then arXiv id, then PMID (of the
+   edge's cited paper), then title against the cited papers of the existing edges — exact
+   normalized-title equality first, else the order-aware fuzzy similarity
+   (:func:`title_similarity`, threshold :data:`TITLE_SIMILARITY_THRESHOLD`) with year ±1, and in
+   both cases only when the best candidate is **unique** (ties -> no match, never an arbitrary
+   edge) — and finally by title containment in an existing *unresolved* edge's
+   ``raw_reference``. A match merges the reference's in-text mentions into
+   ``citations.contexts`` (deduplicated by sentence, each element carrying
+   ``{"sentence", "section_kind", "page", "source": "grobid"}``) and adds ``grobid`` to
+   ``citations.sources``. Existing S2 contexts are kept (the legacy sprint-1 dict shape is
+   converted to the list shape, preserving intents/is_influential).
+2. **no matching edge**: resolve the reference to a paper with
+   :func:`~paperz.pipeline.dedup.find_existing` (ID match, aliases, fuzzy title). If a paper is
+   found (and is not the citing paper itself — self-citations are skipped), create the edge to
+   it. Otherwise, when the reference carries a DOI/arXiv/PMID, create the cited paper as a **stub**
+   through :func:`~paperz.pipeline.upsert.upsert_paper` (``discovered_from`` = the citing paper,
+   ``min_depth`` = ``depth + 1`` when newly created, mirroring the resolve step) and add the
+   citation edge. The explore step enqueues the stub if depth allows — the parse step never
+   enqueues.
+3. **no ids and no paper**: a citation with ``cited_id = NULL`` and ``raw_reference`` (GROBID's
+   raw string, or one synthesized from title/authors/year/venue when GROBID gave none),
+   deduplicated against existing raw edges by the raw string (and by title containment).
+
+Re-running is idempotent: existing edges are matched (never duplicated — the unique index on
+``(citing_id, cited_id)`` is respected by checking first), mentions are deduplicated by sentence,
+and stubs are found again by :func:`find_existing`.
+
+**``contexts`` shape.** The canonical sprint-2 shape (``paperz.models.papers.Citation``,
+``paperz.admin.outputs``) is a JSONB **list** of elements
+``{"sentence": str, "section_kind": SectionKind value | null, "page": int | null, "source": str}``.
+The sprint-1 resolve step wrote a legacy dict ``{source: {"contexts": [...], "intents": [...]}}``;
+:func:`context_elements` normalizes that dict to the list shape (source-level extras such as
+``intents``/``is_influential`` are carried on each converted element) so nothing is lost.
+
+**``sources``.** ``grobid`` is a legal ``citations.sources`` value (design §4.3) but not a
+:class:`~paperz.contracts.domain.SourceName` member (the enum is frozen), and ``sources`` is
+``ARRAY(Text)``, so it is stored as the plain string. For the *stub paper's* ``field_sources``
+(which must hold ``SourceName`` values) the closest member is ``REGEX_EXTRACTED`` — the stub's
+metadata was machine-extracted from the PDF text.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paperz.contracts.domain import SourceName
+from paperz.contracts.parsing import CitationMention, ParsedDocument, ParsedReference
+from paperz.contracts.sources import ExternalIds, SourceAuthor, SourcePaper
+from paperz.models.papers import Citation, Paper
+from paperz.pipeline.dedup import find_existing, normalize_title
+from paperz.pipeline.upsert import upsert_paper
+
+__all__ = [
+    "GROBID_SOURCE",
+    "REFERENCE_YEAR_TOLERANCE",
+    "TITLE_SIMILARITY_THRESHOLD",
+    "ReferenceMatchStats",
+    "apply_grobid_references",
+    "context_elements",
+    "synthesize_raw_reference",
+    "title_similarity",
+]
+
+#: ``citations.sources`` value written for GROBID-derived data (design §4.3). Not a SourceName
+#: member (the enum is frozen); the column is text[].
+GROBID_SOURCE = "grobid"
+
+#: Fuzzy title match threshold for :func:`title_similarity` (order-aware sequence ratio over the
+#: normalized title strings, in [0, 1]): 1.0 only for equal normalized titles, >= 0.9 accepts
+#: trivial differences (extra subtitle word, casing, trailing punctuation) while rejecting
+#: reordered-word titles ("Effects of A on B" vs "Effects of B on A" scores ~0.88) and different
+#: papers.
+TITLE_SIMILARITY_THRESHOLD = 0.9
+
+#: A reference's year and the cited paper's year may differ by one (preprint vs published).
+REFERENCE_YEAR_TOLERANCE = 1
+
+
+def title_similarity(a: str, b: str) -> float:
+    """Order-aware similarity of two titles: the sequence ratio (``difflib.SequenceMatcher``)
+    over the normalized title strings (lowercased, whitespace-collapsed), in [0, 1].
+
+    Unlike a token-set Dice coefficient, word order matters: 1.0 only for equal normalized
+    titles, and reordered titles ("Dog bites man" vs "Man bites dog" ~0.54) score far below
+    :data:`TITLE_SIMILARITY_THRESHOLD`, so an anagram title cannot fuzzy-match.
+    """
+    na, nb = normalize_title(a), normalize_title(b)
+    if not na or not nb:
+        return 0.0
+    return SequenceMatcher(None, na, nb).ratio()
+
+
+def _year_compatible(ref_year: int | None, paper_year: int | None) -> bool:
+    """±1 tolerance; an unknown year on either side cannot contradict the other."""
+    if ref_year is None or paper_year is None:
+        return True
+    return abs(ref_year - paper_year) <= REFERENCE_YEAR_TOLERANCE
+
+
+def synthesize_raw_reference(ref: ParsedReference) -> str | None:
+    """A deterministic raw reference string for an unresolved reference when GROBID gave none:
+    ``Authors (Year). Title. Venue.`` — stable across re-parses, so dedup by raw string works."""
+    parts: list[str] = []
+    if ref.authors:
+        parts.append(", ".join(ref.authors))
+    if ref.title:
+        parts.append(ref.title)
+    if ref.year is not None:
+        parts.append(f"({ref.year})")
+    if ref.venue:
+        parts.append(ref.venue)
+    return ". ".join(parts) or None
+
+
+def context_elements(raw: Any) -> list[dict[str, Any]]:
+    """Normalize ``citations.contexts`` to the canonical list of elements
+    ``{"sentence", "section_kind", "page", "source"}``.
+
+    Accepts the canonical list (dict elements kept as-is, plain strings wrapped), the legacy
+    sprint-1 dict ``{source: {"contexts": [...], ...}}`` (each context sentence becomes an
+    element with that ``source``; source-level extras like ``intents``/``is_influential`` are
+    carried on the converted elements), and the empty-object default. Anything else yields [].
+    """
+    if isinstance(raw, list):
+        elements: list[dict[str, Any]] = []
+        for item in raw:
+            if isinstance(item, dict) and isinstance(item.get("sentence"), str):
+                elements.append(dict(item))
+            elif isinstance(item, str) and item:
+                elements.append(
+                    {"sentence": item, "section_kind": None, "page": None, "source": None}
+                )
+        return elements
+    if isinstance(raw, dict):
+        elements = []
+        for source, entry in raw.items():
+            if not isinstance(entry, dict):
+                continue
+            extra = {
+                key: value
+                for key, value in entry.items()
+                if key != "contexts" and value not in (None, [], {})
+            }
+            contexts = entry.get("contexts") or []
+            for sentence in contexts:
+                if isinstance(sentence, str) and sentence:
+                    elements.append(
+                        {
+                            "sentence": sentence,
+                            "section_kind": None,
+                            "page": None,
+                            "source": source,
+                            **extra,
+                        }
+                    )
+        return elements
+    return []
+
+
+def merge_mentions(elements: list[dict[str, Any]], mentions: Sequence[CitationMention]) -> int:
+    """Append one element per mention (``source: "grobid"``), deduplicated by sentence against
+    ``elements`` and within ``mentions``. Returns how many elements were added."""
+    seen = {e["sentence"] for e in elements if isinstance(e.get("sentence"), str)}
+    added = 0
+    for mention in mentions:
+        sentence = mention.sentence.strip()
+        if not sentence or sentence in seen:
+            continue
+        seen.add(sentence)
+        elements.append(
+            {
+                "sentence": sentence,
+                "section_kind": mention.section_kind.value if mention.section_kind else None,
+                "page": mention.page,
+                "source": GROBID_SOURCE,
+            }
+        )
+        added += 1
+    return added
+
+
+@dataclass
+class ReferenceMatchStats:
+    """What :func:`apply_grobid_references` did (logged by the parse step)."""
+
+    references: int = 0
+    matched_edges: int = 0
+    edges_created: int = 0
+    stubs_created: int = 0
+    raw_edges_created: int = 0
+    mentions_merged: int = 0
+    self_citations_skipped: int = 0
+    unmatched: list[str] = field(default_factory=list)
+
+
+def _ref_ids(ref: ParsedReference) -> ExternalIds:
+    return ExternalIds(doi=ref.doi, arxiv_id=ref.arxiv_id, pmid=ref.pmid)
+
+
+def _ref_source_paper(ref: ParsedReference) -> SourcePaper:
+    """The reference as a ``SourcePaper`` for dedup/upsert. ``source`` must be a ``SourceName``
+    (frozen enum, no ``grobid`` member): ``REGEX_EXTRACTED`` is the closest — the stub's metadata
+    was machine-extracted from the PDF text. The citation *edge* carries the literal ``grobid``.
+    """
+    return SourcePaper(
+        source=SourceName.REGEX_EXTRACTED,
+        ids=_ref_ids(ref),
+        title=ref.title,
+        authors=[SourceAuthor(name=name) for name in ref.authors],
+        year=ref.year,
+        venue=ref.venue,
+    )
+
+
+def _merge_into_edge(edge: Citation, mentions: Sequence[CitationMention]) -> int:
+    """Merge GROBID mentions into the edge's ``contexts`` (dedupe by sentence, keep existing
+    contexts) and add ``grobid`` to ``sources``. Returns the number of mentions added."""
+    elements = context_elements(edge.contexts)
+    added = merge_mentions(elements, mentions)
+    if added or not isinstance(edge.contexts, list):
+        edge.contexts = elements
+    edge.sources = sorted(set(edge.sources or []) | {GROBID_SOURCE})
+    return added
+
+
+def _match_edge_by_title(
+    ref: ParsedReference, candidates: Sequence[tuple[Paper, Citation]]
+) -> Citation | None:
+    """Match an existing edge by title (year ±1) among the edges' cited papers.
+
+    Exact normalized-title equality wins, but only when **unique** (two cited papers with the
+    same title are ambiguous -> no match). Otherwise the best fuzzy match
+    (:func:`title_similarity` >= threshold) is used, again only when **unique**: ties mean the
+    reference cannot be attributed confidently, so no edge is matched rather than an arbitrary
+    one.
+    """
+    if not ref.title:
+        return None
+    wanted = normalize_title(ref.title)
+    compatible: list[tuple[str, Citation]] = []
+    for paper, edge in candidates:
+        if not paper.title or not _year_compatible(ref.year, paper.year):
+            continue
+        compatible.append((normalize_title(paper.title), edge))
+    exact = [edge for title, edge in compatible if title == wanted]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        return None  # ambiguous: several cited papers carry the exact same title
+    scored: list[tuple[float, Citation]] = []
+    for title, edge in compatible:
+        sim = title_similarity(ref.title, title)
+        if sim >= TITLE_SIMILARITY_THRESHOLD:
+            scored.append((sim, edge))
+    if not scored:
+        return None
+    best_sim = max(sim for sim, _ in scored)
+    winners = [edge for sim, edge in scored if sim == best_sim]
+    return winners[0] if len(winners) == 1 else None
+
+
+def _match_raw_edge(ref: ParsedReference, raw_edges: Sequence[Citation]) -> Citation | None:
+    """An existing unresolved edge (``cited_id IS NULL``) whose ``raw_reference`` contains the
+    reference's title (normalized, either direction) — the same reference S2/Crossref already
+    stored without ids."""
+    if not ref.title:
+        return None
+    wanted = normalize_title(ref.title)
+    if len(wanted) < 8:
+        return None  # too short to be a reliable containment test
+    for edge in raw_edges:
+        hay = normalize_title(edge.raw_reference or "")
+        # An empty raw_reference ("" in wanted is always True) must not swallow the reference.
+        if len(hay) < 8:
+            continue
+        if wanted in hay or hay in wanted:
+            return edge
+    return None
+
+
+async def apply_grobid_references(
+    session: AsyncSession,
+    *,
+    citing: Paper,
+    doc: ParsedDocument,
+    depth: int,
+) -> ReferenceMatchStats:
+    """Match the parsed document's references to the citing paper's citations and store the
+    result (see the module docstring for the matching order). Never enqueues anything.
+
+    ``depth`` is the queue item's depth, used for newly created stubs' ``min_depth``.
+    """
+    stats = ReferenceMatchStats(references=len(doc.references))
+    mentions_by_key: dict[str, list[CitationMention]] = {}
+    for mention in doc.mentions:
+        mentions_by_key.setdefault(mention.reference_key, []).append(mention)
+
+    edges = (
+        (await session.execute(select(Citation).where(Citation.citing_id == citing.id)))
+        .scalars()
+        .all()
+    )
+    cited_ids = [e.cited_id for e in edges if e.cited_id is not None]
+    cited_papers: dict[UUID, Paper] = {}
+    if cited_ids:
+        cited_papers = {
+            p.id: p
+            for p in (await session.execute(select(Paper).where(Paper.id.in_(cited_ids))))
+            .scalars()
+            .all()
+        }
+    by_doi: dict[str, Citation] = {}
+    by_arxiv: dict[str, Citation] = {}
+    by_pmid: dict[str, Citation] = {}
+    titled: list[tuple[Paper, Citation]] = []
+    for row in edges:
+        if row.cited_id is None or row.cited_id not in cited_papers:
+            continue
+        paper = cited_papers[row.cited_id]
+        if paper.doi:
+            by_doi.setdefault(paper.doi.lower(), row)
+        if paper.arxiv_id:
+            by_arxiv.setdefault(paper.arxiv_id, row)
+        if paper.pmid:
+            by_pmid.setdefault(paper.pmid, row)
+        titled.append((paper, row))
+    edge_by_cited_id = {e.cited_id: e for e in edges if e.cited_id is not None}
+    raw_edges = [e for e in edges if e.cited_id is None]
+
+    for ref in doc.references:
+        mentions = mentions_by_key.get(ref.key, [])
+        edge: Citation | None = None
+        # 1a. match an existing edge by the cited paper's external id (DOI, arXiv, PMID).
+        if ref.doi and ref.doi.lower() in by_doi:
+            edge = by_doi[ref.doi.lower()]
+        elif ref.arxiv_id and ref.arxiv_id in by_arxiv:
+            edge = by_arxiv[ref.arxiv_id]
+        elif ref.pmid and ref.pmid in by_pmid:
+            edge = by_pmid[ref.pmid]
+        # 1b. fuzzy title + year against the existing edges' cited papers.
+        if edge is None:
+            edge = _match_edge_by_title(ref, titled)
+        # 1c. an unresolved raw edge for the same reference (title contained in raw_reference).
+        if edge is None:
+            edge = _match_raw_edge(ref, raw_edges)
+        if edge is not None:
+            stats.mentions_merged += _merge_into_edge(edge, mentions)
+            stats.matched_edges += 1
+            continue
+
+        # 2. resolve the reference to a paper in the library (ids, aliases, fuzzy title).
+        source_paper = _ref_source_paper(ref)
+        cited: Paper | None = None
+        if not source_paper.ids.is_empty() or ref.title:
+            cited = await find_existing(session, source_paper)
+        if cited is not None and cited.id == citing.id:
+            stats.self_citations_skipped += 1
+            continue  # self-citation: no edge
+        if cited is None and not source_paper.ids.is_empty():
+            result = await upsert_paper(session, source_paper, discovered_from=citing.id)
+            cited = result.paper
+            if result.created:
+                # A brand-new stub sits at the depth it was discovered at (mirrors resolve).
+                cited.min_depth = depth + 1
+                stats.stubs_created += 1
+        if cited is not None:
+            existing = edge_by_cited_id.get(cited.id)
+            if existing is not None:
+                # The paper was already cited through another reference: merge, never duplicate.
+                stats.mentions_merged += _merge_into_edge(existing, mentions)
+                stats.matched_edges += 1
+                continue
+            new_edge = Citation(
+                citing_id=citing.id,
+                cited_id=cited.id,
+                raw_reference=ref.raw,
+                sources=[GROBID_SOURCE],
+                contexts=[],
+            )
+            session.add(new_edge)
+            await session.flush()
+            edge_by_cited_id[cited.id] = new_edge
+            stats.mentions_merged += _merge_into_edge(new_edge, mentions)
+            stats.edges_created += 1
+            continue
+
+        # 3. unresolved, no ids: a raw citation (deduplicated by raw string / title containment).
+        raw_text = ref.raw or synthesize_raw_reference(ref)
+        if not raw_text:
+            stats.unmatched.append(ref.key)
+            continue
+        existing = next((e for e in raw_edges if e.raw_reference == raw_text), None)
+        if existing is None:
+            existing = _match_raw_edge(ref, raw_edges)
+        if existing is not None:
+            stats.mentions_merged += _merge_into_edge(existing, mentions)
+            stats.matched_edges += 1
+            continue
+        new_raw = Citation(
+            citing_id=citing.id,
+            cited_id=None,
+            raw_reference=raw_text,
+            sources=[GROBID_SOURCE],
+            contexts=[],
+        )
+        session.add(new_raw)
+        await session.flush()
+        raw_edges.append(new_raw)
+        stats.mentions_merged += _merge_into_edge(new_raw, mentions)
+        stats.raw_edges_created += 1
+
+    await session.flush()
+    return stats

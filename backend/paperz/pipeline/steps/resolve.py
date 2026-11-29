@@ -30,7 +30,9 @@ For the paper of the current queue item, ``resolve``:
    ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference without one
    keeps ``raw_reference`` and ``cited_id = NULL``. ``sources`` are kept per source. Running
    resolve twice must not duplicate citations, so existing edges are matched (by ``cited_id``,
-   resp. ``raw_reference``) and only merged.
+   resp. ``raw_reference``) and only merged — into whichever ``contexts`` shape the edge already
+   carries (the legacy dict, or the canonical list T20's parse step writes; see
+   :func:`_merge_contexts`).
 
 :class:`~paperz.contracts.sources.SourceUnavailable` propagates: the runner defers the item
 (design §6.7) instead of failing it.
@@ -209,8 +211,43 @@ def _contexts(source: SourceName, ref: SourceRef) -> dict[str, Any]:
 
 
 def _merge_contexts(edge: Citation, source: SourceName, ref: SourceRef) -> None:
-    """Merge one source's contexts/intents into an existing edge's ``contexts`` jsonb."""
-    contexts: dict[str, Any] = dict(edge.contexts or {})
+    """Merge one source's contexts/intents into an existing edge's ``contexts`` jsonb.
+
+    Both shapes are accepted (``paperz.models.papers.Citation`` documents the canonical sprint-2
+    list; sprint 1 wrote a dict):
+
+    - **list** (canonical, written by T20's parse step): the new source's context sentences are
+      appended as elements ``{"sentence", "section_kind": None, "page": None, "source": source,
+      "intents": [...], ...}``, deduplicated by sentence against the existing elements — the
+      existing elements (e.g. GROBID mentions) are kept untouched;
+    - **dict** (legacy sprint-1 ``{source: {"contexts": [...], "intents": [...]}}``): merged
+      in place as before.
+    """
+    raw = edge.contexts
+    if isinstance(raw, list):
+        elements: list[Any] = [dict(e) if isinstance(e, dict) else e for e in raw]
+        seen = {
+            e["sentence"]
+            for e in elements
+            if isinstance(e, dict) and isinstance(e.get("sentence"), str)
+        }
+        for sentence in ref.contexts:
+            if not sentence or sentence in seen:
+                continue
+            seen.add(sentence)
+            element: dict[str, Any] = {
+                "sentence": sentence,
+                "section_kind": None,
+                "page": None,
+                "source": source.value,
+                "intents": list(ref.intents),
+            }
+            if ref.is_influential is not None:
+                element["is_influential"] = ref.is_influential
+            elements.append(element)
+        edge.contexts = elements
+        return
+    contexts: dict[str, Any] = dict(raw or {})
     entry = dict(contexts.get(source.value) or {})
     merged: dict[str, Any] = {
         "contexts": list(dict.fromkeys([*entry.get("contexts", []), *ref.contexts])),
