@@ -17,13 +17,18 @@ x-backend: &backend
 
 services:
   # PDF parsing (design §6.4). The -crf image has a native linux/arm64 build (the -full
-  # deep-learning image is amd64-only). It uses ~3-3.6 GB even with the heap capped, so the
-  # limit below matters on Colima's 8 GB VM. Not published on the host.
+  # deep-learning image is amd64-only). Memory = JVM heap (1.5 GB) + the native pdfalto PDF
+  # converter (capped at 1.5 GB in docker/grobid/grobid.yaml; GROBID's default 6 GB cap got the
+  # container OOM-killed on large PDFs) + overhead, within a 5 GB limit on Colima's 8 GB VM.
+  # Not published on the host.
   grobid:
     image: grobid/grobid:0.9.1-crf
     environment:
       JAVA_OPTS: -Xmx1536m
-    mem_limit: 4g
+    volumes:
+      - ./docker/grobid/grobid.yaml:/opt/grobid/grobid-home/config/grobid.yaml:ro
+    mem_limit: 5g
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8070/api/isalive || exit 1"]
       interval: 5s
@@ -33,6 +38,7 @@ services:
 
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: paperz
       POSTGRES_PASSWORD: paperz
@@ -49,6 +55,7 @@ services:
 
   api:
     <<: *backend
+    restart: unless-stopped
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000"]
     depends_on:
       postgres:
@@ -61,6 +68,7 @@ services:
 
   worker:
     <<: *backend
+    restart: unless-stopped
     command: ["python", "-m", "paperz.worker"]
     depends_on:
       api:
@@ -68,6 +76,7 @@ services:
 
   web:
     build: ./frontend
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${PAPERZ_WEB_PORT:-8080}:80"
     depends_on:
