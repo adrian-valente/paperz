@@ -1,4 +1,4 @@
-import { formatDuration, formatEta } from "@/components/queue/format";
+import { formatCost, formatDuration, formatEta } from "@/components/queue/format";
 
 describe("formatDuration", () => {
   it.each([
@@ -31,5 +31,15 @@ describe("formatEta", () => {
     expect(formatEta(null)).toBe("unknown");
     expect(formatEta(undefined)).toBe("unknown");
     expect(formatEta(Number.NaN)).toBe("unknown");
+  });
+});
+
+describe("formatCost", () => {
+  it("formats dollars with cents, tiny amounts and the unknown case", () => {
+    expect(formatCost(1.234)).toBe("$1.23");
+    expect(formatCost(0)).toBe("$0.00");
+    expect(formatCost(0.004)).toBe("< $0.01");
+    expect(formatCost(null)).toBe("—");
+    expect(formatCost(undefined)).toBe("—");
   });
 });

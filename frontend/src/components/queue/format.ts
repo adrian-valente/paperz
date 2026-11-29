@@ -27,3 +27,15 @@ export function formatEta(etaSeconds: number | null | undefined): string {
   }
   return formatDuration(etaSeconds);
 }
+
+/** Estimated remaining LLM cost from `QueueOverview.estimated_cost_usd` (design §6.7); `"—"`
+ * when the server has no estimate yet (no analyzed paper to base it on). */
+export function formatCost(costUsd: number | null | undefined): string {
+  if (costUsd === null || costUsd === undefined || !Number.isFinite(costUsd)) {
+    return "—";
+  }
+  if (costUsd > 0 && costUsd < 0.01) {
+    return "< $0.01";
+  }
+  return `$${costUsd.toFixed(2)}`;
+}

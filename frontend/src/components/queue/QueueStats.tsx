@@ -1,12 +1,13 @@
 /**
  * Queue stats card: counts by state and by depth (`QueueOverview.counts`), plus the ETA from
- * `eta_seconds` in human-readable form and the dispatcher concurrency (design §6.7).
+ * `eta_seconds` in human-readable form, the estimated remaining LLM cost and the dispatcher
+ * concurrency (design §6.7).
  */
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { QueueItemState, QueueOverview } from "@/components/queue/api";
-import { formatEta } from "@/components/queue/format";
+import { formatCost, formatEta } from "@/components/queue/format";
 import { QueueStateBadge } from "@/components/queue/QueueStateBadge";
 
 /** Display order for the by-state counts; unknown states sort after these, alphabetically. */
@@ -44,6 +45,10 @@ export function QueueStats({ overview }: { overview: QueueOverview }) {
           </span>
           <span>
             ETA <span className="font-medium">{formatEta(overview.eta_seconds)}</span>
+          </span>
+          <span>
+            Est. LLM cost{" "}
+            <span className="font-medium">{formatCost(overview.estimated_cost_usd)}</span>
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
