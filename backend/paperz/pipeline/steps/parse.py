@@ -208,7 +208,8 @@ class ParseStep:
         logger.info(
             "parse step: paper %s parsed with GROBID %s: %d sections, %d chunks, "
             "%d references (%d matched, %d edges created, %d stubs, %d raw), %d regex artifacts, "
-            "raw-citation resolution: %d raw (%d resolved, %d merged, %d searches%s)",
+            "raw-citation resolution: %d raw (%d resolved, %d merged, %d junk removed, "
+            "%d searches%s)",
             paper.id,
             result.grobid_version or doc.grobid_version,
             len(doc.sections),
@@ -222,6 +223,7 @@ class ParseStep:
             resolution_stats.raw if resolution_stats else 0,
             resolution_stats.resolved if resolution_stats else 0,
             resolution_stats.merged_into_existing if resolution_stats else 0,
+            resolution_stats.junk_removed if resolution_stats else 0,
             resolution_stats.searches if resolution_stats else 0,
             ", capped" if resolution_stats and resolution_stats.capped else "",
         )

@@ -745,3 +745,32 @@ async def test_parse_step_end_to_end_resolves_raw_refs(
     # the GROBID mention sentences landed on the edges
     sentences = [e["sentence"] for e in context_elements(gpt_edge.contexts)]
     assert any("language model" in s for s in sentences)
+
+
+async def test_stored_s2_junk_raw_edges_are_removed(db_session: AsyncSession) -> None:
+    # Raw rows stored before the resolve step's junk filter existed (BERT's two S2 fragments).
+    citing = await make_citing(db_session)
+    await add_raw_edge(
+        db_session, citing, "We provide examples of the pre-training tasks in the following"
+    )
+    await add_raw_edge(
+        db_session,
+        citing,
+        "2016) rather than the standard relu, following OpenAI GPT. The training loss is the sum "
+        "of the mean masked LM likelihood and the mean next sentence prediction likelihood. (2016)",
+    )
+    kept_s2 = await add_raw_edge(db_session, citing, f"{COLA_TITLE}. (2018)")
+    # Same junk text but GROBID also saw it: not an S2-only row, kept.
+    kept_grobid = await add_raw_edge(
+        db_session,
+        citing,
+        "We provide examples of the pre-training tasks in the following",
+        sources=["grobid", "s2"],
+    )
+    stats = await resolve_raw_references(db_session, citing=citing, clients={})
+    assert stats.junk_removed == 2
+    remaining = {edge.id for edge in await edges_of(db_session, citing.id)}
+    assert remaining == {kept_s2.id, kept_grobid.id}
+    # Idempotent: nothing more to remove.
+    again = await resolve_raw_references(db_session, citing=citing, clients={})
+    assert again.junk_removed == 0

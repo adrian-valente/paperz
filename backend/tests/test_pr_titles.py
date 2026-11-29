@@ -247,3 +247,24 @@ def test_confident_match_rejects_superset_title_same_author() -> None:
     assert not is_confident_match(
         _candidate("Attention is all you need: a reply", 2017, "Ashish Vaswani"), fields
     )
+
+
+def test_confident_match_same_author_specific_title_tolerates_a_wrong_year() -> None:
+    # BERT's reference string dates Mikolov et al. (NIPS 2013) to 2009.
+    fields = RawReferenceFields(
+        title="Distributed representations of words and phrases and their compositionality",
+        year=2009,
+        first_author="Tomas Mikolov",
+    )
+    candidate = _candidate(
+        "Distributed Representations of Words and Phrases and their Compositionality",
+        2013,
+        "Tomas Mikolov",
+    )
+    assert is_confident_match(candidate, fields)
+    # Without the author corroboration the strict ±1 rule applies.
+    no_author = RawReferenceFields(title=fields.title, year=2009, first_author=None)
+    assert not is_confident_match(candidate, no_author)
+    # Beyond the widened window: rejected.
+    far = RawReferenceFields(title=fields.title, year=2003, first_author="Tomas Mikolov")
+    assert not is_confident_match(candidate, far)

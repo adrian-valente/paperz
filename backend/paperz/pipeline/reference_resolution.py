@@ -86,6 +86,7 @@ __all__ = [
     "MAX_SEARCHES_PER_PAPER",
     "SEARCH_TITLE_SIMILARITY",
     "SEARCH_YEAR_TOLERANCE",
+    "SEARCH_YEAR_TOLERANCE_SAME_AUTHOR",
     "RawReferenceFields",
     "ResolutionStats",
     "is_confident_match",
@@ -107,6 +108,16 @@ SEARCH_TITLE_SIMILARITY = 0.9
 
 #: Preprint vs published: candidate and reference years may differ by one.
 SEARCH_YEAR_TOLERANCE = 1
+
+#: When the first-author surnames are known on both sides and agree, and the title is specific
+#: (at least :data:`SAME_AUTHOR_MIN_TITLE_WORDS` words, essentially the same on both sides), a
+#: wider year gap is accepted: reference strings often carry a wrong year (BERT cites Mikolov et
+#: al.'s 2013 NIPS paper as 2009).
+SEARCH_YEAR_TOLERANCE_SAME_AUTHOR = 5
+SAME_AUTHOR_MIN_TITLE_WORDS = 5
+
+#: A trailing ``(YYYY)`` the resolve step appends to S2 id-less references.
+_TRAILING_YEAR_RE = re.compile(r"[.\s]*\((?:1[89]|20)\d\d\)[.\s]*$")
 
 #: ``external_cache`` key prefix for cached search results (keys hold the canonical title only —
 #: never a secret, design §13.1).
@@ -390,24 +401,28 @@ def is_confident_match(candidate: SourcePaper, fields: RawReferenceFields) -> bo
 
     - the titles are essentially the same (:func:`_titles_match` ->
       :func:`~paperz.pipeline.references.titles_equivalent`), AND
-    - the years are within ±:data:`SEARCH_YEAR_TOLERANCE` when both are known, AND
-    - the first-author surnames are equal when both are known.
+    - the first-author surnames are equal when both are known, AND
+    - the years are within ±:data:`SEARCH_YEAR_TOLERANCE` when both are known — widened to
+      ±:data:`SEARCH_YEAR_TOLERANCE_SAME_AUTHOR` when the surnames are known and agree and the
+      title has at least :data:`SAME_AUTHOR_MIN_TITLE_WORDS` words.
     """
     if not candidate.title or not fields.title:
         return False
     if not _titles_match(fields.title, candidate.title):
         return False
-    year_ok = not (
+    candidate_surname = author_surname(candidate.authors[0].name) if candidate.authors else None
+    if fields.surname is not None and candidate_surname is not None:
+        if candidate_surname != fields.surname:
+            return False
+        specific = len(canonical_title(fields.title).split()) >= SAME_AUTHOR_MIN_TITLE_WORDS
+        tolerance = SEARCH_YEAR_TOLERANCE_SAME_AUTHOR if specific else SEARCH_YEAR_TOLERANCE
+    else:
+        tolerance = SEARCH_YEAR_TOLERANCE
+    return not (
         fields.year is not None
         and candidate.year is not None
-        and abs(fields.year - candidate.year) > SEARCH_YEAR_TOLERANCE
+        and abs(fields.year - candidate.year) > tolerance
     )
-    surname_ok = not (
-        fields.surname is not None
-        and candidate.authors
-        and author_surname(candidate.authors[0].name) != fields.surname
-    )
-    return year_ok and surname_ok
 
 
 # --- stats -----------------------------------------------------------------------
@@ -437,6 +452,19 @@ class ResolutionStats:
     """The search cap stopped the pass while resolvable references remained."""
     sources_unavailable: list[str] = field(default_factory=list)
     """Sources that raised ``SourceUnavailable`` during the pass."""
+    junk_removed: int = 0
+    """S2-only raw citations whose title fails the junk filter, deleted (see
+    :func:`_is_stored_s2_junk`)."""
+
+
+def _is_stored_s2_junk(edge: Citation) -> bool:
+    """Whether a raw citation is an S2 id-less "reference" the resolve step's junk filter would
+    now reject: S2 is its only source and its title (the raw text without the ``(YYYY)`` suffix
+    the resolve step appends) fails :func:`is_plausible_reference_title`."""
+    if edge.cited_id is not None or set(edge.sources or []) != {SourceName.S2.value}:
+        return False
+    title = _TRAILING_YEAR_RE.sub("", edge.raw_reference or "").strip()
+    return bool(title) and not is_plausible_reference_title(title)
 
 
 # --- cached search ---------------------------------------------------------------
@@ -523,7 +551,18 @@ async def resolve_raw_references(
         .scalars()
         .all()
     )
-    raw_edges = [e for e in edges if e.cited_id is None]
+    raw_edges = []
+    for e in edges:
+        if e.cited_id is not None:
+            continue
+        if _is_stored_s2_junk(e):
+            # Stored before the resolve step's junk filter existed: drop it the same way.
+            await session.delete(e)
+            stats.junk_removed += 1
+            continue
+        raw_edges.append(e)
+    if stats.junk_removed:
+        await session.flush()
     resolved_by_cited: dict[UUID, Citation] = {
         e.cited_id: e for e in edges if e.cited_id is not None
     }
