@@ -88,9 +88,12 @@ class LlmClient(Protocol):
         output_model: type[OutputT],
         prompt_version: str,
         paper_id: UUID | None = None,
+        label_id: UUID | None = None,
     ) -> LlmResult[OutputT]:
         """One structured call. ``prompt_version`` identifies the template and taxonomy
-        versions that produced ``messages`` (stored with the output, part of the cache key)."""
+        versions that produced ``messages`` (stored with the output, part of the cache key).
+        ``paper_id`` / ``label_id`` only attribute the ``llm_usage`` row (sprint 3: review-page
+        calls set ``label_id``); they are not part of the cache key."""
         ...
 
     async def embed(self, texts: Sequence[str], *, paper_id: UUID | None = None) -> EmbeddingResult:
@@ -129,6 +132,7 @@ class UsageRecorder(Protocol):
         task: LlmTask,
         usage: LlmUsage,
         paper_id: UUID | None = None,
+        label_id: UUID | None = None,
     ) -> None:
         """Writes one ``llm_usage`` row (design §4.6)."""
         ...

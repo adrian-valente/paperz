@@ -74,3 +74,33 @@ def test_sprint3_events_round_trip() -> None:
     ]
     for event in events:
         assert decode_event(encode_event(event)) == event
+
+
+async def test_fake_llm_and_usage_recorder_carry_label_id() -> None:
+    from pydantic import BaseModel
+
+    from paperz.contracts.fakes import FakeLlmClient, RecordingUsageRecorder
+    from paperz.contracts.llm import LlmUsage
+
+    class Out(BaseModel):
+        text: str
+
+    label_id, paper_id = uuid.uuid4(), uuid.uuid4()
+    llm = FakeLlmClient({LlmTask.REVIEW_UPDATE: Out(text="ok")})
+    await llm.complete_structured(
+        task=LlmTask.REVIEW_UPDATE,
+        messages=[{"role": "user", "content": "x"}],
+        output_model=Out,
+        prompt_version="review_update@v1",
+        label_id=label_id,
+    )
+    assert llm.calls[-1].label_id == label_id and llm.calls[-1].paper_id is None
+
+    recorder = RecordingUsageRecorder()
+    usage = LlmUsage(model="m", input_tokens=1, output_tokens=1, cost_usd=0.0)
+    await recorder.record(task=LlmTask.REVIEW_UPDATE, usage=usage, label_id=label_id)
+    await recorder.record(task=LlmTask.LABEL_PAPER, usage=usage, paper_id=paper_id)
+    assert [(r.paper_id, r.label_id) for r in recorder.records] == [
+        (None, label_id),
+        (paper_id, None),
+    ]

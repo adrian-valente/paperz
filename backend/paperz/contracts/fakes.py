@@ -286,6 +286,7 @@ class LlmCall:
     output_model: type[BaseModel]
     prompt_version: str
     paper_id: UUID | None
+    label_id: UUID | None = None
 
 
 def _approx_tokens(text: str) -> int:
@@ -333,8 +334,11 @@ class FakeLlmClient:
         output_model: type[OutputT],
         prompt_version: str,
         paper_id: UUID | None = None,
+        label_id: UUID | None = None,
     ) -> LlmResult[OutputT]:
-        self.calls.append(LlmCall(task, list(messages), output_model, prompt_version, paper_id))
+        self.calls.append(
+            LlmCall(task, list(messages), output_model, prompt_version, paper_id, label_id)
+        )
         if self.unavailable > 0:
             self.unavailable -= 1
             raise LlmUnavailable(60.0)
@@ -393,11 +397,19 @@ class UsageRecord:
     task: LlmTask
     usage: LlmUsage
     paper_id: UUID | None
+    label_id: UUID | None = None
 
 
 class RecordingUsageRecorder:
     def __init__(self) -> None:
         self.records: list[UsageRecord] = []
 
-    async def record(self, *, task: LlmTask, usage: LlmUsage, paper_id: UUID | None = None) -> None:
-        self.records.append(UsageRecord(task, usage, paper_id))
+    async def record(
+        self,
+        *,
+        task: LlmTask,
+        usage: LlmUsage,
+        paper_id: UUID | None = None,
+        label_id: UUID | None = None,
+    ) -> None:
+        self.records.append(UsageRecord(task, usage, paper_id, label_id))

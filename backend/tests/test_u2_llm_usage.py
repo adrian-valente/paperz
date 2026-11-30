@@ -91,7 +91,9 @@ class SessionUsageRecorder:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def record(self, *, task: LlmTask, usage: LlmUsage, paper_id: Any = None) -> None:
+    async def record(
+        self, *, task: LlmTask, usage: LlmUsage, paper_id: Any = None, label_id: Any = None
+    ) -> None:
         self._session.add(
             LlmUsageRow(
                 task=task,

@@ -835,6 +835,7 @@ class _NonValidatingLlmClient:
         output_model: Any,
         prompt_version: str,
         paper_id: Any = None,
+        label_id: Any = None,
     ) -> Any:
         from paperz.contracts.llm import LlmResult, LlmUsage
 

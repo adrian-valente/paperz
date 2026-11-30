@@ -447,6 +447,7 @@ class LiteLlmClient:
         output_model: type[OutputT],
         prompt_version: str,
         paper_id: UUID | None = None,
+        label_id: UUID | None = None,
     ) -> LlmResult[OutputT]:
         runtime = await self._runtime()
         model = runtime.model_for(task)
@@ -472,7 +473,9 @@ class LiteLlmClient:
                     cost_usd=0.0,
                     cached=True,
                 )
-                await self._usage.record(task=task, usage=cached_usage, paper_id=paper_id)
+                await self._usage.record(
+                    task=task, usage=cached_usage, paper_id=paper_id, label_id=label_id
+                )
                 return LlmResult(output=cached_output, usage=cached_usage)
 
         # Single-flight: concurrent calls with the same key share one provider call.
@@ -491,6 +494,7 @@ class LiteLlmClient:
                 output_model=output_model,
                 prompt_version=prompt_version,
                 paper_id=paper_id,
+                label_id=label_id,
                 runtime=runtime,
             )
         except BaseException as exc:
@@ -514,6 +518,7 @@ class LiteLlmClient:
         output_model: type[OutputT],
         prompt_version: str,
         paper_id: UUID | None,
+        label_id: UUID | None,
         runtime: LlmRuntimeSettings,
     ) -> LlmResult[OutputT]:
         """The cache-miss path of :meth:`complete_structured`: one provider call (plus at most one
@@ -589,7 +594,9 @@ class LiteLlmClient:
                         prices=runtime.prices,
                     ),
                 )
-                await self._usage.record(task=task, usage=usage, paper_id=paper_id)
+                await self._usage.record(
+                    task=task, usage=usage, paper_id=paper_id, label_id=label_id
+                )
         assert output is not None and usage is not None
         await self._cache_set(
             key=key,

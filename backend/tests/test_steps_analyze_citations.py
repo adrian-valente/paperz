@@ -110,6 +110,7 @@ class _NonValidatingLlmClient:
         output_model: type[BaseModel],
         prompt_version: str,
         paper_id: Any = None,
+        label_id: Any = None,
     ) -> LlmResult[Any]:
         responder = self._responders[task]
         raw = responder(messages, output_model) if callable(responder) else responder

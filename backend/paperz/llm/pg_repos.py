@@ -129,6 +129,7 @@ class PgUsageRecorder:
         task: LlmTask,
         usage: LlmUsage,
         paper_id: UUID | None = None,
+        label_id: UUID | None = None,
     ) -> None:
         async with self._sessionmaker.begin() as session:
             session.add(
@@ -140,6 +141,7 @@ class PgUsageRecorder:
                     cost_usd=_cost_decimal(usage.cost_usd),
                     cached=usage.cached,
                     paper_id=paper_id,
+                    label_id=label_id,
                 )
             )
 

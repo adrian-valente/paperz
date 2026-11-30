@@ -99,6 +99,31 @@ export interface SourcePausedEvent {
   until: string | null;
 }
 
+/** Sprint 3: a label was created (by the LLM while labelling, or by a user). */
+export interface LabelCreatedEvent {
+  type: "label.created";
+  label_id: string;
+  pool_id: string;
+  name: string;
+  created_by: "llm" | "user";
+}
+
+/** Sprint 3: a label's review page got a new revision. */
+export interface ReviewPageUpdatedEvent {
+  type: "review.updated";
+  label_id: string;
+  revision_id: string;
+  author: "llm" | "user";
+}
+
+/** Sprint 3: progress of a review build (`label_id` null for the run as a whole). */
+export interface ReviewBuildChangedEvent {
+  type: "review.build";
+  run_id: string;
+  label_id: string | null;
+  state: "queued" | "running" | "done" | "skipped" | "failed";
+}
+
 /** Discriminated union, `type` is the discriminator — same as `contracts.events.Event`. */
 export type PaperzEvent =
   | QueueItemChangedEvent
@@ -107,7 +132,10 @@ export type PaperzEvent =
   | QueueStateChangedEvent
   | PaperStatusChangedEvent
   | ExplorationRunChangedEvent
-  | SourcePausedEvent;
+  | SourcePausedEvent
+  | LabelCreatedEvent
+  | ReviewPageUpdatedEvent
+  | ReviewBuildChangedEvent;
 
 export const EVENT_TYPES = [
   "queue.item",
@@ -117,6 +145,9 @@ export const EVENT_TYPES = [
   "paper.status",
   "exploration_run",
   "source.paused",
+  "label.created",
+  "review.updated",
+  "review.build",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -146,6 +177,9 @@ export function parseEvent(data: string): PaperzEvent | null {
  * `analysis.substep` refreshes the affected paper's detail (the paper page shows live
  * progress and the refreshed classification/summary/artifacts when the sub-step lands);
  * exploration-run events refresh the runs and the queue; source events refresh source state.
+ * Sprint 3: a new label refreshes every labels query (pools, lists, the recent feed); a new
+ * review revision refreshes that label's page, revisions and detail; a build event refreshes the
+ * review status (and the label's page when the event is about one label).
  */
 export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknown[])[] {
   switch (event.type) {
@@ -161,5 +195,17 @@ export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknow
       return [queryKeys.explorationRuns(), queryKeys.queue()];
     case "source.paused":
       return [queryKeys.sources()];
+    case "label.created":
+      return [queryKeys.labels.all];
+    case "review.updated":
+      return [
+        queryKeys.reviews.page(event.label_id),
+        queryKeys.reviews.revisions(event.label_id),
+        queryKeys.labels.detail(event.label_id),
+      ];
+    case "review.build":
+      return event.label_id === null
+        ? [queryKeys.reviews.status()]
+        : [queryKeys.reviews.status(), queryKeys.reviews.page(event.label_id)];
   }
 }

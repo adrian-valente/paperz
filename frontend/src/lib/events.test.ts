@@ -24,6 +24,9 @@ describe("parseEvent", () => {
         counts: { discovered: 3, queued: 2 },
       },
       { type: "source.paused", source: "s2", until: null },
+      { type: "label.created", label_id: "l", pool_id: "pool", name: "RNNs", created_by: "llm" },
+      { type: "review.updated", label_id: "l", revision_id: "r", author: "user" },
+      { type: "review.build", run_id: "run", label_id: null, state: "running" },
     ];
     for (const sample of samples) {
       expect(parseEvent(JSON.stringify(sample))).toEqual(sample);
@@ -79,5 +82,33 @@ describe("queryKeysForEvent", () => {
 
   it("maps source.paused to the sources key", () => {
     expect(queryKeysForEvent(parseEvent(JSON.stringify({ type: "source.paused", source: "arxiv", until: "2026-11-26T11:00:00Z" }))!)).toEqual([queryKeys.sources()]);
+  });
+});
+
+describe("queryKeysForEvent (sprint 3)", () => {
+  it("maps label.created to every labels query", () => {
+    const event = parseEvent(
+      JSON.stringify({ type: "label.created", label_id: "l", pool_id: "p", name: "X", created_by: "user" }),
+    )!;
+    expect(queryKeysForEvent(event)).toEqual([queryKeys.labels.all]);
+    expect(queryKeys.labels.detail("l").slice(0, 1)).toEqual(queryKeys.labels.all);
+  });
+
+  it("maps review.updated to the label's page, revisions and detail", () => {
+    const event = parseEvent(
+      JSON.stringify({ type: "review.updated", label_id: "l", revision_id: "r", author: "llm" }),
+    )!;
+    expect(queryKeysForEvent(event)).toEqual([
+      queryKeys.reviews.page("l"),
+      queryKeys.reviews.revisions("l"),
+      queryKeys.labels.detail("l"),
+    ]);
+  });
+
+  it("maps review.build to the status, plus the label's page when it names one", () => {
+    const run = parseEvent(JSON.stringify({ type: "review.build", run_id: "r", label_id: null, state: "done" }))!;
+    expect(queryKeysForEvent(run)).toEqual([queryKeys.reviews.status()]);
+    const one = parseEvent(JSON.stringify({ type: "review.build", run_id: "r", label_id: "l", state: "done" }))!;
+    expect(queryKeysForEvent(one)).toEqual([queryKeys.reviews.status(), queryKeys.reviews.page("l")]);
   });
 });

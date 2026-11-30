@@ -23,4 +23,19 @@ export const queryKeys = {
   explorationRuns: () => ["exploration-runs"] as const,
   /** Source circuit-breaker state (events of type `source.paused`). */
   sources: () => ["sources"] as const,
+  /** Sprint 3: label pools, labels and the recently-created feed (design §4.5, §9.5). */
+  labels: {
+    all: ["labels"] as const,
+    pools: () => ["labels", "pools"] as const,
+    list: (poolId: string) => ["labels", "list", poolId] as const,
+    detail: (labelId: string) => ["labels", "detail", labelId] as const,
+    recent: () => ["labels", "recent"] as const,
+  },
+  /** Sprint 3: live review pages, their revisions and the review build status (design §6.8). */
+  reviews: {
+    all: ["reviews"] as const,
+    page: (labelId: string) => ["reviews", "page", labelId] as const,
+    revisions: (labelId: string) => ["reviews", "revisions", labelId] as const,
+    status: () => ["reviews", "status"] as const,
+  },
 };
