@@ -1,4 +1,4 @@
-"""The ``classify_type`` analysis sub-step (design §6.5a; planning T21a).
+"""The ``classify_type`` analysis sub-step (design §6.5a; planning T21a; U2 basis fallback).
 
 Input (per T17's ``classify_type`` template): the active ``paper_types`` rows (``{key, name,
 description}``), the title, the abstract (``papers.abstract``, else the parsed abstract section),
@@ -7,11 +7,24 @@ the introduction and conclusion sections truncated, and the section headings. Ou
 ``confidence``, ``rationale`` — the type keys are validated against the active taxonomy here (the
 output model cannot, admins can add types).
 
+**Basis (U2):** the same prompt and taxonomy are used for both bases, only the inputs differ.
+The full-text path (:meth:`ClassifyTypeSubstep.run`, papers with parsed text) sends the
+intro/conclusion/headings and stores the plain composite ``prompt_version``. The abstract path
+(:meth:`ClassifyTypeSubstep.run_from_abstract` — ``pdf_search`` right before parking a paper as
+``needs_pdf``, and the ``analyze`` step on a parked paper) sends only the title + abstract (no
+section text) and appends ``|basis=abstract`` to the composite ``prompt_version`` (see
+:func:`paperz.pipeline.steps.analyze.currency.with_basis`), so the currency rule treats the row
+as current for the parked paper and out of date for a paper that is not parked (re-classified
+from the full text once its PDF is parsed). An abstract shorter than :data:`ABSTRACT_MIN_CHARS`
+(whitespace-stripped) is not worth an LLM call: the sub-step returns without calling the
+provider.
+
 Storage: the ``llm`` row of ``paper_classifications`` is upserted in place (unique per
 ``(paper_id, source)``); the ``human`` row is **never** touched — when a human override exists it
 stays the effective type and the LLM answer is stored next to it as the suggestion (design §3).
-The row records the model, the composite ``prompt_version``, the version of the chosen primary
-``paper_types`` row and ``stale = false``, which is exactly what :meth:`is_current` checks.
+The row records the model, the composite ``prompt_version`` (basis part included), the version of
+the chosen primary ``paper_types`` row and ``stale = false``, which is exactly what
+:meth:`is_current` checks.
 
 The row is only read/locked **after** the LLM call (load → call → write), so no ``papers`` /
 ``paper_classifications`` row lock is held while the provider is being called.
@@ -38,15 +51,21 @@ from paperz.pipeline.steps.analyze.common import (
     section_of_kind,
     truncate,
 )
-from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
+from paperz.pipeline.steps.analyze.currency import analysis_output_staleness, with_basis
+from paperz.schemas.analysis import ClassificationBasis
 from paperz.schemas.llm_outputs import classify_type_output_model
 
-__all__ = ["ClassifyTypeSubstep"]
+__all__ = ["ABSTRACT_MIN_CHARS", "ClassifyTypeSubstep"]
 
 #: Truncation of the intro / conclusion sent to the model (approximate token caps, so the prompt
 #: stays small next to the abstract).
 INTRO_MAX_CHARS = 6000
 CONCLUSION_MAX_CHARS = 3000
+
+#: Minimum length (characters, whitespace-stripped) of the abstract for an **abstract-basis**
+#: classification to be worth an LLM call. Shorter abstracts carry no signal ("We study a
+#: thing."); the sub-step then skips without calling the provider.
+ABSTRACT_MIN_CHARS = 100
 
 
 class _ClassifyTypeOutput(Protocol):
@@ -79,7 +98,8 @@ class ClassifyTypeSubstep:
         — the single implementation of "is this output current", which the API's per-output
         staleness markers also read. Current when the ``llm`` row exists, is not stale, and was
         produced with the current model, the active template + taxonomy versions (the composite
-        ``prompt_version``) and the still-active version of its primary type."""
+        ``prompt_version``, basis part included — U2: ``|basis=abstract`` for a parked
+        ``needs_pdf`` paper) and the still-active version of its primary type."""
         states = await analysis_output_staleness(
             ctx.session,
             ctx.paper_id,
@@ -94,18 +114,50 @@ class ClassifyTypeSubstep:
         return states[0].current
 
     async def run(self, ctx: AnalysisContext) -> None:
+        """The full-text path: sections (intro/conclusion/headings) plus the abstract, plain
+        composite ``prompt_version``. The orchestrator only calls this for papers with parsed
+        text."""
+        await self._run(ctx, ClassificationBasis.FULL_TEXT)
+
+    async def run_from_abstract(self, ctx: AnalysisContext) -> None:
+        """The U2 abstract path: the same template and taxonomy, but only title + abstract — no
+        section text. Used by ``pdf_search`` right before parking a paper as ``needs_pdf`` and by
+        the ``analyze`` step when it meets a parked paper (a reprocess backfills the type). The
+        row's ``prompt_version`` gets the ``|basis=abstract`` part."""
+        await self._run(ctx, ClassificationBasis.ABSTRACT)
+
+    async def _run(self, ctx: AnalysisContext, basis: ClassificationBasis) -> None:
         session = ctx.session
         # --- load everything the prompt needs (plain SELECTs, no locks) -------------------
         paper = await load_paper(session, ctx.paper_id)
         sections = await load_sections(session, paper.id)
+        abstract = paper_abstract(paper, sections)
+        if basis is ClassificationBasis.ABSTRACT and len(abstract.strip()) < ABSTRACT_MIN_CHARS:
+            # No abstract worth an LLM call: skip silently (no call, no row — the paper parks /
+            # the reprocess simply has nothing to classify from).
+            return
         types = await load_active_paper_types(session)
         if not types:
             raise LlmError(
                 "classify_type: no active paper_types rows — seed the taxonomy before analyzing"
             )
         by_key = {t.key: t for t in types}
-        intro_section = section_of_kind(sections, SectionKind.INTRO)
-        conclusion_section = section_of_kind(sections, SectionKind.CONCLUSION)
+        if basis is ClassificationBasis.FULL_TEXT:
+            intro_section = section_of_kind(sections, SectionKind.INTRO)
+            conclusion_section = section_of_kind(sections, SectionKind.CONCLUSION)
+            intro = truncate(
+                intro_section.text if intro_section is not None else "", INTRO_MAX_CHARS
+            )
+            conclusion = truncate(
+                conclusion_section.text if conclusion_section is not None else "",
+                CONCLUSION_MAX_CHARS,
+            )
+            headings = [s.heading or s.kind.value for s in sections]
+        else:
+            # Abstract basis: same template and taxonomy, but no section text at all.
+            intro = ""
+            conclusion = ""
+            headings = []
         messages, version = await render_task_prompt(
             self._prompts,
             LlmTask.CLASSIFY_TYPE,
@@ -114,16 +166,12 @@ class ClassifyTypeSubstep:
                 {"key": t.key, "name": t.name, "description": t.description or ""} for t in types
             ],
             title=paper.title or "",
-            abstract=paper_abstract(paper, sections),
-            intro=truncate(
-                intro_section.text if intro_section is not None else "", INTRO_MAX_CHARS
-            ),
-            conclusion=truncate(
-                conclusion_section.text if conclusion_section is not None else "",
-                CONCLUSION_MAX_CHARS,
-            ),
-            headings=[s.heading or s.kind.value for s in sections],
+            abstract=abstract,
+            intro=intro,
+            conclusion=conclusion,
+            headings=headings,
         )
+        version = with_basis(version, basis)
         # --- the LLM call -------------------------------------------------------------------
         # The output model is built per call with the active keys as an enum, so a conforming
         # provider cannot return an unknown key at all.

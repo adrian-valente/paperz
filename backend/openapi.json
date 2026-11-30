@@ -801,6 +801,15 @@
         "title": "CitationsResponse",
         "type": "object"
       },
+      "ClassificationBasis": {
+        "description": "What a paper-type classification was computed from (U2 follow-up round).\n\n- ``full_text``: the parsed full text (sections) \u2014 the normal ``analyze`` path;\n- ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The\n  basis is encoded as a ``|basis=abstract`` part of the stored composite ``prompt_version``\n  (see :mod:`paperz.pipeline.steps.analyze.currency`), so no schema migration is needed and\n  the currency rule can tell the two apart.",
+        "enum": [
+          "full_text",
+          "abstract"
+        ],
+        "title": "ClassificationBasis",
+        "type": "string"
+      },
       "ClassificationSource": {
         "description": "Who produced a classification. Human rows are never overwritten by reprocessing; the LLM\nrow is still stored next to them so the UI can show the suggestion (design \u00a73).",
         "enum": [
@@ -1468,6 +1477,16 @@
       "PaperClassificationOut": {
         "description": "The paper's effective classification (``paper_classifications``, design \u00a74.4).\n\n``source`` says who set the effective value: ``human`` when the user overrode the type (then\n``llm_suggestion`` carries the LLM's answer, never overwritten), ``llm`` otherwise.\n``stale`` is true when the taxonomy/prompt/model version changed since the row was written.",
         "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassificationBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confidence": {
             "maximum": 1.0,
             "minimum": 0.0,
@@ -3755,7 +3774,7 @@
     },
     "/api/v1/admin/reprocess": {
       "post": {
-        "description": "Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all`` \u2014\nalways only papers with a PDF, never ``needs_pdf`` ones) as a ``reprocess`` queue item\n(priority 80, ``steps`` subset), so the one-paper-at-a-time rule holds (design \u00a76.7).\nPapers that already have an open queue item are skipped.",
+        "description": "Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``) as\na ``reprocess`` queue item (priority 80, ``steps`` subset), so the one-paper-at-a-time rule\nholds (design \u00a76.7). Papers that already have an open queue item are skipped. By default\nonly papers with a PDF are covered; with ``steps = [\"analyze\"]`` the parked ``needs_pdf``\npapers are included too (the U2 abstract-basis type backfill).",
         "operationId": "reprocess_bulk_api_v1_admin_reprocess_post",
         "requestBody": {
           "content": {
@@ -3797,7 +3816,7 @@
     },
     "/api/v1/admin/reprocess/estimate": {
       "post": {
-        "description": "The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI\nbefore confirming (design \u00a76.7): papers x median cost per analyzed paper from ``llm_usage``,\nor the documented fallback constant when no cost data exists yet (``basis`` says which).",
+        "description": "The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI\nbefore confirming (design \u00a76.7): papers x median cost per analyzed paper from ``llm_usage``,\nor the documented fallback constant when no cost data exists yet (``basis`` says which).\nWith ``steps = [\"analyze\"]`` the count includes ``needs_pdf`` papers (the U2 abstract-basis\nbackfill), like the bulk route below.",
         "operationId": "estimate_reprocess_route_api_v1_admin_reprocess_estimate_post",
         "requestBody": {
           "content": {

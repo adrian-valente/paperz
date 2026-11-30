@@ -68,7 +68,7 @@ from paperz.queue.service import (
     list_item,
     position_of,
 )
-from paperz.schemas.analysis import ReprocessRequest
+from paperz.schemas.analysis import ClassificationBasis, ReprocessRequest
 from paperz.schemas.papers import (
     AddPaperRequest,
     AddPaperResponse,
@@ -201,6 +201,24 @@ async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus
     )
 
 
+async def _classification_basis(
+    session: AsyncSession, paper_id: UUID
+) -> ClassificationBasis | None:
+    """U2: the basis of the paper's *effective* classification (human row when overridden, else
+    the ``llm`` row), parsed from the row's composite ``prompt_version`` (``...|basis=abstract``
+    for a type classified from the title + abstract of a paper without a PDF). ``None`` for
+    human overrides — their rows carry no prompt version. The import is lazy because the analyze
+    package pulls in litellm, which the API process does not import at startup (the same pattern
+    as :func:`paperz.admin.staleness.output_staleness`)."""
+    from paperz.pipeline.steps.analyze.currency import basis_of_prompt_version
+
+    rows = (await analysis.classifications_by_paper(session, [paper_id])).get(paper_id, {})
+    effective = rows.get(ClassificationSource.HUMAN) or rows.get(ClassificationSource.LLM)
+    if effective is None or effective.prompt_version is None:
+        return None
+    return basis_of_prompt_version(effective.prompt_version)
+
+
 async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
     """The full paper page: authors, artifacts (flat and grouped by kind), live queue status,
     provenance, and the sprint-2 analysis outputs (effective classification with the LLM
@@ -226,6 +244,9 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
     artifacts_by_kind: dict[ArtifactKind, list[ArtifactOut]] = {}
     for artifact_out in artifacts_out:
         artifacts_by_kind.setdefault(artifact_out.kind, []).append(artifact_out)
+    classification = await analysis.classification_out(session, paper.id)
+    if classification is not None:
+        classification.basis = await _classification_basis(session, paper.id)
     return PaperDetail(
         id=paper.id,
         title=paper.title,
@@ -249,7 +270,7 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
         field_sources=paper.field_sources or {},
         artifacts=artifacts_out,
         artifacts_by_kind=artifacts_by_kind,
-        classification=await analysis.classification_out(session, paper.id),
+        classification=classification,
         summary=await analysis.summary_out(session, paper.id),
         sections=await analysis.sections_out(session, paper.id),
         analysis_status=await analysis.analysis_status(session, paper),

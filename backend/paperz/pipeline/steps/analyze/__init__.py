@@ -11,11 +11,19 @@ true** — so a crash mid-analyze or a reprocess resumes cheaply instead of redo
 
 Behaviour:
 
-- A paper in ``needs_pdf``, without parsed text (no ``paper_texts`` row — T20's parse step has
-  not run for it), or with a ``paper_texts`` row but **zero body sections** (GROBID returned no
-  body; analysis needs text) is **not analyzed**: the step returns ``StepResult.proceed()`` and
-  the pipeline continues (explore still expands its references). ``needs_pdf`` papers are never
-  analyzed.
+- A paper **without parsed text and without a PDF** (no ``paper_texts`` row AND ``pdf_status``
+  not ``found``/``uploaded`` AND no ``pdf`` artifact — the state of a paper parked at
+  ``pdf_search``) is **not fully analyzed** (summaries, citation types, artifacts and embeddings
+  need the text), but the step runs **only the abstract-basis type classification** (U2: title +
+  abstract, recorded as ``|basis=abstract`` in the row's ``prompt_version``), so existing parked
+  papers can be backfilled with a reprocess of ``analyze``. The branch is keyed on the paper's
+  text/PDF state, **not** on ``paper.status``: the runner's ``_begin_step`` commits the in-step
+  status (``analyzing``) before the step body runs, so a parked paper must be recognizable here
+  through the real runner too. When that row is already current the step does nothing.
+- A paper with a PDF but without parsed text (no ``paper_texts`` row — T20's parse step has not
+  run for it), or with a ``paper_texts`` row but **zero body sections** (GROBID returned no body;
+  analysis needs text) is **not analyzed**: the step returns ``StepResult.proceed()`` and the
+  pipeline continues (explore still expands its references).
 - Per sub-step that will run, an :class:`~paperz.contracts.events.AnalysisProgress` event is
   published (the queue view's ``current_step`` shows it via SSE).
 - Sub-steps write through ``ctx.session`` and **never commit**: the runner owns the transaction of
@@ -52,7 +60,6 @@ from paperz.contracts.analysis import (
     AnalysisSubstep,
     AnalysisSubstepName,
 )
-from paperz.contracts.domain import PaperStatus
 from paperz.contracts.events import AnalysisProgress
 from paperz.contracts.llm import LlmClient, LlmError, PromptRepo
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
@@ -61,6 +68,7 @@ from paperz.models.analysis import PaperSection, PaperText
 from paperz.models.papers import Paper
 from paperz.pipeline.steps.analyze.classify_citations import ClassifyCitationsSubstep
 from paperz.pipeline.steps.analyze.classify_type import ClassifyTypeSubstep
+from paperz.pipeline.steps.analyze.common import has_pdf
 from paperz.pipeline.steps.analyze.embed import EmbedSubstep
 from paperz.pipeline.steps.analyze.extract_artifacts import ExtractArtifactsSubstep
 from paperz.pipeline.steps.analyze.summarize import SummarizeSubstep
@@ -112,6 +120,46 @@ class AnalyzeStep:
             substep.name: substep for substep in self._substeps
         }
 
+    async def _run_needs_pdf(self, ctx: StepContext, paper: Paper) -> StepResult:
+        """U2: a paper with no parsed text and no PDF (a paper parked at ``pdf_search``) gets
+        only the abstract-basis type classification — the other sub-steps need the parsed text.
+        :meth:`ClassifyTypeSubstep.run_from_abstract` sends title + abstract only and records
+        ``|basis=abstract`` in the row's ``prompt_version``; ``is_current`` (the shared currency
+        rule) skips a current row."""
+        substep = self._by_name.get(AnalysisSubstepName.CLASSIFY_TYPE)
+        if substep is None:
+            return StepResult.proceed()
+        analysis_ctx = AnalysisContext(
+            paper_id=paper.id,
+            queue_item_id=ctx.queue_item_id,
+            session=ctx.session,
+            llm=self._llm,
+            publish=ctx.publish,
+        )
+        if await substep.is_current(analysis_ctx):
+            return StepResult.proceed()
+        await ctx.publish(
+            AnalysisProgress(
+                item_id=ctx.queue_item_id,
+                paper_id=paper.id,
+                substep=AnalysisSubstepName.CLASSIFY_TYPE.value,
+            )
+        )
+        try:
+            run_from_abstract = getattr(substep, "run_from_abstract", None)
+            if callable(run_from_abstract):
+                await run_from_abstract(analysis_ctx)
+            else:
+                await substep.run(analysis_ctx)
+        except LlmError as exc:
+            # Same contract as the full path: permanent failure fails the item clearly;
+            # LlmUnavailable propagates and the runner defers the item.
+            raise LlmError(
+                f"analyze sub-step {AnalysisSubstepName.CLASSIFY_TYPE.value} failed for paper "
+                f"{paper.id}: {exc}"
+            ) from exc
+        return StepResult.proceed()
+
     async def run(self, ctx: StepContext) -> StepResult:
         session = ctx.session
         # Plain SELECT (no FOR UPDATE): the runner locks rows only for its own transition
@@ -121,15 +169,18 @@ class AnalyzeStep:
         ).scalar_one_or_none()
         if paper is None:
             raise LookupError(f"paper {ctx.paper_id} not found")
-        if paper.status == PaperStatus.NEEDS_PDF:
-            # needs_pdf papers are never analyzed (they park at pdf_search; a reprocess that
-            # reaches analyze anyway must not analyze them either).
-            return StepResult.proceed()
         has_text = (
             await session.execute(select(PaperText.paper_id).where(PaperText.paper_id == paper.id))
         ).first() is not None
+        if not has_text and not await has_pdf(session, paper):
+            # No parsed text and no PDF (a paper parked at pdf_search): only the abstract-basis
+            # classification can run (U2). Keyed on the paper's text/PDF state, not on
+            # ``status`` — through the real runner the paper carries the in-step status
+            # (``analyzing``) here, and a reprocess of analyze backfills the type.
+            return await self._run_needs_pdf(ctx, paper)
         if not has_text:
-            # Not parsed yet (no paper_texts row): nothing to analyze; the pipeline continues.
+            # Has a PDF but not parsed yet (no paper_texts row): nothing to analyze; the
+            # pipeline continues.
             return StepResult.proceed()
         section_count = (
             await session.execute(

@@ -9,7 +9,9 @@ crash recovery resume mid-pipeline):
 - ``continue`` → commit the step's changes, record ``last_completed_step`` and a
   ``step_timings`` row, run the next step;
 - ``park`` → commit, item becomes ``parked`` (e.g. ``needs_pdf``);
-- ``done`` → commit, item becomes ``done``, paper becomes ``ready``, remaining steps skipped;
+- ``done`` → commit, item becomes ``done``, paper becomes ``ready`` — or stays ``needs_pdf``
+  when the run left it without a PDF (:func:`terminal_paper_status`), so a reprocess of
+  ``analyze`` on a parked paper does not unpark it; remaining steps skipped;
 - ``defer`` / :class:`ServiceUnavailable` (sources, GROBID, LLM) → **rollback**, item back to
   ``queued`` with ``not_before = now + delay`` and **no attempt consumed**;
 - :class:`PermanentStepError` → **rollback**, item ``failed`` immediately (no attempt consumed,
@@ -48,10 +50,10 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from paperz.contracts.domain import PaperStatus, QueueItemState
+from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus, QueueItemState
 from paperz.contracts.errors import ServiceUnavailable
 from paperz.contracts.events import (
     PaperStatusChanged,
@@ -68,7 +70,7 @@ from paperz.contracts.pipeline import (
     StepName,
     StepResult,
 )
-from paperz.models.papers import Paper
+from paperz.models.papers import Artifact, Paper
 from paperz.models.queue import QueueItem, StepTiming
 from paperz.queue.enqueue import PgEnqueuer
 from paperz.queue.events import PgEventPublisher
@@ -77,6 +79,27 @@ DB_NOW_SQL = text("SELECT now()")
 
 #: Paper statuses that only make sense while one of the paper's steps is running.
 IN_STEP_STATUSES: frozenset[PaperStatus] = frozenset(STEP_PAPER_STATUS.values())
+
+
+async def terminal_paper_status(session: AsyncSession, paper: Paper) -> PaperStatus:
+    """The status a paper gets when a run completes: ``ready`` when it has a PDF (``pdf_status``
+    ``found``/``uploaded`` or a ``pdf`` artifact), else ``needs_pdf`` when ``pdf_search`` ran and
+    found nothing (``pdf_status = not_found``, no ``pdf`` artifact). A run that completes without
+    a PDF — e.g. a reprocess of ``analyze`` on a parked paper (U2 backfill) — must not unpark the
+    paper: it stays ``needs_pdf`` in the library and the Needs PDF view."""
+    if paper.pdf_status in (PdfStatus.FOUND, PdfStatus.UPLOADED):
+        return PaperStatus.READY
+    if paper.pdf_status == PdfStatus.NOT_FOUND:
+        count = (
+            await session.execute(
+                select(func.count())
+                .select_from(Artifact)
+                .where(Artifact.paper_id == paper.id, Artifact.kind == ArtifactKind.PDF)
+            )
+        ).scalar_one()
+        if count == 0:
+            return PaperStatus.NEEDS_PDF
+    return PaperStatus.READY
 
 
 async def reset_paper_to_queued(
@@ -372,8 +395,9 @@ class Pipeline:
                 item.heartbeat_at = None
                 item.last_error = None
                 if result.outcome == "done":
-                    paper.status = PaperStatus.READY
-                    await publisher(PaperStatusChanged(paper_id=paper.id, status=PaperStatus.READY))
+                    status = await terminal_paper_status(session, paper)
+                    paper.status = status
+                    await publisher(PaperStatusChanged(paper_id=paper.id, status=status))
                 await publisher(
                     QueueItemChanged(
                         item_id=item.id,
@@ -541,7 +565,9 @@ class Pipeline:
         item_id: UUID,
         epoch: datetime | None,
     ) -> QueueItemState:
-        """All steps ran: the item is ``done`` and the paper is ``ready``."""
+        """All steps ran: the item is ``done`` and the paper gets its terminal status
+        (:func:`terminal_paper_status` — ``ready``, or ``needs_pdf`` for a paper the run left
+        without a PDF, so a reprocess of ``analyze`` on a parked paper does not unpark it)."""
         async with self._tx(sessionmaker) as session:
             item = await self._locked_item(session, item_id)
             if not self._owns(item, epoch):
@@ -554,9 +580,10 @@ class Pipeline:
             item.started_at = None
             item.heartbeat_at = None
             item.last_error = None
-            paper.status = PaperStatus.READY
+            status = await terminal_paper_status(session, paper)
+            paper.status = status
             publisher = PgEventPublisher(session)
-            await publisher(PaperStatusChanged(paper_id=paper.id, status=PaperStatus.READY))
+            await publisher(PaperStatusChanged(paper_id=paper.id, status=status))
             await publisher(
                 QueueItemChanged(
                     item_id=item.id,

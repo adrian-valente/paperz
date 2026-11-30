@@ -30,6 +30,7 @@ from paperz.contracts.domain import (
     ClassificationSource,
     LlmTask,
     PaperStatus,
+    PdfStatus,
     QueueItemKind,
     SectionKind,
 )
@@ -528,10 +529,18 @@ async def test_model_change_makes_classification_not_current(
 
 
 async def test_needs_pdf_and_unparsed_papers_are_skipped(db_session: AsyncSession) -> None:
+    """A paper with no parsed text and no PDF (the state of a parked ``needs_pdf`` paper) gets
+    only the U2 abstract-basis classification attempt — here it has no usable abstract, so no
+    LLM call happens and no full analysis runs. A paper with a PDF but no parsed text is
+    skipped entirely. The positive case (no text + no PDF + abstract -> abstract-basis
+    classification) lives in ``test_u2_analyze_needs_pdf``. The branch is keyed on the paper's
+    text/PDF state, not on ``status``, so it also fires through the real runner (in-step
+    ``analyzing``)."""
     await ensure_defaults(db_session)
-    needs_pdf = await make_paper(db_session, status=PaperStatus.NEEDS_PDF)
-    await seed_parsed(db_session, needs_pdf)  # even with text, needs_pdf is never analyzed
-    unparsed = await make_paper(db_session, status=PaperStatus.ANALYZING)
+    needs_pdf = await make_paper(db_session, status=PaperStatus.NEEDS_PDF, abstract=None)
+    unparsed = await make_paper(
+        db_session, status=PaperStatus.ANALYZING, pdf_status=PdfStatus.FOUND
+    )
     llm = make_llm()
     publisher = RecordingPublisher()
     step = make_step(llm)
@@ -542,7 +551,10 @@ async def test_needs_pdf_and_unparsed_papers_are_skipped(db_session: AsyncSessio
     assert result1 == StepResult.proceed()
     assert result2 == StepResult.proceed()
     assert llm.calls == [] and llm.embedded == []
-    assert publisher.events == []
+    # Only the classify_type progress event, for the no-text-no-PDF paper (no other sub-step ran).
+    events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
+    assert [e.substep for e in events] == [AnalysisSubstepName.CLASSIFY_TYPE.value]
+    assert events[0].paper_id == needs_pdf.id
     assert await llm_classification(db_session, needs_pdf.id) is None
     assert await llm_classification(db_session, unparsed.id) is None
 

@@ -11,13 +11,18 @@ raw ``UPDATE`` **in the same transaction** as the enqueue (the enqueue's own ``O
 clause keeps an existing ``steps`` value via ``COALESCE``, so the explicit update is what makes
 the requested subset authoritative).
 
-Filters (``POST /admin/reprocess{,/estimate}``): all of them cover only papers **with a PDF**
-(``pdf_status IN ('found', 'uploaded')``) — ``needs_pdf`` papers are never reprocessed:
+Filters (``POST /admin/reprocess{,/estimate}``): by default all of them cover only papers
+**with a PDF** (``pdf_status IN ('found', 'uploaded')``) — ``needs_pdf`` papers are never
+reprocessed, because re-running e.g. ``pdf_search`` on them just parks them again. **Exception
+(U2):** when the requested ``steps`` are exactly ``[analyze]``, the filters also include
+``needs_pdf`` papers: the ``analyze`` step classifies them from the title + abstract (the
+abstract-basis backfill), and the runner keeps them parked. So a bulk reprocess with
+``steps = ["analyze"]`` backfills the types of paywalled papers:
 
 - ``stale``: papers with at least one stale analysis output (``paper_classifications.stale`` or
   ``summaries.stale``);
-- ``never_analyzed``: papers with a PDF but no ``llm`` classification row and no summary;
-- ``all``: every paper with a PDF.
+- ``never_analyzed``: papers with no ``llm`` classification row and no summary;
+- ``all``: every paper (with or without a PDF, when ``steps = ["analyze"]``).
 
 The estimate is ``papers x median cost per analyzed paper`` from ``llm_usage`` (per-paper total
 cost over all tasks that carry a ``paper_id``, embed included; cache hits count as their recorded
@@ -46,9 +51,18 @@ from paperz.schemas.admin import ReprocessFilter
 #: (mistral-large-4), used until the first real numbers exist. See the module docstring.
 FALLBACK_COST_PER_ANALYZED_PAPER_USD = 0.10
 
-#: A paper "has a PDF" when its ``pdf_status`` says so — ``needs_pdf`` papers are excluded from
-#: every reprocess filter.
+#: A paper "has a PDF" when its ``pdf_status`` says so — by default ``needs_pdf`` papers are
+#: excluded from every reprocess filter (see :func:`papers_for_filter`).
 HAS_PDF = Paper.pdf_status.in_([PdfStatus.FOUND, PdfStatus.UPLOADED])
+
+
+def _includes_needs_pdf(steps: list[StepName] | None) -> bool:
+    """U2: whether a reprocess with this step subset may include ``needs_pdf`` papers. Only a
+    reprocess whose steps are exactly ``[analyze]`` does: the ``analyze`` step classifies a
+    parked paper from its abstract (and the runner keeps it parked), while any other step set
+    (e.g. all steps, or ``[pdf_search]``) keeps the HAS_PDF restriction — re-running those on a
+    ``needs_pdf`` paper would just park it again."""
+    return normalize_steps(steps) == [StepName.ANALYZE]
 
 
 def normalize_steps(steps: list[StepName] | None) -> list[StepName] | None:
@@ -64,9 +78,16 @@ def start_step_of(steps: list[StepName] | None) -> StepName | None:
     return normalized[0] if normalized else None
 
 
-async def papers_for_filter(session: AsyncSession, filter_: ReprocessFilter) -> list[Paper]:
-    """The papers a bulk reprocess covers (see the module docstring for the filters)."""
-    stmt = select(Paper).where(HAS_PDF)
+async def papers_for_filter(
+    session: AsyncSession, filter_: ReprocessFilter, *, steps: list[StepName] | None = None
+) -> list[Paper]:
+    """The papers a bulk reprocess covers (see the module docstring for the filters).
+
+    With ``steps`` exactly ``[analyze]`` (U2) the HAS_PDF restriction is dropped, so parked
+    ``needs_pdf`` papers are included and get their abstract-basis type classification."""
+    stmt = select(Paper)
+    if not _includes_needs_pdf(steps):
+        stmt = stmt.where(HAS_PDF)
     if filter_ is ReprocessFilter.ALL:
         pass
     elif filter_ is ReprocessFilter.STALE:
@@ -148,7 +169,7 @@ async def bulk_reprocess(
     enqueued. Papers that already have an open queue item are skipped (re-claiming a running
     item with a different step subset would corrupt its run)."""
     enqueued = 0
-    for paper in await papers_for_filter(session, filter_):
+    for paper in await papers_for_filter(session, filter_, steps=steps):
         if await open_item_exists(session, paper.id):
             continue
         await enqueue_reprocess(
@@ -183,12 +204,13 @@ async def median_cost_per_analyzed_paper(session: AsyncSession) -> tuple[float |
 
 
 async def estimate_reprocess(
-    session: AsyncSession, filter_: ReprocessFilter
+    session: AsyncSession, filter_: ReprocessFilter, *, steps: list[StepName] | None = None
 ) -> tuple[int, float, str]:
     """``(papers, estimated_cost_usd, basis)`` for the estimate endpoint: the number of papers
-    the filter matches times the median cost per analyzed paper, or the documented fallback
-    constant when no cost data exists yet."""
-    papers = await papers_for_filter(session, filter_)
+    the filter matches (with ``steps`` exactly ``[analyze]``, ``needs_pdf`` papers included —
+    U2) times the median cost per analyzed paper, or the documented fallback constant when no
+    cost data exists yet."""
+    papers = await papers_for_filter(session, filter_, steps=steps)
     median, n = await median_cost_per_analyzed_paper(session)
     if median is None:
         basis = (

@@ -6,6 +6,10 @@
  * endpoint listing active types (`GET /admin/taxonomy/paper-types`) is admin-only. Saving calls
  * `PATCH /papers/{id}` with `primary_type`; a human value is never overwritten by reprocessing,
  * and the stored LLM answer is shown as "LLM suggests X" while they differ.
+ *
+ * When the classification was made from the title + abstract only (`basis === "abstract"`, a
+ * paper parked as `needs_pdf` with no PDF), a small "from abstract" hint with a tooltip shows
+ * next to the badge.
  */
 
 import { useMemo } from "react";
@@ -100,6 +104,15 @@ export function PaperTypeOverride({
           {paperTypeLabel(ref.key, ref.name)}
         </Badge>
       ))}
+      {classification?.basis === "abstract" && (
+        <span
+          className="text-xs text-muted-foreground"
+          data-testid="abstract-basis-hint"
+          title="Type classified from the title and abstract only (no PDF available). Once a PDF is parsed, reprocessing re-classifies from the full text."
+        >
+          from abstract
+        </span>
+      )}
       <AnalysisOutputBadge output={staleOutput} stale={classification?.stale} />
       <Select
         value={currentKey}

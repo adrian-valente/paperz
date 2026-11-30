@@ -24,6 +24,15 @@ the session's active ``prompt_templates`` row, with the shipped T17 default as f
 same fallback the T21b sub-steps use). The T21a sub-steps pass their injected ``PromptRepo`` /
 ``SettingsReader`` through, so the worker and the API compute the identical version strings.
 
+**Classification basis (U2):** a paper parked as ``needs_pdf`` is classified from its title +
+abstract only; the basis rides in the composite ``prompt_version`` as a ``|basis=abstract`` part
+(:func:`with_basis` / :func:`basis_of_prompt_version`), so no migration is needed.
+:func:`expected_classification_basis` is the single rule for which basis a current
+``classify_type`` row must have — the sub-step writes on it and the CLASSIFY_TYPE entry below
+expects it — so an abstract-basis row is current for a ``needs_pdf`` paper, and out of date
+(reason "classified from abstract") for a paper that is not parked (once its PDF is parsed, the
+next ``analyze`` run re-classifies from the full text). Human rows are never touched.
+
 This module imports :mod:`paperz.pipeline.steps.analyze.common` (never the other way round), and
 the artifact helpers that used to live in ``extract_artifacts`` moved here, so the import graph
 stays acyclic: common ← currency ← sub-steps.
@@ -40,7 +49,13 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.analysis import ANALYSIS_ORDER, AnalysisSubstepName
-from paperz.contracts.domain import ClassificationSource, LlmTask, SectionKind, SourceName
+from paperz.contracts.domain import (
+    ClassificationSource,
+    LlmTask,
+    PaperStatus,
+    SectionKind,
+    SourceName,
+)
 from paperz.contracts.llm import PromptTemplate as ContractPromptTemplate
 from paperz.contracts.parsing import ParsedSection
 from paperz.llm.defaults import DEFAULT_TEMPLATES_BY_TASK
@@ -54,7 +69,7 @@ from paperz.models.analysis import (
     Summary,
 )
 from paperz.models.llm import PromptTemplate
-from paperz.models.papers import Artifact, Citation
+from paperz.models.papers import Artifact, Citation, Paper
 from paperz.pipeline.artifacts_regex import extract_artifact_hits
 from paperz.pipeline.steps.analyze.common import (
     citation_type_versions,
@@ -66,18 +81,23 @@ from paperz.pipeline.steps.analyze.common import (
     load_paper,
     paper_type_versions,
 )
+from paperz.schemas.analysis import ClassificationBasis
 
 __all__ = [
     "AVAILABILITY_KINDS",
+    "BASIS_PART_PREFIX",
     "OutputChange",
     "OutputStaleness",
     "PromptVersionFor",
     "analysis_output_staleness",
+    "basis_of_prompt_version",
+    "expected_classification_basis",
     "prompt_version_entries",
     "prompt_version_template",
     "resolver_url",
     "session_active_template",
     "session_prompt_version",
+    "with_basis",
 ]
 
 #: How the current composite ``prompt_version`` of a task is produced: ``(task, taxonomy
@@ -177,6 +197,55 @@ def prompt_version_entries(value: str | None) -> dict[str, int]:
         if sep and name and version.isdigit():
             entries[name] = int(version)
     return entries
+
+
+# --------------------------------------------------------------------- classification basis (U2)
+# ---------------------------------------------------------------------
+
+#: The ``basis=...`` part appended to a composite ``prompt_version`` when the classification was
+#: made from the title + abstract only (a paper parked as ``needs_pdf``, no PDF). Full-text
+#: classifications carry no basis part, so rows written before this round stay comparable.
+BASIS_PART_PREFIX = "basis="
+
+
+def with_basis(version: str, basis: ClassificationBasis) -> str:
+    """The composite ``prompt_version`` for a classification made on ``basis``: ``version``
+    unchanged for :attr:`ClassificationBasis.FULL_TEXT`, ``version + "|basis=abstract"`` for
+    :attr:`ClassificationBasis.ABSTRACT`. The basis is part of the string the ``LlmClient``
+    stores and caches on, so abstract- and full-text calls never share a cache entry."""
+    if basis is ClassificationBasis.FULL_TEXT:
+        return version
+    return f"{version}|{BASIS_PART_PREFIX}{basis.value}"
+
+
+def basis_of_prompt_version(value: str | None) -> ClassificationBasis | None:
+    """The basis encoded in a stored composite ``prompt_version``: ``None`` when the string is
+    empty or carries an unrecognized ``basis=`` label, :attr:`ClassificationBasis.ABSTRACT` when
+    it has the ``|basis=abstract`` part, :attr:`ClassificationBasis.FULL_TEXT` otherwise (no
+    basis part — every full-text row, including the ones written before this round)."""
+    if not value:
+        return None
+    for part in value.split("|")[1:]:
+        if part.startswith(BASIS_PART_PREFIX):
+            raw = part[len(BASIS_PART_PREFIX) :]
+            try:
+                return ClassificationBasis(raw)
+            except ValueError:
+                return None
+    return ClassificationBasis.FULL_TEXT
+
+
+async def expected_classification_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
+    """The basis a *current* ``classify_type`` row of ``paper`` must have been made on (U2):
+    :attr:`ClassificationBasis.ABSTRACT` when the paper is parked as ``needs_pdf`` (classified
+    from title + abstract — ``pdf_search`` runs the hook before parking, and a reprocess of
+    ``analyze`` re-runs it), :attr:`ClassificationBasis.FULL_TEXT` otherwise. This is the single
+    rule both sides use — the sub-step writes on this basis and the currency rule below expects
+    it — so the two can never disagree. (``session`` is kept for symmetry with the other loaders;
+    the rule reads the paper's status only.)"""
+    if paper.status == PaperStatus.NEEDS_PDF:
+        return ClassificationBasis.ABSTRACT
+    return ClassificationBasis.FULL_TEXT
 
 
 def _version_changes(
@@ -401,7 +470,13 @@ async def analysis_output_staleness(
 
     # --- classify_type -------------------------------------------------------------
     if AnalysisSubstepName.CLASSIFY_TYPE in wanted:
-        expected = await _pv(LlmTask.CLASSIFY_TYPE, pt_versions)
+        expected_full = await _pv(LlmTask.CLASSIFY_TYPE, pt_versions)
+        # U2: the expected basis follows the paper's status — a parked (needs_pdf) paper is
+        # classified from title + abstract, so its abstract-basis row is current; any other
+        # paper expects the full-text composite, so an abstract-basis row is out of date
+        # (re-classified from the full text on the next analyze run, e.g. after a PDF upload).
+        expected_basis = await expected_classification_basis(session, paper)
+        expected = with_basis(expected_full, expected_basis)
         row = await llm_classification(session, paper_id)
         if row is None:
             out.append(
@@ -432,6 +507,20 @@ async def analysis_output_staleness(
                 stored_model=row.model,
                 current_model=models[LlmTask.CLASSIFY_TYPE],
             )
+            row_basis = basis_of_prompt_version(row.prompt_version)
+            if row_basis is not None and row_basis != expected_basis:
+                # The stored row was made on the other basis (same template/taxonomy/model):
+                # an abstract-only classification on a paper that now has parsed text, or a
+                # full-text one on a paper with no text. The version strings differ only in
+                # the basis part, which _version_changes cannot see, so report it here.
+                basis_reason = (
+                    "classified from abstract"
+                    if row_basis is ClassificationBasis.ABSTRACT
+                    else "classified from full text, but the paper is parked as needs_pdf"
+                )
+                if OutputChange.INPUTS not in changed:
+                    changed = (*changed, OutputChange.INPUTS)
+                reason = "; ".join(part for part in (reason, basis_reason) if part)
             out.append(
                 OutputStaleness(
                     AnalysisSubstepName.CLASSIFY_TYPE,

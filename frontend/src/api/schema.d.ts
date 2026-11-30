@@ -142,10 +142,11 @@ export interface paths {
         put?: never;
         /**
          * Reprocess Bulk
-         * @description Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all`` —
-         *     always only papers with a PDF, never ``needs_pdf`` ones) as a ``reprocess`` queue item
-         *     (priority 80, ``steps`` subset), so the one-paper-at-a-time rule holds (design §6.7).
-         *     Papers that already have an open queue item are skipped.
+         * @description Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``) as
+         *     a ``reprocess`` queue item (priority 80, ``steps`` subset), so the one-paper-at-a-time rule
+         *     holds (design §6.7). Papers that already have an open queue item are skipped. By default
+         *     only papers with a PDF are covered; with ``steps = ["analyze"]`` the parked ``needs_pdf``
+         *     papers are included too (the U2 abstract-basis type backfill).
          */
         post: operations["reprocess_bulk_api_v1_admin_reprocess_post"];
         delete?: never;
@@ -168,6 +169,8 @@ export interface paths {
          * @description The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI
          *     before confirming (design §6.7): papers x median cost per analyzed paper from ``llm_usage``,
          *     or the documented fallback constant when no cost data exists yet (``basis`` says which).
+         *     With ``steps = ["analyze"]`` the count includes ``needs_pdf`` papers (the U2 abstract-basis
+         *     backfill), like the bulk route below.
          */
         post: operations["estimate_reprocess_route_api_v1_admin_reprocess_estimate_post"];
         delete?: never;
@@ -1351,6 +1354,18 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * ClassificationBasis
+         * @description What a paper-type classification was computed from (U2 follow-up round).
+         *
+         *     - ``full_text``: the parsed full text (sections) — the normal ``analyze`` path;
+         *     - ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The
+         *       basis is encoded as a ``|basis=abstract`` part of the stored composite ``prompt_version``
+         *       (see :mod:`paperz.pipeline.steps.analyze.currency`), so no schema migration is needed and
+         *       the currency rule can tell the two apart.
+         * @enum {string}
+         */
+        ClassificationBasis: "full_text" | "abstract";
+        /**
          * ClassificationSource
          * @description Who produced a classification. Human rows are never overwritten by reprocessing; the LLM
          *     row is still stored next to them so the UI can show the suggestion (design §3).
@@ -1688,6 +1703,7 @@ export interface components {
          *     ``stale`` is true when the taxonomy/prompt/model version changed since the row was written.
          */
         PaperClassificationOut: {
+            basis?: components["schemas"]["ClassificationBasis"] | null;
             /** Confidence */
             confidence: number;
             llm_suggestion?: components["schemas"]["TypeSuggestion"] | null;

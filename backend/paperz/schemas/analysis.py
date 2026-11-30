@@ -9,6 +9,11 @@ then they are returned with their defaults (``None`` / empty / ``not_started``).
 Human overrides (design §3): a human-set paper type is never overwritten by reprocessing. The
 API exposes the effective classification (``source == human`` when overridden) plus the stored
 LLM answer as ``llm_suggestion``, so the UI can show "LLM suggests X".
+
+U2: ``PaperClassificationOut.basis`` says what the effective classification was computed from —
+``abstract`` for papers parked as ``needs_pdf`` (no PDF; classified from title + abstract),
+``full_text`` otherwise — so the paper page can show a "from abstract" hint next to the type
+badge.
 """
 
 from datetime import datetime
@@ -18,6 +23,20 @@ from pydantic import BaseModel, Field
 
 from paperz.contracts.domain import ClassificationSource, SectionKind
 from paperz.contracts.pipeline import StepName
+
+
+class ClassificationBasis(StrEnum):
+    """What a paper-type classification was computed from (U2 follow-up round).
+
+    - ``full_text``: the parsed full text (sections) — the normal ``analyze`` path;
+    - ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The
+      basis is encoded as a ``|basis=abstract`` part of the stored composite ``prompt_version``
+      (see :mod:`paperz.pipeline.steps.analyze.currency`), so no schema migration is needed and
+      the currency rule can tell the two apart.
+    """
+
+    FULL_TEXT = "full_text"
+    ABSTRACT = "abstract"
 
 
 class AnalysisStatus(StrEnum):
@@ -67,6 +86,10 @@ class PaperClassificationOut(BaseModel):
     rationale: str | None = None
     source: ClassificationSource
     stale: bool = False
+    basis: ClassificationBasis | None = None
+    """What the effective classification was computed from (U2): ``abstract`` when the paper has
+    no PDF and the type was classified from the title + abstract, ``full_text`` when parsed text
+    was used, ``None`` for human overrides (a human choice has no LLM basis)."""
     llm_suggestion: TypeSuggestion | None = None
     """Set when ``source == human``: what the LLM last classified the paper as."""
     model: str | None = None

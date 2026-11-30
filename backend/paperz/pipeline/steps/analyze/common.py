@@ -19,10 +19,16 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.domain import ClassificationSource, LlmTask, SectionKind
+from paperz.contracts.domain import (
+    ArtifactKind,
+    ClassificationSource,
+    LlmTask,
+    PdfStatus,
+    SectionKind,
+)
 from paperz.contracts.llm import LlmMessage, PromptRepo
 from paperz.llm.prompts import load_and_render, prompt_version
 from paperz.llm.settings import SettingsReader
@@ -34,7 +40,7 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
-from paperz.models.papers import Paper
+from paperz.models.papers import Artifact, Paper
 
 __all__ = [
     "ABSTRACT_MAX_CHARS",
@@ -46,6 +52,7 @@ __all__ = [
     "effective_classification",
     "full_text_of_sections",
     "has_parsed_text",
+    "has_pdf",
     "latest_summary",
     "llm_classification",
     "load_active_citation_types",
@@ -99,6 +106,23 @@ async def has_parsed_text(session: AsyncSession, paper_id: UUID) -> bool:
     return (
         await session.execute(select(PaperText.paper_id).where(PaperText.paper_id == paper_id))
     ).first() is not None
+
+
+async def has_pdf(session: AsyncSession, paper: Paper) -> bool:
+    """Whether the paper has a PDF: ``pdf_status`` ``found``/``uploaded`` or a ``pdf`` artifact
+    row. Runner-independent (reads the paper's PDF state, not its in-step ``status``), so it can
+    key the U2 abstract-basis branch both in direct calls and through the real runner, where
+    ``_begin_step`` has already overwritten ``status`` with the in-step value."""
+    if paper.pdf_status in (PdfStatus.FOUND, PdfStatus.UPLOADED):
+        return True
+    count = (
+        await session.execute(
+            select(func.count())
+            .select_from(Artifact)
+            .where(Artifact.paper_id == paper.id, Artifact.kind == ArtifactKind.PDF)
+        )
+    ).scalar_one()
+    return count > 0
 
 
 async def load_sections(session: AsyncSession, paper_id: UUID) -> list[PaperSection]:

@@ -133,6 +133,26 @@ describe("PaperTypeOverride", () => {
     expect(screen.queryByTestId("llm-suggestion")).not.toBeInTheDocument();
   });
 
+  it("shows a 'from abstract' hint with a tooltip when the type was classified from the abstract", () => {
+    const classification: PaperClassificationOut = { ...LLM_CLASSIFICATION, basis: "abstract" };
+    renderWithClient(<PaperTypeOverride paper={{ id: "paper-1", classification }} />);
+    const hint = screen.getByTestId("abstract-basis-hint");
+    expect(hint).toHaveTextContent("from abstract");
+    expect(hint.getAttribute("title")).toContain("title and abstract only");
+  });
+
+  it("shows no 'from abstract' hint for a full-text or human classification", () => {
+    const fullText: PaperClassificationOut = { ...LLM_CLASSIFICATION, basis: "full_text" };
+    const { unmount } = renderWithClient(
+      <PaperTypeOverride paper={{ id: "paper-1", classification: fullText }} />,
+    );
+    expect(screen.queryByTestId("abstract-basis-hint")).not.toBeInTheDocument();
+    unmount();
+    const human: PaperClassificationOut = { ...HUMAN_OVERRIDE, basis: null };
+    renderWithClient(<PaperTypeOverride paper={{ id: "paper-1", classification: human }} />);
+    expect(screen.queryByTestId("abstract-basis-hint")).not.toBeInTheDocument();
+  });
+
   it("shows the error when the PATCH fails", async () => {
     mockApi.PATCH.mockResolvedValue({
       data: undefined,

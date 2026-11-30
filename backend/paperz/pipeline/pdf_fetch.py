@@ -9,6 +9,12 @@ size is outside 10 KB .. 100 MB. On success a ``pdf`` :class:`~paperz.models.pap
 created (deduplicated by sha256, so re-running the step never piles up rows) and
 ``paper.pdf_status`` becomes ``found``; when every candidate fails it becomes ``not_found``.
 
+The ``pdf_status`` transitions are **set on the ORM object but not flushed on the no-artifact
+path** (U2): the ``pdf_search`` step runs its ``on_needs_pdf`` hook (an LLM call that can take
+tens of seconds) after this function returns ``None``, and no ``papers`` row write may be pending
+across that call — the step sets ``pdf_status = not_found`` together with ``status = needs_pdf``
+and flushes once, after the hook. Only the success path flushes here.
+
 If the provider raises :class:`~paperz.contracts.sources.SourceUnavailable` it propagates: the
 pipeline defers the paper instead of parking it as ``needs_pdf`` during an outage.
 
@@ -201,10 +207,13 @@ async def find_and_fetch_pdf(
 ) -> Artifact | None:
     """Try the paper's PDF candidates in order and store the first valid one.
 
-    Returns the ``pdf`` artifact on success (``paper.pdf_status = found``), or ``None`` when no
-    candidate worked (``paper.pdf_status = not_found``). :class:`SourceUnavailable` from
-    ``provider`` propagates so the pipeline can defer; ``paper.pdf_status`` stays ``searching``
-    in that case.
+    Returns the ``pdf`` artifact on success (``paper.pdf_status = found``, flushed here), or
+    ``None`` when no candidate worked (``paper.pdf_status = not_found`` is **set but not
+    flushed** — the caller, ``pdf_search``, commits it together with ``status = needs_pdf``
+    after its ``on_needs_pdf`` hook, so no ``papers`` UPDATE is pending across the hook's LLM
+    call). :class:`SourceUnavailable` from ``provider`` propagates so the pipeline can defer;
+    ``paper.pdf_status`` stays ``searching`` in that case (also unflushed; the runner rolls the
+    step back anyway).
 
     Downloads use an ``httpx`` client from :func:`paperz.core.http.create_http_client`
     (``http_client`` overrides it, e.g. in tests), follow redirects, and are streamed with a
@@ -217,8 +226,9 @@ async def find_and_fetch_pdf(
         pmid=paper.pmid,
         pmcid=paper.pmcid,
     )
+    # Set but not flushed: on the no-artifact path the caller flushes pdf_status together with
+    # the park, after the on_needs_pdf hook (no papers row lock across the hook's LLM call).
     paper.pdf_status = PdfStatus.SEARCHING
-    await session.flush()
 
     # SourceUnavailable propagates on purpose: the pipeline defers instead of parking.
     candidates = await provider.pdf_candidates(ids)
@@ -244,8 +254,8 @@ async def find_and_fetch_pdf(
             paper.pdf_status = PdfStatus.FOUND
             await session.flush()
             return artifact
+        # No artifact: set not_found but leave the flush to the caller (see docstring).
         paper.pdf_status = PdfStatus.NOT_FOUND
-        await session.flush()
         return None
 
     if http_client is not None:

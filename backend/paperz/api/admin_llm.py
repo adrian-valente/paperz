@@ -74,8 +74,10 @@ async def estimate_reprocess_route(
 ) -> ReprocessEstimate:
     """The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI
     before confirming (design §6.7): papers x median cost per analyzed paper from ``llm_usage``,
-    or the documented fallback constant when no cost data exists yet (``basis`` says which)."""
-    papers, cost, basis = await estimate_reprocess(session, body.filter)
+    or the documented fallback constant when no cost data exists yet (``basis`` says which).
+    With ``steps = ["analyze"]`` the count includes ``needs_pdf`` papers (the U2 abstract-basis
+    backfill), like the bulk route below."""
+    papers, cost, basis = await estimate_reprocess(session, body.filter, steps=body.steps)
     return ReprocessEstimate(papers=papers, estimated_cost_usd=cost, basis=basis)
 
 
@@ -85,10 +87,11 @@ async def reprocess_bulk(
     user: AdminUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> BulkReprocessResponse:
-    """Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all`` —
-    always only papers with a PDF, never ``needs_pdf`` ones) as a ``reprocess`` queue item
-    (priority 80, ``steps`` subset), so the one-paper-at-a-time rule holds (design §6.7).
-    Papers that already have an open queue item are skipped."""
+    """Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``) as
+    a ``reprocess`` queue item (priority 80, ``steps`` subset), so the one-paper-at-a-time rule
+    holds (design §6.7). Papers that already have an open queue item are skipped. By default
+    only papers with a PDF are covered; with ``steps = ["analyze"]`` the parked ``needs_pdf``
+    papers are included too (the U2 abstract-basis type backfill)."""
     enqueued = await bulk_reprocess(
         session, filter_=body.filter, steps=body.steps, enqueued_by=user.id
     )

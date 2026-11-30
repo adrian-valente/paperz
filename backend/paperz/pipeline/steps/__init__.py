@@ -3,7 +3,10 @@
 ``resolve``, ``pdf_search`` and ``explore`` are the sprint-1 steps; ``parse`` is T20's real
 :class:`~paperz.pipeline.steps.parse.ParseStep` whenever a GROBID client is available, and
 ``analyze`` is T21a/T21b's :class:`~paperz.pipeline.steps.analyze.AnalyzeStep` orchestrator
-whenever an LLM client is available (both built in production, injected in tests).
+whenever an LLM client is available (both built in production, injected in tests). When an LLM
+client is available, ``pdf_search`` also gets the U2 ``on_needs_pdf`` hook
+(:func:`_needs_pdf_classifier`): the abstract-basis type classification it runs right before
+parking a paper as ``needs_pdf``.
 
 :func:`build_steps` exposes the steps for the worker (``paperz.queue.registry`` loads it with no
 arguments). With no arguments it builds its collaborators from :func:`get_settings`: a
@@ -32,11 +35,13 @@ from collections.abc import Mapping
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from paperz.contracts.analysis import AnalysisContext, AnalysisSubstepName
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import SourceName
+from paperz.contracts.events import AnalysisProgress
 from paperz.contracts.llm import LlmClient, PromptRepo
 from paperz.contracts.parsing import GrobidClient
-from paperz.contracts.pipeline import Step, StepName
+from paperz.contracts.pipeline import Step, StepContext, StepName
 from paperz.contracts.repos import CacheRepo
 from paperz.contracts.sources import PdfCandidateProvider, SourceClient
 from paperz.core.blobstore import create_blob_store
@@ -48,9 +53,10 @@ from paperz.llm.settings import SettingsReader
 from paperz.parsing import build_grobid_client
 from paperz.pipeline.base import NoopStep
 from paperz.pipeline.steps.analyze import AnalyzeStep
+from paperz.pipeline.steps.analyze.classify_type import ClassifyTypeSubstep
 from paperz.pipeline.steps.explore import ExploreStep
 from paperz.pipeline.steps.parse import ParseStep
-from paperz.pipeline.steps.pdf_search import PdfSearchStep
+from paperz.pipeline.steps.pdf_search import NeedsPdfHook, PdfSearchStep
 from paperz.pipeline.steps.resolve import ResolveStep
 from paperz.sources import build_sources
 
@@ -63,6 +69,39 @@ __all__ = [
     "StepRegistry",
     "build_steps",
 ]
+
+
+def _needs_pdf_classifier(
+    llm: LlmClient, prompts: PromptRepo, settings_reader: SettingsReader
+) -> NeedsPdfHook:
+    """U2 wiring: the hook ``pdf_search`` calls right before parking a paper as ``needs_pdf`` —
+    the ``classify_type`` sub-step's abstract path run on the step's own session, which
+    classifies from the title + abstract (no parsed text) and records the basis in the row's
+    ``prompt_version``. Like the ``analyze`` step's sub-step loop, it publishes a
+    ``classify_type`` :class:`~paperz.contracts.events.AnalysisProgress` event first, so the
+    queue view shows the LLM work happening inside ``pdf_search``. The closure stays a thin
+    adapter so ``pdf_search`` never imports the analyze package."""
+    substep = ClassifyTypeSubstep(prompts=prompts, settings_reader=settings_reader)
+
+    async def hook(ctx: StepContext) -> None:
+        await ctx.publish(
+            AnalysisProgress(
+                item_id=ctx.queue_item_id,
+                paper_id=ctx.paper_id,
+                substep=AnalysisSubstepName.CLASSIFY_TYPE.value,
+            )
+        )
+        await substep.run_from_abstract(
+            AnalysisContext(
+                paper_id=ctx.paper_id,
+                queue_item_id=ctx.queue_item_id,
+                session=ctx.session,
+                llm=llm,
+                publish=ctx.publish,
+            )
+        )
+
+    return hook
 
 
 class StepRegistry(dict[StepName, Step]):
@@ -165,6 +204,13 @@ def build_steps(
             llm = owned_llm
     if blob_store is None:
         blob_store = create_blob_store(settings)
+    # U2: when an LLM client is available, pdf_search classifies the type from the title +
+    # abstract right before parking a paper as needs_pdf (the hook; pdf_search itself never
+    # imports the analyze package). With no LLM client there is no hook and parking behaves as
+    # before.
+    prompts_repo = prompts if prompts is not None else PgPromptRepo(sessionmaker)
+    reader = settings_reader if settings_reader is not None else DbSettingsReader(sessionmaker)
+    on_needs_pdf = _needs_pdf_classifier(llm, prompts_repo, reader) if llm is not None else None
     # The parse step runs only when a GROBID client is configured: the full build above always
     # builds one; a build with injected source collaborators and no ``grobid`` argument keeps the
     # sprint-1 NoopStep placeholder for ``parse`` (tests that do not exercise parsing). The
@@ -177,13 +223,7 @@ def build_steps(
     )
     # Same rule for the analyze step and its LLM client (tests that do not exercise analysis).
     analyze_step: Step = (
-        AnalyzeStep(
-            llm=llm,
-            prompts=prompts if prompts is not None else PgPromptRepo(sessionmaker),
-            settings_reader=(
-                settings_reader if settings_reader is not None else DbSettingsReader(sessionmaker)
-            ),
-        )
+        AnalyzeStep(llm=llm, prompts=prompts_repo, settings_reader=reader)
         if llm is not None
         else NoopStep(StepName.ANALYZE)
     )
@@ -191,7 +231,10 @@ def build_steps(
         {
             StepName.RESOLVE: ResolveStep(clients=clients, settings=settings),
             StepName.PDF_SEARCH: PdfSearchStep(
-                pdf_candidates=pdf_candidates, blob_store=blob_store, settings=settings
+                pdf_candidates=pdf_candidates,
+                blob_store=blob_store,
+                settings=settings,
+                on_needs_pdf=on_needs_pdf,
             ),
             StepName.PARSE: parse_step,
             StepName.ANALYZE: analyze_step,

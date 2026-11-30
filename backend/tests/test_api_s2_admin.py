@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin.models import litellm_knows_price
@@ -410,7 +410,9 @@ async def test_bulk_reprocess_enqueues_reprocess_items(
         "/api/v1/admin/reprocess", json={"filter": "all", "steps": ["analyze"]}
     )
     assert response.status_code == 200
-    assert response.json()["enqueued"] == 2  # busy (open item) and needs_pdf skipped
+    # U2: with steps exactly ["analyze"] the parked needs_pdf paper is included (the analyze
+    # step classifies it from the abstract); only the busy paper (open item) is skipped.
+    assert response.json()["enqueued"] == 3
     assert response.json()["filter"] == "all"
 
     items = (
@@ -418,12 +420,18 @@ async def test_bulk_reprocess_enqueues_reprocess_items(
         .scalars()
         .all()
     )
-    assert {i.paper_id for i in items} == {with_pdf.id, stale_paper.id}
+    assert {i.paper_id for i in items} == {with_pdf.id, stale_paper.id, needs_pdf.id}
     for item in items:
         assert item.priority == 80
         assert item.steps == [StepName.ANALYZE]
         assert item.start_step is StepName.ANALYZE
         assert item.enqueued_by == TEST_USER.id
+
+    # Without a steps subset (all steps) the parked paper stays excluded.
+    await db.execute(delete(QueueItem).where(QueueItem.kind == QueueItemKind.REPROCESS))
+    await db.flush()
+    response = await client.post("/api/v1/admin/reprocess", json={"filter": "all"})
+    assert response.json()["enqueued"] == 2  # busy (open item) and needs_pdf skipped
     assert (
         await db.execute(
             select(QueueItem).where(
