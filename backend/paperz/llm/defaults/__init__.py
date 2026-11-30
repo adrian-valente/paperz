@@ -1,5 +1,5 @@
 """Shipped default taxonomies, prompt templates and their seed (design §4.3, §4.4, §6.5, §12; T17,
-extended by P1).
+extended by P1 and by sprint 3's T31).
 
 - :data:`DEFAULT_PAPER_TYPES` / :data:`DEFAULT_CITATION_TYPES` — the active rows of
   ``paper_types`` / ``citation_types`` (design §6.5 tables, plus P1's ``experiment`` type), with
@@ -9,16 +9,38 @@ extended by P1).
   (the 0008 seed), rendered (shipped rows and DB rows alike) by
   :func:`paperz.llm.prompts.render_prompt`. :data:`DEFAULT_TEMPLATE_UPGRADES` holds the higher
   template versions later migrations add on top (P1's ``classify_type`` v2).
-- :func:`default_seed_rows` / :func:`ensure_defaults` — the version-1 rows for migration
-  ``0008_T17_seed_defaults`` and for tests/fixtures.
+  :data:`LABEL_TEMPLATES` / :data:`REVIEW_TEMPLATES` (sprint 3, T31) hold the version-1 rows of
+  the five label/review tasks seeded by migration ``0013_T31_label_review_prompts``;
+  :data:`ALL_DEFAULT_TEMPLATES` / :data:`ALL_DEFAULT_TEMPLATES_BY_TASK` cover all ten.
+  Each new task also ships a typed render input + render helpers (e.g.
+  :class:`LabelPaperInput`, :func:`render_label_paper`) — the variable contract for T32/T34.
+- :func:`default_seed_rows` / :func:`label_review_seed_rows` / :func:`ensure_defaults` — the
+  version-1 rows for migrations ``0008`` and ``0013`` and for tests/fixtures.
 - :func:`merged_summary_schema` — the effective summary schema of a paper (primary type's schema
   plus the secondary types' ``secondary_fields``), used by T21a and the eval harness.
 """
 
+from paperz.contracts.domain import LlmTask
+from paperz.contracts.llm import PromptTemplate
 from paperz.llm.defaults.citation_types import (
     CITATION_TYPES_BY_KEY,
     DEFAULT_CITATION_TYPES,
     CitationTypeDefault,
+)
+from paperz.llm.defaults.labels import (
+    LABEL_DEDUP_TEMPLATE,
+    LABEL_PAPER_TEMPLATE,
+    LABEL_TEMPLATES,
+    DedupLabelView,
+    LabelCandidate,
+    LabelDedupInput,
+    LabelledPaperView,
+    LabelPaperInput,
+    LabelPoolView,
+    load_and_render_label_dedup,
+    load_and_render_label_paper,
+    render_label_dedup,
+    render_label_paper,
 )
 from paperz.llm.defaults.paper_types import (
     DEFAULT_PAPER_TYPES,
@@ -28,12 +50,32 @@ from paperz.llm.defaults.paper_types import (
     PaperTypeDefault,
     merged_summary_schema,
 )
+from paperz.llm.defaults.reviews import (
+    REVIEW_NOTES_TEMPLATE,
+    REVIEW_REBUILD_TEMPLATE,
+    REVIEW_TEMPLATES,
+    REVIEW_UPDATE_TEMPLATE,
+    ClusterNotes,
+    ReviewEdgeView,
+    ReviewNotesInput,
+    ReviewPaperView,
+    ReviewRebuildInput,
+    ReviewUpdateInput,
+    load_and_render_review_notes,
+    load_and_render_review_rebuild,
+    load_and_render_review_update,
+    render_review_notes,
+    render_review_rebuild,
+    render_review_update,
+)
 from paperz.llm.defaults.seed import (
+    LABEL_REVIEW_TEMPLATES,
     LLM_TASK_ENUM,
     SeedRows,
     citation_types_table,
     default_seed_rows,
     ensure_defaults,
+    label_review_seed_rows,
     paper_type_row,
     paper_types_table,
     prompt_template_row,
@@ -46,7 +88,19 @@ from paperz.llm.defaults.templates import (
     DEFAULT_TEMPLATES_BY_TASK,
 )
 
+ALL_DEFAULT_TEMPLATES: tuple[PromptTemplate, ...] = (
+    DEFAULT_PROMPT_TEMPLATES + LABEL_REVIEW_TEMPLATES
+)
+"""All ten shipped chat-task templates at their seeded versions (0008's five plus 0013's five)."""
+
+ALL_DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
+    t.task: t for t in ALL_DEFAULT_TEMPLATES
+}
+"""Like :data:`DEFAULT_TEMPLATES_BY_TASK`, but including the sprint-3 label/review tasks."""
+
 __all__ = [
+    "ALL_DEFAULT_TEMPLATES",
+    "ALL_DEFAULT_TEMPLATES_BY_TASK",
     "CITATION_TYPES_BY_KEY",
     "CLASSIFY_TYPE_TEMPLATE_V2",
     "DEFAULT_CITATION_TYPES",
@@ -56,17 +110,48 @@ __all__ = [
     "DEFAULT_TEMPLATES_BY_TASK",
     "DEFAULT_TEMPLATE_UPGRADES",
     "EXPERIMENT",
+    "LABEL_DEDUP_TEMPLATE",
+    "LABEL_PAPER_TEMPLATE",
+    "LABEL_REVIEW_TEMPLATES",
+    "LABEL_TEMPLATES",
     "LLM_TASK_ENUM",
     "PAPER_TYPES_BY_KEY",
+    "REVIEW_NOTES_TEMPLATE",
+    "REVIEW_REBUILD_TEMPLATE",
+    "REVIEW_TEMPLATES",
+    "REVIEW_UPDATE_TEMPLATE",
     "CitationTypeDefault",
+    "ClusterNotes",
+    "DedupLabelView",
+    "LabelCandidate",
+    "LabelDedupInput",
+    "LabelPaperInput",
+    "LabelPoolView",
+    "LabelledPaperView",
     "PaperTypeDefault",
+    "ReviewEdgeView",
+    "ReviewNotesInput",
+    "ReviewPaperView",
+    "ReviewRebuildInput",
+    "ReviewUpdateInput",
     "SeedRows",
     "citation_types_table",
     "default_seed_rows",
     "ensure_defaults",
+    "label_review_seed_rows",
+    "load_and_render_label_dedup",
+    "load_and_render_label_paper",
+    "load_and_render_review_notes",
+    "load_and_render_review_rebuild",
+    "load_and_render_review_update",
     "merged_summary_schema",
     "paper_type_row",
     "paper_types_table",
     "prompt_template_row",
     "prompt_templates_table",
+    "render_label_dedup",
+    "render_label_paper",
+    "render_review_notes",
+    "render_review_rebuild",
+    "render_review_update",
 ]

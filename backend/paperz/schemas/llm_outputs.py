@@ -32,6 +32,13 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from paperz.contracts.domain import LlmTask
+from paperz.schemas.llm_outputs_labels import (
+    LabelDedupOutput,
+    LabelPaperOutput,
+    ReviewNotesOutput,
+    ReviewRebuildOutput,
+    ReviewUpdateOutput,
+)
 
 
 class _StrictModel(BaseModel):
@@ -361,6 +368,16 @@ def output_model_for(
         )
     if task is LlmTask.EXTRACT_ARTIFACTS:
         return ExtractArtifactsOutput
+    if task is LlmTask.LABEL_PAPER:
+        return LabelPaperOutput
+    if task is LlmTask.LABEL_DEDUP:
+        return LabelDedupOutput
+    if task is LlmTask.REVIEW_UPDATE:
+        return ReviewUpdateOutput
+    if task is LlmTask.REVIEW_NOTES:
+        return ReviewNotesOutput
+    if task is LlmTask.REVIEW_REBUILD:
+        return ReviewRebuildOutput
     if task is LlmTask.SUMMARIZE:
         if summary_schema is None:
             raise ValueError("summarize needs the paper's effective summary_schema")

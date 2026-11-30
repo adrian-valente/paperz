@@ -32,6 +32,15 @@ which owns the real one). Messages are rendered with T16's ``paperz.llm.prompts.
 and the ``prompt_version`` strings come from ``paperz.llm.prompts.prompt_version``, so the report
 records exactly what the pipeline would cache on.
 
+Sprint 3 (T31): unless ``--skip-labels-reviews`` is passed, the report also has a **labels and
+reviews** section: the first up-to-5 papers are labelled with the ``label_paper`` task against a
+fixed fake pool (name, description, guidance, three candidate labels), the first proposed new
+label is checked against a candidate with ``label_dedup``, and a review page is built from them
+with ``review_update`` (empty current page) plus a one-cluster ``review_notes`` →
+``review_rebuild`` full rebuild. The prompts, typed inputs and output models are the shipped ones
+from ``paperz.llm.defaults.labels`` / ``.reviews``, so the report shows exactly what T32/T34
+would send. Tests call :func:`run_eval` with ``FakeLlmClient``.
+
 The real client is built by :func:`build_real_client` via T16's
 ``paperz.llm.client.create_llm_client(settings)``.
 """
@@ -57,12 +66,29 @@ from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
 from paperz.llm.client import LiteLlmClient, create_llm_client
 from paperz.llm.defaults import (
+    ALL_DEFAULT_TEMPLATES_BY_TASK,
     DEFAULT_CITATION_TYPES,
     DEFAULT_PAPER_TYPES,
-    DEFAULT_TEMPLATES_BY_TASK,
     CitationTypeDefault,
+    ClusterNotes,
+    DedupLabelView,
+    LabelCandidate,
+    LabelDedupInput,
+    LabelledPaperView,
+    LabelPaperInput,
+    LabelPoolView,
     PaperTypeDefault,
+    ReviewEdgeView,
+    ReviewNotesInput,
+    ReviewPaperView,
+    ReviewRebuildInput,
+    ReviewUpdateInput,
     merged_summary_schema,
+    render_label_dedup,
+    render_label_paper,
+    render_review_notes,
+    render_review_rebuild,
+    render_review_update,
 )
 from paperz.llm.pg_repos import PgPromptRepo
 from paperz.llm.prompts import prompt_version, render_prompt
@@ -83,6 +109,13 @@ from paperz.schemas.llm_outputs import (
     SummarizeSectionNotesOutput,
     summarize_output_model,
 )
+from paperz.schemas.llm_outputs_labels import (
+    LabelDedupOutput,
+    LabelPaperOutput,
+    ReviewNotesOutput,
+    ReviewRebuildOutput,
+    ReviewUpdateOutput,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT_DIR = REPO_ROOT / "planning" / "eval"
@@ -90,8 +123,49 @@ DEFAULT_OUT_DIR = REPO_ROOT / "planning" / "eval"
 #: Edges per ``classify_citations`` call (design §6.5d: ~20 edges per call).
 EDGES_PER_CALL = 20
 
-#: The chat tasks the harness runs (``embed`` returns vectors, no report section).
-CHAT_TASKS: tuple[LlmTask, ...] = tuple(DEFAULT_TEMPLATES_BY_TASK)
+#: The chat tasks the harness runs (``embed`` returns vectors, no report section). Sprint 3 (T31)
+#: adds the five label/review tasks.
+CHAT_TASKS: tuple[LlmTask, ...] = tuple(ALL_DEFAULT_TEMPLATES_BY_TASK)
+
+#: Papers labelled / reviewed in the labels-and-reviews eval section (T31).
+LABELS_REVIEWS_MAX_PAPERS = 5
+
+#: The fixed fake pool used by the labels-and-reviews eval section (T31).
+EVAL_LABEL_POOL = LabelPoolView(
+    name="Topics",
+    description="The main research topics of the library, independent of method, venue, or year.",
+    guidance=(
+        "Prefer broad, reusable topic labels over paper-specific ones. Do not create a label for a "
+        "single paper; at most 5 labels per paper."
+    ),
+)
+
+EVAL_POOL_CANDIDATES: tuple[LabelCandidate, ...] = (
+    LabelCandidate(
+        name="Graph Neural Networks",
+        description=(
+            "Papers about graph neural networks: architectures, training, theory, benchmarks."
+        ),
+        aliases=("GNNs",),
+    ),
+    LabelCandidate(
+        name="Evaluation of Large Language Models",
+        description="Benchmarks, metrics, and protocols for evaluating large language models.",
+        aliases=("LLM evaluation",),
+    ),
+    LabelCandidate(
+        name="Protein Structure Prediction",
+        description="Methods that predict 3D protein structure from amino-acid sequence.",
+    ),
+)
+
+EVAL_MAX_LABELS = 5
+
+
+def _slug(title: str) -> str:
+    """A deterministic stand-in citation key for eval papers that have none (fixture papers)."""
+    slug = re.sub(r"[^a-z0-9]+", "", title.lower())[:24]
+    return slug or "paper"
 
 
 # --- eval inputs -----------------------------------------------------------------------------
@@ -122,6 +196,9 @@ class EvalPaper:
     sections: list[EvalSection] = field(default_factory=list)
     edges: list[EvalEdge] = field(default_factory=list)
     paper_id: UUID | None = None
+    citation_key: str | None = None
+    """The paper's ``citation_key`` (DB papers) or a slug of the title (fixtures); used by the
+    labels-and-reviews section (T31) for the ``[@key]`` citations."""
 
     @property
     def full_text(self) -> str:
@@ -164,6 +241,20 @@ DEFAULT_TAXONOMY = EvalTaxonomy(
 )
 
 
+@dataclass
+class EvalPaperResult:
+    """What :func:`_eval_paper` produced for one paper — the input of the labels-and-reviews
+    section (T31)."""
+
+    paper: EvalPaper
+    primary_type: str
+    tldr: str
+    contributions: list[str]
+    #: ``(edge, types)`` pairs from the ``classify_citations`` batches, used to build the typed
+    #: edges among the eval papers for the review section.
+    classified_edges: list[tuple[EvalEdge, list[str]]] = field(default_factory=list)
+
+
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 
 
@@ -203,7 +294,7 @@ def parse_fixture_markdown(path: Path) -> EvalPaper:
             current.append(line)
     flush()
     abstract = next((s.text for s in sections if (s.heading or "").lower() == "abstract"), "")
-    return EvalPaper(title=title, abstract=abstract, sections=sections)
+    return EvalPaper(title=title, abstract=abstract, sections=sections, citation_key=_slug(title))
 
 
 def _guess_kind(heading: str) -> str:
@@ -313,7 +404,7 @@ async def load_taxonomy(session: AsyncSession) -> EvalTaxonomy:
 async def load_templates(prompts: PgPromptRepo) -> dict[LlmTask, PromptTemplate]:
     """The active ``prompt_templates`` row per chat task through T16's ``PgPromptRepo``, merged
     over the shipped defaults (a task with no active DB row keeps the default template)."""
-    templates: dict[LlmTask, PromptTemplate] = dict(DEFAULT_TEMPLATES_BY_TASK)
+    templates: dict[LlmTask, PromptTemplate] = dict(ALL_DEFAULT_TEMPLATES_BY_TASK)
     for task in CHAT_TASKS:
         try:
             templates[task] = await prompts.active(task)
@@ -410,6 +501,7 @@ async def load_db_papers(
                 ],
                 edges=edges,
                 paper_id=paper.id,
+                citation_key=paper.citation_key or _slug(paper.title or "untitled"),
             )
         )
     return papers
@@ -435,9 +527,10 @@ async def _eval_paper(
     max_edges: int,
     max_full_text_chars: int,
     max_notes_per_section: int,
-) -> tuple[list[str], list[LlmUsage]]:
+) -> tuple[list[str], list[LlmUsage], EvalPaperResult]:
     lines: list[str] = []
     usages: list[LlmUsage] = []
+    classified_edges: list[tuple[EvalEdge, list[str]]] = []
     taxonomy_versions = taxonomy.versions
     paper_types = [
         {"key": t.key, "name": t.name, "description": t.description} for t in taxonomy.paper_types
@@ -599,6 +692,7 @@ async def _eval_paper(
         lines += [f"### classify_citations ({len(sample)} sampled edges)", ""]
         for start in range(0, len(edges_vars), EDGES_PER_CALL):
             batch = edges_vars[start : start + EDGES_PER_CALL]
+            batch_edges = sample[start : start + EDGES_PER_CALL]
             messages = render_prompt(
                 citations_template,
                 paper_b={
@@ -619,11 +713,15 @@ async def _eval_paper(
                 paper_id=paper.paper_id,
             )
             usages.append(batch_result.usage)
+            by_edge_id = {e.edge_id: e for e in batch_edges}
             for edge in batch_result.output.edges:
                 lines.append(
                     f"- `{edge.edge_id[:8]}` → {edge.types} (conf {edge.confidence:.2f}): "
                     f"{edge.rationale}"
                 )
+                source = by_edge_id.get(edge.edge_id)
+                if source is not None:
+                    classified_edges.append((source, list(edge.types)))
         lines += [""]
 
     # (d) extract_artifacts over availability sections + regex hits
@@ -655,6 +753,223 @@ async def _eval_paper(
             f"(label: {artifact.label or '-'}): {artifact.rationale}"
         )
     lines += [""]
+    paper_result = EvalPaperResult(
+        paper=paper,
+        primary_type=classification.primary_type,
+        tldr=summary.tldr,
+        contributions=list(summary.contributions),
+        classified_edges=classified_edges,
+    )
+    return lines, usages, paper_result
+
+
+# --- labels and reviews eval section (T31) -----------------------------------------------------
+
+
+def _review_paper_view(result: EvalPaperResult) -> ReviewPaperView:
+    paper = result.paper
+    return ReviewPaperView(
+        citation_key=paper.citation_key or _slug(paper.title),
+        title=paper.title,
+        type=result.primary_type,
+        tldr=result.tldr,
+        contributions=tuple(result.contributions),
+        abstract=paper.abstract,
+    )
+
+
+async def run_labels_reviews(
+    llm: LlmClient,
+    results: Sequence[EvalPaperResult],
+    *,
+    templates: Mapping[LlmTask, PromptTemplate],
+    max_papers: int = LABELS_REVIEWS_MAX_PAPERS,
+) -> tuple[list[str], list[LlmUsage]]:
+    """The opt-in labelling + review section of the eval (T31): label up to ``max_papers`` of the
+    eval papers against a fixed fake pool (``label_paper`` per paper), run one ``label_dedup``
+    check on the first proposed new label, then build a review page from them (``review_update``
+    on an empty current page, plus a one-cluster ``review_notes`` → ``review_rebuild`` full
+    rebuild). Pure orchestration over ``llm`` — safe with ``FakeLlmClient`` in tests."""
+    papers = list(results)[:max_papers]
+    lines: list[str] = [
+        "## Labels and reviews (sprint 3, T31)",
+        "",
+        f"fake pool: `{EVAL_LABEL_POOL.name}` — {EVAL_LABEL_POOL.description}",
+        f"candidates: {', '.join(f'`{c.name}`' for c in EVAL_POOL_CANDIDATES)}",
+        "",
+    ]
+    usages: list[LlmUsage] = []
+
+    # (a) label_paper per paper
+    labelled: list[tuple[EvalPaperResult, LabelPaperOutput]] = []
+    for paper_result in papers:
+        label_inp = LabelPaperInput(
+            pool=EVAL_LABEL_POOL,
+            paper=LabelledPaperView(
+                title=paper_result.paper.title,
+                abstract=paper_result.paper.abstract,
+                type=paper_result.primary_type,
+                tldr=paper_result.tldr,
+                contributions=tuple(paper_result.contributions),
+            ),
+            candidates=EVAL_POOL_CANDIDATES,
+            max_labels=EVAL_MAX_LABELS,
+        )
+        label_template = templates[LlmTask.LABEL_PAPER]
+        label_messages = render_label_paper(label_template, label_inp)
+        label_call = await llm.complete_structured(
+            task=LlmTask.LABEL_PAPER,
+            messages=label_messages,
+            output_model=LabelPaperOutput,
+            prompt_version=prompt_version(LlmTask.LABEL_PAPER, label_template),
+            paper_id=paper_result.paper.paper_id,
+        )
+        usages.append(label_call.usage)
+        labelled.append((paper_result, label_call.output))
+        key = paper_result.paper.citation_key or _slug(paper_result.paper.title)
+        lines += [f"### label_paper — `{key}`: {paper_result.paper.title}", ""]
+        for a in label_call.output.existing_labels:
+            lines.append(f"- existing `{a.name}` (confidence {a.confidence:.2f}): {a.rationale}")
+        for n in label_call.output.new_labels:
+            lines.append(f"- NEW `{n.name}` — {n.description} ({n.rationale})")
+        if not label_call.output.existing_labels and not label_call.output.new_labels:
+            lines.append("- (no labels)")
+        lines += [""]
+
+    # (b) label_dedup: the first proposed new label vs the first candidate
+    proposed = next(
+        ((r, n) for r, out in labelled for n in out.new_labels),
+        None,
+    )
+    if proposed is not None:
+        dedup_result, new = proposed
+        candidate = EVAL_POOL_CANDIDATES[0]
+        dedup_inp = LabelDedupInput(
+            label_a=DedupLabelView(
+                name=new.name,
+                description=new.description,
+                example_titles=(dedup_result.paper.title,),
+            ),
+            label_b=DedupLabelView(
+                name=candidate.name,
+                description=candidate.description,
+                example_titles=(),
+            ),
+        )
+        dedup_template = templates[LlmTask.LABEL_DEDUP]
+        dedup_messages = render_label_dedup(dedup_template, dedup_inp)
+        dedup_call = await llm.complete_structured(
+            task=LlmTask.LABEL_DEDUP,
+            messages=dedup_messages,
+            output_model=LabelDedupOutput,
+            prompt_version=prompt_version(LlmTask.LABEL_DEDUP, dedup_template),
+        )
+        usages.append(dedup_call.usage)
+        lines += [
+            f"### label_dedup — `{new.name}` vs `{candidate.name}`",
+            "",
+            f"same: **{dedup_call.output.same}** — {dedup_call.output.rationale}",
+            "",
+        ]
+
+    # (c) a review page from the labelled papers: incremental update on an empty page
+    review_papers = [_review_paper_view(r) for r in papers]
+    keys = [p.citation_key for p in review_papers]
+    title_to_key = {r.paper.title: (r.paper.citation_key or _slug(r.paper.title)) for r in papers}
+    edges: list[ReviewEdgeView] = []
+    for result in papers:
+        citing_key = result.paper.citation_key or _slug(result.paper.title)
+        for edge, types in result.classified_edges:
+            cited_key = title_to_key.get(edge.cited_title or "")
+            if cited_key is not None and cited_key != citing_key:
+                edges.append(
+                    ReviewEdgeView(citing_key=citing_key, cited_key=cited_key, types=tuple(types))
+                )
+    update_inp = ReviewUpdateInput(
+        label_name=EVAL_LABEL_POOL.name,
+        label_description=EVAL_LABEL_POOL.description,
+        current_content_md="",
+        new_papers=tuple(review_papers),
+        edges=tuple(edges),
+        citation_keys=tuple(keys),
+    )
+    update_template = templates[LlmTask.REVIEW_UPDATE]
+    update_messages = render_review_update(update_template, update_inp)
+    update_call: LlmResult[ReviewUpdateOutput] = await llm.complete_structured(
+        task=LlmTask.REVIEW_UPDATE,
+        messages=update_messages,
+        output_model=ReviewUpdateOutput,
+        prompt_version=prompt_version(LlmTask.REVIEW_UPDATE, update_template),
+    )
+    usages.append(update_call.usage)
+    lines += [
+        "### review_update (first build: empty current page)",
+        "",
+        f"change_summary: {update_call.output.change_summary}",
+        "",
+        "content_md:",
+        "",
+        update_call.output.content_md,
+        "",
+    ]
+
+    # (d) a one-cluster full rebuild: review_notes -> review_rebuild
+    notes_inp = ReviewNotesInput(
+        label_name=EVAL_LABEL_POOL.name,
+        label_description=EVAL_LABEL_POOL.description,
+        papers=tuple(review_papers),
+        edges=tuple(edges),
+        citation_keys=tuple(keys),
+    )
+    notes_template = templates[LlmTask.REVIEW_NOTES]
+    notes_messages = render_review_notes(notes_template, notes_inp)
+    notes_call: LlmResult[ReviewNotesOutput] = await llm.complete_structured(
+        task=LlmTask.REVIEW_NOTES,
+        messages=notes_messages,
+        output_model=ReviewNotesOutput,
+        prompt_version=prompt_version(LlmTask.REVIEW_NOTES, notes_template),
+    )
+    usages.append(notes_call.usage)
+    lines += [
+        "### review_notes (one cluster)",
+        "",
+        f"themes: {', '.join(f'`{t}`' for t in notes_call.output.themes)}",
+        "",
+        notes_call.output.notes_md,
+        "",
+    ]
+    rebuild_inp = ReviewRebuildInput(
+        label_name=EVAL_LABEL_POOL.name,
+        label_description=EVAL_LABEL_POOL.description,
+        cluster_notes=(
+            ClusterNotes(
+                heading="All papers",
+                notes_md=notes_call.output.notes_md,
+                themes=tuple(notes_call.output.themes),
+            ),
+        ),
+        current_content_md=update_call.output.content_md,
+        citation_keys=tuple(keys),
+    )
+    rebuild_template = templates[LlmTask.REVIEW_REBUILD]
+    rebuild_messages = render_review_rebuild(rebuild_template, rebuild_inp)
+    rebuild_call: LlmResult[ReviewRebuildOutput] = await llm.complete_structured(
+        task=LlmTask.REVIEW_REBUILD,
+        messages=rebuild_messages,
+        output_model=ReviewRebuildOutput,
+        prompt_version=prompt_version(LlmTask.REVIEW_REBUILD, rebuild_template),
+    )
+    usages.append(rebuild_call.usage)
+    lines += [
+        "### review_rebuild (composed from the cluster notes)",
+        "",
+        f"change_summary: {rebuild_call.output.change_summary}",
+        "",
+        "content_md:",
+        "",
+        rebuild_call.output.content_md,
+        "",
+    ]
     return lines, usages
 
 
@@ -669,10 +984,15 @@ async def run_eval(
     max_edges: int = 10,
     max_full_text_chars: int = 400_000,
     max_notes_per_section: int = 8,
+    labels_reviews: bool = False,
 ) -> Path:
     """Run the eval over ``papers`` with ``llm`` and write the Markdown report to
     ``out_dir/<date>-<label>.md``. Returns the report path. Pure orchestration: safe to call with
-    ``FakeLlmClient`` in tests (no network, no real provider)."""
+    ``FakeLlmClient`` in tests (no network, no real provider).
+
+    With ``labels_reviews=True`` the report also gets the sprint-3 labels-and-reviews section
+    (:func:`run_labels_reviews`, T31) over the first papers; the CLI enables it unless
+    ``--skip-labels-reviews`` is passed."""
     today = datetime.now(UTC).date().isoformat()
     await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
     report_path = out_dir / f"{today}-{label}.md"
@@ -685,10 +1005,11 @@ async def run_eval(
         + ", ".join(f"{t.task.value} v{t.version}" for t in templates.values()),
         "",
     ]
+    results: list[EvalPaperResult] = []
     for paper in papers:
         header = paper.title + (f" ({paper.paper_id})" if paper.paper_id else "")
         lines += [f"## {header}", ""]
-        paper_lines, usages = await _eval_paper(
+        paper_lines, usages, result = await _eval_paper(
             llm,
             paper,
             templates=templates,
@@ -699,6 +1020,12 @@ async def run_eval(
         )
         lines += paper_lines
         all_usages.extend(usages)
+        results.append(result)
+
+    if labels_reviews and results:
+        section_lines, section_usages = await run_labels_reviews(llm, results, templates=templates)
+        lines += section_lines
+        all_usages.extend(section_usages)
 
     input_tokens = sum(u.input_tokens for u in all_usages)
     output_tokens = sum(u.output_tokens for u in all_usages)
@@ -744,7 +1071,7 @@ async def _collect_db_inputs(
 
 async def _amain(args: argparse.Namespace) -> Path:
     papers: list[EvalPaper] = [parse_fixture_markdown(p) for p in args.fixture]
-    templates: Mapping[LlmTask, PromptTemplate] = dict(DEFAULT_TEMPLATES_BY_TASK)
+    templates: Mapping[LlmTask, PromptTemplate] = dict(ALL_DEFAULT_TEMPLATES_BY_TASK)
     taxonomy = DEFAULT_TAXONOMY
     paper_ids = [UUID(s) for s in args.paper]
     if paper_ids or args.library:
@@ -766,6 +1093,7 @@ async def _amain(args: argparse.Namespace) -> Path:
             out_dir=args.out,
             max_edges=args.max_edges,
             max_full_text_chars=args.max_full_text_chars,
+            labels_reviews=not args.skip_labels_reviews,
         )
     finally:
         await client.aclose()
@@ -813,6 +1141,11 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=400_000,
         help="full text above this many chars triggers map-reduce (default: 400k)",
+    )
+    parser.add_argument(
+        "--skip-labels-reviews",
+        action="store_true",
+        help="skip the sprint-3 labels-and-reviews section (label_paper/label_dedup/review_*)",
     )
     args = parser.parse_args(argv)
     report = asyncio.run(_amain(args))

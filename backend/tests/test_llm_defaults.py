@@ -55,15 +55,26 @@ from paperz.schemas.llm_outputs import (
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-#: The chat tasks whose prompt templates are seeded (0008, plus 0011's classify_type v2). Sprint 3
-#: added the label/review tasks to ``LlmTask`` (T28); T31 seeds their templates in 0013 and extends
-#: the head-state assertions below accordingly. 0008's own seed rows stay these five forever.
-SEEDED_CHAT_TASKS = [
+#: The chat tasks whose prompt templates 0008 seeds (its version-1 rows; they stay these five
+#: forever — later tasks are seeded by their own migrations).
+SEED_0008_CHAT_TASKS = [
     LlmTask.CLASSIFY_TYPE.value,
     LlmTask.SUMMARIZE.value,
     LlmTask.SUMMARIZE_SECTION_NOTES.value,
     LlmTask.CLASSIFY_CITATIONS.value,
     LlmTask.EXTRACT_ARTIFACTS.value,
+]
+
+#: The chat tasks whose prompt templates are seeded at head: 0008's five plus the five
+#: label/review tasks of 0013 (T31, sprint 3). 0008's own seed rows stay the five of
+#: ``SEED_0008_CHAT_TASKS`` forever.
+SEEDED_CHAT_TASKS = [
+    *SEED_0008_CHAT_TASKS,
+    LlmTask.LABEL_PAPER.value,
+    LlmTask.LABEL_DEDUP.value,
+    LlmTask.REVIEW_UPDATE.value,
+    LlmTask.REVIEW_NOTES.value,
+    LlmTask.REVIEW_REBUILD.value,
 ]
 
 DESIGN_PAPER_TYPE_KEYS = {
@@ -248,8 +259,8 @@ def test_seed_rows_are_version_1_active_and_unique() -> None:
         for row in table_rows:
             assert row["version"] == 1
             assert row["active"] is True
-    # one template per chat task (embed has none)
-    assert {str(row["task"]) for row in rows.prompt_templates} == set(SEEDED_CHAT_TASKS)
+    # one template per chat task of 0008's seed (embed has none)
+    assert {str(row["task"]) for row in rows.prompt_templates} == set(SEED_0008_CHAT_TASKS)
     # binding column names only (server defaults fill id/timestamps)
     assert set(rows.paper_types[0]) == {
         "key",
@@ -529,13 +540,13 @@ async def _counts(session: AsyncSession) -> dict[str, int]:
 
 
 @pytest.mark.db
-async def test_migrations_0008_and_0011_seed_the_defaults(db_session: AsyncSession) -> None:
+async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: AsyncSession) -> None:
     """``make test`` runs ``alembic upgrade head`` (chain ... -> 0007 -> 0009 -> 0008 -> 0010 ->
-    0011), so the version-1 active default rows must be present in the test database — the six
-    paper types and five templates of 0008, plus P1's ``experiment`` type and the classify_type
-    template v2 of 0011."""
+    0011 -> 0013), so the version-1 active default rows must be present in the test database —
+    the six paper types and five templates of 0008, plus P1's ``experiment`` type and the
+    classify_type template v2 of 0011, plus T31's five label/review templates of 0013."""
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 6}
+    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 11}
 
     paper_types = (
         await db_session.execute(
@@ -604,8 +615,8 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
 ) -> None:
     """Against the real 0007 tables (with the migration's seed rows deleted first, inside the test
     transaction): ensure_defaults re-inserts them (0008's version-1 rows plus 0011's ``experiment``
-    type and classify_type v2, activated), is a no-op on a second run, never re-activates a
-    deactivated row, and re-inserts a deleted one."""
+    type and classify_type v2, activated, plus 0013's five label/review templates), is a no-op on
+    a second run, never re-activates a deactivated row, and re-inserts a deleted one."""
     await db_session.execute(prompt_templates_table.delete())
     await db_session.execute(citation_types_table.delete())
     await db_session.execute(paper_types_table.delete())
@@ -617,7 +628,7 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
 
     await ensure_defaults(db_session)
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 6}
+    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 11}
 
     rows = default_seed_rows()
     stored = (
@@ -641,7 +652,7 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     # second run: no duplicates
     await ensure_defaults(db_session)
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 6}
+    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 11}
 
     # a deactivated row stays deactivated
     await db_session.execute(
@@ -696,9 +707,10 @@ def test_seed_clause_types_task_as_llm_task_enum() -> None:
 
 @pytest.mark.db
 async def test_migration_0008_up_down_up(settings: Settings) -> None:
-    """On a fresh database the chain ... -> 0007 -> 0009 -> 0008 runs: 0007 creates the tables and
-    the ``llm_task`` enum, 0008 seeds the defaults. Downgrading to 0009 removes exactly the
-    version-1 default rows; upgrading again brings them back."""
+    """On a fresh database the chain ... -> 0007 -> 0009 -> 0008 -> ... -> 0013 runs: 0007 creates
+    the tables and the ``llm_task`` enum, 0008 seeds the defaults, 0013 (T31) adds the five
+    label/review templates. Downgrading to 0009 removes exactly the version-1 default rows;
+    upgrading again brings them back."""
     url = make_url(settings.database_url)
     admin_url = url.set(database="postgres").render_as_string(hide_password=False)
     db_name = f"paperz_t17_mig_{uuid.uuid4().hex[:12]}"
@@ -739,11 +751,12 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
     await admin(f'CREATE DATABASE "{db_name}"')
     try:
         await alembic("upgrade", "head")
-        # head is 0011: 0008 seeded the six types / five templates, 0011 added `experiment` and
-        # the classify_type template v2 (activated, v1 deactivated)
+        # head is 0013: 0008 seeded the six types / five templates, 0011 added `experiment` and
+        # the classify_type template v2 (activated, v1 deactivated), 0013 (T31) added the five
+        # label/review templates
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(6,)]
+        assert await sql("SELECT count(*) FROM prompt_templates") == [(11,)]
         assert [
             tuple(r)
             for r in await sql(
@@ -777,6 +790,6 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         await alembic("upgrade", "head")
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(6,)]
+        assert await sql("SELECT count(*) FROM prompt_templates") == [(11,)]
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

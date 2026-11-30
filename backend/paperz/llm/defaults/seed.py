@@ -6,7 +6,9 @@ this module, so the rows exist exactly once. The tables themselves are created b
 import those models — it declares lightweight ``sa.table(...)`` clauses with the binding column
 names of the shared schema agreement, so it works before and after T14 merges. Migration
 ``0011_P1_experiment_type`` adds the P1 rows (the ``experiment`` type, the ``classify_type``
-template v2) on top of 0008's seed; :func:`ensure_defaults` ensures both.
+template v2) on top of 0008's seed; migration ``0013_T31_label_review_prompts`` (T31, sprint 3) adds
+the version-1 rows of the five label/review task templates; :func:`ensure_defaults` ensures all of
+them.
 
 Column notes:
 - ``prompt_templates.task`` is the native PG enum ``llm_task`` (T14 creates the type from
@@ -27,7 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.domain import LlmTask
 from paperz.contracts.llm import PromptTemplate
 from paperz.llm.defaults.citation_types import DEFAULT_CITATION_TYPES
+from paperz.llm.defaults.labels import LABEL_TEMPLATES
 from paperz.llm.defaults.paper_types import DEFAULT_PAPER_TYPES_V1, EXPERIMENT, PaperTypeDefault
+from paperz.llm.defaults.reviews import REVIEW_TEMPLATES
 from paperz.llm.defaults.templates import (
     CLASSIFY_TYPE_SYSTEM,
     CLASSIFY_TYPE_TEMPLATE_V2,
@@ -107,6 +111,18 @@ def prompt_template_row(template: PromptTemplate, *, active: bool = True) -> dic
         "user": template.user,
         "active": active,
     }
+
+
+LABEL_REVIEW_TEMPLATES: tuple[PromptTemplate, ...] = LABEL_TEMPLATES + REVIEW_TEMPLATES
+"""The five sprint-3 label/review task templates (``label_paper``, ``label_dedup``,
+``review_update``, ``review_notes``, ``review_rebuild``) at version 1 — the rows migration
+``0013_T31_label_review_prompts`` seeds (T31)."""
+
+
+def label_review_seed_rows() -> list[dict[str, Any]]:
+    """The version-1 active ``prompt_templates`` insert rows for the sprint-3 label/review tasks
+    (binding column names), in task order — the rows migration ``0013`` inserts."""
+    return [prompt_template_row(t) for t in LABEL_REVIEW_TEMPLATES]
 
 
 def default_seed_rows() -> SeedRows:
@@ -222,7 +238,8 @@ async def ensure_defaults(session: AsyncSession) -> None:
     ``prompt_templates`` (the tables of T14's migration 0007): the version-1 active rows of
     migration ``0008_T17_seed_defaults`` plus the rows of migration ``0011_P1_experiment_type``
     (the ``experiment`` type and the ``classify_type`` template v2, activated only when the active
-    template is still the shipped v1).
+    template is still the shipped v1) **plus the sprint-3 label/review template rows of migration
+    ``0013_T31_label_review_prompts``** (T31).
 
     Existing rows are left untouched — including rows a user deactivated (``active=false``): the
     defaults are only a starting point, and re-running this must never re-activate or overwrite a
@@ -238,3 +255,7 @@ async def ensure_defaults(session: AsyncSession) -> None:
         for row in await _missing_rows(session, table, key_name, table_rows):
             await session.execute(table.insert().values(**row))
     await _ensure_p1_rows(session)
+    for row in await _missing_rows(
+        session, prompt_templates_table, "task", label_review_seed_rows()
+    ):
+        await session.execute(prompt_templates_table.insert().values(**row))
