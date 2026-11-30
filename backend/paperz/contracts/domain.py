@@ -99,6 +99,13 @@ class SettingKey(StrEnum):
     LLM_PRICES = "llm.prices"
     """Optional ``{model: {"input_per_mtok": float, "output_per_mtok": float}}`` overrides for
     models missing from LiteLLM's price table."""
+    # Sprint 3 (seeded by T29's migration; shapes in :mod:`paperz.contracts.labels`).
+    REVIEWS_SCHEDULE = "reviews.schedule"
+    """:class:`~paperz.contracts.labels.ReviewSchedule`: nightly review build hour/timezone."""
+    LABELS_DEDUP = "labels.dedup"
+    """:class:`~paperz.contracts.labels.LabelDedupThresholds`: new-label dedup thresholds."""
+    LABELS_TOP_K = "labels.top_k"
+    """Pools with more labels than this send only the top-K candidates to the LLM (design §6.5c)."""
 
 
 # --- Sprint 2: parsing and analysis (design §4.2-§4.4, §6.4-§6.5) ---------------------------
@@ -136,3 +143,14 @@ class LlmTask(StrEnum):
     CLASSIFY_CITATIONS = "classify_citations"
     EXTRACT_ARTIFACTS = "extract_artifacts"
     EMBED = "embed"
+    # Sprint 3 (planning/2026-11-30-sprint-3.md): labels and review pages (design §6.5c, §6.8).
+    LABEL_PAPER = "label_paper"
+    """Assign a paper labels from one pool and propose new labels."""
+    LABEL_DEDUP = "label_dedup"
+    """Decide whether a proposed label is the same as an existing one (0.80-0.92 similarity)."""
+    REVIEW_UPDATE = "review_update"
+    """Incremental update of a label's review page with newly labelled papers."""
+    REVIEW_NOTES = "review_notes"
+    """Full rebuild, map step: notes on one cluster of a label's papers."""
+    REVIEW_REBUILD = "review_rebuild"
+    """Full rebuild, reduce step: compose the page from the cluster notes."""

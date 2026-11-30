@@ -1396,7 +1396,7 @@ export interface components {
          */
         EventEnvelope: {
             /** Data */
-            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"];
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"];
             /** Event */
             event: string;
             /** Id */
@@ -1627,6 +1627,37 @@ export interface components {
             valid: boolean;
         };
         /**
+         * LabelCreated
+         * @description A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the
+         *     "recently created labels" feed (design §6.5c).
+         */
+        LabelCreated: {
+            created_by: components["schemas"]["LabelCreatedBy"];
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "label.created";
+        };
+        /**
+         * LabelCreatedBy
+         * @description Who created a label: the LLM while labelling a paper, or a user.
+         * @enum {string}
+         */
+        LabelCreatedBy: "llm" | "user";
+        /**
          * LlmModelsOut
          * @description ``GET /admin/models``: the ``llm.models`` settings value — the LiteLLM model id per task
          *     (sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
@@ -1644,7 +1675,7 @@ export interface components {
          *     ``llm_usage.task``. Sprint 3 adds labelling and review tasks.
          * @enum {string}
          */
-        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed";
+        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed" | "label_paper" | "label_dedup" | "review_update" | "review_notes" | "review_rebuild";
         /**
          * LocalGraphResponse
          * @description ``GET /graph/local`` response: compact nodes and edges plus the truncation flag.
@@ -2246,6 +2277,60 @@ export interface components {
         ReprocessRequest: {
             /** Steps */
             steps?: components["schemas"]["StepName"][] | null;
+        };
+        /**
+         * ReviewAuthor
+         * @description Author of a review-page save (every save is a ``review_page_revisions`` row).
+         * @enum {string}
+         */
+        ReviewAuthor: "llm" | "user";
+        /**
+         * ReviewBuildChanged
+         * @description Progress of a review build: ``label_id`` is None for the run as a whole (nightly or
+         *     manual), set for one label's build within it.
+         */
+        ReviewBuildChanged: {
+            /** Label Id */
+            label_id?: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            state: components["schemas"]["ReviewBuildState"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "review.build";
+        };
+        /**
+         * ReviewBuildState
+         * @description State of one review build (a whole nightly run, or one label within it).
+         * @enum {string}
+         */
+        ReviewBuildState: "queued" | "running" | "done" | "skipped" | "failed";
+        /**
+         * ReviewPageUpdated
+         * @description A label's review page got a new revision (LLM build, human edit, restore, merge).
+         */
+        ReviewPageUpdated: {
+            author: components["schemas"]["ReviewAuthor"];
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "review.updated";
         };
         /**
          * SectionKind

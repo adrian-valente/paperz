@@ -2,12 +2,24 @@
  * Sidebar navigation for the app shell (design §9.1 main views). The route table itself lives in
  * `src/router.tsx` and is frozen; this only renders links to it.
  *
- * The "Admin" section (taxonomy, prompts, models, usage) renders only for signed-in admins —
+ * The "Admin" section (taxonomy, prompts, models, usage, label pools) renders only for signed-in admins —
  * the admin API answers 403 to members, so the links are hidden from them (T25).
  */
 
 import { Link } from "@tanstack/react-router";
-import { BarChart3, BookOpen, Cpu, Inbox, ListOrdered, Network, ScrollText, Settings, Tags } from "lucide-react";
+import {
+  BarChart3,
+  BookOpen,
+  Cpu,
+  Inbox,
+  Layers,
+  ListOrdered,
+  Network,
+  ScrollText,
+  Settings,
+  Tag,
+  Tags,
+} from "lucide-react";
 
 import { useSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -17,6 +29,7 @@ const NAV_ITEMS = [
   { to: "/queue", label: "Queue", icon: ListOrdered },
   { to: "/needs-pdf", label: "Needs PDF", icon: Inbox },
   { to: "/graph", label: "Graph", icon: Network },
+  { to: "/labels", label: "Labels", icon: Tag },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -25,6 +38,7 @@ const ADMIN_ITEMS = [
   { to: "/admin/prompts", label: "Prompts", icon: ScrollText },
   { to: "/admin/models", label: "Models", icon: Cpu },
   { to: "/admin/usage", label: "Usage", icon: BarChart3 },
+  { to: "/admin/labels", label: "Label pools", icon: Layers },
 ] as const;
 
 function NavLink({ item }: { item: (typeof NAV_ITEMS)[number] | (typeof ADMIN_ITEMS)[number] }) {

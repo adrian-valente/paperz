@@ -55,6 +55,17 @@ from paperz.schemas.llm_outputs import (
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
+#: The chat tasks whose prompt templates are seeded (0008, plus 0011's classify_type v2). Sprint 3
+#: added the label/review tasks to ``LlmTask`` (T28); T31 seeds their templates in 0013 and extends
+#: the head-state assertions below accordingly. 0008's own seed rows stay these five forever.
+SEEDED_CHAT_TASKS = [
+    LlmTask.CLASSIFY_TYPE.value,
+    LlmTask.SUMMARIZE.value,
+    LlmTask.SUMMARIZE_SECTION_NOTES.value,
+    LlmTask.CLASSIFY_CITATIONS.value,
+    LlmTask.EXTRACT_ARTIFACTS.value,
+]
+
 DESIGN_PAPER_TYPE_KEYS = {
     "observation",
     "experiment",
@@ -238,9 +249,7 @@ def test_seed_rows_are_version_1_active_and_unique() -> None:
             assert row["version"] == 1
             assert row["active"] is True
     # one template per chat task (embed has none)
-    assert {str(row["task"]) for row in rows.prompt_templates} == {
-        task.value for task in LlmTask if task is not LlmTask.EMBED
-    }
+    assert {str(row["task"]) for row in rows.prompt_templates} == set(SEEDED_CHAT_TASKS)
     # binding column names only (server defaults fill id/timestamps)
     assert set(rows.paper_types[0]) == {
         "key",
@@ -565,8 +574,7 @@ async def test_migrations_0008_and_0011_seed_the_defaults(db_session: AsyncSessi
             )
         )
     ).all()
-    chat_tasks = [task.value for task in LlmTask if task is not LlmTask.EMBED]
-    assert sorted(row[0] for row in templates) == sorted([*chat_tasks, "classify_type"])
+    assert sorted(row[0] for row in templates) == sorted([*SEEDED_CHAT_TASKS, "classify_type"])
     for row in templates:
         assert row[3] > 100 and row[4] > 100
         if row[0] == "classify_type":
@@ -743,11 +751,7 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
             )
         ] == sorted((k,) for k in DESIGN_PAPER_TYPE_KEYS)
         tasks = [tuple(r) for r in await sql("SELECT task::text FROM prompt_templates ORDER BY 1")]
-        assert tasks == sorted(
-            (t,)
-            for t in [task.value for task in LlmTask if task is not LlmTask.EMBED]
-            + ["classify_type"]
-        )
+        assert tasks == sorted((t,) for t in [*SEEDED_CHAT_TASKS, "classify_type"])
         assert [
             tuple(r)
             for r in await sql(

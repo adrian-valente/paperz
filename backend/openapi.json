@@ -863,10 +863,13 @@
               "mapping": {
                 "analysis.substep": "#/components/schemas/AnalysisProgress",
                 "exploration_run": "#/components/schemas/ExplorationRunChanged",
+                "label.created": "#/components/schemas/LabelCreated",
                 "paper.status": "#/components/schemas/PaperStatusChanged",
                 "queue.item": "#/components/schemas/QueueItemChanged",
                 "queue.state": "#/components/schemas/QueueStateChanged",
                 "queue.step": "#/components/schemas/QueueStepChanged",
+                "review.build": "#/components/schemas/ReviewBuildChanged",
+                "review.updated": "#/components/schemas/ReviewPageUpdated",
                 "source.paused": "#/components/schemas/SourcePaused"
               },
               "propertyName": "type"
@@ -892,6 +895,15 @@
               },
               {
                 "$ref": "#/components/schemas/SourcePaused"
+              },
+              {
+                "$ref": "#/components/schemas/LabelCreated"
+              },
+              {
+                "$ref": "#/components/schemas/ReviewPageUpdated"
+              },
+              {
+                "$ref": "#/components/schemas/ReviewBuildChanged"
               }
             ],
             "title": "Data"
@@ -1338,6 +1350,51 @@
         "title": "InviteInfo",
         "type": "object"
       },
+      "LabelCreated": {
+        "description": "A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the\n\"recently created labels\" feed (design \u00a76.5c).",
+        "properties": {
+          "created_by": {
+            "$ref": "#/components/schemas/LabelCreatedBy"
+          },
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pool_id": {
+            "format": "uuid",
+            "title": "Pool Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "label.created",
+            "default": "label.created",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_id",
+          "pool_id",
+          "name",
+          "created_by"
+        ],
+        "title": "LabelCreated",
+        "type": "object"
+      },
+      "LabelCreatedBy": {
+        "description": "Who created a label: the LLM while labelling a paper, or a user.",
+        "enum": [
+          "llm",
+          "user"
+        ],
+        "title": "LabelCreatedBy",
+        "type": "string"
+      },
       "LlmModelsOut": {
         "description": "``GET /admin/models``: the ``llm.models`` settings value \u2014 the LiteLLM model id per task\n(sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``\nfor ``embed``).",
         "properties": {
@@ -1366,7 +1423,12 @@
           "summarize_section_notes",
           "classify_citations",
           "extract_artifacts",
-          "embed"
+          "embed",
+          "label_paper",
+          "label_dedup",
+          "review_update",
+          "review_notes",
+          "review_rebuild"
         ],
         "title": "LlmTask",
         "type": "string"
@@ -2905,6 +2967,95 @@
           }
         },
         "title": "ReprocessRequest",
+        "type": "object"
+      },
+      "ReviewAuthor": {
+        "description": "Author of a review-page save (every save is a ``review_page_revisions`` row).",
+        "enum": [
+          "llm",
+          "user"
+        ],
+        "title": "ReviewAuthor",
+        "type": "string"
+      },
+      "ReviewBuildChanged": {
+        "description": "Progress of a review build: ``label_id`` is None for the run as a whole (nightly or\nmanual), set for one label's build within it.",
+        "properties": {
+          "label_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Id"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReviewBuildState"
+          },
+          "type": {
+            "const": "review.build",
+            "default": "review.build",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "state"
+        ],
+        "title": "ReviewBuildChanged",
+        "type": "object"
+      },
+      "ReviewBuildState": {
+        "description": "State of one review build (a whole nightly run, or one label within it).",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "skipped",
+          "failed"
+        ],
+        "title": "ReviewBuildState",
+        "type": "string"
+      },
+      "ReviewPageUpdated": {
+        "description": "A label's review page got a new revision (LLM build, human edit, restore, merge).",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/ReviewAuthor"
+          },
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "review.updated",
+            "default": "review.updated",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_id",
+          "revision_id",
+          "author"
+        ],
+        "title": "ReviewPageUpdated",
         "type": "object"
       },
       "SectionKind": {

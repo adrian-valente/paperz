@@ -29,22 +29,23 @@ function sidebarNav(): HTMLElement {
 }
 
 describe("SidebarNav admin section", () => {
-  it("shows the Admin section with its four links to admins", async () => {
+  it("shows the Admin section with its links to admins", async () => {
     mockFetchMe.mockResolvedValue(ADMIN_USER);
     renderAt("/library");
 
     const nav = await screen.findByRole("navigation", { name: "Main" });
     // Existing links are untouched.
-    for (const label of ["Library", "Queue", "Needs PDF", "Graph", "Settings"]) {
+    for (const label of ["Library", "Queue", "Needs PDF", "Graph", "Labels", "Settings"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
-    // Admin section with links to the four admin routes (appears once the session resolves).
+    // Admin section with links to the admin routes (appears once the session resolves).
     expect(await within(nav).findByText("Admin")).toBeInTheDocument();
     for (const [label, href] of [
       ["Taxonomy", "/admin/taxonomy"],
       ["Prompts", "/admin/prompts"],
       ["Models", "/admin/models"],
       ["Usage", "/admin/usage"],
+      ["Label pools", "/admin/labels"],
     ] as const) {
       expect(within(nav).getByRole("link", { name: label })).toHaveAttribute("href", href);
     }

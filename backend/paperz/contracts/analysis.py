@@ -2,7 +2,8 @@
 
 The ``analyze`` pipeline step is an orchestrator (T21a) that runs ``AnalysisSubstep``s in
 ``ANALYSIS_ORDER``. T21a implements classify_type, summarize and embed; T21b implements
-classify_citations and extract_artifacts. Both code against this module only.
+classify_citations and extract_artifacts; sprint 3's T32 implements label. All code against this
+module only. The orchestrator skips names with no registered sub-step.
 
 Rules:
 - A sub-step is **skipped when current**: ``is_current`` returns True when its stored output was
@@ -28,6 +29,7 @@ from paperz.contracts.pipeline import EventPublisher
 class AnalysisSubstepName(StrEnum):
     CLASSIFY_TYPE = "classify_type"
     SUMMARIZE = "summarize"
+    LABEL = "label"
     CLASSIFY_CITATIONS = "classify_citations"
     EXTRACT_ARTIFACTS = "extract_artifacts"
     EMBED = "embed"
@@ -36,12 +38,14 @@ class AnalysisSubstepName(StrEnum):
 ANALYSIS_ORDER: tuple[AnalysisSubstepName, ...] = (
     AnalysisSubstepName.CLASSIFY_TYPE,
     AnalysisSubstepName.SUMMARIZE,
+    AnalysisSubstepName.LABEL,
     AnalysisSubstepName.CLASSIFY_CITATIONS,
     AnalysisSubstepName.EXTRACT_ARTIFACTS,
     AnalysisSubstepName.EMBED,
 )
-"""Order matters: the summary uses the effective type; citation classification and the paper
-embedding use the summary's tldr."""
+"""Order matters: the summary uses the effective type; labelling uses the summary's tldr and
+contributions (design §5: type → summary → labels → citation types → embeddings); citation
+classification and the paper embedding use the summary's tldr."""
 
 
 @dataclass

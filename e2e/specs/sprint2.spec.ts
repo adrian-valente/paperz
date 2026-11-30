@@ -71,7 +71,7 @@ const ARTIFACT_GROUP_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-/** The six LLM tasks the models page lists (`LlmTask`). */
+/** The LLM tasks the models page lists (`LlmTask`, incl. sprint 3's label/review tasks). */
 const LLM_TASKS = [
   "classify_type",
   "summarize",
@@ -79,6 +79,11 @@ const LLM_TASKS = [
   "classify_citations",
   "extract_artifacts",
   "embed",
+  "label_paper",
+  "label_dedup",
+  "review_update",
+  "review_notes",
+  "review_rebuild",
 ];
 
 test("sprint 2 end-to-end: parse + analyze with mocks, paper page, override + reprocess, graph, admin", async ({

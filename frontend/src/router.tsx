@@ -1,7 +1,7 @@
 /**
- * Route table. Owned by the integrator (T0 for sprint 1, T13 for sprint 2) and frozen: tasks fill
- * in their page components under src/routes/<area>/ instead of editing this file
- * (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md).
+ * Route table. Owned by the integrator (T0 for sprint 1, T13 for sprint 2, T28 for sprint 3) and
+ * frozen: tasks fill in their page components under src/routes/<area>/ instead of editing this file
+ * (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md, planning/2026-11-30-sprint-3.md).
  */
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 
 import { RootLayout } from "@/routes/__root";
+import { AdminLabelsPage } from "@/routes/admin/AdminLabelsPage";
 import { AdminModelsPage } from "@/routes/admin/AdminModelsPage";
 import { AdminPromptsPage } from "@/routes/admin/AdminPromptsPage";
 import { AdminTaxonomyPage } from "@/routes/admin/AdminTaxonomyPage";
@@ -21,6 +22,8 @@ import { InvitePage } from "@/routes/auth/InvitePage";
 import { LoginPage } from "@/routes/auth/LoginPage";
 import { SetupPage } from "@/routes/auth/SetupPage";
 import { GraphPage } from "@/routes/graph/GraphPage";
+import { LabelPage } from "@/routes/labels/LabelPage";
+import { LabelsPage } from "@/routes/labels/LabelsPage";
 import { validateGraphSearch } from "@/routes/graph/graph-search";
 import { LibraryPage } from "@/routes/library/LibraryPage";
 import { NeedsPdfPage } from "@/routes/needs-pdf/NeedsPdfPage";
@@ -70,6 +73,9 @@ const adminPromptsRoute = createRoute({
 });
 const adminModelsRoute = createRoute({ getParentRoute, path: "/admin/models", component: AdminModelsPage });
 const adminUsageRoute = createRoute({ getParentRoute, path: "/admin/usage", component: AdminUsagePage });
+const labelsRoute = createRoute({ getParentRoute, path: "/labels", component: LabelsPage });
+const labelRoute = createRoute({ getParentRoute, path: "/labels/$labelId", component: LabelPage });
+const adminLabelsRoute = createRoute({ getParentRoute, path: "/admin/labels", component: AdminLabelsPage });
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -86,6 +92,9 @@ export const routeTree = rootRoute.addChildren([
   adminPromptsRoute,
   adminModelsRoute,
   adminUsageRoute,
+  labelsRoute,
+  labelRoute,
+  adminLabelsRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

@@ -17,6 +17,7 @@ from paperz.contracts.domain import (
     QueueItemState,
     SourceName,
 )
+from paperz.contracts.labels import LabelCreatedBy, ReviewAuthor, ReviewBuildState
 
 EVENTS_CHANNEL = "paperz_events"
 MAX_PAYLOAD_BYTES = 7900
@@ -82,6 +83,36 @@ class SourcePaused(BaseModel):
     until: datetime | None
 
 
+class LabelCreated(BaseModel):
+    """A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the
+    "recently created labels" feed (design §6.5c)."""
+
+    type: Literal["label.created"] = "label.created"
+    label_id: UUID
+    pool_id: UUID
+    name: str
+    created_by: LabelCreatedBy
+
+
+class ReviewPageUpdated(BaseModel):
+    """A label's review page got a new revision (LLM build, human edit, restore, merge)."""
+
+    type: Literal["review.updated"] = "review.updated"
+    label_id: UUID
+    revision_id: UUID
+    author: ReviewAuthor
+
+
+class ReviewBuildChanged(BaseModel):
+    """Progress of a review build: ``label_id`` is None for the run as a whole (nightly or
+    manual), set for one label's build within it."""
+
+    type: Literal["review.build"] = "review.build"
+    run_id: UUID
+    label_id: UUID | None = None
+    state: ReviewBuildState
+
+
 Event = Annotated[
     QueueItemChanged
     | QueueStepChanged
@@ -89,7 +120,10 @@ Event = Annotated[
     | QueueStateChanged
     | PaperStatusChanged
     | ExplorationRunChanged
-    | SourcePaused,
+    | SourcePaused
+    | LabelCreated
+    | ReviewPageUpdated
+    | ReviewBuildChanged,
     Field(discriminator="type"),
 ]
 

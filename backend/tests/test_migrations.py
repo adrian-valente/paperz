@@ -10,6 +10,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from paperz.contracts.domain import LlmTask
 from paperz.core.settings import Settings
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -214,16 +215,19 @@ async def test_migration_0007_up_down_up(settings: Settings) -> None:
             )
             == 3
         )
-        # Seeded sprint-2 settings.
+        # Seeded sprint-2 settings: 0007 seeds one model per ``LlmTask`` member that exists when it
+        # runs (on a fresh database that includes the sprint-3 label/review tasks).
         models = await scalar("SELECT value FROM settings WHERE key = 'llm.models'::setting_key")
         assert models == {
-            "classify_type": "mistral/mistral-large-4",
-            "summarize": "mistral/mistral-large-4",
-            "summarize_section_notes": "mistral/mistral-large-4",
-            "classify_citations": "mistral/mistral-large-4",
-            "extract_artifacts": "mistral/mistral-large-4",
-            "embed": "mistral/mistral-embed",
-        }
+            task.value: "mistral/mistral-large-4" for task in LlmTask if task is not LlmTask.EMBED
+        } | {"embed": "mistral/mistral-embed"}
+        assert {
+            "classify_type",
+            "summarize",
+            "summarize_section_notes",
+            "classify_citations",
+            "extract_artifacts",
+        } <= set(models)
         assert (
             await scalar("SELECT value FROM settings WHERE key = 'llm.max_parallel'::setting_key")
             == 4
