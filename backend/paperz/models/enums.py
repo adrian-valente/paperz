@@ -1,7 +1,9 @@
-"""Native Postgres enum types used by the schema (T1 sprint-1 types, T14 sprint-2 types).
+"""Native Postgres enum types used by the schema (T1 sprint-1 types, T14 sprint-2 types, T29
+sprint-3 label/review types).
 
 The values are imported from the frozen contracts (``paperz.contracts.domain``,
-``paperz.contracts.pipeline.StepName``, ``paperz.contracts.sources.IdKind``) and are never
+``paperz.contracts.pipeline.StepName``, ``paperz.contracts.sources.IdKind``,
+``paperz.contracts.analysis.AnalysisSubstepName``, ``paperz.contracts.labels``) and are never
 duplicated as string literals: migration ``0002`` builds the ``CREATE TYPE`` statements from the
 same enums, so model, migration and contract can never drift apart. ``ReadStatus`` is the one
 enum the contracts do not define (design §4.6 ``user_paper_state.read_status``); it lives here
@@ -12,12 +14,22 @@ were added to ``PG_ENUMS`` by T14: migration 0002 creates them on fresh database
 module at run time), and migration ``0007`` creates them only when missing (a guarded ``DO``
 block, because PostgreSQL has no ``CREATE TYPE IF NOT EXISTS``) for databases that were migrated
 before T14 (e.g. the live instance), so the upgrade path works everywhere.
+
+The sprint-3 types (``label_created_by``, ``paper_label_source``, ``review_author``,
+``review_trigger``, ``review_build_mode``, ``review_build_state`` from
+``paperz.contracts.labels``, and ``analysis_substep`` from ``paperz.contracts.analysis``, design
+§4.5/§6.5c/§6.8) were added to ``PG_ENUMS`` by T29 the same way: migration 0002 creates them on
+fresh databases, and migration ``0012`` re-creates them only when missing (guarded ``DO`` block)
+for databases migrated before T29. ``llm_task`` and ``setting_key`` additionally gain the
+sprint-3 *values* in 0012 via ``ALTER TYPE ... ADD VALUE IF NOT EXISTS`` (autocommit block), for
+databases whose types were created before T28 extended the contracts.
 """
 
 from enum import StrEnum
 
 import sqlalchemy as sa
 
+from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import (
     ArtifactKind,
     ClassificationSource,
@@ -31,6 +43,14 @@ from paperz.contracts.domain import (
     SettingKey,
     SourceName,
     UserRole,
+)
+from paperz.contracts.labels import (
+    LabelCreatedBy,
+    PaperLabelSource,
+    ReviewAuthor,
+    ReviewBuildMode,
+    ReviewBuildState,
+    ReviewTrigger,
 )
 from paperz.contracts.pipeline import StepName
 from paperz.contracts.sources import IdKind
@@ -73,9 +93,21 @@ section_kind = pg_enum(SectionKind, "section_kind")
 classification_source = pg_enum(ClassificationSource, "classification_source")
 llm_task = pg_enum(LlmTask, "llm_task")
 
+# Sprint 3 (T29, design §4.5, §6.5c, §6.8; planning/2026-11-30-sprint-3.md): labels and review
+# pages, plus the analysis sub-step enum used by ``queue_items.analysis_substeps``.
+label_created_by = pg_enum(LabelCreatedBy, "label_created_by")
+paper_label_source = pg_enum(PaperLabelSource, "paper_label_source")
+review_author = pg_enum(ReviewAuthor, "review_author")
+review_trigger = pg_enum(ReviewTrigger, "review_trigger")
+review_build_mode = pg_enum(ReviewBuildMode, "review_build_mode")
+review_build_state = pg_enum(ReviewBuildState, "review_build_state")
+analysis_substep = pg_enum(AnalysisSubstepName, "analysis_substep")
+
 #: All PG enum types of the schema, name -> allowed values (in contract order).
-#: Migration 0002 creates exactly these types on a fresh database; migration 0007 re-creates the
-#: sprint-2 ones when missing (guarded ``DO`` block) for databases migrated before T14.
+#: Migration 0002 creates exactly these types on a fresh database; migrations 0007 and 0012
+#: re-create the ones added after them when missing (guarded ``DO`` block) for databases
+#: migrated before the corresponding task, and 0012 adds the sprint-3 ``llm_task`` /
+#: ``setting_key`` values with ``ALTER TYPE ... ADD VALUE IF NOT EXISTS``.
 PG_ENUMS: dict[str, list[str]] = {
     "paper_status": [member.value for member in PaperStatus],
     "pdf_status": [member.value for member in PdfStatus],
@@ -92,4 +124,11 @@ PG_ENUMS: dict[str, list[str]] = {
     "section_kind": [member.value for member in SectionKind],
     "classification_source": [member.value for member in ClassificationSource],
     "llm_task": [member.value for member in LlmTask],
+    "label_created_by": [member.value for member in LabelCreatedBy],
+    "paper_label_source": [member.value for member in PaperLabelSource],
+    "review_author": [member.value for member in ReviewAuthor],
+    "review_trigger": [member.value for member in ReviewTrigger],
+    "review_build_mode": [member.value for member in ReviewBuildMode],
+    "review_build_state": [member.value for member in ReviewBuildState],
+    "analysis_substep": [member.value for member in AnalysisSubstepName],
 }

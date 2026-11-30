@@ -39,6 +39,27 @@ EXPECTED_TABLES = {
     "external_cache",
     "rate_limit_buckets",
     "settings",
+    # sprint 2 (0007, T14)
+    "paper_texts",
+    "paper_sections",
+    "chunks",
+    "paper_types",
+    "citation_types",
+    "paper_classifications",
+    "citation_classifications",
+    "summaries",
+    "prompt_templates",
+    "llm_cache",
+    "llm_usage",
+    # sprint 3 (0012, T29)
+    "label_pools",
+    "labels",
+    "label_aliases",
+    "paper_labels",
+    "paper_pool_labelings",
+    "review_pages",
+    "review_page_revisions",
+    "review_build_runs",
 }
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -144,6 +165,11 @@ async def test_pg_enum_values_match_contracts(db_session: AsyncSession) -> None:
 @pytest.mark.db
 async def test_seed_rows(db_session: AsyncSession) -> None:
     from paperz.contracts.domain import LlmTask, SettingKey
+    from paperz.contracts.labels import (
+        DEFAULT_LABELS_TOP_K,
+        LabelDedupThresholds,
+        ReviewSchedule,
+    )
     from paperz.models.ops import Setting
 
     state = (await db_session.execute(text("SELECT paused, concurrency FROM queue_state"))).one()
@@ -163,6 +189,10 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
         SettingKey.LLM_MAX_PARALLEL: 4,
         SettingKey.LLM_REQUESTS_PER_S: 1.0,
         SettingKey.LLM_PRICES: {},
+        # sprint 3 (0012, T29)
+        SettingKey.REVIEWS_SCHEDULE: ReviewSchedule().model_dump(),
+        SettingKey.LABELS_DEDUP: LabelDedupThresholds().model_dump(),
+        SettingKey.LABELS_TOP_K: DEFAULT_LABELS_TOP_K,
     }
 
 

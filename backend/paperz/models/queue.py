@@ -25,10 +25,17 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import ExplorationRunState, QueueItemKind, QueueItemState
 from paperz.contracts.pipeline import StepName
 from paperz.models import Base
-from paperz.models.enums import exploration_run_state, queue_item_kind, queue_item_state, step_name
+from paperz.models.enums import (
+    analysis_substep,
+    exploration_run_state,
+    queue_item_kind,
+    queue_item_state,
+    step_name,
+)
 
 
 class ExplorationRun(Base):
@@ -86,6 +93,12 @@ class QueueItem(Base):
     )
     # For kind=reprocess: the subset of pipeline steps to run (design §4.6). NULL = all steps.
     steps: Mapped[list[StepName] | None] = mapped_column(ARRAY(step_name))
+    # T29 (sprint 3, migration 0012): for kind=reprocess, the subset of *analysis sub-steps* to
+    # run (e.g. the labelling backfill enqueues ``[label]`` and never the other, possibly stale,
+    # sub-steps). NULL = all sub-steps. Honoured by the analyze orchestrator (T32).
+    analysis_substeps: Mapped[list[AnalysisSubstepName] | None] = mapped_column(
+        ARRAY(analysis_substep)
+    )
     priority: Mapped[int] = mapped_column(Integer, server_default="0")
     depth: Mapped[int] = mapped_column(Integer, server_default="0")
     exploration_run_id: Mapped[uuid.UUID | None] = mapped_column(

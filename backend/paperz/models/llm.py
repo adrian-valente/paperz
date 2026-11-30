@@ -11,8 +11,8 @@ T21b (analysis), T22 (usage dashboard, cost estimates), T25 (admin UI).
 - ``llm_cache`` maps the cache key — a hash of ``(task, model, prompt_version, input_hash)`` —
   to the validated output. Cache rows are immutable, so they carry only ``created_at``.
 - ``llm_usage`` records every call, cache hits included (``cached = true``, zero tokens): task,
-  model, tokens, cost, and the paper it belongs to when there is one. ``label_id`` has no FK yet
-  (sprint 3 adds labels; the column is reserved).
+  model, tokens, cost, and the paper it belongs to when there is one. ``label_id`` (sprint 3,
+  migration 0012) records the label a review/labelling call belongs to.
 """
 
 import uuid
@@ -22,7 +22,6 @@ from typing import Any
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from paperz.contracts.domain import LlmTask
@@ -87,9 +86,8 @@ class LlmCache(Base):
 class LlmUsage(Base):
     """design §4.6 ``llm_usage``: one row per LLM call (cache hits included, ``cached = true``).
 
-    Feeds the admin usage dashboard (by task, model, day) and T22's cost estimates.
-    ``paper_id`` is ``SET NULL`` on paper deletion; ``label_id`` is reserved for sprint-3
-    labelling and deliberately has no FK yet.
+    ``paper_id`` is ``SET NULL`` on paper deletion; ``label_id`` (sprint 3, migration 0012) is
+    ``SET NULL`` on label deletion and records the label a review call belongs to.
     """
 
     __tablename__ = "llm_usage"
@@ -97,6 +95,7 @@ class LlmUsage(Base):
         Index("ix_llm_usage_created_at", "created_at"),
         Index("ix_llm_usage_task_created_at", "task", "created_at"),
         Index("ix_llm_usage_paper_id", "paper_id"),
+        Index("ix_llm_usage_label_id", "label_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -107,5 +106,7 @@ class LlmUsage(Base):
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     cached: Mapped[bool] = mapped_column(Boolean, server_default="false")
     paper_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("papers.id", ondelete="SET NULL"))
-    label_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    # Sprint 3 (migration 0012): the label a review call (or labelling call) belongs to, SET NULL
+    # on label deletion.
+    label_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("labels.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
