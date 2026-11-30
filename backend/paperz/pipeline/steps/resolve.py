@@ -4,12 +4,17 @@ For the paper of the current queue item, ``resolve``:
 
 1. collects the paper's external identifiers. A **URL-only** paper (T8b's placeholder: no
    external ids, just a ``landing_url`` artifact) is resolved first through
-   :func:`~paperz.pipeline.resolve_url.resolve_landing_page`: the publisher page's
-   ``citation_*`` meta tags, and — when the page blocks automated access (401/403/429 or a
-   bot-challenge page) or yields no identifier — a Crossref bibliographic search over the title
-   words of the URL slug (F1). When that yields no identifier either, the step raises: a refused
-   page with no confident title match raises :class:`~paperz.pipeline.base.PermanentStepError`
-   with a user-facing message (retrying a 403 cannot help), anything else a ``ValueError``.
+   :func:`~paperz.pipeline.resolve_url.resolve_landing_page`. Before any page fetch, the URL
+   itself is mined for the identifier (U1): a DOI embedded in the path or a ``doi=`` query
+   parameter, a ``nature.com/articles/<id>`` URL, or an Elsevier PII (``cell.com`` /
+   ``sciencedirect.com`` / ...) looked up in Crossref by ``alternative-id`` — publisher pages
+   behind bot protection (403 + ``cf-mitigated: challenge``) never need to be fetched. When the
+   page *is* fetched, its ``citation_*`` meta tags are read, and — when the page blocks
+   automated access (401/403/429 or a bot-challenge page) or yields no identifier — a Crossref
+   bibliographic search over the title words of the URL slug runs (F1). When that yields no
+   identifier either, the step raises: a refused page with no confident title match raises
+   :class:`~paperz.pipeline.base.PermanentStepError` with a user-facing message (retrying a 403
+   cannot help), anything else a ``ValueError``.
 2. gathers metadata: Semantic Scholar is primary — **one batch call** over all the paper's ids,
    with the ``references.*`` sub-fields requested so the reference list comes embedded in the
    same response (B1; no separate ``/references`` call). A **permanent** S2 error (not
@@ -73,7 +78,11 @@ from paperz.models.queue import QueueItem
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.dedup import ID_COLUMNS
 from paperz.pipeline.reference_resolution import is_plausible_reference_title
-from paperz.pipeline.resolve_url import BibliographicSearcher, resolve_landing_page
+from paperz.pipeline.resolve_url import (
+    AlternativeIdSearcher,
+    BibliographicSearcher,
+    resolve_landing_page,
+)
 from paperz.pipeline.upsert import merge_papers, upsert_paper
 
 __all__ = ["ResolveStep", "fillin_targets"]
@@ -307,10 +316,17 @@ class ResolveStep:
                 )
             crossref = self._clients.get(SourceName.CROSSREF)
             searcher: BibliographicSearcher | None = None
-            if crossref is not None and hasattr(crossref, "search_bibliographic"):
-                searcher = cast(BibliographicSearcher, crossref)
+            alternative_id_searcher: AlternativeIdSearcher | None = None
+            if crossref is not None:
+                if hasattr(crossref, "search_bibliographic"):
+                    searcher = cast(BibliographicSearcher, crossref)
+                if hasattr(crossref, "lookup_by_alternative_id"):
+                    alternative_id_searcher = cast(AlternativeIdSearcher, crossref)
             resolution = await resolve_landing_page(
-                UnresolvedUrl(url=landing_url), settings=self._settings, searcher=searcher
+                UnresolvedUrl(url=landing_url),
+                settings=self._settings,
+                searcher=searcher,
+                alternative_id_searcher=alternative_id_searcher,
             )
             if resolution.identifier is None:
                 if resolution.refused:

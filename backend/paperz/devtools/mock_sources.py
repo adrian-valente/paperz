@@ -45,9 +45,10 @@ deterministic generator keyed on a hash of the identifier instead:
   ``references.*``, each paper object also carries its reference list **embedded** as bare paper
   objects — derived from the recorded ``/references`` fixture for that id when one exists, else
   from the synthetic generator);
-- Crossref ``/works/{doi}`` and ``/works?query.bibliographic`` (always no match), arXiv
-  ``/api/query``, bioRxiv ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC
-  ``/search``, Unpaywall ``/v2/{doi}``;
+- Crossref ``/works/{doi}``, ``/works?query.bibliographic`` (always no match) and
+  ``/works?filter=alternative-id:<PII>`` (exactly one synthetic work whose DOI derives from the
+  PII; U1 resolves Elsevier PII URLs through this filter), arXiv ``/api/query``, bioRxiv
+  ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``;
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
   :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
 
@@ -480,6 +481,17 @@ def synthetic_crossref_work(doi: str) -> dict[str, Any]:
     }
 
 
+def synthetic_crossref_pii_item(pii: str) -> dict[str, Any]:
+    """The single Crossref ``/works`` item a ``filter=alternative-id:<PII>`` lookup gets in
+    synthetic mode (U1): a deterministic synthetic work whose DOI derives from the PII,
+    carrying the PII as its ``alternative-id`` — exactly one item, so the caller's
+    unambiguity rule accepts it."""
+    doi = SYNTHETIC_DOI_PREFIX + "pii-" + _synth_hash(f"pii:{pii}")[:12]
+    work = synthetic_crossref_work(doi)
+    work["alternative-id"] = [pii]
+    return work
+
+
 def synthetic_unpaywall(doi: str) -> dict[str, Any]:
     """An Unpaywall ``/v2/{doi}`` record; OA status agrees with :func:`synthetic_is_oa` so S2 and
     Unpaywall never disagree about the same DOI."""
@@ -739,6 +751,20 @@ async def synthetic_dispatch(
             if paper is not None:
                 return JSONResponse(synthetic_s2_paper(paper.group(1)))
     elif host == CROSSREF_HOST and path == "/works":
+        filter_param = params.get("filter", "")
+        if filter_param.startswith("alternative-id:"):
+            # U1: an Elsevier PII lookup (resolve_url resolves cell.com/sciencedirect.com PII
+            # URLs through this filter). Exactly one synthetic work, keyed on the PII.
+            pii = filter_param.split(":", 1)[1]
+            return JSONResponse(
+                {
+                    "status": "ok",
+                    "message": {
+                        "items": [synthetic_crossref_pii_item(pii)],
+                        "total-results": 1,
+                    },
+                }
+            )
         # Bibliographic (title) search: the mock knows no title matches.
         return JSONResponse({"status": "ok", "message": {"items": [], "total-results": 0}})
     elif host == CROSSREF_HOST and path.startswith("/works/"):

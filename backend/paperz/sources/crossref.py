@@ -3,11 +3,14 @@
 Works by DOI only, plus a bibliographic **search** (:meth:`CrossrefClient.search_bibliographic`,
 ``GET /works?query.bibliographic=...``) used as the fallback when a publisher landing page blocks
 automated access (F1): the title words of the pasted URL's slug are searched and a confident
-match's DOI continues normal resolution. When a contact email is configured it is sent as the
-``mailto`` query parameter, which puts us in Crossref's polite pool. The email is scrubbed from
-cache keys and logs by ``paperz.core.http``. Crossref also supplies reference lists
-(``reference`` array of a work) and publisher PDF links (``link`` entries with a PDF content
-type).
+match's DOI continues normal resolution. Also an **alternative-id lookup**
+(:meth:`CrossrefClient.lookup_by_alternative_id`, ``GET /works?filter=alternative-id:...``) used
+to resolve Elsevier PII URLs without fetching the page (U1): PIIs are registered as
+``alternative-id`` values, so ``filter=alternative-id:<PII>`` finds the work directly. When a
+contact email is configured it is sent as the ``mailto`` query parameter, which puts us in
+Crossref's polite pool. The email is scrubbed from cache keys and logs by ``paperz.core.http``.
+Crossref also supplies reference lists (``reference`` array of a work) and publisher PDF links
+(``link`` entries with a PDF content type).
 """
 
 from datetime import date
@@ -34,6 +37,10 @@ BASE_URL = "https://api.crossref.org"
 
 #: Default number of works a bibliographic search returns.
 SEARCH_ROWS_DEFAULT = 5
+
+#: Default number of works an alternative-id (PII) lookup returns: 2, so an ambiguous answer
+#: (more than one matching work) is detectable and can be rejected by the caller.
+ALTERNATIVE_ID_ROWS_DEFAULT = 2
 
 
 def _strip_jats(abstract: str) -> str:
@@ -96,9 +103,42 @@ def _to_ref(ref: dict[str, Any]) -> SourceRef:
     )
 
 
+def _item_to_paper(item: dict[str, Any]) -> SourcePaper:
+    """Map one ``/works`` list item to a :class:`SourcePaper` (title, authors, year, venue,
+    landing URL from ``resource.primary.URL`` with the ``URL`` fallback; the DOI is lowercased).
+    Items without a DOI still map — their ``ids`` are simply empty."""
+    doi = item.get("DOI")
+    titles = item.get("title") or []
+    containers = item.get("container-title") or []
+    authors: list[SourceAuthor] = []
+    for author in item.get("author") or []:
+        if not isinstance(author, dict):
+            continue
+        name = _author_name(author)
+        if name:
+            authors.append(SourceAuthor(name=name))
+    resource = item.get("resource")
+    primary = resource.get("primary") if isinstance(resource, dict) else None
+    landing = primary.get("URL") if isinstance(primary, dict) else None
+    if not isinstance(landing, str) or not landing:
+        landing = item.get("URL")
+    if not isinstance(landing, str) or not landing:
+        landing = f"https://doi.org/{doi.lower()}" if isinstance(doi, str) and doi else None
+    return SourcePaper(
+        source=SourceName.CROSSREF,
+        ids=ExternalIds(doi=doi.lower() if isinstance(doi, str) else None),
+        title=titles[0] if titles and isinstance(titles[0], str) else None,
+        authors=authors,
+        year=_year_of(item.get("issued")),
+        venue=containers[0] if containers and isinstance(containers[0], str) else None,
+        landing_url=landing,
+    )
+
+
 class CrossrefClient(BaseSourceClient):
     """``SourceClient`` for Crossref. Supports DOI identifiers only, plus the bibliographic
-    title search :meth:`search_bibliographic` (the blocked-landing-page fallback, F1)."""
+    title search :meth:`search_bibliographic` (the blocked-landing-page fallback, F1) and the
+    alternative-id lookup :meth:`lookup_by_alternative_id` (Elsevier PII URLs, U1)."""
 
     def __init__(
         self,
@@ -250,31 +290,48 @@ class CrossrefClient(BaseSourceClient):
             doi = item.get("DOI")
             if not isinstance(doi, str) or not doi:
                 continue  # only DOI-bearing works can continue resolution
-            titles = item.get("title") or []
-            containers = item.get("container-title") or []
-            authors: list[SourceAuthor] = []
-            for author in item.get("author") or []:
-                if not isinstance(author, dict):
-                    continue
-                name = _author_name(author)
-                if name:
-                    authors.append(SourceAuthor(name=name))
-            resource = item.get("resource")
-            primary = resource.get("primary") if isinstance(resource, dict) else None
-            landing = primary.get("URL") if isinstance(primary, dict) else None
-            if not isinstance(landing, str) or not landing:
-                landing = item.get("URL")
-            if not isinstance(landing, str) or not landing:
-                landing = f"https://doi.org/{doi.lower()}"
-            papers.append(
-                SourcePaper(
-                    source=SourceName.CROSSREF,
-                    ids=ExternalIds(doi=doi.lower()),
-                    title=titles[0] if titles and isinstance(titles[0], str) else None,
-                    authors=authors,
-                    year=_year_of(item.get("issued")),
-                    venue=containers[0] if containers and isinstance(containers[0], str) else None,
-                    landing_url=landing,
-                )
-            )
+            papers.append(_item_to_paper(item))
         return papers
+
+    async def lookup_by_alternative_id(
+        self, alternative_id: str, *, rows: int = ALTERNATIVE_ID_ROWS_DEFAULT
+    ) -> list[SourcePaper]:
+        """``GET /works?filter=alternative-id=<id>&rows=<rows>`` — look works up by an
+        alternative id (U1: Elsevier PIIs are registered as ``alternative-id`` values, so a
+        ``cell.com``/``sciencedirect.com`` PII URL resolves without fetching the page).
+
+        Goes through the same HTTP layer as every other call (rate limit, response cache,
+        polite ``mailto``). Returns **every** item of the response, mapped with
+        :func:`_item_to_paper` — items without a DOI included, so the caller can apply the
+        unambiguity rule itself (:func:`paperz.pipeline.resolve_url.resolve_landing_page`
+        accepts only an answer of exactly one item that carries a DOI). 404 → ``[]``.
+        """
+        response = await self._http.request(
+            "GET",
+            f"{self._base_url}/works",
+            params={
+                **self._params(),
+                "filter": f"alternative-id:{alternative_id}",
+                "rows": str(rows),
+            },
+        )
+        if response.status_code == 404:
+            return []
+        if not 200 <= response.status_code < 300:
+            raise SourceError(
+                SourceName.CROSSREF,
+                f"GET /works?filter=alternative-id -> HTTP {response.status_code}",
+            )
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise SourceError(
+                SourceName.CROSSREF, f"GET /works?filter=alternative-id: invalid JSON ({exc})"
+            ) from exc
+        message = data.get("message") if isinstance(data, dict) else None
+        items = message.get("items") if isinstance(message, dict) else None
+        if not isinstance(items, list):
+            raise SourceError(
+                SourceName.CROSSREF, "GET /works?filter=alternative-id: malformed response"
+            )
+        return [_item_to_paper(item) for item in items if isinstance(item, dict)]
