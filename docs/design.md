@@ -32,7 +32,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | Metadata sources | Semantic Scholar (primary graph), Crossref (DOI metadata/references), arXiv, bioRxiv/medRxiv, PubMed/PMC |
 | PDF acquisition | **Open access only**: arXiv, bioRxiv, PMC OA, S2 `openAccessPdf`, Unpaywall (see §13 assumption). Otherwise the paper waits for an upload |
 | Exploration | **Backward only** (references), **fixed depth, default 1** (changed from 2 at the sprint-1 close — see §6.6), counted from user-added seeds; bulk imports count as seeds |
-| No PDF found | **Fully paused**: no LLM work and no further exploration from that paper until a PDF is uploaded |
+| No PDF found | **Paused**: no further exploration and no full analysis until a PDF is uploaded. Only the paper type (since the post-sprint-2 follow-up round) and labels (sprint 3) are produced from title + abstract, and redone from the full text once a PDF is parsed |
 | LLM | Provider-agnostic via LiteLLM; model configurable per task; structured (JSON-schema) outputs |
 | LLM input | Full text when a PDF is available (processing requires it, see above) |
 | Paper types | One primary + optional secondaries; taxonomy and summary templates **editable**, with shipped defaults |
@@ -289,7 +289,7 @@ Default types:
 **(b) Type-directed summary.** The prompt is the primary type's `summary_instructions`, plus the fields listed in `secondary_fields` for each secondary type. For example, a `method` paper that is also `observation` gets a `data_availability` field. The input is the full text if it fits the model context. Otherwise it is a map-reduce: per-section notes, then the final summary. Every summary also gets a `tldr` (≤ 2 sentences) and a `contributions[]` list. Summaries are versioned, and editing a type's template marks existing summaries as stale. Re-summarizing stale papers is a manual bulk action, so costs stay visible.
 
 **(c) Labelling.** For each label pool:
-- The prompt contains the pool description and guidance, the paper's tldr, contributions, and abstract, and the pool's labels. Large pools (> ~150 labels) send only the top-K labels by embedding similarity to the paper, plus the most frequent labels.
+- The prompt contains the pool description and guidance, the paper's tldr, contributions, and abstract (title + abstract only for a paper without a PDF; such labels are redone from the full text once it is parsed), and the pool's labels. Large pools (> ~150 labels) send only the top-K labels by embedding similarity to the paper, plus the most frequent labels.
 - The LLM returns `existing_labels[]` (with confidence and rationale) and `new_labels[]` (with name and description).
 - **New-label dedup.** Each proposed label is embedded. If its cosine similarity to an existing label (or alias) exceeds 0.92, it maps to that label automatically. If similarity is between 0.80 and 0.92, a small LLM call decides whether the two are the same. Otherwise the label is created with `created_by = llm`.
 - The UI shows a "recently created labels" feed and a merge tool (§9.5).
@@ -583,10 +583,10 @@ paperz/
 
 ## 17. Open questions
 
-1. **Review page schedule.** Is nightly right, or something else (weekly, or "after N new papers in the label")?
+1. ~~**Review page schedule.**~~ Resolved (sprint 3): **nightly** at a configurable hour and timezone, only for labels with new papers or a merge/rename, plus a "rebuild now" button.
 2. **Embedding model.** Should it be a hosted API (e.g. `mistral-embed`, `text-embedding-3-small`) or local (e.g. `bge-m3`)? This affects whether a GPU or extra container is needed.
-3. **Human overrides vs. re-processing.** The current design is that human-set types, labels, and citation types are never overwritten. Confirm.
-4. **Default label pools.** Should paperz ship with starter pools (e.g. Topics, Methods/Techniques, Organisms/Systems, Datasets), or start empty?
+3. ~~**Human overrides vs. re-processing.**~~ Resolved (sprint 2): human-set types, labels, and citation types are never overwritten; a label a human removed is never re-added by the LLM.
+4. ~~**Default label pools.**~~ Resolved (sprint 3): paperz **starts with no pools**; the user creates them.
 5. **Unpaywall.** Is it acceptable as the OA locator (§13)?
 6. ~~**Domain focus.**~~ Resolved: **mixed** (ML/CS, biology, physics/math). All artifact patterns are enabled (GEO/SRA/PDB/ArrayExpress, Zenodo/Figshare/Dryad/OSF, GitHub/GitLab/HuggingFace). Source order follows the identifiers a paper has (an arXiv ID tries arXiv first, a PMID tries PubMed/PMC first, a bioRxiv DOI tries bioRxiv first), then the §6.3 order.
 7. ~~**Commercial or non-commercial use.**~~ Resolved: paperz is a personal, non-commercial project. S2 data, including CC BY-NC data, may be stored and fed to LLMs for the team's own use (§13.1). Revisit if this ever changes.
