@@ -33,6 +33,18 @@ expects it — so an abstract-basis row is current for a ``needs_pdf`` paper, an
 (reason "classified from abstract") for a paper that is not parked (once its PDF is parsed, the
 next ``analyze`` run re-classifies from the full text). Human rows are never touched.
 
+**Summary currency keyed on the paper's own types (T37):** the ``summarize`` prompt renders only
+the paper's effective primary type's ``summary_instructions`` / ``summary_schema`` plus its
+secondary types' ``secondary_fields`` — never the rest of the taxonomy — so a summary goes stale
+only when the summarize prompt template, the model, or the version of one of *its own* types
+moves. The relevant entries of the stored composite ``prompt_version`` (its primary type plus the
+effective classification's secondary types) are compared against the active versions
+(:func:`summary_relevant_type_versions`); entries of the string that belong to other types are
+ignored, so old rows whose string carries the whole taxonomy map compare correctly (no mass
+staleness on deploy when an unrelated type is added or edited), and new rows may record only the
+relevant entries. The classify_type rule is unchanged: its prompt renders the whole taxonomy, so
+any taxonomy edit legitimately makes type classifications stale.
+
 This module imports :mod:`paperz.pipeline.steps.analyze.common` (never the other way round), and
 the artifact helpers that used to live in ``extract_artifacts`` moved here, so the import graph
 stays acyclic: common ← currency ← sub-steps.
@@ -86,6 +98,7 @@ from paperz.schemas.analysis import ClassificationBasis
 __all__ = [
     "AVAILABILITY_KINDS",
     "BASIS_PART_PREFIX",
+    "PAPER_TYPES_ENTRY_PREFIX",
     "OutputChange",
     "OutputStaleness",
     "PromptVersionFor",
@@ -97,6 +110,7 @@ __all__ = [
     "resolver_url",
     "session_active_template",
     "session_prompt_version",
+    "summary_relevant_type_versions",
     "with_basis",
 ]
 
@@ -199,6 +213,44 @@ def prompt_version_entries(value: str | None) -> dict[str, int]:
     return entries
 
 
+#: Prefix of the ``paper_types`` entries of a composite ``prompt_version``
+#: (:func:`paperz.pipeline.steps.analyze.common.paper_type_versions` builds them as
+#: ``f"paper_types:{key}"``).
+PAPER_TYPES_ENTRY_PREFIX = "paper_types:"
+
+
+def summary_relevant_type_versions(
+    stored_prompt_version: str | None,
+    *,
+    primary_key: str,
+    primary_type_version: int | None,
+    secondary_type_versions: Mapping[str, int],
+) -> dict[str, int]:
+    """The paper-type versions a stored ``summaries`` row was built with, keyed by entry name
+    (``paper_types:<key>``) — **only the entries the summary depends on** (T37): its own primary
+    type plus the secondary types of the effective classification.
+
+    Each version is read from the stored composite ``prompt_version`` when the string carries
+    the entry — new rows record exactly these entries, old rows record the whole taxonomy map
+    (whose extra entries are simply not looked up here) — and falls back to the row's own
+    recorded version otherwise: ``primary_type_version`` for the primary type,
+    ``secondary_type_versions`` (the referenced rows' versions) for the secondaries. That way
+    both the old whole-map format and the new relevant-only format compare correctly against
+    the active versions, and a degenerate string like ``"v1"`` still compares through the row's
+    ``paper_type_version`` column."""
+    entries = prompt_version_entries(stored_prompt_version)
+    out: dict[str, int] = {}
+    for key, version in secondary_type_versions.items():
+        name = f"{PAPER_TYPES_ENTRY_PREFIX}{key}"
+        out[name] = entries.get(name, version)
+    primary_name = f"{PAPER_TYPES_ENTRY_PREFIX}{primary_key}"
+    if primary_name in entries:
+        out[primary_name] = entries[primary_name]
+    elif primary_type_version is not None:
+        out[primary_name] = primary_type_version
+    return out
+
+
 # --------------------------------------------------------------------- classification basis (U2)
 # ---------------------------------------------------------------------
 
@@ -286,6 +338,51 @@ def _version_changes(
     if taxonomy_reason is not None:
         changed.append(OutputChange.TAXONOMY)
         reasons.append(taxonomy_reason)
+    if stored_model != current_model:
+        changed.append(OutputChange.MODEL)
+        reasons.append(f"model {stored_model} → {current_model}")
+    if stale_flag and not changed:
+        # remark_stale flagged the row on a taxonomy/prompt edit; when the versions agree the
+        # flag itself is the only signal left.
+        changed.append(OutputChange.TAXONOMY)
+        reasons.append("marked stale")
+    return tuple(changed), ("; ".join(reasons) if reasons else None)
+
+
+def _summary_version_changes(
+    *,
+    stale_flag: bool,
+    stored_prompt_version: str | None,
+    expected_prompt_version: str,
+    stored_types: Mapping[str, int],
+    active_type_versions: Mapping[str, int],
+    stored_model: str | None,
+    current_model: str,
+) -> tuple[tuple[OutputChange, ...], str | None]:
+    """Decompose why a stored ``summaries`` row is no longer current (T37): the summarize
+    prompt-template version, the versions of the paper's **own** types — the relevant entries
+    of the composite ``prompt_version``, ``stored_types``, against their active versions — and
+    the model. Unrelated taxonomy entries in the stored string are not looked at, so adding or
+    editing another type does not make the summary stale. Returns the changed inputs and a
+    human-readable reason naming the type that moved (``None`` when nothing moved)."""
+    changed: list[OutputChange] = []
+    reasons: list[str] = []
+    stored_template = prompt_version_template(stored_prompt_version)
+    expected_template = prompt_version_template(expected_prompt_version)
+    if stored_template != expected_template:
+        changed.append(OutputChange.PROMPT)
+        reasons.append(f"prompt v{stored_template} → v{expected_template}")
+    for name in sorted(stored_types):
+        stored_version = stored_types[name]
+        active_version = active_type_versions.get(name)
+        if stored_version == active_version:
+            continue
+        changed.append(OutputChange.TAXONOMY)
+        key = name.removeprefix(PAPER_TYPES_ENTRY_PREFIX)
+        if active_version is None:
+            reasons.append(f"paper type {key} deactivated (was v{stored_version})")
+        else:
+            reasons.append(f"paper type {key} v{stored_version} → v{active_version}")
     if stored_model != current_model:
         changed.append(OutputChange.MODEL)
         reasons.append(f"model {stored_model} → {current_model}")
@@ -532,8 +629,13 @@ async def analysis_output_staleness(
             )
 
     # --- summarize -----------------------------------------------------------------
+    # T37: the summarize prompt renders only the paper's own primary type's instructions and
+    # schema plus its secondary types' secondary_fields, so the summary's currency keys on the
+    # relevant entries of its composite prompt_version (its primary type + the effective
+    # classification's secondary types), never on the whole taxonomy map: adding or editing an
+    # unrelated type leaves the summary current. Old rows carry the whole map in their string;
+    # only the relevant entries are compared (summary_relevant_type_versions).
     if AnalysisSubstepName.SUMMARIZE in wanted:
-        expected = await _pv(LlmTask.SUMMARIZE, pt_versions)
         if summary is None:
             out.append(
                 OutputStaleness(
@@ -547,6 +649,35 @@ async def analysis_output_staleness(
         else:
             effective = await effective_classification(session, paper_id)
             primary = await session.get(PaperType, summary.primary_type_id)
+            secondary_type_versions: dict[str, int] = {}
+            if effective is not None and effective.secondary_type_ids:
+                secondary_rows = (
+                    (
+                        await session.execute(
+                            select(PaperType).where(PaperType.id.in_(effective.secondary_type_ids))
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                secondary_type_versions = {row.key: int(row.version) for row in secondary_rows}
+            stored_types = (
+                summary_relevant_type_versions(
+                    summary.prompt_version,
+                    primary_key=primary.key,
+                    primary_type_version=summary.paper_type_version,
+                    secondary_type_versions=secondary_type_versions,
+                )
+                if primary is not None
+                else {}
+            )
+            # The expected relevant entries: the active version of each of the paper's own types
+            # (a type with no active row is absent here, which the comparison reports as
+            # deactivated).
+            expected_types = {
+                name: version for name, version in pt_versions.items() if name in stored_types
+            }
+            expected = await _pv(LlmTask.SUMMARIZE, expected_types)
             classification_moved = (
                 effective is None
                 or summary.primary_type_id != effective.primary_type_id
@@ -559,32 +690,38 @@ async def analysis_output_staleness(
             current = (
                 not summary.stale
                 and summary.model == models[LlmTask.SUMMARIZE]
-                and summary.prompt_version == expected
+                and prompt_version_template(summary.prompt_version)
+                == prompt_version_template(expected)
+                and stored_types == expected_types
                 and not classification_moved
                 and primary is not None
                 and primary.active
                 and summary.paper_type_version == primary.version
             )
-            changed, reason = _version_changes(
+            changed, reason = _summary_version_changes(
                 stale_flag=summary.stale,
                 stored_prompt_version=summary.prompt_version,
                 expected_prompt_version=expected,
-                stored_type_version=summary.paper_type_version,
-                type_row=primary,
+                stored_types=stored_types,
+                active_type_versions=pt_versions,
                 stored_model=summary.model,
                 current_model=models[LlmTask.SUMMARIZE],
             )
             if classification_moved:
                 if OutputChange.INPUTS not in changed:
                     changed = (*changed, OutputChange.INPUTS)
-                reason = "; ".join(
-                    part
-                    for part in (
-                        reason,
-                        "the classification changed since this summary was written",
+                moved_reason = "the classification changed since this summary was written"
+                if (
+                    effective is not None
+                    and primary is not None
+                    and summary.primary_type_id != effective.primary_type_id
+                ):
+                    effective_primary = await session.get(PaperType, effective.primary_type_id)
+                    effective_key = (
+                        effective_primary.key if effective_primary is not None else "unknown"
                     )
-                    if part
-                )
+                    moved_reason = f"paper type {primary.key} → {effective_key}: {moved_reason}"
+                reason = "; ".join(part for part in (reason, moved_reason) if part)
             out.append(
                 OutputStaleness(
                     AnalysisSubstepName.SUMMARIZE,

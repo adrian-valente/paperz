@@ -19,8 +19,18 @@ token-capped groups, each group gets one ``summarize_section_notes`` call (T17's
 
 Storage: a **new** ``summaries`` row with ``version = previous + 1`` (the UI reads the highest
 version), ``content`` = the schema-shaped fields plus ``contributions``, ``tldr`` in its own
-column, plus model / ``prompt_version`` / ``paper_type_version`` / ``stale = false``. The
-sub-step never writes ``papers``: because the paper embedding is computed from the tldr, the
+column, plus model / ``prompt_version`` / ``paper_type_version`` / ``stale = false``.
+
+**Version recording (T37):** the ``summarize`` prompt renders only the paper's own types — the
+effective primary type's ``summary_instructions`` / ``summary_schema`` plus the secondary types'
+``secondary_fields`` — never the rest of the taxonomy. The composite ``prompt_version`` therefore
+records **only those entries** (``paper_types:<primary key>@v<n>`` and one per secondary key,
+resolved to the *active* row of each key), so an edit to any other type does not make the summary
+stale. The currency rule compares exactly these relevant entries against the active versions and
+accepts the old whole-taxonomy strings too (see
+:mod:`paperz.pipeline.steps.analyze.currency`).
+
+The sub-step never writes ``papers``: because the paper embedding is computed from the tldr, the
 embed sub-step compares ``papers.embedding_summary_version`` with the latest summary's version
 and re-embeds when they diverge (see :mod:`paperz.pipeline.steps.analyze.embed`).
 """
@@ -205,7 +215,9 @@ class SummarizeSubstep:
         """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
         — the single implementation of "is this output current", which the API's per-output
         staleness markers also read. Current when the newest summary is not stale, was produced
-        with the current model and the active template + taxonomy versions, was written for the
+        with the current model and the active template plus the versions of the paper's own
+        primary/secondary types (the relevant entries of the composite ``prompt_version``, T37 —
+        not the whole taxonomy), was written for the
         current **effective** classification (the human row counts), and does not predate that
         classification."""
         states = await analysis_output_staleness(
@@ -223,7 +235,11 @@ class SummarizeSubstep:
         self, ctx: AnalysisContext
     ) -> tuple[Paper, list[PaperSection], PaperType, list[PaperType], dict[str, Any]]:
         """Load the paper, its sections and the effective type rows, and build the template
-        variables shared by both paths (everything except the text/notes)."""
+        variables shared by both paths (everything except the text/notes).
+
+        The classification's type rows are resolved to the **active** row of the same key (T37):
+        when a type was edited after the classification, the summary is built with the current
+        type definition and records its version — which is also what the currency rule expects."""
         session = ctx.session
         paper = await load_paper(session, ctx.paper_id)
         sections = await load_sections(session, paper.id)
@@ -236,12 +252,14 @@ class SummarizeSubstep:
             raise LlmError(
                 f"summarize: paper {paper.id} has no classification; classify_type must run first"
             )
-        primary = await session.get(PaperType, effective.primary_type_id)
-        if primary is None:
+        active_by_key = {t.key: t for t in await load_active_paper_types(session)}
+        ref_primary = await session.get(PaperType, effective.primary_type_id)
+        if ref_primary is None:
             raise LlmError(
                 f"summarize: classification of paper {paper.id} references missing "
                 f"paper_type {effective.primary_type_id}"
             )
+        primary = active_by_key.get(ref_primary.key, ref_primary)
         secondary_ids = effective.secondary_type_ids or []
         secondary_rows = (
             (await session.execute(select(PaperType).where(PaperType.id.in_(secondary_ids))))
@@ -249,7 +267,13 @@ class SummarizeSubstep:
             .all()
         )
         by_id = {row.id: row for row in secondary_rows}
-        secondaries = [by_id[type_id] for type_id in secondary_ids if type_id in by_id]
+        secondaries = list(
+            dict.fromkeys(
+                active_by_key.get(by_id[type_id].key, by_id[type_id])
+                for type_id in secondary_ids
+                if type_id in by_id
+            )
+        )
         schema = merged_summary_schema(primary, secondaries)
         variables: dict[str, Any] = {
             "title": paper.title or "",
@@ -271,13 +295,14 @@ class SummarizeSubstep:
         variables: dict[str, Any],
         full_text: str,
         schema: dict[str, Any],
+        type_versions: Mapping[str, int],
     ) -> tuple[Any, str, str]:
-        """The one-pass path: the whole text in one ``summarize`` call."""
-        types = await load_active_paper_types(ctx.session)
+        """The one-pass path: the whole text in one ``summarize`` call. ``type_versions`` are
+        the paper's own type entries (T37) recorded in the composite ``prompt_version``."""
         messages, version = await render_task_prompt(
             self._prompts,
             LlmTask.SUMMARIZE,
-            taxonomy_versions=paper_type_versions(types),
+            taxonomy_versions=type_versions,
             **variables,
             full_text=full_text,
             section_notes=[],
@@ -298,13 +323,16 @@ class SummarizeSubstep:
         sections: list[PaperSection],
         schema: dict[str, Any],
         budget: int,
+        type_versions: Mapping[str, int],
     ) -> tuple[Any, str, str]:
         """The map-reduce path: one ``summarize_section_notes`` call per section group, then the
         final ``summarize`` call over the collected per-section notes.
 
         The group cap is derived from the model budget (``min(section_group_tokens, budget -
         margin)``) and oversized sections are split first, so every rendered map prompt fits the
-        model's usable context even when a small-context model is configured for ``summarize``."""
+        model's usable context even when a small-context model is configured for ``summarize``.
+        ``type_versions`` are the paper's own type entries (T37) recorded in the final call's
+        composite ``prompt_version``."""
         notes_by_ordinal: dict[int, list[str]] = {}
         group_cap = min(self._section_group_tokens, max(1, budget - MAP_PROMPT_MARGIN_TOKENS))
         pieces = split_oversized_sections(sections, group_cap)
@@ -344,11 +372,10 @@ class SummarizeSubstep:
             }
             for s in sections
         ]
-        types = await load_active_paper_types(ctx.session)
         messages, version = await render_task_prompt(
             self._prompts,
             LlmTask.SUMMARIZE,
-            taxonomy_versions=paper_type_versions(types),
+            taxonomy_versions=type_versions,
             **variables,
             full_text="",
             section_notes=notes_payload,
@@ -366,16 +393,20 @@ class SummarizeSubstep:
         session = ctx.session
         paper, sections, primary, _secondaries, variables = await self._load_inputs(ctx)
         schema = merged_summary_schema(primary, _secondaries)
+        # T37: the composite prompt_version records only the paper's own type entries (the
+        # primary's plus one per secondary), because the prompt renders nothing else of the
+        # taxonomy — an edit to any other type must not make this summary stale.
+        type_versions = paper_type_versions([primary, *_secondaries])
         model = await current_model(self._settings_reader, LlmTask.SUMMARIZE)
         budget = full_text_budget_tokens(model, self._max_input_tokens)
         full_text = full_text_of_sections(sections)
         if approx_tokens(full_text) <= budget:
             output, used_model, version = await self._summarize_full_text(
-                ctx, variables, full_text, schema
+                ctx, variables, full_text, schema, type_versions
             )
         else:
             output, used_model, version = await self._summarize_map_reduce(
-                ctx, variables, sections, schema, budget
+                ctx, variables, sections, schema, budget, type_versions
             )
         summary_output = cast("_SummarizeOutput", output)
         content: dict[str, Any] = {

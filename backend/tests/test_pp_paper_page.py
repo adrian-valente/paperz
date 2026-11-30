@@ -319,7 +319,7 @@ async def test_paper_type_version_bump_marks_type_and_summary_stale(
         assert outputs[name].stale is True, name
         assert "taxonomy" in [c.value for c in outputs[name].changed]
     assert outputs["summary"].reason is not None
-    assert "paper_types:method v1 → v2" in outputs["summary"].reason
+    assert "paper type method v1 → v2" in outputs["summary"].reason
     for name in ("citation_types", "artifacts", "embeddings"):
         assert outputs[name].stale is False, name
 
