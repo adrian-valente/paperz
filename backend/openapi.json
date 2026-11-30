@@ -158,6 +158,18 @@
         "title": "AnalysisStatus",
         "type": "string"
       },
+      "AnalysisSubstepName": {
+        "enum": [
+          "classify_type",
+          "summarize",
+          "label",
+          "classify_citations",
+          "extract_artifacts",
+          "embed"
+        ],
+        "title": "AnalysisSubstepName",
+        "type": "string"
+      },
       "ApiTokenCreated": {
         "description": "Returned once, right after creation: the only time the full token is visible.",
         "properties": {
@@ -1350,6 +1362,40 @@
         "title": "InviteInfo",
         "type": "object"
       },
+      "LabelCreate": {
+        "description": "``POST /labels`` body: create a label by hand in a pool (``created_by = user``).\n409 when the pool already has a label or alias with that name.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "pool_id": {
+            "format": "uuid",
+            "title": "Pool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool_id",
+          "name"
+        ],
+        "title": "LabelCreate",
+        "type": "object"
+      },
       "LabelCreated": {
         "description": "A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the\n\"recently created labels\" feed (design \u00a76.5c).",
         "properties": {
@@ -1394,6 +1440,531 @@
         ],
         "title": "LabelCreatedBy",
         "type": "string"
+      },
+      "LabelDetail": {
+        "description": "``GET /labels/{label_id}``: the label with its papers (cursor-paginated on ``papers``),\neach with the assignment's source/confidence/rationale/basis.",
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/LabelOut"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "papers": {
+            "items": {
+              "$ref": "#/components/schemas/LabeledPaperOut"
+            },
+            "title": "Papers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "LabelDetail",
+        "type": "object"
+      },
+      "LabelListResponse": {
+        "description": "A list of labels with their paper counts \u2014 ``GET /label-pools/{pool_id}/labels`` (one\npool, ordered by name) and ``GET /labels/recent`` (the recently created feed, newest first).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LabelOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LabelListResponse",
+        "type": "object"
+      },
+      "LabelMergeRequest": {
+        "description": "``POST /labels/{label_id}/merge`` body (design \u00a79.5): merge this label (X) into ``into``\n(Y). Repoints X's ``paper_labels`` to Y (human rows win on conflicts), adds X's names as\naliases of Y, sets ``X.merged_into = Y``, appends X's review page to Y's revision history\nand marks Y for a full rebuild. 404 when ``into`` is unknown or merged itself; 422 when\n``into`` is X.",
+        "properties": {
+          "into": {
+            "format": "uuid",
+            "title": "Into",
+            "type": "string"
+          }
+        },
+        "required": [
+          "into"
+        ],
+        "title": "LabelMergeRequest",
+        "type": "object"
+      },
+      "LabelOut": {
+        "description": "One ``labels`` row (design \u00a74.5). ``aliases`` are the names kept by renames and merges\n(they resolve to this label when the LLM proposes them).",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/LabelCreatedBy"
+          },
+          "created_from_paper_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created From Paper Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "merged_into": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Into"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "paper_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Paper Count",
+            "type": "integer"
+          },
+          "pool_id": {
+            "format": "uuid",
+            "title": "Pool Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pool_id",
+          "name",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LabelOut",
+        "type": "object"
+      },
+      "LabelPapersRequest": {
+        "description": "``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this\npool (design \u00a76.5c, sprint-3 decision \"labelling cost control\").\n\n``estimate_only=true`` returns the paper count and the cost estimate without enqueuing\nanything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted\nto the ``label`` analysis sub-step (``queue_items.analysis_substeps = [label]``, so the\nother sub-steps are not re-run), visible in the queue \u2014 one paper at a time.",
+        "properties": {
+          "estimate_only": {
+            "default": false,
+            "title": "Estimate Only",
+            "type": "boolean"
+          }
+        },
+        "title": "LabelPapersRequest",
+        "type": "object"
+      },
+      "LabelPapersResponse": {
+        "description": "``POST /label-pools/{pool_id}/label-papers`` response.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "enqueued": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enqueued"
+          },
+          "estimate_only": {
+            "title": "Estimate Only",
+            "type": "boolean"
+          },
+          "estimated_calls": {
+            "minimum": 0.0,
+            "title": "Estimated Calls",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "papers": {
+            "minimum": 0.0,
+            "title": "Papers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estimate_only",
+          "papers",
+          "estimated_calls"
+        ],
+        "title": "LabelPapersResponse",
+        "type": "object"
+      },
+      "LabelPoolCreate": {
+        "description": "``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts\nwith no pools (sprint-3 decision); the user creates them here.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
+          "max_labels_per_paper": {
+            "default": 5,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Max Labels Per Paper",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "LabelPoolCreate",
+        "type": "object"
+      },
+      "LabelPoolListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LabelPoolOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LabelPoolListResponse",
+        "type": "object"
+      },
+      "LabelPoolOut": {
+        "description": "One ``label_pools`` row (design \u00a74.5). ``version`` bumps when the description or guidance\nchanges, which marks the pool's labellings stale (relabel is the manual bulk action,\n``POST /label-pools/{id}/label-papers``).",
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Label Count",
+            "type": "integer"
+          },
+          "max_labels_per_paper": {
+            "title": "Max Labels Per Paper",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "max_labels_per_paper",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LabelPoolOut",
+        "type": "object"
+      },
+      "LabelPoolUpdate": {
+        "description": "``PATCH /label-pools/{pool_id}`` body (admin). Every field is optional.\n\nChanging ``description`` or ``guidance`` bumps the pool's ``version`` and marks its\n``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name`` or\n``max_labels_per_paper`` does not. 409 when the new name collides with another active pool.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
+          "max_labels_per_paper": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Labels Per Paper"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "LabelPoolUpdate",
+        "type": "object"
+      },
+      "LabelUpdate": {
+        "description": "``PATCH /labels/{label_id}`` body: rename and/or describe. A rename keeps the old name as\nan alias of the label (design \u00a79.5) and marks the label's review page for rebuild at the\nnext scheduled run.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "LabelUpdate",
+        "type": "object"
+      },
+      "LabeledPaperOut": {
+        "description": "Sprint 3 (T30 contract): one paper carrying a label (``GET /labels/{label_id}``): the\nlibrary row plus the label assignment (source, confidence, rationale, basis, rejected).",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassificationBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperListItem"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "rejected": {
+            "default": false,
+            "title": "Rejected",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PaperLabelSource"
+          }
+        },
+        "required": [
+          "paper",
+          "source"
+        ],
+        "title": "LabeledPaperOut",
+        "type": "object"
       },
       "LlmModelsOut": {
         "description": "``GET /admin/models``: the ``llm.models`` settings value \u2014 the LiteLLM model id per task\n(sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``\nfor ``embed``).",
@@ -1758,6 +2329,13 @@
             "title": "Is Seed",
             "type": "boolean"
           },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/PaperLabelPoolOut"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
           "min_depth": {
             "title": "Min Depth",
             "type": "integer"
@@ -1862,6 +2440,210 @@
         "title": "PaperDetail",
         "type": "object"
       },
+      "PaperLabelAddRequest": {
+        "description": "``POST /papers/{paper_id}/labels`` body: put a label on a paper as a human\n(``paper_labels`` row with ``source = human`` \u2014 reprocessing never removes it).\n\nEither ``label_id`` (an existing label) or ``pool_id`` + ``name`` (create the label in that\npool, ``created_by = user``, and add it), optionally with a ``description`` for the new\nlabel.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "label_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "pool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Id"
+          }
+        },
+        "title": "PaperLabelAddRequest",
+        "type": "object"
+      },
+      "PaperLabelChip": {
+        "description": "Sprint 3 (T30 contract): one label chip on a library row (``PaperListItem.labels``) \u2014\ndeliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is\nincluded so the chip can be colored per pool without a second fetch.",
+        "properties": {
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pool_id": {
+            "format": "uuid",
+            "title": "Pool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_id",
+          "name",
+          "pool_id"
+        ],
+        "title": "PaperLabelChip",
+        "type": "object"
+      },
+      "PaperLabelOut": {
+        "description": "Sprint 3 (T30 contract): one label assignment of a paper, inside its pool group\n(``PaperDetail.labels``).",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassificationBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pool_id": {
+            "format": "uuid",
+            "title": "Pool Id",
+            "type": "string"
+          },
+          "pool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Name"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "rejected": {
+            "default": false,
+            "title": "Rejected",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PaperLabelSource"
+          }
+        },
+        "required": [
+          "label_id",
+          "name",
+          "pool_id",
+          "source"
+        ],
+        "title": "PaperLabelOut",
+        "type": "object"
+      },
+      "PaperLabelPoolOut": {
+        "description": "Sprint 3 (T30 contract): the paper's labels of one pool \u2014 ``PaperDetail.labels`` is\ngrouped by pool so the paper page can render one section per pool.",
+        "properties": {
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/PaperLabelOut"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "pool_id": {
+            "format": "uuid",
+            "title": "Pool Id",
+            "type": "string"
+          },
+          "pool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Name"
+          }
+        },
+        "required": [
+          "pool_id"
+        ],
+        "title": "PaperLabelPoolOut",
+        "type": "object"
+      },
+      "PaperLabelSource": {
+        "description": "Who put a label on a paper. Human rows are never modified by (re)labelling; a human row\nwith ``rejected = true`` records that a user removed the label, and the LLM never re-adds it\n(design \u00a73 \"human overrides win\").",
+        "enum": [
+          "llm",
+          "human"
+        ],
+        "title": "PaperLabelSource",
+        "type": "string"
+      },
       "PaperListItem": {
         "description": "One row of the library list (``GET /papers``). Everything the library table shows.",
         "properties": {
@@ -1900,6 +2682,13 @@
           "is_seed": {
             "title": "Is Seed",
             "type": "boolean"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/PaperLabelChip"
+            },
+            "title": "Labels",
+            "type": "array"
           },
           "min_depth": {
             "title": "Min Depth",
@@ -2964,6 +3753,20 @@
               }
             ],
             "title": "Steps"
+          },
+          "substeps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AnalysisSubstepName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substeps"
           }
         },
         "title": "ReprocessRequest",
@@ -3015,6 +3818,85 @@
         "title": "ReviewBuildChanged",
         "type": "object"
       },
+      "ReviewBuildMode": {
+        "enum": [
+          "incremental",
+          "full"
+        ],
+        "title": "ReviewBuildMode",
+        "type": "string"
+      },
+      "ReviewBuildRunOut": {
+        "description": "One ``review_build_runs`` row: a whole review build (a nightly run, or one manual\nrebuild).",
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "labels_built": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Labels Built",
+            "type": "integer"
+          },
+          "labels_failed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Labels Failed",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ReviewTrigger"
+          }
+        },
+        "required": [
+          "id",
+          "trigger",
+          "started_at"
+        ],
+        "title": "ReviewBuildRunOut",
+        "type": "object"
+      },
       "ReviewBuildState": {
         "description": "State of one review build (a whole nightly run, or one label within it).",
         "enum": [
@@ -3026,6 +3908,166 @@
         ],
         "title": "ReviewBuildState",
         "type": "string"
+      },
+      "ReviewPageOut": {
+        "description": "One label's live review page (``review_pages``, design \u00a74.5/\u00a76.8), as returned by\n``GET /labels/{label_id}/review`` and after every save.",
+        "properties": {
+          "built_through": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built Through"
+          },
+          "content_md": {
+            "title": "Content Md",
+            "type": "string"
+          },
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "last_built_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Built At"
+          },
+          "last_full_build_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Full Build At"
+          },
+          "needs_full_rebuild": {
+            "default": false,
+            "title": "Needs Full Rebuild",
+            "type": "boolean"
+          },
+          "papers_at_full_build": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Papers At Full Build"
+          },
+          "pending_papers": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Pending Papers",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/ReviewAuthor"
+          },
+          "updated_by_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Model"
+          },
+          "updated_by_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By User Id"
+          }
+        },
+        "required": [
+          "label_id",
+          "content_md",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "ReviewPageOut",
+        "type": "object"
+      },
+      "ReviewPageSaveResponse": {
+        "description": "The result of a save (``PUT .../review``, ``POST .../restore``): the new revision, the\nupdated page, and whether the save overwrote a newer revision.",
+        "properties": {
+          "overwrote_newer": {
+            "title": "Overwrote Newer",
+            "type": "boolean"
+          },
+          "page": {
+            "$ref": "#/components/schemas/ReviewPageOut"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/ReviewRevisionOut"
+          }
+        },
+        "required": [
+          "revision",
+          "page",
+          "overwrote_newer"
+        ],
+        "title": "ReviewPageSaveResponse",
+        "type": "object"
+      },
+      "ReviewPageUpdate": {
+        "description": "``PUT /labels/{label_id}/review`` body: a human edit of the Markdown page (design \u00a76.8\n\"last write wins\"). Every save creates a ``review_page_revisions`` row (trigger ``edit``).\n\n``base_updated_at`` is optimistic concurrency: the ``updated_at`` the editor based its edit\non. When the stored page was saved *after* ``base_updated_at`` by someone else (a newer\nrevision exists), the save still wins but the response reports ``overwrote_newer = true``,\nso the UI can warn. An LLM build running at the same time is discarded instead (design \u00a73:\na human edit is never overwritten by a build).",
+        "properties": {
+          "base_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Updated At"
+          },
+          "content_md": {
+            "minLength": 1,
+            "title": "Content Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_md"
+        ],
+        "title": "ReviewPageUpdate",
+        "type": "object"
       },
       "ReviewPageUpdated": {
         "description": "A label's review page got a new revision (LLM build, human edit, restore, merge).",
@@ -3057,6 +4099,335 @@
         ],
         "title": "ReviewPageUpdated",
         "type": "object"
+      },
+      "ReviewRebuildRequest": {
+        "description": "``POST /labels/{label_id}/review/rebuild`` body: the \"rebuild now\" button (design \u00a76.8).\n\n``estimate_only=true`` returns the cost estimate of the build without running it;\n``estimate_only=false`` defers the build as a job on the maintenance queue and returns its\nrun id.",
+        "properties": {
+          "estimate_only": {
+            "default": false,
+            "title": "Estimate Only",
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ReviewBuildMode",
+            "default": "incremental"
+          }
+        },
+        "title": "ReviewRebuildRequest",
+        "type": "object"
+      },
+      "ReviewRebuildResponse": {
+        "description": "``POST /labels/{label_id}/review/rebuild`` response: an estimate, or the enqueued run.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "estimate_only": {
+            "title": "Estimate Only",
+            "type": "boolean"
+          },
+          "estimated_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Calls"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ReviewBuildMode"
+          },
+          "papers": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Papers"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "estimate_only",
+          "mode"
+        ],
+        "title": "ReviewRebuildResponse",
+        "type": "object"
+      },
+      "ReviewRevisionListResponse": {
+        "description": "``GET /labels/{label_id}/review/revisions``: the page's revision history, newest first,\ncursor-paginated, without content (fetch one revision for its content).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewRevisionSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ReviewRevisionListResponse",
+        "type": "object"
+      },
+      "ReviewRevisionOut": {
+        "description": "One ``review_page_revisions`` row with its content (``GET .../revisions/{id}``).",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/ReviewAuthor"
+          },
+          "content_md": {
+            "title": "Content Md",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ReviewTrigger"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "label_id",
+          "author",
+          "trigger",
+          "created_at",
+          "content_md"
+        ],
+        "title": "ReviewRevisionOut",
+        "type": "object"
+      },
+      "ReviewRevisionSummary": {
+        "description": "One ``review_page_revisions`` row without its content (the paginated list).",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/ReviewAuthor"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ReviewTrigger"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "label_id",
+          "author",
+          "trigger",
+          "created_at"
+        ],
+        "title": "ReviewRevisionSummary",
+        "type": "object"
+      },
+      "ReviewSchedule": {
+        "description": "``settings['reviews.schedule']``: when the nightly review build runs.\n\nThe build runs at most once per local calendar day, at or after ``hour`` in ``timezone``,\nfor labels with new papers since their last build (or a merge/rename). Changing the setting\ntakes effect without a restart.",
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hour": {
+            "default": 3,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Hour",
+            "type": "integer"
+          },
+          "timezone": {
+            "default": "Europe/Paris",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "title": "ReviewSchedule",
+        "type": "object"
+      },
+      "ReviewStatusOut": {
+        "description": "``GET /reviews/status``: the review schedule, the last and next run, the labels pending\nan update, and the last run's cost (design \u00a76.8, sprint-3 objective 8 \u2014 shown on the admin\npage).",
+        "properties": {
+          "labels_pending": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Labels Pending",
+            "type": "integer"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewBuildRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_run_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Cost Usd"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ReviewSchedule"
+          }
+        },
+        "required": [
+          "schedule"
+        ],
+        "title": "ReviewStatusOut",
+        "type": "object"
+      },
+      "ReviewTrigger": {
+        "description": "Why a review-page revision was written.",
+        "enum": [
+          "nightly",
+          "manual",
+          "auto_full",
+          "merge",
+          "edit",
+          "restore"
+        ],
+        "title": "ReviewTrigger",
+        "type": "string"
       },
       "SectionKind": {
         "description": "Kind of a parsed section (design \u00a74.2, extended with conclusion/code availability).",
@@ -5181,9 +6552,921 @@
         ]
       }
     },
+    "/api/v1/label-pools": {
+      "get": {
+        "description": "All label pools, active first then archived, ordered by name, each with its label count.\nT30 stub: 501.",
+        "operationId": "list_label_pools_api_v1_label_pools_get",
+        "parameters": [
+          {
+            "description": "Also return the archived pools (``archived_at`` set).",
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also return the archived pools (``archived_at`` set).",
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPoolListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Label Pools",
+        "tags": [
+          "labels"
+        ]
+      },
+      "post": {
+        "description": "Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts\nempty at version 1. 409 when the name collides with an active pool. T30 stub: 501.",
+        "operationId": "create_label_pool_api_v1_label_pools_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelPoolCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPoolOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Label Pool",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/label-pools/{pool_id}": {
+      "patch": {
+        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale. 404 for an unknown pool, 409 on a name collision. T30 stub: 501.",
+        "operationId": "update_label_pool_api_v1_label_pools__pool_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelPoolUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPoolOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Label Pool",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/label-pools/{pool_id}/archive": {
+      "post": {
+        "description": "Archive a pool (admin): ``archived_at`` is set, the pool stops receiving labellings, its\nlabels and review pages stay. 404 for an unknown pool. T30 stub: 501.",
+        "operationId": "archive_label_pool_api_v1_label_pools__pool_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPoolOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Label Pool",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/label-pools/{pool_id}/label-papers": {
+      "post": {
+        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool. T30 stub: 501.",
+        "operationId": "label_pool_papers_api_v1_label_pools__pool_id__label_papers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelPapersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPapersResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Label Pool Papers",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/label-pools/{pool_id}/labels": {
+      "get": {
+        "description": "The labels of one pool with paper counts, creator and aliases, ordered by name.\n404 for an unknown pool. T30 stub: 501.",
+        "operationId": "list_pool_labels_api_v1_label_pools__pool_id__labels_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pool Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also return labels merged into another one (``merged_into`` set).",
+            "in": "query",
+            "name": "include_merged",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also return labels merged into another one (``merged_into`` set).",
+              "title": "Include Merged",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Pool Labels",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/labels": {
+      "post": {
+        "description": "Create a label by hand in a pool (``created_by = user``). 404 for an unknown pool,\n409 when the pool already has a label or alias with that name. T30 stub: 501.",
+        "operationId": "create_label_api_v1_labels_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Label",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/labels/recent": {
+      "get": {
+        "description": "The \"recently created labels\" feed (design \u00a76.5c): labels created by the LLM or a user,\nnewest first, cursor-paginated. Declared before ``/labels/{label_id}`` so ``recent`` is not\nparsed as an id. T30 stub: 501.",
+        "operationId": "list_recent_labels_api_v1_labels_recent_get",
+        "parameters": [
+          {
+            "description": "Opaque cursor from a previous response.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor from a previous response.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Recent Labels",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}": {
+      "get": {
+        "description": "One label with its papers (each with source/confidence/rationale/basis), cursor-paginated\non the papers. 404 for an unknown label. T30 stub: 501.",
+        "operationId": "get_label_api_v1_labels__label_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor for the papers list.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor for the papers list.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Label",
+        "tags": [
+          "labels"
+        ]
+      },
+      "patch": {
+        "description": "Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown\nlabel, 409 on a name collision in the pool. T30 stub: 501.",
+        "operationId": "update_label_api_v1_labels__label_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Label",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}/merge": {
+      "post": {
+        "description": "Merge label X into Y (design \u00a79.5): repoints X's ``paper_labels`` to Y (human rows win\non conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``, appends X's\nreview page to Y's revision history and marks Y for a full rebuild. Returns Y.\n404 for unknown labels, 422 when ``into`` is X. T30 stub: 501.",
+        "operationId": "merge_label_api_v1_labels__label_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Label",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}/review": {
+      "get": {
+        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet returns an empty page with\n``pending_papers`` = its paper count). T30 stub: 501.",
+        "operationId": "get_review_page_api_v1_labels__label_id__review_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Page",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "Save a human edit of the page (design \u00a76.8 \"last write wins\"): writes the page and a\n``review_page_revisions`` row (trigger ``edit``, author ``user``) and returns the new\nrevision plus ``overwrote_newer`` (true when ``base_updated_at`` was older than the previous\n``updated_at``). An LLM build running concurrently is discarded rather than overwriting the\nhuman edit. 404 for an unknown label. T30 stub: 501.",
+        "operationId": "put_review_page_api_v1_labels__label_id__review_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPageUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPageSaveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Review Page",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}/review/rebuild": {
+      "post": {
+        "description": "The \"rebuild now\" button (design \u00a76.8): ``estimate_only=true`` returns the papers count,\nestimated calls and cost of the build; ``estimate_only=false`` defers the build (incremental\nor full) as a job on the maintenance queue and returns its ``review_build_runs`` id.\n404 for an unknown label. T30 stub: 501.",
+        "operationId": "rebuild_review_page_api_v1_labels__label_id__review_rebuild_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRebuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRebuildResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild Review Page",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}/review/revisions": {
+      "get": {
+        "description": "The page's revision history, newest first, cursor-paginated, without content.\n404 for an unknown label. T30 stub: 501.",
+        "operationId": "list_review_revisions_api_v1_labels__label_id__review_revisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor from a previous response.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor from a previous response.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRevisionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Review Revisions",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}/review/revisions/{revision_id}": {
+      "get": {
+        "description": "One revision with its content (for the diff view). 404 for an unknown label/revision.\nT30 stub: 501.",
+        "operationId": "get_review_revision_api_v1_labels__label_id__review_revisions__revision_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRevisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Revision",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/labels/{label_id}/review/revisions/{revision_id}/restore": {
+      "post": {
+        "description": "Restore an older revision: the page becomes that revision's content and a new revision\nis written (trigger ``restore``, author ``user``), so restores are undoable too.\n404 for an unknown label/revision. T30 stub: 501.",
+        "operationId": "restore_review_revision_api_v1_labels__label_id__review_revisions__revision_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPageSaveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Review Revision",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.\n\nBy default the unexplored stubs (beyond max depth, never processed) are hidden; pass\n``show_unexplored=true`` to include them (the library's \"Show unexplored references\" toggle).",
+        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.\n\nBy default the unexplored stubs (beyond max depth, never processed) are hidden; pass\n``show_unexplored=true`` to include them (the library's \"Show unexplored references\" toggle).\n\nSprint 3 (T30 contract): the ``label_id`` / ``pool_id`` / ``type`` filters are declared here\nand answer 501 until T33 implements the server-side label/type filtering (the rows already\ncarry the label chips, ``PaperListItem.labels``).",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -5286,6 +7569,62 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying this label. 501 until T33 lands.",
+            "in": "query",
+            "name": "label_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying this label. 501 until T33 lands.",
+              "title": "Label Id"
+            }
+          },
+          {
+            "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this pool. 501 until T33 lands.",
+            "in": "query",
+            "name": "pool_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this pool. 501 until T33 lands.",
+              "title": "Pool Id"
+            }
+          },
+          {
+            "description": "Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary type has this key (the human override wins). 501 until T33 lands.",
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary type has this key (the human override wins). 501 until T33 lands.",
+              "title": "Type"
             }
           },
           {
@@ -5597,6 +7936,107 @@
         ]
       }
     },
+    "/api/v1/papers/{paper_id}/labels": {
+      "post": {
+        "description": "Put a label on a paper as a human (``source = human``; reprocessing never removes it).\nThe body either references an existing ``label_id`` or creates a new label from\n``pool_id`` + ``name``. 404 for an unknown paper/label/pool, 409 when the paper already\ncarries the label. T30 stub: 501.",
+        "operationId": "add_paper_label_api_v1_papers__paper_id__labels_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperLabelAddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperLabelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Paper Label",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/labels/{label_id}": {
+      "delete": {
+        "description": "Remove a label from a paper as a human: writes the ``paper_labels`` human row with\n``rejected = true`` (the LLM never re-adds it; the stored LLM suggestion stays visible in\n``PaperDetail.labels`` so the UI can offer \"re-add\"). 204 on success, 404 for an unknown\npaper or label. T30 stub: 501.",
+        "operationId": "remove_paper_label_api_v1_papers__paper_id__labels__label_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Paper Label",
+        "tags": [
+          "labels"
+        ]
+      }
+    },
     "/api/v1/papers/{paper_id}/pdf": {
       "post": {
         "description": "Attach a user-uploaded PDF (T5's ``attach_uploaded_pdf``) and enqueue\n``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` \u2014 the enqueuer reuses the parked item\nof a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it\nexceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.",
@@ -5842,6 +8282,70 @@
         "summary": "Resume Queue",
         "tags": [
           "queue"
+        ]
+      }
+    },
+    "/api/v1/reviews/schedule": {
+      "put": {
+        "description": "Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value\n(``enabled``, local ``hour``, ``timezone``). Takes effect without a restart \u2014 the worker's\nperiodic tick re-reads it. 422 for an unknown timezone. T30 stub: 501.",
+        "operationId": "put_review_schedule_api_v1_reviews_schedule_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewSchedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewSchedule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Review Schedule",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/reviews/status": {
+      "get": {
+        "description": "The review schedule, the last and next nightly run, the labels pending an update and the\nlast run's cost (design \u00a76.8; shown on the admin labels page). T30 stub: 501.",
+        "operationId": "get_review_status_api_v1_reviews_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Review Status",
+        "tags": [
+          "reviews"
         ]
       }
     },

@@ -21,6 +21,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import ClassificationSource, SectionKind
 from paperz.contracts.pipeline import StepName
 
@@ -199,3 +200,9 @@ class ReprocessRequest(BaseModel):
     """
 
     steps: list[StepName] | None = None
+    substeps: list[AnalysisSubstepName] | None = None
+    """Sprint 3 (T30 contract): restrict the ``analyze`` step to these sub-steps (e.g.
+    ``["label"]`` for the labelling backfill, which must not re-run the other, possibly stale,
+    sub-steps). ``None`` = all sub-steps of ``analyze``. Only meaningful together with
+    ``steps=["analyze"]`` (or ``steps=None``); T33/T32 implement it via
+    ``queue_items.analysis_substeps``."""

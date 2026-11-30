@@ -4,6 +4,13 @@ This module is the API contract for the library and paper views (T10). Field nam
 ``papers`` / ``authors`` / ``artifacts`` / ``citations`` tables (design §4); enums and external
 IDs are reused from ``paperz.contracts`` so the API, the pipeline and the frontend generated
 client all share one definition.
+
+Sprint 3 (T30 contract): the paper-side label projections live here too —
+:class:`PaperLabelChip` (library rows), :class:`PaperLabelOut` / :class:`PaperLabelPoolOut`
+(``PaperDetail.labels`` grouped by pool) and :class:`LabeledPaperOut` (a label's papers) — so
+:mod:`paperz.schemas.labels` can import them without a circular import (the same direction as
+:mod:`paperz.schemas.queue`). The pool/label/backfill models are in
+:mod:`paperz.schemas.labels`.
 """
 
 from datetime import date, datetime
@@ -20,10 +27,12 @@ from paperz.contracts.domain import (
     QueueItemState,
     SourceName,
 )
+from paperz.contracts.labels import PaperLabelSource
 from paperz.contracts.sources import ExternalIds, FieldSources
 from paperz.schemas.analysis import (
     AnalysisOutputOut,
     AnalysisStatus,
+    ClassificationBasis,
     PaperClassificationOut,
     SectionOut,
     SummaryOut,
@@ -55,6 +64,50 @@ class ArtifactOut(BaseModel):
     label: str | None = None
 
 
+class PaperLabelChip(BaseModel):
+    """Sprint 3 (T30 contract): one label chip on a library row (``PaperListItem.labels``) —
+    deliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is
+    included so the chip can be colored per pool without a second fetch."""
+
+    label_id: UUID
+    name: str
+    pool_id: UUID
+
+
+class PaperLabelOut(BaseModel):
+    """Sprint 3 (T30 contract): one label assignment of a paper, inside its pool group
+    (``PaperDetail.labels``)."""
+
+    label_id: UUID
+    name: str
+    pool_id: UUID
+    pool_name: str | None = None
+    source: PaperLabelSource
+    """Who put the label on the paper: ``human`` for a user add, ``llm`` for the labelling
+    sub-step. Human rows are never modified by (re)labelling."""
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    """The LLM's confidence; ``None`` for human-added labels."""
+    rationale: str | None = None
+    """The LLM's one-line rationale; ``None`` for human-added labels."""
+    basis: ClassificationBasis | None = None
+    """What the LLM labelled from: ``full_text`` normally, ``abstract`` for a paper parked as
+    ``needs_pdf`` (relabeled from the full text once the PDF is parsed, like the abstract-based
+    type). ``None`` for human-added labels."""
+    rejected: bool = False
+    """True when a human removed the label from the paper: the row is then shown as removed,
+    with ``source``/``confidence``/``rationale``/``basis`` carrying the stored LLM suggestion so
+    the UI can offer "re-add" (the LLM never re-adds a human-removed label)."""
+
+
+class PaperLabelPoolOut(BaseModel):
+    """Sprint 3 (T30 contract): the paper's labels of one pool — ``PaperDetail.labels`` is
+    grouped by pool so the paper page can render one section per pool."""
+
+    pool_id: UUID
+    pool_name: str | None = None
+    labels: list[PaperLabelOut] = Field(default_factory=list)
+
+
 class PaperListItem(BaseModel):
     """One row of the library list (``GET /papers``). Everything the library table shows."""
 
@@ -77,7 +130,24 @@ class PaperListItem(BaseModel):
     primary_type: TypeRef | None = None
     """Sprint 2 (T19 contract): the paper's effective primary type, when it has been classified;
     used for the type badge/column and the graph node color. ``None`` when not analyzed."""
+    labels: list[PaperLabelChip] = Field(default_factory=list)
+    """Sprint 3 (T30 contract; T33 fills it): the paper's current label chips (one per label,
+    compact). Empty until the paper is labelled."""
     created_at: datetime
+
+
+class LabeledPaperOut(BaseModel):
+    """Sprint 3 (T30 contract): one paper carrying a label (``GET /labels/{label_id}``): the
+    library row plus the label assignment (source, confidence, rationale, basis, rejected)."""
+
+    paper: PaperListItem
+    source: PaperLabelSource
+    rejected: bool = False
+    """True when a human removed the label from this paper (``paper_labels.rejected``)."""
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    rationale: str | None = None
+    basis: ClassificationBasis | None = None
+    """``abstract`` when the LLM labelled the paper from title + abstract only (no PDF yet)."""
 
 
 class PaperQueueStatus(BaseModel):
@@ -139,6 +209,10 @@ class PaperDetail(BaseModel):
     changed (prompt version / taxonomy version / model / inputs) — computed with the same rules
     the analyze sub-steps use for ``is_current``. The paper page marks each output individually
     instead of one global stale banner."""
+    labels: list[PaperLabelPoolOut] = Field(default_factory=list)
+    """Sprint 3 (T30 contract; T33 fills it): the paper's labels grouped by pool, each with
+    source (llm/human), confidence, rationale, basis and the removed marker for labels a human
+    removed (shown with the LLM suggestion, so the UI can offer "re-add")."""
     queue: PaperQueueStatus | None = None
     discovered_from: UUID | None = None
     """The paper this one was discovered from during exploration, if any."""

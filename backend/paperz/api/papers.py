@@ -384,6 +384,33 @@ async def list_papers(
     year_from: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     year_to: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+    label_id: Annotated[
+        UUID | None,
+        Query(
+            description=(
+                "Sprint 3 (T30 contract; T33 implements): only papers carrying this label. "
+                "501 until T33 lands."
+            )
+        ),
+    ] = None,
+    pool_id: Annotated[
+        UUID | None,
+        Query(
+            description=(
+                "Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this "
+                "pool. 501 until T33 lands."
+            )
+        ),
+    ] = None,
+    type: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary "
+                "type has this key (the human override wins). 501 until T33 lands."
+            )
+        ),
+    ] = None,
     show_unexplored: Annotated[
         bool,
         Query(
@@ -404,7 +431,19 @@ async def list_papers(
 
     By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
     ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
+
+    Sprint 3 (T30 contract): the ``label_id`` / ``pool_id`` / ``type`` filters are declared here
+    and answer 501 until T33 implements the server-side label/type filtering (the rows already
+    carry the label chips, ``PaperListItem.labels``).
     """
+    if label_id is not None or pool_id is not None or type is not None:
+        raise HTTPException(
+            status_code=http_status.HTTP_501_NOT_IMPLEMENTED,
+            detail=(
+                "the label_id/pool_id/type filters are implemented by T33 "
+                "(labels service and API, planning/2026-11-30-sprint-3.md)"
+            ),
+        )
     offset = _parse_cursor(cursor)
     stmt = select(Paper)
     if status is not None:

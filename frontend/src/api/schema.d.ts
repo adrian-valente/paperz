@@ -742,6 +742,328 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/label-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Label Pools
+         * @description All label pools, active first then archived, ordered by name, each with its label count.
+         *     T30 stub: 501.
+         */
+        get: operations["list_label_pools_api_v1_label_pools_get"];
+        put?: never;
+        /**
+         * Create Label Pool
+         * @description Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts
+         *     empty at version 1. 409 when the name collides with an active pool. T30 stub: 501.
+         */
+        post: operations["create_label_pool_api_v1_label_pools_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/label-pools/{pool_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Label Pool
+         * @description Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and
+         *     marks its labellings stale. 404 for an unknown pool, 409 on a name collision. T30 stub: 501.
+         */
+        patch: operations["update_label_pool_api_v1_label_pools__pool_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/label-pools/{pool_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Label Pool
+         * @description Archive a pool (admin): ``archived_at`` is set, the pool stops receiving labellings, its
+         *     labels and review pages stay. 404 for an unknown pool. T30 stub: 501.
+         */
+        post: operations["archive_label_pool_api_v1_label_pools__pool_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/label-pools/{pool_id}/label-papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Label Pool Papers
+         * @description The labelling backfill (design §6.5c): ``estimate_only=true`` returns the paper count and
+         *     the cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper
+         *     restricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and
+         *     returns the number enqueued. 404 for an unknown pool. T30 stub: 501.
+         */
+        post: operations["label_pool_papers_api_v1_label_pools__pool_id__label_papers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/label-pools/{pool_id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pool Labels
+         * @description The labels of one pool with paper counts, creator and aliases, ordered by name.
+         *     404 for an unknown pool. T30 stub: 501.
+         */
+        get: operations["list_pool_labels_api_v1_label_pools__pool_id__labels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Label
+         * @description Create a label by hand in a pool (``created_by = user``). 404 for an unknown pool,
+         *     409 when the pool already has a label or alias with that name. T30 stub: 501.
+         */
+        post: operations["create_label_api_v1_labels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recent Labels
+         * @description The "recently created labels" feed (design §6.5c): labels created by the LLM or a user,
+         *     newest first, cursor-paginated. Declared before ``/labels/{label_id}`` so ``recent`` is not
+         *     parsed as an id. T30 stub: 501.
+         */
+        get: operations["list_recent_labels_api_v1_labels_recent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Label
+         * @description One label with its papers (each with source/confidence/rationale/basis), cursor-paginated
+         *     on the papers. 404 for an unknown label. T30 stub: 501.
+         */
+        get: operations["get_label_api_v1_labels__label_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Label
+         * @description Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown
+         *     label, 409 on a name collision in the pool. T30 stub: 501.
+         */
+        patch: operations["update_label_api_v1_labels__label_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Label
+         * @description Merge label X into Y (design §9.5): repoints X's ``paper_labels`` to Y (human rows win
+         *     on conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``, appends X's
+         *     review page to Y's revision history and marks Y for a full rebuild. Returns Y.
+         *     404 for unknown labels, 422 when ``into`` is X. T30 stub: 501.
+         */
+        post: operations["merge_label_api_v1_labels__label_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Page
+         * @description One label's live review page (design §6.8): the Markdown content, who/when it was last
+         *     updated, the build watermarks, the pending papers count and ``needs_full_rebuild``.
+         *     404 for an unknown label (a label without a page yet returns an empty page with
+         *     ``pending_papers`` = its paper count). T30 stub: 501.
+         */
+        get: operations["get_review_page_api_v1_labels__label_id__review_get"];
+        /**
+         * Put Review Page
+         * @description Save a human edit of the page (design §6.8 "last write wins"): writes the page and a
+         *     ``review_page_revisions`` row (trigger ``edit``, author ``user``) and returns the new
+         *     revision plus ``overwrote_newer`` (true when ``base_updated_at`` was older than the previous
+         *     ``updated_at``). An LLM build running concurrently is discarded rather than overwriting the
+         *     human edit. 404 for an unknown label. T30 stub: 501.
+         */
+        put: operations["put_review_page_api_v1_labels__label_id__review_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}/review/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild Review Page
+         * @description The "rebuild now" button (design §6.8): ``estimate_only=true`` returns the papers count,
+         *     estimated calls and cost of the build; ``estimate_only=false`` defers the build (incremental
+         *     or full) as a job on the maintenance queue and returns its ``review_build_runs`` id.
+         *     404 for an unknown label. T30 stub: 501.
+         */
+        post: operations["rebuild_review_page_api_v1_labels__label_id__review_rebuild_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}/review/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Review Revisions
+         * @description The page's revision history, newest first, cursor-paginated, without content.
+         *     404 for an unknown label. T30 stub: 501.
+         */
+        get: operations["list_review_revisions_api_v1_labels__label_id__review_revisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}/review/revisions/{revision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Revision
+         * @description One revision with its content (for the diff view). 404 for an unknown label/revision.
+         *     T30 stub: 501.
+         */
+        get: operations["get_review_revision_api_v1_labels__label_id__review_revisions__revision_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/labels/{label_id}/review/revisions/{revision_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Review Revision
+         * @description Restore an older revision: the page becomes that revision's content and a new revision
+         *     is written (trigger ``restore``, author ``user``), so restores are undoable too.
+         *     404 for an unknown label/revision. T30 stub: 501.
+         */
+        post: operations["restore_review_revision_api_v1_labels__label_id__review_revisions__revision_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/papers": {
         parameters: {
             query?: never;
@@ -755,6 +1077,10 @@ export interface paths {
          *
          *     By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
          *     ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
+         *
+         *     Sprint 3 (T30 contract): the ``label_id`` / ``pool_id`` / ``type`` filters are declared here
+         *     and answer 501 until T33 implements the server-side label/type filtering (the rows already
+         *     carry the label chips, ``PaperListItem.labels``).
          */
         get: operations["list_papers_api_v1_papers_get"];
         put?: never;
@@ -825,6 +1151,52 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Paper Label
+         * @description Put a label on a paper as a human (``source = human``; reprocessing never removes it).
+         *     The body either references an existing ``label_id`` or creates a new label from
+         *     ``pool_id`` + ``name``. 404 for an unknown paper/label/pool, 409 when the paper already
+         *     carries the label. T30 stub: 501.
+         */
+        post: operations["add_paper_label_api_v1_papers__paper_id__labels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/labels/{label_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Paper Label
+         * @description Remove a label from a paper as a human: writes the ``paper_labels`` human row with
+         *     ``rejected = true`` (the LLM never re-adds it; the stored LLM suggestion stays visible in
+         *     ``PaperDetail.labels`` so the UI can offer "re-add"). 204 on success, 404 for an unknown
+         *     paper or label. T30 stub: 501.
+         */
+        delete: operations["remove_paper_label_api_v1_papers__paper_id__labels__label_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -968,6 +1340,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reviews/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Review Schedule
+         * @description Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value
+         *     (``enabled``, local ``hour``, ``timezone``). Takes effect without a restart — the worker's
+         *     periodic tick re-reads it. 422 for an unknown timezone. T30 stub: 501.
+         */
+        put: operations["put_review_schedule_api_v1_reviews_schedule_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Status
+         * @description The review schedule, the last and next nightly run, the labels pending an update and the
+         *     last run's cost (design §6.8; shown on the admin labels page). T30 stub: 501.
+         */
+        get: operations["get_review_status_api_v1_reviews_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -1100,6 +1515,11 @@ export interface components {
          * @enum {string}
          */
         AnalysisStatus: "not_started" | "running" | "done" | "stale" | "failed";
+        /**
+         * AnalysisSubstepName
+         * @enum {string}
+         */
+        AnalysisSubstepName: "classify_type" | "summarize" | "label" | "classify_citations" | "extract_artifacts" | "embed";
         /**
          * ApiTokenCreated
          * @description Returned once, right after creation: the only time the full token is visible.
@@ -1627,6 +2047,22 @@ export interface components {
             valid: boolean;
         };
         /**
+         * LabelCreate
+         * @description ``POST /labels`` body: create a label by hand in a pool (``created_by = user``).
+         *     409 when the pool already has a label or alias with that name.
+         */
+        LabelCreate: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+        };
+        /**
          * LabelCreated
          * @description A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the
          *     "recently created labels" feed (design §6.5c).
@@ -1657,6 +2093,234 @@ export interface components {
          * @enum {string}
          */
         LabelCreatedBy: "llm" | "user";
+        /**
+         * LabelDetail
+         * @description ``GET /labels/{label_id}``: the label with its papers (cursor-paginated on ``papers``),
+         *     each with the assignment's source/confidence/rationale/basis.
+         */
+        LabelDetail: {
+            label: components["schemas"]["LabelOut"];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Papers */
+            papers?: components["schemas"]["LabeledPaperOut"][];
+        };
+        /**
+         * LabelListResponse
+         * @description A list of labels with their paper counts — ``GET /label-pools/{pool_id}/labels`` (one
+         *     pool, ordered by name) and ``GET /labels/recent`` (the recently created feed, newest first).
+         */
+        LabelListResponse: {
+            /** Items */
+            items: components["schemas"]["LabelOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * LabelMergeRequest
+         * @description ``POST /labels/{label_id}/merge`` body (design §9.5): merge this label (X) into ``into``
+         *     (Y). Repoints X's ``paper_labels`` to Y (human rows win on conflicts), adds X's names as
+         *     aliases of Y, sets ``X.merged_into = Y``, appends X's review page to Y's revision history
+         *     and marks Y for a full rebuild. 404 when ``into`` is unknown or merged itself; 422 when
+         *     ``into`` is X.
+         */
+        LabelMergeRequest: {
+            /**
+             * Into
+             * Format: uuid
+             */
+            into: string;
+        };
+        /**
+         * LabelOut
+         * @description One ``labels`` row (design §4.5). ``aliases`` are the names kept by renames and merges
+         *     (they resolve to this label when the LLM proposes them).
+         */
+        LabelOut: {
+            /** Aliases */
+            aliases?: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            created_by: components["schemas"]["LabelCreatedBy"];
+            /** Created From Paper Id */
+            created_from_paper_id?: string | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merged Into */
+            merged_into?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Paper Count
+             * @default 0
+             */
+            paper_count: number;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * LabelPapersRequest
+         * @description ``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this
+         *     pool (design §6.5c, sprint-3 decision "labelling cost control").
+         *
+         *     ``estimate_only=true`` returns the paper count and the cost estimate without enqueuing
+         *     anything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted
+         *     to the ``label`` analysis sub-step (``queue_items.analysis_substeps = [label]``, so the
+         *     other sub-steps are not re-run), visible in the queue — one paper at a time.
+         */
+        LabelPapersRequest: {
+            /**
+             * Estimate Only
+             * @default false
+             */
+            estimate_only: boolean;
+        };
+        /**
+         * LabelPapersResponse
+         * @description ``POST /label-pools/{pool_id}/label-papers`` response.
+         */
+        LabelPapersResponse: {
+            /** Basis */
+            basis?: string | null;
+            /** Enqueued */
+            enqueued?: number | null;
+            /** Estimate Only */
+            estimate_only: boolean;
+            /** Estimated Calls */
+            estimated_calls: number;
+            /** Estimated Cost Usd */
+            estimated_cost_usd?: number | null;
+            /** Papers */
+            papers: number;
+        };
+        /**
+         * LabelPoolCreate
+         * @description ``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts
+         *     with no pools (sprint-3 decision); the user creates them here.
+         */
+        LabelPoolCreate: {
+            /** Description */
+            description?: string | null;
+            /** Guidance */
+            guidance?: string | null;
+            /**
+             * Max Labels Per Paper
+             * @default 5
+             */
+            max_labels_per_paper: number;
+            /** Name */
+            name: string;
+        };
+        /** LabelPoolListResponse */
+        LabelPoolListResponse: {
+            /** Items */
+            items: components["schemas"]["LabelPoolOut"][];
+        };
+        /**
+         * LabelPoolOut
+         * @description One ``label_pools`` row (design §4.5). ``version`` bumps when the description or guidance
+         *     changes, which marks the pool's labellings stale (relabel is the manual bulk action,
+         *     ``POST /label-pools/{id}/label-papers``).
+         */
+        LabelPoolOut: {
+            /** Archived At */
+            archived_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description?: string | null;
+            /** Guidance */
+            guidance?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Label Count
+             * @default 0
+             */
+            label_count: number;
+            /** Max Labels Per Paper */
+            max_labels_per_paper: number;
+            /** Name */
+            name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * LabelPoolUpdate
+         * @description ``PATCH /label-pools/{pool_id}`` body (admin). Every field is optional.
+         *
+         *     Changing ``description`` or ``guidance`` bumps the pool's ``version`` and marks its
+         *     ``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name`` or
+         *     ``max_labels_per_paper`` does not. 409 when the new name collides with another active pool.
+         */
+        LabelPoolUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Guidance */
+            guidance?: string | null;
+            /** Max Labels Per Paper */
+            max_labels_per_paper?: number | null;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * LabelUpdate
+         * @description ``PATCH /labels/{label_id}`` body: rename and/or describe. A rename keeps the old name as
+         *     an alias of the label (design §9.5) and marks the label's review page for rebuild at the
+         *     next scheduled run.
+         */
+        LabelUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * LabeledPaperOut
+         * @description Sprint 3 (T30 contract): one paper carrying a label (``GET /labels/{label_id}``): the
+         *     library row plus the label assignment (source, confidence, rationale, basis, rejected).
+         */
+        LabeledPaperOut: {
+            basis?: components["schemas"]["ClassificationBasis"] | null;
+            /** Confidence */
+            confidence?: number | null;
+            paper: components["schemas"]["PaperListItem"];
+            /** Rationale */
+            rationale?: string | null;
+            /**
+             * Rejected
+             * @default false
+             */
+            rejected: boolean;
+            source: components["schemas"]["PaperLabelSource"];
+        };
         /**
          * LlmModelsOut
          * @description ``GET /admin/models``: the ``llm.models`` settings value — the LiteLLM model id per task
@@ -1799,6 +2463,8 @@ export interface components {
             ids: components["schemas"]["ExternalIds"];
             /** Is Seed */
             is_seed: boolean;
+            /** Labels */
+            labels?: components["schemas"]["PaperLabelPoolOut"][];
             /** Min Depth */
             min_depth: number;
             pdf_status: components["schemas"]["PdfStatus"];
@@ -1822,6 +2488,101 @@ export interface components {
             year: number | null;
         };
         /**
+         * PaperLabelAddRequest
+         * @description ``POST /papers/{paper_id}/labels`` body: put a label on a paper as a human
+         *     (``paper_labels`` row with ``source = human`` — reprocessing never removes it).
+         *
+         *     Either ``label_id`` (an existing label) or ``pool_id`` + ``name`` (create the label in that
+         *     pool, ``created_by = user``, and add it), optionally with a ``description`` for the new
+         *     label.
+         */
+        PaperLabelAddRequest: {
+            /** Description */
+            description?: string | null;
+            /** Label Id */
+            label_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Pool Id */
+            pool_id?: string | null;
+        };
+        /**
+         * PaperLabelChip
+         * @description Sprint 3 (T30 contract): one label chip on a library row (``PaperListItem.labels``) —
+         *     deliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is
+         *     included so the chip can be colored per pool without a second fetch.
+         */
+        PaperLabelChip: {
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+        };
+        /**
+         * PaperLabelOut
+         * @description Sprint 3 (T30 contract): one label assignment of a paper, inside its pool group
+         *     (``PaperDetail.labels``).
+         */
+        PaperLabelOut: {
+            basis?: components["schemas"]["ClassificationBasis"] | null;
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+            /** Pool Name */
+            pool_name?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+            /**
+             * Rejected
+             * @default false
+             */
+            rejected: boolean;
+            source: components["schemas"]["PaperLabelSource"];
+        };
+        /**
+         * PaperLabelPoolOut
+         * @description Sprint 3 (T30 contract): the paper's labels of one pool — ``PaperDetail.labels`` is
+         *     grouped by pool so the paper page can render one section per pool.
+         */
+        PaperLabelPoolOut: {
+            /** Labels */
+            labels?: components["schemas"]["PaperLabelOut"][];
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+            /** Pool Name */
+            pool_name?: string | null;
+        };
+        /**
+         * PaperLabelSource
+         * @description Who put a label on a paper. Human rows are never modified by (re)labelling; a human row
+         *     with ``rejected = true`` records that a user removed the label, and the LLM never re-adds it
+         *     (design §3 "human overrides win").
+         * @enum {string}
+         */
+        PaperLabelSource: "llm" | "human";
+        /**
          * PaperListItem
          * @description One row of the library list (``GET /papers``). Everything the library table shows.
          */
@@ -1844,6 +2605,8 @@ export interface components {
             id: string;
             /** Is Seed */
             is_seed: boolean;
+            /** Labels */
+            labels?: components["schemas"]["PaperLabelChip"][];
             /** Min Depth */
             min_depth: number;
             pdf_status: components["schemas"]["PdfStatus"];
@@ -2277,6 +3040,8 @@ export interface components {
         ReprocessRequest: {
             /** Steps */
             steps?: components["schemas"]["StepName"][] | null;
+            /** Substeps */
+            substeps?: components["schemas"]["AnalysisSubstepName"][] | null;
         };
         /**
          * ReviewAuthor
@@ -2305,11 +3070,120 @@ export interface components {
             type: "review.build";
         };
         /**
+         * ReviewBuildMode
+         * @enum {string}
+         */
+        ReviewBuildMode: "incremental" | "full";
+        /**
+         * ReviewBuildRunOut
+         * @description One ``review_build_runs`` row: a whole review build (a nightly run, or one manual
+         *     rebuild).
+         */
+        ReviewBuildRunOut: {
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /** Error */
+            error?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Labels Built
+             * @default 0
+             */
+            labels_built: number;
+            /**
+             * Labels Failed
+             * @default 0
+             */
+            labels_failed: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            trigger: components["schemas"]["ReviewTrigger"];
+        };
+        /**
          * ReviewBuildState
          * @description State of one review build (a whole nightly run, or one label within it).
          * @enum {string}
          */
         ReviewBuildState: "queued" | "running" | "done" | "skipped" | "failed";
+        /**
+         * ReviewPageOut
+         * @description One label's live review page (``review_pages``, design §4.5/§6.8), as returned by
+         *     ``GET /labels/{label_id}/review`` and after every save.
+         */
+        ReviewPageOut: {
+            /** Built Through */
+            built_through?: string | null;
+            /** Content Md */
+            content_md: string;
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /** Last Built At */
+            last_built_at?: string | null;
+            /** Last Full Build At */
+            last_full_build_at?: string | null;
+            /**
+             * Needs Full Rebuild
+             * @default false
+             */
+            needs_full_rebuild: boolean;
+            /** Papers At Full Build */
+            papers_at_full_build?: number | null;
+            /**
+             * Pending Papers
+             * @default 0
+             */
+            pending_papers: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            updated_by: components["schemas"]["ReviewAuthor"];
+            /** Updated By Model */
+            updated_by_model?: string | null;
+            /** Updated By User Id */
+            updated_by_user_id?: string | null;
+        };
+        /**
+         * ReviewPageSaveResponse
+         * @description The result of a save (``PUT .../review``, ``POST .../restore``): the new revision, the
+         *     updated page, and whether the save overwrote a newer revision.
+         */
+        ReviewPageSaveResponse: {
+            /** Overwrote Newer */
+            overwrote_newer: boolean;
+            page: components["schemas"]["ReviewPageOut"];
+            revision: components["schemas"]["ReviewRevisionOut"];
+        };
+        /**
+         * ReviewPageUpdate
+         * @description ``PUT /labels/{label_id}/review`` body: a human edit of the Markdown page (design §6.8
+         *     "last write wins"). Every save creates a ``review_page_revisions`` row (trigger ``edit``).
+         *
+         *     ``base_updated_at`` is optimistic concurrency: the ``updated_at`` the editor based its edit
+         *     on. When the stored page was saved *after* ``base_updated_at`` by someone else (a newer
+         *     revision exists), the save still wins but the response reports ``overwrote_newer = true``,
+         *     so the UI can warn. An LLM build running at the same time is discarded instead (design §3:
+         *     a human edit is never overwritten by a build).
+         */
+        ReviewPageUpdate: {
+            /** Base Updated At */
+            base_updated_at?: string | null;
+            /** Content Md */
+            content_md: string;
+        };
         /**
          * ReviewPageUpdated
          * @description A label's review page got a new revision (LLM build, human edit, restore, merge).
@@ -2332,6 +3206,159 @@ export interface components {
              */
             type: "review.updated";
         };
+        /**
+         * ReviewRebuildRequest
+         * @description ``POST /labels/{label_id}/review/rebuild`` body: the "rebuild now" button (design §6.8).
+         *
+         *     ``estimate_only=true`` returns the cost estimate of the build without running it;
+         *     ``estimate_only=false`` defers the build as a job on the maintenance queue and returns its
+         *     run id.
+         */
+        ReviewRebuildRequest: {
+            /**
+             * Estimate Only
+             * @default false
+             */
+            estimate_only: boolean;
+            /** @default incremental */
+            mode: components["schemas"]["ReviewBuildMode"];
+        };
+        /**
+         * ReviewRebuildResponse
+         * @description ``POST /labels/{label_id}/review/rebuild`` response: an estimate, or the enqueued run.
+         */
+        ReviewRebuildResponse: {
+            /** Basis */
+            basis?: string | null;
+            /** Estimate Only */
+            estimate_only: boolean;
+            /** Estimated Calls */
+            estimated_calls?: number | null;
+            /** Estimated Cost Usd */
+            estimated_cost_usd?: number | null;
+            mode: components["schemas"]["ReviewBuildMode"];
+            /** Papers */
+            papers?: number | null;
+            /** Run Id */
+            run_id?: string | null;
+        };
+        /**
+         * ReviewRevisionListResponse
+         * @description ``GET /labels/{label_id}/review/revisions``: the page's revision history, newest first,
+         *     cursor-paginated, without content (fetch one revision for its content).
+         */
+        ReviewRevisionListResponse: {
+            /** Items */
+            items: components["schemas"]["ReviewRevisionSummary"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * ReviewRevisionOut
+         * @description One ``review_page_revisions`` row with its content (``GET .../revisions/{id}``).
+         */
+        ReviewRevisionOut: {
+            author: components["schemas"]["ReviewAuthor"];
+            /** Content Md */
+            content_md: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /** Model */
+            model?: string | null;
+            trigger: components["schemas"]["ReviewTrigger"];
+            /** User Id */
+            user_id?: string | null;
+        };
+        /**
+         * ReviewRevisionSummary
+         * @description One ``review_page_revisions`` row without its content (the paginated list).
+         */
+        ReviewRevisionSummary: {
+            author: components["schemas"]["ReviewAuthor"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /** Model */
+            model?: string | null;
+            trigger: components["schemas"]["ReviewTrigger"];
+            /** User Id */
+            user_id?: string | null;
+        };
+        /**
+         * ReviewSchedule
+         * @description ``settings['reviews.schedule']``: when the nightly review build runs.
+         *
+         *     The build runs at most once per local calendar day, at or after ``hour`` in ``timezone``,
+         *     for labels with new papers since their last build (or a merge/rename). Changing the setting
+         *     takes effect without a restart.
+         */
+        ReviewSchedule: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Hour
+             * @default 3
+             */
+            hour: number;
+            /**
+             * Timezone
+             * @default Europe/Paris
+             */
+            timezone: string;
+        };
+        /**
+         * ReviewStatusOut
+         * @description ``GET /reviews/status``: the review schedule, the last and next run, the labels pending
+         *     an update, and the last run's cost (design §6.8, sprint-3 objective 8 — shown on the admin
+         *     page).
+         */
+        ReviewStatusOut: {
+            /**
+             * Labels Pending
+             * @default 0
+             */
+            labels_pending: number;
+            last_run?: components["schemas"]["ReviewBuildRunOut"] | null;
+            /** Last Run Cost Usd */
+            last_run_cost_usd?: number | null;
+            /** Next Run At */
+            next_run_at?: string | null;
+            schedule: components["schemas"]["ReviewSchedule"];
+        };
+        /**
+         * ReviewTrigger
+         * @description Why a review-page revision was written.
+         * @enum {string}
+         */
+        ReviewTrigger: "nightly" | "manual" | "auto_full" | "merge" | "edit" | "restore";
         /**
          * SectionKind
          * @description Kind of a parsed section (design §4.2, extended with conclusion/code availability).
@@ -3662,6 +4689,577 @@ export interface operations {
             };
         };
     };
+    list_label_pools_api_v1_label_pools_get: {
+        parameters: {
+            query?: {
+                /** @description Also return the archived pools (``archived_at`` set). */
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPoolListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_label_pool_api_v1_label_pools_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelPoolCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPoolOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_label_pool_api_v1_label_pools__pool_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelPoolUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPoolOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_label_pool_api_v1_label_pools__pool_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPoolOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    label_pool_papers_api_v1_label_pools__pool_id__label_papers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelPapersRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPapersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pool_labels_api_v1_label_pools__pool_id__labels_get: {
+        parameters: {
+            query?: {
+                /** @description Also return labels merged into another one (``merged_into`` set). */
+                include_merged?: boolean;
+            };
+            header?: never;
+            path: {
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_label_api_v1_labels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recent_labels_api_v1_labels_recent_get: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous response. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_label_api_v1_labels__label_id__get: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor for the papers list. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_label_api_v1_labels__label_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_label_api_v1_labels__label_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_page_api_v1_labels__label_id__review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_review_page_api_v1_labels__label_id__review_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewPageUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPageSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rebuild_review_page_api_v1_labels__label_id__review_rebuild_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRebuildRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRebuildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_review_revisions_api_v1_labels__label_id__review_revisions_get: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous response. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRevisionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_revision_api_v1_labels__label_id__review_revisions__revision_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRevisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_review_revision_api_v1_labels__label_id__review_revisions__revision_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: string;
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPageSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_papers_api_v1_papers_get: {
         parameters: {
             query?: {
@@ -3671,6 +5269,12 @@ export interface operations {
                 year_from?: number | null;
                 year_to?: number | null;
                 q?: string | null;
+                /** @description Sprint 3 (T30 contract; T33 implements): only papers carrying this label. 501 until T33 lands. */
+                label_id?: string | null;
+                /** @description Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this pool. 501 until T33 lands. */
+                pool_id?: string | null;
+                /** @description Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary type has this key (the human override wins). 501 until T33 lands. */
+                type?: string | null;
                 /** @description Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued — the `unexplored` bucket of the exploration-run counts). Default false: they are hidden. */
                 show_unexplored?: boolean;
                 /** @description Opaque cursor from a previous response. */
@@ -3827,6 +5431,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CitationsResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_paper_label_api_v1_papers__paper_id__labels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperLabelAddRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperLabelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_paper_label_api_v1_papers__paper_id__labels__label_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                label_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4013,6 +5682,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueOverview"];
+                };
+            };
+        };
+    };
+    put_review_schedule_api_v1_reviews_schedule_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewSchedule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSchedule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_status_api_v1_reviews_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewStatusOut"];
                 };
             };
         };
