@@ -11,9 +11,10 @@ import sys
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import delete, text
 
 from paperz.core.settings import Settings
+from paperz.models.reviews import ReviewBuildRun
 from paperz.queue.registry import MAINTENANCE_QUEUE
 from paperz.worker import build_procrastinate_app, procrastinate_dsn
 from tests.test_queue_support import CommittedDB
@@ -126,6 +127,8 @@ async def test_worker_process_exits_cleanly_on_sigterm(
         stderr=subprocess.STDOUT,
     )
     seen: list[str] = []
+    async with committed_db.sm() as session:
+        started_at = (await session.execute(text("SELECT now()"))).scalar_one()
 
     async def wait_until_started() -> None:
         # The worker logs "paperz worker started" only after it installed its SIGTERM handler, so
@@ -151,3 +154,10 @@ async def test_worker_process_exits_cleanly_on_sigterm(
             await proc.wait()
         output = (await proc.stdout.read()).decode() if proc.stdout else ""
         print("".join(seen) + output)
+        # The real worker runs its review-schedule tick at startup; past the nightly hour it
+        # starts (and commits) a nightly run. Remove what this test's worker wrote so the
+        # committed row cannot leak into later tests that inspect review_build_runs.
+        async with committed_db.sm() as session, session.begin():
+            await session.execute(
+                delete(ReviewBuildRun).where(ReviewBuildRun.started_at >= started_at)
+            )
