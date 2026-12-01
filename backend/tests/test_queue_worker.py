@@ -125,8 +125,22 @@ async def test_worker_process_exits_cleanly_on_sigterm(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
+    seen: list[str] = []
+
+    async def wait_until_started() -> None:
+        # The worker logs "paperz worker started" only after it installed its SIGTERM handler, so
+        # waiting for that line (instead of a fixed sleep) keeps the test reliable under CPU load.
+        assert proc.stdout is not None
+        while True:
+            line = await proc.stdout.readline()
+            if not line:
+                raise AssertionError("worker exited before it started:\n" + "".join(seen))
+            seen.append(line.decode())
+            if "paperz worker started" in seen[-1]:
+                return
+
     try:
-        await asyncio.sleep(4)  # let it boot (schema check, procrastinate open, dispatcher start)
+        await asyncio.wait_for(wait_until_started(), timeout=90)
         assert proc.returncode is None, "worker exited before SIGTERM"
         proc.send_signal(signal.SIGTERM)
         returncode = await asyncio.wait_for(proc.wait(), timeout=30)
@@ -136,4 +150,4 @@ async def test_worker_process_exits_cleanly_on_sigterm(
             proc.kill()
             await proc.wait()
         output = (await proc.stdout.read()).decode() if proc.stdout else ""
-        print(output)
+        print("".join(seen) + output)

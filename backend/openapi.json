@@ -1189,6 +1189,14 @@
             "title": "In Library Citations",
             "type": "integer"
           },
+          "label_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Label Ids",
+            "type": "array"
+          },
           "primary_type": {
             "anyOf": [
               {
@@ -7134,7 +7142,7 @@
     },
     "/api/v1/labels/{label_id}/review": {
       "get": {
-        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet returns an empty page with\n``pending_papers`` = its paper count). T30 stub: 501.",
+        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet returns an empty page with\n``pending_papers`` = its paper count).",
         "operationId": "get_review_page_api_v1_labels__label_id__review_get",
         "parameters": [
           {
@@ -7176,7 +7184,7 @@
         ]
       },
       "put": {
-        "description": "Save a human edit of the page (design \u00a76.8 \"last write wins\"): writes the page and a\n``review_page_revisions`` row (trigger ``edit``, author ``user``) and returns the new\nrevision plus ``overwrote_newer`` (true when ``base_updated_at`` was older than the previous\n``updated_at``). An LLM build running concurrently is discarded rather than overwriting the\nhuman edit. 404 for an unknown label. T30 stub: 501.",
+        "description": "Save a human edit of the page (design \u00a76.8 \"last write wins\"): writes the page and a\n``review_page_revisions`` row (trigger ``edit``, author ``user``) and returns the new\nrevision plus ``overwrote_newer`` (true when ``base_updated_at`` was older than the previous\n``updated_at``). An LLM build running concurrently is discarded rather than overwriting the\nhuman edit. 404 for an unknown label.",
         "operationId": "put_review_page_api_v1_labels__label_id__review_put",
         "parameters": [
           {
@@ -7230,7 +7238,7 @@
     },
     "/api/v1/labels/{label_id}/review/rebuild": {
       "post": {
-        "description": "The \"rebuild now\" button (design \u00a76.8): ``estimate_only=true`` returns the papers count,\nestimated calls and cost of the build; ``estimate_only=false`` defers the build (incremental\nor full) as a job on the maintenance queue and returns its ``review_build_runs`` id.\n404 for an unknown label. T30 stub: 501.",
+        "description": "The \"rebuild now\" button (design \u00a76.8): ``estimate_only=true`` returns the papers count,\nestimated calls and cost of the build (the prompts are rendered for real and priced with the\nconfigured model); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the\nbuild (incremental or full) as a job on the maintenance queue and returns its run id.\n404 for an unknown label.",
         "operationId": "rebuild_review_page_api_v1_labels__label_id__review_rebuild_post",
         "parameters": [
           {
@@ -7284,7 +7292,7 @@
     },
     "/api/v1/labels/{label_id}/review/revisions": {
       "get": {
-        "description": "The page's revision history, newest first, cursor-paginated, without content.\n404 for an unknown label. T30 stub: 501.",
+        "description": "The page's revision history, newest first, cursor-paginated, without content.\n404 for an unknown label; 422 for a malformed cursor.",
         "operationId": "list_review_revisions_api_v1_labels__label_id__review_revisions_get",
         "parameters": [
           {
@@ -7358,7 +7366,7 @@
     },
     "/api/v1/labels/{label_id}/review/revisions/{revision_id}": {
       "get": {
-        "description": "One revision with its content (for the diff view). 404 for an unknown label/revision.\nT30 stub: 501.",
+        "description": "One revision with its content (for the diff view). 404 for an unknown label/revision.",
         "operationId": "get_review_revision_api_v1_labels__label_id__review_revisions__revision_id__get",
         "parameters": [
           {
@@ -7412,7 +7420,7 @@
     },
     "/api/v1/labels/{label_id}/review/revisions/{revision_id}/restore": {
       "post": {
-        "description": "Restore an older revision: the page becomes that revision's content and a new revision\nis written (trigger ``restore``, author ``user``), so restores are undoable too.\n404 for an unknown label/revision. T30 stub: 501.",
+        "description": "Restore an older revision: the page becomes that revision's content and a new revision\nis written (trigger ``restore``, author ``user``), so restores are undoable too.\n404 for an unknown label/revision.",
         "operationId": "restore_review_revision_api_v1_labels__label_id__review_revisions__revision_id__restore_post",
         "parameters": [
           {
@@ -8287,7 +8295,7 @@
     },
     "/api/v1/reviews/schedule": {
       "put": {
-        "description": "Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value\n(``enabled``, local ``hour``, ``timezone``). Takes effect without a restart \u2014 the worker's\nperiodic tick re-reads it. 422 for an unknown timezone. T30 stub: 501.",
+        "description": "Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value\n(``enabled``, local ``hour``, ``timezone``). Takes effect without a restart \u2014 the worker's\nperiodic tick re-reads it. 422 for an unknown timezone.",
         "operationId": "put_review_schedule_api_v1_reviews_schedule_put",
         "requestBody": {
           "content": {
@@ -8329,7 +8337,7 @@
     },
     "/api/v1/reviews/status": {
       "get": {
-        "description": "The review schedule, the last and next nightly run, the labels pending an update and the\nlast run's cost (design \u00a76.8; shown on the admin labels page). T30 stub: 501.",
+        "description": "The review schedule, the last and next nightly run, the labels pending an update and the\nlast run's cost (design \u00a76.8; shown on the admin labels page).",
         "operationId": "get_review_status_api_v1_reviews_status_get",
         "responses": {
           "200": {

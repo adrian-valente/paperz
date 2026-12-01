@@ -957,7 +957,7 @@ export interface paths {
          * @description One label's live review page (design §6.8): the Markdown content, who/when it was last
          *     updated, the build watermarks, the pending papers count and ``needs_full_rebuild``.
          *     404 for an unknown label (a label without a page yet returns an empty page with
-         *     ``pending_papers`` = its paper count). T30 stub: 501.
+         *     ``pending_papers`` = its paper count).
          */
         get: operations["get_review_page_api_v1_labels__label_id__review_get"];
         /**
@@ -966,7 +966,7 @@ export interface paths {
          *     ``review_page_revisions`` row (trigger ``edit``, author ``user``) and returns the new
          *     revision plus ``overwrote_newer`` (true when ``base_updated_at`` was older than the previous
          *     ``updated_at``). An LLM build running concurrently is discarded rather than overwriting the
-         *     human edit. 404 for an unknown label. T30 stub: 501.
+         *     human edit. 404 for an unknown label.
          */
         put: operations["put_review_page_api_v1_labels__label_id__review_put"];
         post?: never;
@@ -988,9 +988,10 @@ export interface paths {
         /**
          * Rebuild Review Page
          * @description The "rebuild now" button (design §6.8): ``estimate_only=true`` returns the papers count,
-         *     estimated calls and cost of the build; ``estimate_only=false`` defers the build (incremental
-         *     or full) as a job on the maintenance queue and returns its ``review_build_runs`` id.
-         *     404 for an unknown label. T30 stub: 501.
+         *     estimated calls and cost of the build (the prompts are rendered for real and priced with the
+         *     configured model); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the
+         *     build (incremental or full) as a job on the maintenance queue and returns its run id.
+         *     404 for an unknown label.
          */
         post: operations["rebuild_review_page_api_v1_labels__label_id__review_rebuild_post"];
         delete?: never;
@@ -1009,7 +1010,7 @@ export interface paths {
         /**
          * List Review Revisions
          * @description The page's revision history, newest first, cursor-paginated, without content.
-         *     404 for an unknown label. T30 stub: 501.
+         *     404 for an unknown label; 422 for a malformed cursor.
          */
         get: operations["list_review_revisions_api_v1_labels__label_id__review_revisions_get"];
         put?: never;
@@ -1030,7 +1031,6 @@ export interface paths {
         /**
          * Get Review Revision
          * @description One revision with its content (for the diff view). 404 for an unknown label/revision.
-         *     T30 stub: 501.
          */
         get: operations["get_review_revision_api_v1_labels__label_id__review_revisions__revision_id__get"];
         put?: never;
@@ -1054,7 +1054,7 @@ export interface paths {
          * Restore Review Revision
          * @description Restore an older revision: the page becomes that revision's content and a new revision
          *     is written (trigger ``restore``, author ``user``), so restores are undoable too.
-         *     404 for an unknown label/revision. T30 stub: 501.
+         *     404 for an unknown label/revision.
          */
         post: operations["restore_review_revision_api_v1_labels__label_id__review_revisions__revision_id__restore_post"];
         delete?: never;
@@ -1353,7 +1353,7 @@ export interface paths {
          * Put Review Schedule
          * @description Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value
          *     (``enabled``, local ``hour``, ``timezone``). Takes effect without a restart — the worker's
-         *     periodic tick re-reads it. 422 for an unknown timezone. T30 stub: 501.
+         *     periodic tick re-reads it. 422 for an unknown timezone.
          */
         put: operations["put_review_schedule_api_v1_reviews_schedule_put"];
         post?: never;
@@ -1373,7 +1373,7 @@ export interface paths {
         /**
          * Get Review Status
          * @description The review schedule, the last and next nightly run, the labels pending an update and the
-         *     last run's cost (design §6.8; shown on the admin labels page). T30 stub: 501.
+         *     last run's cost (design §6.8; shown on the admin labels page).
          */
         get: operations["get_review_status_api_v1_reviews_status_get"];
         put?: never;
@@ -1971,6 +1971,8 @@ export interface components {
              * @default 0
              */
             in_library_citations: number;
+            /** Label Ids */
+            label_ids?: string[];
             primary_type?: components["schemas"]["TypeRef"] | null;
             status: components["schemas"]["PaperStatus"];
             /** Title */
