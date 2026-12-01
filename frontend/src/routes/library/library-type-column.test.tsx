@@ -1,9 +1,9 @@
 /**
- * Library type column / type filter / stale indicator tests (planning T23): the table has a
- * Type column (badge from the shared palette + the "analysis stale" indicator when the cached
- * paper detail is stale), and the Type filter in the filter bar filters the loaded rows
- * client-side — the list endpoint has no `primary_type` query parameter, so no type parameter
- * is ever sent to `GET /api/v1/papers`.
+ * Library type column / type filter / stale indicator tests (planning T23; sprint 3 / T36 moves
+ * the type filter server-side): the table has a Type column (badge from the shared palette +
+ * the "analysis stale" indicator when the cached paper detail is stale) and a Labels column;
+ * the Type filter in the filter bar sends the `type` query parameter to `GET /api/v1/papers`
+ * (T30 contract) — only "Not classified" is filtered client-side.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -92,7 +92,8 @@ describe("LibraryPage — type column", () => {
     const reviewRow = screen.getByRole("row", { name: /A Survey of Graph Neural Networks/ });
     expect(within(reviewRow).getByTitle("Paper type: review")).toHaveTextContent("Review / survey");
     const plainRow = screen.getByRole("row", { name: /Some Unprocessed Stub/ });
-    expect(within(plainRow).getByText("—")).toBeInTheDocument();
+    // No type badge and no label chips: both columns render the em-dash placeholder.
+    expect(within(plainRow).getAllByText("—").length).toBe(2);
     expect(within(plainRow).queryByTitle(/Paper type:/)).not.toBeInTheDocument();
   });
 
@@ -114,18 +115,17 @@ describe("LibraryPage — type column", () => {
 });
 
 describe("LibraryPage — type filter", () => {
-  it("filters the loaded rows client-side and never sends a type parameter to the API", async () => {
+  it("sends the type server-side (type=review) and the API filters the rows", async () => {
     renderLibrary();
     await screen.findByRole("link", { name: "Attention Is All You Need" });
     await userEvent.click(screen.getByRole("combobox", { name: "Type" }));
     await userEvent.click(await screen.findByRole("option", { name: "Review / survey" }));
+    await waitFor(() => expect(lastListQuery().type).toBe("review"));
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "Attention Is All You Need" })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole("link", { name: "A Survey of Graph Neural Networks" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Some Unprocessed Stub" })).not.toBeInTheDocument();
-    // client-side only: the API query is unchanged (no primary_type parameter)
-    expect(lastListQuery()).not.toHaveProperty("primary_type");
   });
 
   it('"Not classified" shows only papers without a type', async () => {

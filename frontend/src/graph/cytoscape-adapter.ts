@@ -51,6 +51,16 @@ const STYLESHEET = [
     },
   },
   {
+    // Sprint 3 (T36) label highlight: nodes outside the highlighted label are dimmed (the
+    // highlighted ones keep full opacity). Data-driven, so it applies in both layouts.
+    selector: "node[?dimmed]",
+    style: {
+      opacity: 0.2,
+      "border-opacity": 0.2,
+      "text-opacity": 0.2,
+    },
+  },
+  {
     // The ego center: thick dark outline (halo) and an always-visible bold label with a light
     // text background so it reads on top of edges.
     selector: "node[?isCenter]",

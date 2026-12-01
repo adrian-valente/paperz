@@ -5,6 +5,10 @@ in-library papers citing it) up to ``hops`` hops, restricted to in-library paper
 :mod:`paperz.graph`), starting from the center. Node cap and ``truncated`` are applied on the
 node set (ordered by hop distance, then id); edges are all ``citations`` rows between the
 included nodes.
+
+Sprint 3 (T36): each node also carries its effective label ids (``GraphNode.label_ids``, one
+query per graph request, merged labels resolved, rejected rows excluded) so the graph view can
+highlight one label's papers.
 """
 
 from uuid import UUID
@@ -13,6 +17,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin.outputs import effective_type_keys, primary_type_refs
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Citation, Paper
 from paperz.queue.service import citing_counts
 from paperz.schemas.graph import (
@@ -85,6 +90,48 @@ async def _node_ids(
     return ids[:cap], len(ids) > cap
 
 
+async def _effective_label_ids(
+    session: AsyncSession, paper_ids: list[UUID]
+) -> dict[UUID, list[UUID]]:
+    """Sprint 3 (T36): each paper's effective label ids — one query for all ``paper_labels`` rows
+    of ``paper_ids`` joined to their label, no N+1.
+
+    "Effective" (design §3 human overrides win, §9.5 merges): a row with ``rejected = true``
+    (a human removal) removes the label from the paper's set, and a label merged into another
+    (``labels.merged_into``) is reported under the target's id.
+    """
+    if not paper_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                PaperLabel.paper_id,
+                PaperLabel.label_id,
+                PaperLabel.rejected,
+                Label.merged_into,
+            )
+            .join(Label, Label.id == PaperLabel.label_id)
+            .where(PaperLabel.paper_id.in_(paper_ids))
+        )
+    ).all()
+    target_of: dict[UUID, UUID] = {}
+    active: dict[UUID, set[UUID]] = {}
+    rejected: set[tuple[UUID, UUID]] = set()
+    for paper_id, label_id, is_rejected, merged_into in rows:
+        target_of[label_id] = merged_into if merged_into is not None else label_id
+        if is_rejected:
+            rejected.add((paper_id, label_id))
+        else:
+            active.setdefault(paper_id, set()).add(label_id)
+    out: dict[UUID, list[UUID]] = {}
+    for paper_id, label_ids in active.items():
+        dropped = {target_of[label_id] for pid, label_id in rejected if pid == paper_id}
+        kept = {target_of[label_id] for label_id in label_ids} - dropped
+        if kept:
+            out[paper_id] = sorted(kept)
+    return out
+
+
 async def local_graph(
     session: AsyncSession,
     *,
@@ -108,6 +155,7 @@ async def local_graph(
     papers = (await session.execute(select(Paper).where(Paper.id.in_(node_ids)))).scalars().all()
     refs = await primary_type_refs(session, node_ids)
     counts = await citing_counts(session, node_ids)
+    label_ids = await _effective_label_ids(session, node_ids)
     order = {paper_id: index for index, paper_id in enumerate(node_ids)}
     nodes = [
         GraphNode(
@@ -117,6 +165,7 @@ async def local_graph(
             primary_type=refs.get(paper.id),
             status=paper.status,
             in_library_citations=counts.get(paper.id, 0),
+            label_ids=label_ids.get(paper.id, []),
         )
         for paper in sorted(papers, key=lambda p: order[p.id])
     ]

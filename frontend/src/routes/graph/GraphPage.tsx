@@ -7,8 +7,10 @@
  * and "by year" (a non-overlapping lane layout, one column per year, see `src/graph/lane-layout.ts`).
  * In ego mode the center paper is unmistakable (larger node with a thick outline and an
  * always-visible label) and the initial viewport centers on it; tapping a node opens the side
- * panel with the paper's authors and tldr. The Cytoscape instance lives behind
- * `src/graph/adapter.ts` so the mapping and filters are unit-testable without a canvas.
+ * panel with the paper's authors and tldr. Sprint 3 (T36): the controls' "Highlight label"
+ * (pool → label) dims every node that does not carry the label, in both layouts. The
+ * Cytoscape instance lives behind `src/graph/adapter.ts` so the mapping and filters are
+ * unit-testable without a canvas.
  */
 
 import { useMemo, useState } from "react";
@@ -43,6 +45,12 @@ export function GraphPage() {
 
   const [layout, setLayout] = useState<GraphLayoutName>("fcose");
   const [filter, setFilter] = useState<EdgeTypeFilter>(defaultEdgeTypeFilter());
+  // Sprint 3 (T36): the highlighted label (pool → label in the controls); nodes carrying it keep
+  // full opacity, the others are dimmed (in both layouts — it is element data, not layout state).
+  const [highlight, setHighlight] = useState<{ poolId: string; labelId: string | null }>({
+    poolId: "all",
+    labelId: null,
+  });
   // Selection is keyed by the graph params: switching center/hops loads a different graph, so the
   // old selection is simply not carried over (no effect needed).
   const [selection, setSelection] = useState<{ params: LocalGraphParams; id: string } | null>(null);
@@ -57,9 +65,13 @@ export function GraphPage() {
   const elements = useMemo(
     () =>
       filtered != null
-        ? toElements(filtered.nodes, filtered.edges, { showLabels: true, centerId: center ?? null })
+        ? toElements(filtered.nodes, filtered.edges, {
+            showLabels: true,
+            centerId: center ?? null,
+            highlightLabelId: highlight.labelId,
+          })
         : [],
-    [filtered, center],
+    [filtered, center, highlight.labelId],
   );
   const animate = (filtered?.nodes.length ?? 0) <= ANIMATE_NODE_THRESHOLD;
   const selectedNode = filtered?.nodes.find((node) => node.id === selectedId) ?? null;
@@ -90,6 +102,10 @@ export function GraphPage() {
         filter={filter}
         onFilterChange={setFilter}
         edges={filtered?.edges ?? []}
+        highlightPoolId={highlight.poolId}
+        highlightLabelId={highlight.labelId}
+        onHighlightPoolChange={(poolId) => setHighlight({ poolId, labelId: null })}
+        onHighlightLabelChange={(labelId) => setHighlight((current) => ({ ...current, labelId }))}
       />
 
       {query.isError && (

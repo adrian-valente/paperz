@@ -59,6 +59,12 @@ export interface LibraryFilters {
   year_from?: number;
   year_to?: number;
   q?: string;
+  /** Sprint 3 (T30 contract): only papers carrying this label. */
+  label_id?: string;
+  /** Sprint 3 (T30 contract): only papers carrying a label of this pool. */
+  pool_id?: string;
+  /** Sprint 3 (T30 contract): only papers whose effective primary type has this key. */
+  type?: string;
 }
 
 /** Error thrown by the query/mutation functions below for any non-2xx API response. */
@@ -89,7 +95,8 @@ export function apiErrorMessage(error: unknown, status = 0): string {
   return status > 0 ? `Request failed (HTTP ${status}).` : "Request failed.";
 }
 
-async function unwrap<T>(result: Promise<{
+/** Unwrap an openapi-fetch result, throwing {@link ApiRequestError} on any non-2xx response. */
+export async function unwrap<T>(result: Promise<{
   data?: T;
   error?: unknown;
   response: Response;

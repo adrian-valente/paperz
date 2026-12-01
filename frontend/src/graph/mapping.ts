@@ -1,9 +1,10 @@
 /**
  * Pure mapping from the `GET /api/v1/graph/local` response to Cytoscape elements and back:
  * node color = primary paper type, node size = in-library citations, dashed border = `needs_pdf`,
- * edge color = first citation type (design §9.2). Everything here is canvas-free so vitest can
- * test it directly; the Cytoscape instance lives behind `adapter.ts` and only consumes the
- * element definitions produced here.
+ * edge color = first citation type (design §9.2), and sprint 3 (T36) label highlighting: nodes
+ * whose `label_ids` do not contain the highlighted label are `dimmed`. Everything here is
+ * canvas-free so vitest can test it directly; the Cytoscape instance lives behind `adapter.ts`
+ * and only consumes the element definitions produced here.
  */
 
 import type { components } from "@/api/schema";
@@ -83,19 +84,28 @@ export function edgeId(edge: Pick<GraphEdge, "source" | "target">): string {
   return `${edge.source}->${edge.target}`;
 }
 
+/** Whether a node carries the highlighted label (T36: `GraphNode.label_ids`). */
+export function isNodeHighlighted(node: GraphNode, highlightLabelId: string | null): boolean {
+  return highlightLabelId != null && (node.label_ids ?? []).includes(highlightLabelId);
+}
+
 /** Map graph nodes/edges to Cytoscape element definitions. Style values are carried in `data`
- * (`color`, `diameter`, `borderStyle`, `label`, `isCenter`) so the adapter's stylesheet stays
- * static. `centerId` (ego scope) marks the center paper: larger node, `isCenter` for the halo
- * style, and an always-visible label even above the label threshold. */
+ * (`color`, `diameter`, `borderStyle`, `label`, `isCenter`, `dimmed`) so the adapter's
+ * stylesheet stays static. `centerId` (ego scope) marks the center paper: larger node,
+ * `isCenter` for the halo style, and an always-visible label even above the label threshold.
+ * `highlightLabelId` (sprint 3 / T36) dims every node that does not carry the label —
+ * data-driven, so it applies identically in both layouts. */
 export function toElements(
   nodes: readonly GraphNode[],
   edges: readonly GraphEdge[],
-  options: { showLabels: boolean; centerId?: string | null },
+  options: { showLabels: boolean; centerId?: string | null; highlightLabelId?: string | null },
 ): GraphElement[] {
   const showLabels = options.showLabels && nodes.length <= LABEL_NODE_THRESHOLD;
   const centerId = options.centerId ?? null;
+  const highlightLabelId = options.highlightLabelId ?? null;
   const nodeElements: GraphElement[] = nodes.map((node) => {
     const isCenter = node.id === centerId;
+    const highlighted = isNodeHighlighted(node, highlightLabelId);
     return {
       data: {
         id: node.id,
@@ -110,6 +120,9 @@ export function toElements(
         needsPdf: node.status === "needs_pdf",
         citations: node.in_library_citations,
         isCenter,
+        highlighted,
+        // Dimmed unless a highlight is active and the node carries the label.
+        dimmed: highlightLabelId != null && !highlighted,
       },
     };
   });

@@ -3,7 +3,8 @@
  * hints (design §13.1), external ID links (incl. the Semantic Scholar page when `ids.s2_id` is
  * set), the type badge with its human override, the live queue status strip (SSE `queue.item` /
  * `queue.step` / `analysis.substep` / `paper.status`), live analysis progress (SSE
- * `analysis.substep`), the type-directed summary, grouped artifacts, per-output stale markers
+ * `analysis.substep`), the type-directed summary, the sprint-3 labels section (T36), grouped
+ * artifacts, per-output stale markers
  * (`analysis_outputs`), the queue status panel, and references / in-library cited-by with
  * citation-type chips, the override popover and context hover cards. `paper.status` and queue
  * SSE events invalidate these queries, so the page updates live while the paper is processed.
@@ -19,6 +20,7 @@ import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
 import { CitationList } from "@/components/papers/citations";
 import { ExternalIdLinks } from "@/components/papers/external-ids";
 import { FieldSourceHint } from "@/components/papers/field-source";
+import { PaperLabelsSection } from "@/components/papers/labels-section";
 import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import { QueueStatusPanel, QueueStatusStrip } from "@/components/papers/queue-status";
 import { ReprocessMenu } from "@/components/papers/reprocess-menu";
@@ -188,6 +190,8 @@ export function PaperPage() {
         typeName={paper.classification?.primary?.name ?? null}
         staleOutput={outputByName(analysisOutputs, "summary")}
       />
+
+      <PaperLabelsSection paper={paper} />
 
       <Card>
         <CardHeader>

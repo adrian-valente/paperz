@@ -21,6 +21,8 @@ import {
   installDomStubs,
   makeAuthor,
   makeDetail,
+  makeLabel,
+  makePool,
   mockApi,
   ok,
   fail,
@@ -89,6 +91,10 @@ const CENTER = "11111111-1111-4111-8111-111111111111";
 const REFERENCE = "22222222-2222-4222-8222-222222222222";
 const DEPTH2 = "33333333-3333-4333-8333-333333333333";
 
+const POOL_TOPICS = makePool({ id: "pool-topics", name: "Topics" });
+const L_GNN = makeLabel({ id: "label-gnn", pool_id: POOL_TOPICS.id, name: "GNNs" });
+const L_TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL_TOPICS.id, name: "Transformers" });
+
 const GRAPH: LocalGraphResponse = {
   node_cap: 2000,
   truncated: false,
@@ -100,6 +106,7 @@ const GRAPH: LocalGraphResponse = {
       primary_type: { key: "method", name: "Method / tool / algorithm" },
       status: "ready",
       in_library_citations: 3,
+      label_ids: [L_GNN.id],
     },
     {
       id: REFERENCE,
@@ -108,6 +115,7 @@ const GRAPH: LocalGraphResponse = {
       primary_type: { key: "method", name: "Method / tool / algorithm" },
       status: "ready",
       in_library_citations: 12,
+      label_ids: [],
     },
     {
       id: DEPTH2,
@@ -116,6 +124,7 @@ const GRAPH: LocalGraphResponse = {
       primary_type: null,
       status: "needs_pdf",
       in_library_citations: 40,
+      label_ids: [L_GNN.id],
     },
   ],
   edges: [
@@ -146,7 +155,7 @@ let currentDetail = CENTER_DETAIL;
 function installFakeGraphApi(graph: LocalGraphResponse = GRAPH, detail: typeof CENTER_DETAIL = CENTER_DETAIL) {
   currentDetail = detail;
   mockApi.GET.mockImplementation((path: string, options?: {
-    params?: { path?: { paper_id?: string }; query?: Record<string, unknown> };
+    params?: { path?: { paper_id?: string; pool_id?: string }; query?: Record<string, unknown> };
   }) => {
     if (path === "/api/v1/graph/local") {
       const query = options?.params?.query ?? {};
@@ -159,6 +168,14 @@ function installFakeGraphApi(graph: LocalGraphResponse = GRAPH, detail: typeof C
     if (path === "/api/v1/papers/{paper_id}") {
       const id = options?.params?.path?.paper_id;
       return Promise.resolve(id === CENTER ? ok(currentDetail) : fail(404, "paper not found"));
+    }
+    if (path === "/api/v1/label-pools") {
+      return Promise.resolve(ok({ items: [POOL_TOPICS] }));
+    }
+    if (path === "/api/v1/label-pools/{pool_id}/labels") {
+      const poolId = options?.params?.path?.pool_id;
+      const labels = [L_GNN, L_TRANSFORMERS].filter((label) => label.pool_id === poolId);
+      return Promise.resolve(ok({ items: labels, next_cursor: null }));
     }
     return Promise.resolve(fail(404, `no fake for GET ${path}`));
   });
@@ -402,4 +419,67 @@ describe("GraphPage — side panel authors", () => {
       expect(text.indexOf(expected)).toBeLessThan(text.indexOf("TL;DR"));
     });
   }
+});
+
+describe("GraphPage — highlight label (T36)", () => {
+  /** The `dimmed` flags of the current adapter node elements, by node id. */
+  function dimmedByNode(): Record<string, boolean> {
+    const out: Record<string, boolean> = {};
+    for (const el of adapter().elements) {
+      if (el.data.kind === "node") out[String(el.data.id)] = el.data.dimmed === true;
+    }
+    return out;
+  }
+
+  async function pickHighlight(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("combobox", { name: "Highlight pool" }));
+    await user.click(await screen.findByRole("option", { name: "Topics" }));
+    await user.click(screen.getByRole("button", { name: "Highlight label" }));
+    await user.click(await screen.findByRole("button", { name: /GNNs/ }));
+  }
+
+  it("dims the nodes without the highlighted label and keeps the others, in both layouts", async () => {
+    const user = userEvent.setup();
+    renderAt("/graph");
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    // No highlight yet: nothing dimmed.
+    expect(Object.values(dimmedByNode())).toEqual([false, false, false]);
+
+    await pickHighlight(user);
+    await waitFor(() => expect(dimmedByNode()[CENTER]).toBe(false));
+    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
+
+    // Switching to the by-year layout keeps the highlight (it is element data, not layout state).
+    await user.click(screen.getByRole("button", { name: /By year/ }));
+    await waitFor(() => expect(adapter().layouts.at(-1)?.layout).toBe("by-year"));
+    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
+
+    // And back to fcose.
+    await user.click(screen.getByRole("button", { name: /Force/ }));
+    await waitFor(() => expect(adapter().layouts.at(-1)?.layout).toBe("fcose"));
+    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
+  });
+
+  it("clearing the highlight from the controls restores full opacity", async () => {
+    const user = userEvent.setup();
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    await pickHighlight(user);
+    await waitFor(() => expect(dimmedByNode()[REFERENCE]).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(Object.values(dimmedByNode())).toEqual([false, false, false]));
+  });
+
+  it("the existing edge-type filters still work while a label is highlighted", async () => {
+    const user = userEvent.setup();
+    renderAt("/graph");
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    await pickHighlight(user);
+    await waitFor(() => expect(dimmedByNode()[REFERENCE]).toBe(true));
+    await user.click(screen.getByRole("button", { name: /Uses method/ }));
+    const edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
+    expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
+    // Node dimming is untouched by the edge filter.
+    expect(dimmedByNode()[REFERENCE]).toBe(true);
+  });
 });

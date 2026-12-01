@@ -19,6 +19,9 @@ type CitationEdge = components["schemas"]["CitationEdge"];
 type AuthorOut = components["schemas"]["AuthorOut"];
 type ArtifactOut = components["schemas"]["ArtifactOut"];
 type QueueOverview = components["schemas"]["QueueOverview"];
+type LabelPoolOut = components["schemas"]["LabelPoolOut"];
+type LabelOut = components["schemas"]["LabelOut"];
+type PaperLabelChip = components["schemas"]["PaperLabelChip"];
 
 /** An empty queue overview: what `GET /api/v1/queue` returns when nothing is queued or running. */
 export const EMPTY_QUEUE_OVERVIEW: QueueOverview = {
@@ -37,6 +40,7 @@ export const mockApi = {
   GET: vi.fn(),
   POST: vi.fn(),
   PATCH: vi.fn(),
+  DELETE: vi.fn(),
 };
 
 export const TEST_USER: User = {
@@ -114,6 +118,39 @@ export function makeDetail(
   } as PaperDetail;
 }
 
+export function makePool(overrides: Partial<LabelPoolOut> = {}): LabelPoolOut {
+  return {
+    id: nextId("pool"),
+    name: "Topics",
+    description: null,
+    guidance: null,
+    max_labels_per_paper: 5,
+    version: 1,
+    archived_at: null,
+    label_count: 0,
+    created_at: "2026-11-20T09:30:00Z",
+    updated_at: "2026-11-20T09:30:00Z",
+    ...overrides,
+  };
+}
+
+export function makeLabel(overrides: Partial<LabelOut> = {}): LabelOut {
+  return {
+    id: nextId("label"),
+    pool_id: "pool-1",
+    name: "Graph neural networks",
+    description: null,
+    created_by: "llm",
+    created_from_paper_id: null,
+    merged_into: null,
+    aliases: [],
+    paper_count: 0,
+    created_at: "2026-11-20T09:30:00Z",
+    updated_at: "2026-11-20T09:30:00Z",
+    ...overrides,
+  };
+}
+
 export function makeCitationEdge(
   citing: PaperListItem,
   overrides: Partial<CitationEdge> = {},
@@ -155,11 +192,15 @@ interface FakeBackendOptions {
   citations?: Array<[string, string | null, Partial<CitationEdge>?]>;
   /** Served for `GET /api/v1/queue` (the paper page's queue panel reads it); default: empty. */
   queueOverview?: QueueOverview;
+  /** Sprint 3: served for `GET /api/v1/label-pools` (default: no pools). */
+  pools?: LabelPoolOut[];
+  /** Sprint 3: served for `GET /api/v1/label-pools/{pool_id}/labels` (filtered by pool). */
+  poolLabels?: LabelOut[];
 }
 
 interface CallOptions {
   params?: {
-    path?: { paper_id?: string };
+    path?: { paper_id?: string; pool_id?: string; label_id?: string };
     query?: Record<string, unknown>;
   };
 }
@@ -172,11 +213,22 @@ export function installFakeBackend({
   papers,
   citations = [],
   queueOverview,
+  pools = [],
+  poolLabels = [],
 }: FakeBackendOptions): void {
   const listItems = new Map(papers.map((paper) => [paper.id, paper]));
   // PaperDetail has optional fields where PaperListItem has required ones, hence the cast.
   const byId = (id: string | null | undefined): PaperListItem | null =>
     id == null ? null : ((listItems.get(id) ?? null) as PaperListItem | null);
+
+  // The detail's `labels` are grouped by pool; the list rows carry flat chips (T30 contract),
+  // without the human-removed ones.
+  const toChips = (paper: PaperDetail): PaperLabelChip[] =>
+    (paper.labels ?? []).flatMap((group) =>
+      (group.labels ?? [])
+        .filter((label) => !label.rejected)
+        .map((label) => ({ label_id: label.label_id, name: label.name, pool_id: group.pool_id })),
+    );
 
   mockApi.GET.mockImplementation((path: string, options?: CallOptions) => {
     if (path === "/api/v1/queue") {
@@ -203,12 +255,39 @@ export function installFakeBackend({
           (paper) => paper.title != null && paper.title.toLowerCase().includes(needle),
         );
       }
+      // Sprint 3 (T30 contract) server-side filters: label, pool and effective primary type.
+      if (typeof query.label_id === "string")
+        items = items.filter((paper) =>
+          toChips(paper).some((chip) => chip.label_id === query.label_id),
+        );
+      if (typeof query.pool_id === "string")
+        items = items.filter((paper) => toChips(paper).some((chip) => chip.pool_id === query.pool_id));
+      if (typeof query.type === "string") {
+        const asListItem = (paper: PaperDetail) => paper as unknown as PaperListItem;
+        items = items.filter((paper) => asListItem(paper).primary_type?.key === query.type);
+      }
       const limit = typeof query.limit === "number" ? query.limit : 50;
       const offset = typeof query.cursor === "string" ? Number.parseInt(query.cursor, 10) : 0;
       const page = items.slice(offset, offset + limit);
       const nextCursor = offset + limit < items.length ? String(offset + limit) : null;
       return Promise.resolve(
-        ok({ items: page.map((paper) => ({ ...paper, authors: paper.authors })), next_cursor: nextCursor }),
+        ok({
+          items: page.map((paper) => ({
+            ...(paper as unknown as PaperListItem),
+            authors: paper.authors,
+            labels: toChips(paper),
+          })),
+          next_cursor: nextCursor,
+        }),
+      );
+    }
+    if (path === "/api/v1/label-pools") {
+      return Promise.resolve(ok({ items: pools }));
+    }
+    if (path === "/api/v1/label-pools/{pool_id}/labels") {
+      const poolId = options?.params?.path?.pool_id;
+      return Promise.resolve(
+        ok({ items: poolLabels.filter((label) => label.pool_id === poolId), next_cursor: null }),
       );
     }
     if (path === "/api/v1/papers/{paper_id}") {

@@ -1,7 +1,9 @@
 /**
  * Toolbar of the graph view: scope (ego center + hops vs. whole library), the layout switch
- * (fcose / by year), the per-citation-type edge filters (which double as the edge legend) and the
- * node-type legend (node colors; dashed = needs PDF).
+ * (fcose / by year), the per-citation-type edge filters (which double as the edge legend), the
+ * sprint-3 "highlight label" control (pool → label; highlighted nodes keep full opacity, the
+ * others are dimmed — cleared here too) and the node-type legend (node colors; dashed =
+ * needs PDF).
  */
 
 import { Link } from "@tanstack/react-router";
@@ -17,7 +19,16 @@ import {
 } from "@/graph/mapping";
 import { DEFAULT_PAPER_TYPES } from "@/graph/paper-type-colors";
 import type { GraphEdge } from "@/graph/mapping";
+import { LabelCombobox } from "@/components/papers/label-picker";
+import { useLabelPools } from "@/components/papers/use-paper-labels";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 function ToggleButton({
@@ -58,6 +69,10 @@ export function GraphControls({
   filter,
   onFilterChange,
   edges,
+  highlightPoolId,
+  highlightLabelId,
+  onHighlightPoolChange,
+  onHighlightLabelChange,
 }: {
   /** Ego center paper id, or undefined for the library scope. */
   center?: string;
@@ -67,12 +82,20 @@ export function GraphControls({
   filter: EdgeTypeFilter;
   onFilterChange: (filter: EdgeTypeFilter) => void;
   edges: readonly GraphEdge[];
+  /** Sprint 3 (T36): the pool whose label is highlighted ("all" = no highlight). */
+  highlightPoolId: string;
+  /** The highlighted label id, or null. */
+  highlightLabelId: string | null;
+  onHighlightPoolChange: (poolId: string) => void;
+  onHighlightLabelChange: (labelId: string | null) => void;
 }) {
   // All seven default types first (stable order), then any extra keys present in the graph.
   const typeKeys = [
     ...DEFAULT_CITATION_TYPES.map((type) => type.key),
     ...citationTypesInGraph(edges).filter((key) => !DEFAULT_CITATION_TYPES.some((t) => t.key === key)),
   ];
+  const poolsQuery = useLabelPools();
+  const activePools = (poolsQuery.data?.items ?? []).filter((pool) => pool.archived_at == null);
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -138,6 +161,45 @@ export function GraphControls({
             label="Unclassified"
             onClick={() => onFilterChange({ ...filter, showUnclassified: !filter.showUnclassified })}
           />
+        )}
+      </div>
+
+      <div className="flex items-center gap-1" role="group" aria-label="Highlight label">
+        <span className="mr-1 text-xs text-muted-foreground">Highlight:</span>
+        <Select
+          value={highlightPoolId}
+          onValueChange={(next) => onHighlightPoolChange(next)}
+        >
+          <SelectTrigger aria-label="Highlight pool" className="h-6 w-36 text-xs">
+            <SelectValue placeholder="No highlight" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">No highlight</SelectItem>
+            {activePools.map((pool) => (
+              <SelectItem key={pool.id} value={pool.id}>
+                {pool.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <LabelCombobox
+          poolId={highlightPoolId === "all" ? null : highlightPoolId}
+          value={highlightLabelId}
+          onChange={onHighlightLabelChange}
+          ariaLabel="Highlight label"
+        />
+        {highlightLabelId != null && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              onHighlightPoolChange("all");
+              onHighlightLabelChange(null);
+            }}
+          >
+            Clear
+          </Button>
         )}
       </div>
 

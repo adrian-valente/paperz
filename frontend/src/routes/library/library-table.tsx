@@ -1,16 +1,20 @@
 /**
- * The library table (objective 8 + sprint 2 / T23): title (links to the paper page), first
- * author, year, venue, the paper-type column (badge + "analysis stale" indicator), status
- * badge, PDF indicator, seed/depth, and when it was added. Cursor pagination via
- * "Load more". Rows refresh live: `paper.status` SSE events invalidate the `["papers"]`
- * queries (T9's `useEvents`). The type filter is applied client-side over the loaded pages
- * (`matchesTypeFilter`) because the list endpoint has no `primary_type` parameter.
+ * The library table (objective 8 + sprint 2 / T23 + sprint 3 / T36): title (links to the paper
+ * page), first author, year, venue, the paper-type column (badge + "analysis stale" indicator),
+ * the labels column (pool-colored chips, truncated with "+N"), status badge, PDF indicator,
+ * seed/depth, and when it was added. Cursor pagination via "Load more". Rows refresh live:
+ * `paper.status` SSE events invalidate the `["papers"]` queries (T9's `useEvents`).
+ *
+ * Sprint 3 (T36): the type / pool / label filters are server-side (`GET /api/v1/papers`
+ * parameters), so the table only applies `matchesTypeFilter` client-side for the "Not
+ * classified" value, which the API cannot express.
  */
 
 import { Link } from "@tanstack/react-router";
 
 import { AnalysisStaleIndicator } from "@/components/papers/analysis-progress";
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
+import { LabelChips } from "@/components/papers/label-chips";
 import { PaperTypeBadge } from "@/components/papers/type-badge";
 import { usePaperList } from "@/components/papers/use-papers";
 import { matchesTypeFilter, type LibraryQueryFilters } from "@/routes/library/library-filter-state";
@@ -33,7 +37,8 @@ export function LibraryTable({
   typeFilter,
 }: {
   filters: LibraryQueryFilters;
-  /** Paper-type key, "unanalyzed", or "all"; applied client-side. */
+  /** Paper-type key, "unanalyzed", or "all". Real keys are filtered server-side (the `type`
+   * parameter); only "unanalyzed" is applied client-side here. */
   typeFilter?: string;
 }) {
   const query = usePaperList(filters);
@@ -69,6 +74,7 @@ export function LibraryTable({
             <TableHead className="w-16">Year</TableHead>
             <TableHead>Venue</TableHead>
             <TableHead>Type</TableHead>
+            <TableHead>Labels</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>PDF</TableHead>
             <TableHead>Origin</TableHead>
@@ -101,6 +107,9 @@ export function LibraryTable({
                   )}
                   <AnalysisStaleIndicator paperId={paper.id} />
                 </div>
+              </TableCell>
+              <TableCell>
+                <LabelChips chips={paper.labels ?? []} max={3} />
               </TableCell>
               <TableCell>
                 <PaperStatusBadge status={paper.status} />
