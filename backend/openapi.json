@@ -66,6 +66,7 @@
         "enum": [
           "type",
           "summary",
+          "labels",
           "citation_types",
           "artifacts",
           "embeddings"

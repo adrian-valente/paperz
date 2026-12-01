@@ -191,7 +191,7 @@ export function PaperPage() {
         staleOutput={outputByName(analysisOutputs, "summary")}
       />
 
-      <PaperLabelsSection paper={paper} />
+      <PaperLabelsSection paper={paper} staleOutput={outputByName(analysisOutputs, "labels")} />
 
       <Card>
         <CardHeader>

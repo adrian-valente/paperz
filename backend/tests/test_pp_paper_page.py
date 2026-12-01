@@ -254,12 +254,14 @@ async def test_analysis_outputs_all_current(
     assert [o.name.value for o in detail.analysis_outputs] == [
         "type",
         "summary",
+        "labels",  # sprint 3: vacuously current when no pool is active
         "citation_types",
         "artifacts",
         "embeddings",
     ]
     for output in detail.analysis_outputs:
-        assert output.exists is True
+        # No label pool exists here: the labels output is vacuously current but not written.
+        assert output.exists is (output.name.value != "labels")
         assert output.stale is False
         assert output.changed == []
         assert output.reason is None
@@ -270,7 +272,7 @@ async def test_analysis_outputs_missing_when_never_analyzed(
 ) -> None:
     paper = await make_paper(db)
     detail = await _detail(client, paper.id)
-    assert len(detail.analysis_outputs) == 5
+    assert len(detail.analysis_outputs) == 6  # incl. sprint 3's labels
     outputs = _by_name(detail)
     # versioned outputs that were never written report "missing" as the changed input
     for name in ("type", "summary", "embeddings"):

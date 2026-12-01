@@ -38,6 +38,7 @@ export type AnalysisOutputName = components["schemas"]["AnalysisOutputName"];
 export const ANALYSIS_OUTPUTS: readonly { name: AnalysisOutputName; label: string }[] = [
   { name: "type", label: "Type classification" },
   { name: "summary", label: "Summary" },
+  { name: "labels", label: "Labels" },
   { name: "citation_types", label: "Citation types" },
   { name: "artifacts", label: "Artifacts" },
   { name: "embeddings", label: "Embeddings" },

@@ -155,9 +155,10 @@ async def test_duplicate_proposals_in_one_output_create_a_single_label_and_event
 async def test_default_staleness_shape_and_new_label_does_not_stale_other_papers(
     db_session: AsyncSession,
 ) -> None:
-    """(c) currency: the API's default ``analysis_output_staleness`` keeps its sprint-2 shape
-    (no LABEL entry), the explicit LABEL entry agrees with the sub-step's ``is_current``, and a
-    new label appearing in a pool does not stale *another* paper's labelling."""
+    """(c) currency: the API's default ``analysis_output_staleness`` lists every sub-step of
+    ``ANALYSIS_ORDER`` (the integrator added the LABEL entry so the paper page shows label
+    staleness), the explicit LABEL entry agrees with the sub-step's ``is_current``, and a new label
+    appearing in a pool does not stale *another* paper's labelling."""
     await ensure_defaults(db_session)
     paper1 = await make_fulltext_paper(db_session, "Paper one")
     paper2 = await make_fulltext_paper(db_session, "Paper two")
@@ -170,11 +171,9 @@ async def test_default_staleness_shape_and_new_label_does_not_stale_other_papers
     for paper in (paper1, paper2):
         await substep.run(make_analysis_ctx(db_session, paper.id, llm, RecordingPublisher()))
 
-    # The API default (what admin/outputs.py iterates) has no LABEL entry.
+    # The API default (what admin/outputs.py iterates) lists every sub-step, LABEL included.
     states = await analysis_output_staleness(db_session, paper1.id)
-    assert [s.substep for s in states] == [
-        name for name in ANALYSIS_ORDER if name is not AnalysisSubstepName.LABEL
-    ]
+    assert [s.substep for s in states] == list(ANALYSIS_ORDER)
     # The explicit LABEL entry agrees with the sub-step.
     label_states = await analysis_output_staleness(
         db_session, paper2.id, substeps=(AnalysisSubstepName.LABEL,)

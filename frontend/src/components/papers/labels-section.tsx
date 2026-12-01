@@ -15,9 +15,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 
+import type { AnalysisOutputOut } from "@/components/papers/analysis";
 import { poolColor } from "@/components/papers/label-colors";
 import { PoolLabelPicker } from "@/components/papers/label-picker";
 import { labelTooltip, UNDO_TOAST_MS } from "@/components/papers/label-utils";
+import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import {
   useAddPaperLabel,
   useLabelPools,
@@ -167,7 +169,14 @@ function PoolRow({
   );
 }
 
-export function PaperLabelsSection({ paper }: { paper: PaperDetail }) {
+export function PaperLabelsSection({
+  paper,
+  staleOutput,
+}: {
+  paper: PaperDetail;
+  /** The `labels` entry of `paper.analysis_outputs` (stale marker next to the title). */
+  staleOutput?: AnalysisOutputOut | null;
+}) {
   const poolsQuery = useLabelPools();
   const add = useAddPaperLabel(paper.id);
   const remove = useRemovePaperLabel(paper.id);
@@ -219,7 +228,10 @@ export function PaperLabelsSection({ paper }: { paper: PaperDetail }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Labels</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          Labels
+          <AnalysisOutputBadge output={staleOutput} />
+        </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {poolsQuery.isPending ? (

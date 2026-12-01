@@ -293,6 +293,7 @@ async def sections_out(session: AsyncSession, paper_id: UUID) -> list[SectionOut
 _OUTPUT_NAMES: dict[AnalysisSubstepName, AnalysisOutputName] = {
     AnalysisSubstepName.CLASSIFY_TYPE: AnalysisOutputName.TYPE,
     AnalysisSubstepName.SUMMARIZE: AnalysisOutputName.SUMMARY,
+    AnalysisSubstepName.LABEL: AnalysisOutputName.LABELS,
     AnalysisSubstepName.CLASSIFY_CITATIONS: AnalysisOutputName.CITATION_TYPES,
     AnalysisSubstepName.EXTRACT_ARTIFACTS: AnalysisOutputName.ARTIFACTS,
     AnalysisSubstepName.EMBED: AnalysisOutputName.EMBEDDINGS,

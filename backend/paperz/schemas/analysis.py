@@ -138,6 +138,8 @@ class AnalysisOutputName(StrEnum):
     """The paper-type classification (``classify_type``)."""
     SUMMARY = "summary"
     """The type-directed summary (``summarize``)."""
+    LABELS = "labels"
+    """The paper's labels in every active label pool (``label``, sprint 3)."""
     CITATION_TYPES = "citation_types"
     """The outgoing citations' types (``classify_citations``)."""
     ARTIFACTS = "artifacts"

@@ -44,6 +44,7 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
+from paperz.models.labels import PaperPoolLabeling
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Citation
 
@@ -166,7 +167,8 @@ async def remark_stale(session: AsyncSession) -> None:
 async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
     """Papers that have at least one stale analysis output (any table) — the ``stale``
     reprocess filter's core predicate. Citation classifications hang off ``citations``, so the
-    paper is the edge's ``citing_id``."""
+    paper is the edge's ``citing_id``. A labelling marked stale (its pool's description or
+    guidance changed, sprint 3) counts too."""
     ids: set[UUID] = set()
     for stmt in (
         select(PaperClassification.paper_id).where(PaperClassification.stale.is_(True)),
@@ -174,6 +176,7 @@ async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
         select(Citation.citing_id)
         .join(CitationClassification, CitationClassification.citation_id == Citation.id)
         .where(CitationClassification.stale.is_(True)),
+        select(PaperPoolLabeling.paper_id).where(PaperPoolLabeling.stale.is_(True)),
     ):
         ids.update((await session.execute(stmt)).scalars().all())
     return ids

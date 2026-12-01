@@ -1459,7 +1459,7 @@ export interface components {
          * @description The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step.
          * @enum {string}
          */
-        AnalysisOutputName: "type" | "summary" | "citation_types" | "artifacts" | "embeddings";
+        AnalysisOutputName: "type" | "summary" | "labels" | "citation_types" | "artifacts" | "embeddings";
         /**
          * AnalysisOutputOut
          * @description One of a paper's analysis outputs with its per-output staleness (PP polish round): computed

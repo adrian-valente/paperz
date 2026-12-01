@@ -8,9 +8,9 @@ marks out of date is exactly what a re-run of the ``analyze`` step redoes (the o
 current sub-steps), and the two can never drift.
 
 ``analysis_output_staleness`` returns one :class:`OutputStaleness` per requested sub-step (all of
-:data:`~paperz.contracts.analysis.ANALYSIS_ORDER` except ``label`` by default; pass ``substeps``
-for a subset — that is how each sub-step's ``is_current`` asks for just its own output, and how
-the ``label`` sub-step asks for the LABEL entry). Each entry's ``current``
+:data:`~paperz.contracts.analysis.ANALYSIS_ORDER` by default, including ``label``; pass
+``substeps`` for a subset — that is how each sub-step's ``is_current`` asks for just its own
+output). Each entry's ``current``
 is the sub-step's currency test: the stored output row exists, is not flagged stale, and was
 produced with the current model, the active prompt template + taxonomy versions (the composite
 ``prompt_version``) and the still-active version of its taxonomy row — for the input-driven
@@ -693,11 +693,7 @@ async def analysis_output_staleness(
       is held across LLM calls — its sub-steps pass ``include_pending=True`` so a re-run inside
       the same transaction still sees what an earlier sub-step staged).
     """
-    wanted = (
-        set(substeps)
-        if substeps is not None
-        else {name for name in ANALYSIS_ORDER if name is not AnalysisSubstepName.LABEL}
-    )
+    wanted = set(substeps) if substeps is not None else set(ANALYSIS_ORDER)
     if models is None:
         from paperz.admin.models import get_llm_models
 
