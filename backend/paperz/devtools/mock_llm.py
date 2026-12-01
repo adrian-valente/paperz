@@ -25,6 +25,23 @@ field and the prompt's user message contains a JSON list of edge ids (strings, o
 an ``edge_id``/``id`` key — how T21b's ``classify_citations`` prompt batches edges), the mock
 returns **one array item per edge id**, in order, with that field set to the id.
 
+Sprint-3 task answerers (T38): requests whose ``response_format.json_schema.name`` is one of
+the sprint-3 output models (``LabelPaperOutput``, ``LabelDedupOutput``, ``ReviewUpdateOutput``,
+``ReviewNotesOutput``, ``ReviewRebuildOutput``) are answered by a **semantic answerer** that
+parses the rendered prompt (the default templates of :mod:`paperz.llm.defaults.labels` /
+:mod:`paperz.llm.defaults.reviews`) and produces a plausible, deterministic answer on top of
+:func:`generate_from_schema` (so the result is always schema-valid):
+
+- ``label_paper`` assigns existing candidate labels whose name (or an alias) shares a word with
+  the paper's title/tldr; otherwise it proposes 1-2 new short Title-Case labels built from the
+  title's first content words, respecting the ``max_labels`` cap stated in the prompt, with
+  confidence in [0.5, 0.95];
+- ``label_dedup`` answers ``same`` when the two label names share their first word;
+- ``review_update`` / ``review_rebuild`` write Markdown with the default sections (design §6.8)
+  citing only the allowed ``[@key]``s parsed from the prompt, plus one invented key
+  (:data:`INVENTED_CITATION_KEY`) so the engine's key-stripping path is exercised end to end;
+  ``review_notes`` answers short notes plus themes.
+
 The response is the OpenAI chat-completion shape LiteLLM expects (``choices[0].message.content``
 holds the JSON string) with a ``usage`` object (tokens approximated at 4 chars/token). No API key
 is checked; none is ever logged.
@@ -43,8 +60,9 @@ This module is a dev tool: it is only mounted by :mod:`paperz.devtools.mock_sour
 import hashlib
 import json
 import logging
+import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -55,13 +73,19 @@ from paperz.contracts.fakes import fake_embedding
 logger = logging.getLogger("paperz.devtools.mock_llm")
 
 __all__ = [
+    "INVENTED_CITATION_KEY",
     "LLM_CHAT_PATHS",
     "LLM_EMBEDDING_PATHS",
+    "SCHEMA_ANSWERERS",
     "attach_llm_routes",
     "complete_from_request",
     "embeddings_from_request",
     "extract_echo_ids",
     "generate_from_schema",
+    "label_dedup_answer",
+    "label_paper_answer",
+    "review_notes_answer",
+    "review_page_answer",
 ]
 
 #: Every path spelling under which the mock serves the chat endpoint (base with/without ``/v1``,
@@ -413,6 +437,309 @@ def extract_echo_ids(messages: Sequence[Any]) -> list[str]:
     return ids
 
 
+# --- sprint-3 semantic answerers (T38) ----------------------------------------------------
+#
+# The sprint-3 tasks get answers derived from the rendered prompt (the default templates), not
+# from the generic generator: labels must be plausible names built from the paper's title, and
+# review pages must cite only the allowed keys. Each answerer starts from
+# :func:`generate_from_schema` so the result always satisfies the request's schema, then
+# overrides the semantic fields.
+
+#: The invented citation key the review answerers emit once: never a real paper key, so the
+#: engine's unknown-key stripping (design §6.8) removes it — the E2E suite asserts it never
+#: reaches the rendered page as a link.
+INVENTED_CITATION_KEY = "mock-invented-key"
+
+#: Words ignored when deriving label names from a title (plus any 1-letter token).
+_LABEL_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "in",
+        "into",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "study",
+        "synthetic",
+        "that",
+        "the",
+        "this",
+        "to",
+        "via",
+        "with",
+        "without",
+        "using",
+        "toward",
+        "towards",
+    }
+)
+
+#: The default review-page sections (design §6.8, ``REVIEW_DEFAULT_STRUCTURE``).
+_REVIEW_SECTIONS = (
+    "Overview",
+    "Main threads",
+    "Methods landscape",
+    "Datasets & resources",
+    "Key results & points of disagreement",
+    "Open questions",
+    "Timeline",
+)
+
+_CANDIDATES_MARKER = "Existing labels of this pool (the candidates):"
+_ALLOWED_KEY_RE = re.compile(r"^\s*-\s*\[@([^\]\s,;]+)\]\s*$", re.MULTILINE)
+_PAPER_KEY_RE = re.compile(r"^###\s*\[@([^\]\s,;]+)\]", re.MULTILINE)
+_MAX_LABELS_RE = re.compile(r"at most (\d+) labels")
+_TITLE_LINE_RE = re.compile(r"^Title:\s*(.+)$", re.MULTILINE)
+_TLDR_LINE_RE = re.compile(r"^tldr:\s*(.+)$", re.MULTILINE)
+_WORD_RE = re.compile(r"[a-z]+")
+
+
+def _role_text(messages: Sequence[Any], role: str) -> str:
+    """All message contents of one role, concatenated."""
+    return "\n".join(
+        str(m.get("content", "")) for m in messages if isinstance(m, dict) and m.get("role") == role
+    )
+
+
+def _content_words(text: str) -> list[str]:
+    """Lowercase alphabetic words of ``text`` without stopwords or 1-letter tokens (this also
+    drops the ``(ab12cd34)`` hash suffix of synthetic titles)."""
+    return [
+        word
+        for word in _WORD_RE.findall(text.lower())
+        if len(word) > 1 and word not in _LABEL_STOPWORDS
+    ]
+
+
+def _title_case(text: str) -> str:
+    return " ".join(word.capitalize() for word in text.split())
+
+
+def _parse_label_candidates(system: str) -> list[tuple[str, list[str]]]:
+    """The pool's candidate labels as rendered in the ``label_paper`` system prompt:
+    ``(name, aliases)`` per ``### name`` heading after the candidates marker."""
+    marker = system.find(_CANDIDATES_MARKER)
+    if marker < 0:
+        return []
+    candidates: list[tuple[str, list[str]]] = []
+    current: tuple[str, list[str]] | None = None
+    for line in system[marker:].splitlines()[1:]:
+        if line.startswith("### "):
+            current = (line[4:].strip(), [])
+            candidates.append(current)
+        elif current is not None and line.startswith("Aliases:"):
+            aliases = [a.strip() for a in line[len("Aliases:") :].split(",") if a.strip()]
+            current = (current[0], aliases)
+            candidates[-1] = current
+    return [(name, aliases) for name, aliases in candidates if name]
+
+
+def _parse_max_labels(system: str) -> int:
+    match = _MAX_LABELS_RE.search(system)
+    return int(match.group(1)) if match else 5
+
+
+def _confidence(seed: str, name: str) -> float:
+    """A deterministic confidence in [0.5, 0.95]."""
+    return round(0.5 + (_hash_int(f"{seed}:confidence:{name}") % 46) / 100.0, 4)
+
+
+def label_paper_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
+    """``LabelPaperOutput``: assign candidate labels sharing a word with the title/tldr, else
+    propose 1-2 new Title-Case labels from the title's first content words, capped at the
+    prompt's ``max_labels``."""
+    base = generate_from_schema(schema, seed=seed)
+    system, user = _role_text(messages, "system"), _role_text(messages, "user")
+    candidates = _parse_label_candidates(system)
+    max_labels = max(1, _parse_max_labels(system))
+    title_match = _TITLE_LINE_RE.search(user)
+    tldr_match = _TLDR_LINE_RE.search(user)
+    title = title_match.group(1).strip() if title_match else ""
+    tldr = tldr_match.group(1).strip() if tldr_match else ""
+    haystack = set(_content_words(title)) | set(_content_words(tldr))
+
+    candidate_words = [
+        (name, set(_content_words(name)) | {w for alias in aliases for w in _content_words(alias)})
+        for name, aliases in candidates
+    ]
+    existing: list[dict[str, Any]] = []
+    for name, words in candidate_words:
+        if len(existing) >= max_labels:
+            break
+        if words & haystack:
+            shared = sorted(words & haystack)[0]
+            existing.append(
+                {
+                    "name": name,
+                    "confidence": _confidence(seed, name),
+                    "rationale": (
+                        f"Mock: the title or tldr mentions “{shared}”, which the label covers."
+                    ),
+                }
+            )
+
+    # Prefer existing (the prompt's rule): new labels are proposed only when no candidate fits.
+    new: list[dict[str, Any]] = []
+    if not existing and max_labels > 0:
+        taken = {name.lower() for name, _ in candidates}
+        taken |= {alias.lower() for _, aliases in candidates for alias in aliases}
+        title_words = _content_words(title) or _content_words(tldr) or ["mock", "topic"]
+        proposals = [_title_case(title_words[0])]
+        if len(title_words) > 1:
+            proposals.append(f"{_title_case(title_words[0])} {_title_case(title_words[1])}")
+        for proposal in proposals:
+            if len(new) >= min(2, max_labels):
+                break
+            if proposal.lower() in taken:
+                continue
+            new.append(
+                {
+                    "name": proposal,
+                    "description": f"Mock label for papers about {proposal.lower()}.",
+                    "rationale": (
+                        f"Mock: no candidate covers {proposal.lower()}; the paper's title "
+                        f"is about {title_words[0]}."
+                    ),
+                }
+            )
+            taken.add(proposal.lower())
+
+    base["existing_labels"] = existing
+    base["new_labels"] = new
+    return base
+
+
+def _parse_dedup_names(user: str) -> list[str]:
+    """The two label names of a rendered ``label_dedup`` user prompt (``Label A:`` / ``Label B:``
+    each followed by a ``### name`` heading)."""
+    names: list[str] = []
+    lines = user.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() in ("Label A:", "Label B:") and index + 1 < len(lines):
+            heading = lines[index + 1]
+            if heading.startswith("### "):
+                names.append(heading[4:].strip())
+    return names
+
+
+def label_dedup_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
+    """``LabelDedupOutput``: ``same`` when the two names share their first word (deterministic)."""
+    base = generate_from_schema(schema, seed=seed)
+    names = _parse_dedup_names(_role_text(messages, "user"))
+    same = (
+        len(names) == 2
+        and bool(names[0].split())
+        and names[0].split()[0].lower() == names[1].split()[0].lower()
+    )
+    base["same"] = same
+    if len(names) == 2:
+        base["rationale"] = f"Mock: “{names[0]}” and “{names[1]}” " + (
+            "share their first word, so they denote the same concept."
+            if same
+            else "do not share their first word, so they are different concepts."
+        )
+    else:
+        base["rationale"] = "Mock: could not parse both label names from the prompt."
+    return base
+
+
+def _parse_label_name(system: str, user: str) -> str:
+    """The label name of a rendered review prompt (``Label: ### name`` in the system message of
+    ``review_update``, ``Label: name — …`` in the user message of the others)."""
+    for text in (system, user):
+        marker = text.find("Label:")
+        if marker < 0:
+            continue
+        rest = text[marker + len("Label:") :].lstrip()
+        if rest.startswith("### "):
+            return rest[4:].splitlines()[0].strip()
+        first = rest.splitlines()[0] if rest.splitlines() else ""
+        return first.split("—")[0].strip() or "label"
+    return "label"
+
+
+def _review_content_md(label_name: str, keys: Sequence[str], *, include_invented: bool) -> str:
+    """Markdown with the default sections (design §6.8), citing the given keys round-robin and
+    (for the update/rebuild tasks) one invented key that the engine must strip."""
+    lines = [f"# {label_name} — literature review (mock)", ""]
+    for index, section in enumerate(_REVIEW_SECTIONS):
+        lines.append(f"## {section}")
+        lines.append("")
+        if keys:
+            key = keys[index % len(keys)]
+            lines.append(f"Mock {section.lower()} note, citing [@{key}].")
+        else:
+            lines.append(f"Mock {section.lower()} note.")
+        if include_invented and section == "Open questions":
+            lines.append(f"An invented citation the system must strip: [@{INVENTED_CITATION_KEY}].")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def review_page_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
+    """``ReviewUpdateOutput`` / ``ReviewRebuildOutput``: a full Markdown page with the default
+    sections, citing only the allowed keys parsed from the prompt's allowed-keys list (the new
+    papers' keys for an incremental update) plus one invented key."""
+    base = generate_from_schema(schema, seed=seed)
+    system, user = _role_text(messages, "system"), _role_text(messages, "user")
+    # The allowed-keys list is in the system message of ``review_update`` and in the user
+    # message of ``review_rebuild`` — parse both.
+    allowed = _ALLOWED_KEY_RE.findall(system) + _ALLOWED_KEY_RE.findall(user)
+    new_paper_keys = _PAPER_KEY_RE.findall(user)
+    keys = new_paper_keys or allowed
+    label_name = _parse_label_name(system, user)
+    base["content_md"] = _review_content_md(label_name, keys, include_invented=True)
+    cited = len(keys)
+    base["change_summary"] = (
+        f"Mock update of the “{label_name}” page: integrated {cited} paper(s) into the existing "
+        "sections. Existing content was preserved where not contradicted. Citations use only the "
+        "allowed keys."
+    )
+    return base
+
+
+def review_notes_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
+    """``ReviewNotesOutput``: short cluster notes plus themes."""
+    base = generate_from_schema(schema, seed=seed)
+    system, user = _role_text(messages, "system"), _role_text(messages, "user")
+    allowed = _ALLOWED_KEY_RE.findall(system) + _ALLOWED_KEY_RE.findall(user)
+    paper_keys = _PAPER_KEY_RE.findall(user)
+    keys = paper_keys or allowed
+    label_name = _parse_label_name(system, user)
+    label_words = _content_words(label_name)
+    themes = [word.capitalize() for word in label_words[:3]] or ["Mock Theme"]
+    lines = [f"## Cluster notes for {label_name} (mock)", ""]
+    for index, theme in enumerate(themes):
+        lines.append(f"- {theme}: mock observation")
+        if keys:
+            lines[-1] += f" (see [@{keys[index % len(keys)]}])"
+        lines.append("")
+    base["notes_md"] = "\n".join(lines).rstrip() + "\n"
+    base["themes"] = themes
+    return base
+
+
+#: ``response_format.json_schema.name`` -> the semantic answerer for that output model.
+SCHEMA_ANSWERERS: dict[str, Callable[[Any, Sequence[Any], str], Any]] = {
+    "LabelPaperOutput": label_paper_answer,
+    "LabelDedupOutput": label_dedup_answer,
+    "ReviewUpdateOutput": review_page_answer,
+    "ReviewRebuildOutput": review_page_answer,
+    "ReviewNotesOutput": review_notes_answer,
+}
+
+
 def _approx_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
@@ -444,7 +771,10 @@ def complete_from_request(body: dict[str, Any]) -> dict[str, Any]:
     )
     seed = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     echo_ids = extract_echo_ids(messages)
-    if schema is not None:
+    answerer = SCHEMA_ANSWERERS.get(schema_name) if schema is not None else None
+    if answerer is not None:
+        content_obj = answerer(schema, messages, seed)
+    elif schema is not None:
         content_obj = generate_from_schema(schema, seed=seed, echo_ids=echo_ids)
     else:
         content_obj = {"mock_llm_note": f"no json_schema response format requested ({seed[:8]})"}

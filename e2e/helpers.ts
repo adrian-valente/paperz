@@ -23,6 +23,12 @@ export interface QueueOverview {
   next_items: QueueItemView[];
 }
 
+export interface PaperLabelChipView {
+  label_id: string;
+  name: string;
+  pool_id: string;
+}
+
 export interface PaperListItem {
   id: string;
   title: string | null;
@@ -30,6 +36,9 @@ export interface PaperListItem {
   pdf_status: string;
   min_depth: number;
   is_seed: boolean;
+  citation_key: string | null;
+  /** Sprint 3 (T30): the row's compact label chips. */
+  labels: PaperLabelChipView[];
 }
 
 /** `GET /api/v1/queue` through the page's authenticated request context. */
@@ -142,13 +151,33 @@ export interface ArtifactView {
   source: string;
 }
 
-export interface PaperDetailView extends PaperListItem {
+export interface PaperLabelView {
+  label_id: string;
+  name: string;
+  pool_id: string;
+  pool_name: string | null;
+  source: "llm" | "human";
+  confidence: number | null;
+  rationale: string | null;
+  basis: "full_text" | "abstract" | null;
+  rejected: boolean;
+}
+
+export interface PaperLabelPoolGroupView {
+  pool_id: string;
+  pool_name: string | null;
+  labels: PaperLabelView[];
+}
+
+export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
   classification: ClassificationView | null;
   summary: SummaryView | null;
   artifacts: ArtifactView[];
   artifacts_by_kind: Record<string, ArtifactView[]>;
   analysis_status: "not_started" | "running" | "done" | "stale" | "failed";
   queue: { item_id: string; state: string; current_step: string | null } | null;
+  /** Sprint 3 (T30): the paper's labels grouped by pool. */
+  labels: PaperLabelPoolGroupView[];
 }
 
 /** `GET /api/v1/papers/{id}` (full detail, with the sprint-2 analysis outputs). */
@@ -197,6 +226,8 @@ export interface GraphNodeView {
   primary_type: TypeRefView | null;
   status: string;
   in_library_citations: number;
+  /** Sprint 3 (T36): the node's effective label ids (for the highlight control). */
+  label_ids: string[];
 }
 
 export interface GraphEdgeView {
@@ -236,6 +267,124 @@ export async function getModels(page: Page): Promise<Record<string, string>> {
   const response = await page.request.get("/api/v1/admin/models");
   if (!response.ok()) throw new Error(`GET /api/v1/admin/models -> HTTP ${response.status()}`);
   return ((await response.json()) as { models: Record<string, string> }).models;
+}
+
+// --- Sprint-3 views: label pools, labels, review pages (T38 spec) ----------------------------
+
+export interface LabelPoolView {
+  id: string;
+  name: string;
+  description: string | null;
+  guidance: string | null;
+  max_labels_per_paper: number;
+  version: number;
+  archived_at: string | null;
+  label_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LabelView {
+  id: string;
+  pool_id: string;
+  name: string;
+  description: string | null;
+  created_by: "llm" | "user";
+  created_from_paper_id: string | null;
+  merged_into: string | null;
+  aliases: string[];
+  paper_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** `GET /api/v1/label-pools` (active pools first). */
+export async function listLabelPools(page: Page): Promise<LabelPoolView[]> {
+  const response = await page.request.get("/api/v1/label-pools");
+  if (!response.ok()) throw new Error(`GET /api/v1/label-pools -> HTTP ${response.status()}`);
+  return ((await response.json()) as { items: LabelPoolView[] }).items;
+}
+
+/** `GET /api/v1/label-pools/{pool_id}/labels` — one pool's labels (counts, creator, aliases). */
+export async function getPoolLabels(page: Page, poolId: string): Promise<LabelView[]> {
+  const response = await page.request.get(`/api/v1/label-pools/${poolId}/labels`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/label-pools/${poolId}/labels -> HTTP ${response.status()}`);
+  }
+  return ((await response.json()) as { items: LabelView[] }).items;
+}
+
+/** `GET /api/v1/labels/recent?limit=100` — the recently-created-labels feed, newest first. */
+export async function getRecentLabels(page: Page): Promise<LabelView[]> {
+  const response = await page.request.get("/api/v1/labels/recent?limit=100");
+  if (!response.ok()) throw new Error(`GET /api/v1/labels/recent -> HTTP ${response.status()}`);
+  return ((await response.json()) as { items: LabelView[] }).items;
+}
+
+export interface LabeledPaperEntryView {
+  paper: PaperListItem;
+  source: "llm" | "human";
+  confidence: number | null;
+  rationale: string | null;
+  basis: "full_text" | "abstract" | null;
+  rejected: boolean;
+}
+
+export interface LabelDetailView {
+  label: LabelView;
+  papers: LabeledPaperEntryView[];
+  next_cursor: string | null;
+}
+
+/** `GET /api/v1/labels/{label_id}` — the label with its papers. */
+export async function getLabelDetail(page: Page, labelId: string): Promise<LabelDetailView> {
+  const response = await page.request.get(`/api/v1/labels/${labelId}?limit=200`);
+  if (!response.ok()) throw new Error(`GET /api/v1/labels/${labelId} -> HTTP ${response.status()}`);
+  return (await response.json()) as LabelDetailView;
+}
+
+export interface ReviewPageView {
+  label_id: string;
+  content_md: string;
+  updated_at: string;
+  updated_by: "llm" | "user";
+  updated_by_user_id: string | null;
+  updated_by_model: string | null;
+  last_built_at: string | null;
+  built_through: string | null;
+  last_full_build_at: string | null;
+  papers_at_full_build: number | null;
+  needs_full_rebuild: boolean;
+  pending_papers: number;
+}
+
+/** `GET /api/v1/labels/{label_id}/review` — the live review page. */
+export async function getReviewPage(page: Page, labelId: string): Promise<ReviewPageView> {
+  const response = await page.request.get(`/api/v1/labels/${labelId}/review`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/labels/${labelId}/review -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as ReviewPageView;
+}
+
+export interface ReviewRevisionView {
+  id: string;
+  label_id: string;
+  author: "llm" | "user";
+  user_id: string | null;
+  trigger: "nightly" | "manual" | "auto_full" | "merge" | "edit" | "restore";
+  model: string | null;
+  created_at: string;
+  content_md?: string;
+}
+
+/** `GET /api/v1/labels/{label_id}/review/revisions` — the history, newest first. */
+export async function getReviewRevisions(page: Page, labelId: string): Promise<ReviewRevisionView[]> {
+  const response = await page.request.get(`/api/v1/labels/${labelId}/review/revisions?limit=100`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/labels/${labelId}/review/revisions -> HTTP ${response.status()}`);
+  }
+  return ((await response.json()) as { items: ReviewRevisionView[] }).items;
 }
 
 /**
