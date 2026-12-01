@@ -1,0 +1,102 @@
+/**
+ * Rebuild dialog tests (design §6.8): opening "Update now" / "Full rebuild" fetches the estimate
+ * (`estimate_only=true`) and shows papers / calls / cost in the confirm dialog before anything
+ * starts; confirming posts `estimate_only=false` with the mode and shows the enqueued run id.
+ */
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import {
+  installDomStubs,
+  installLabelsApi,
+  makeLabel,
+  mockApi,
+  type LabelsDb,
+} from "@/components/labels/test-mocks";
+import { renderWithProviders } from "@/components/labels/test-render";
+import { RebuildReviewButton } from "@/components/reviews/rebuild-dialog";
+
+vi.mock("@/lib/api", async () => {
+  const { mockApi } = await import("@/components/labels/test-mocks");
+  return { api: mockApi };
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  installDomStubs();
+});
+
+const LABEL = makeLabel({ id: "label-0001", pool_id: "pool-0001" });
+
+function makeDb(): LabelsDb {
+  return {
+    pools: [],
+    labels: [LABEL],
+    papers: [],
+    paperLabels: { [LABEL.id]: [] },
+    reviewPages: {},
+    revisions: {},
+    status: { schedule: { enabled: true, hour: 3, timezone: "Europe/Paris" }, labels_pending: 1, last_run_cost_usd: null, next_run_at: null, last_run: null },
+    backfill: { papers: 0, calls: 0, cost: null },
+    rebuildEstimate: { papers: 7, calls: 3, cost: 0.42 },
+  };
+}
+
+interface RebuildCall {
+  body: { mode: string; estimate_only: boolean };
+}
+
+describe("RebuildReviewButton", () => {
+  it("fetches the estimate on open and starts an incremental build only after confirming", async () => {
+    installLabelsApi(makeDb());
+    renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="incremental">Update now</RebuildReviewButton>);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Update now" }));
+    const dialog = await screen.findByRole("dialog");
+
+    // The estimate was fetched with estimate_only=true before anything is started.
+    await waitFor(() =>
+      expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels/{label_id}/review/rebuild", {
+        params: { path: { label_id: LABEL.id } },
+        body: { mode: "incremental", estimate_only: true },
+      }),
+    );
+    // The estimate is shown: 7 papers, 3 calls, $0.42.
+    expect(await within(dialog).findByText("Estimate")).toBeInTheDocument();
+    expect(within(dialog).getByText("7")).toBeInTheDocument();
+    expect(within(dialog).getByText("3")).toBeInTheDocument();
+    expect(within(dialog).getByText("$0.42")).toBeInTheDocument();
+    expect(mockApi.POST).toHaveBeenCalledTimes(1);
+
+    // Confirming starts the build (estimate_only=false) and shows the run id.
+    await user.click(within(dialog).getByRole("button", { name: "Update now (incremental)" }));
+    await waitFor(() =>
+      expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels/{label_id}/review/rebuild", {
+        params: { path: { label_id: LABEL.id } },
+        body: { mode: "incremental", estimate_only: false },
+      }),
+    );
+    expect(await within(dialog).findByText(/Build enqueued/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/run run-/)).toBeInTheDocument();
+    const calls = mockApi.POST.mock.calls as [string, { body: RebuildCall["body"] }][];
+    expect(calls.map(([, c]) => c.body)).toEqual([
+      { mode: "incremental", estimate_only: true },
+      { mode: "incremental", estimate_only: false },
+    ]);
+  });
+
+  it("full rebuild sends mode=full", async () => {
+    installLabelsApi(makeDb());
+    renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="full">Full rebuild</RebuildReviewButton>);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Full rebuild" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(mockApi.POST).toHaveBeenCalledTimes(1));
+    await user.click(await within(dialog).findByRole("button", { name: "Full rebuild" }));
+    await waitFor(() => expect(mockApi.POST).toHaveBeenCalledTimes(2));
+    const calls = mockApi.POST.mock.calls as [string, { body: RebuildCall["body"] }][];
+    expect(calls[1]?.[1].body).toEqual({ mode: "full", estimate_only: false });
+  });
+});
