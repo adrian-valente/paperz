@@ -696,11 +696,10 @@ async def test_orchestrator_orders_substeps_by_analysis_order_and_skips_current(
 
 
 def test_default_substeps_cover_the_full_analysis_order() -> None:
-    """The default sub-step list is ``ANALYSIS_ORDER`` (T21a's three + T21b's two), except the
-    sprint-3 ``label`` sub-step, which T32 registers (it then extends this assertion)."""
+    """The default sub-step list is the full ``ANALYSIS_ORDER`` (T21a's three + T21b's two + T32's
+    ``label``)."""
     substeps = default_substeps(prompts=PROMPTS, settings_reader=make_reader())
-    expected = [name for name in ANALYSIS_ORDER if name is not AnalysisSubstepName.LABEL]
-    assert [substep.name for substep in substeps] == expected
+    assert [substep.name for substep in substeps] == list(ANALYSIS_ORDER)
 
 
 async def test_paper_embedding_falls_back_to_the_abstract_section(

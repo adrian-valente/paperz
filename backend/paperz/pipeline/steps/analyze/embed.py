@@ -77,6 +77,7 @@ class EmbedSubstep:
             ctx.paper_id,
             substeps=(AnalysisSubstepName.EMBED,),
             models={LlmTask.EMBED: await current_model(self._settings_reader, LlmTask.EMBED)},
+            include_pending=True,
         )
         return states[0].current
 
@@ -85,7 +86,7 @@ class EmbedSubstep:
         paper = await load_paper(session, ctx.paper_id)
         model = await current_model(self._settings_reader, LlmTask.EMBED)
         # --- paper embedding (title + abstract + tldr of the latest summary) ----------------
-        summary = await latest_summary(session, paper.id)
+        summary = await latest_summary(session, paper.id, include_pending=True)
         sections = await load_sections(session, paper.id)
         text = paper_embedding_text(paper, summary.tldr if summary is not None else None, sections)
         paper_result = await ctx.llm.embed([text], paper_id=paper.id)

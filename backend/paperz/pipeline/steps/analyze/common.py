@@ -199,9 +199,16 @@ async def current_model(settings_reader: SettingsReader, task: LlmTask) -> str:
     return (await settings_reader.load()).model_for(task)
 
 
-async def llm_classification(session: AsyncSession, paper_id: UUID) -> PaperClassification | None:
-    """The paper's ``source = 'llm'`` classification row (the human row is never touched here)."""
-    return (
+async def llm_classification(
+    session: AsyncSession, paper_id: UUID, *, include_pending: bool = False
+) -> PaperClassification | None:
+    """The paper's ``source = 'llm'`` classification row (the human row is never touched here).
+
+    With ``include_pending``, a not-yet-flushed pending row staged in this transaction (the
+    ``analyze`` step runs its sub-step loop under ``no_autoflush`` so no row lock is held across
+    LLM calls — see :mod:`paperz.pipeline.steps.analyze`) also counts, so a sub-step sees what an
+    earlier sub-step of the same run staged without emitting its INSERT."""
+    row = (
         await session.execute(
             select(PaperClassification).where(
                 PaperClassification.paper_id == paper_id,
@@ -209,13 +216,24 @@ async def llm_classification(session: AsyncSession, paper_id: UUID) -> PaperClas
             )
         )
     ).scalar_one_or_none()
+    if include_pending:
+        for obj in session.new:
+            if (
+                isinstance(obj, PaperClassification)
+                and obj.paper_id == paper_id
+                and obj.source == ClassificationSource.LLM
+            ):
+                row = obj  # pending (newer) row wins
+    return row
 
 
 async def effective_classification(
-    session: AsyncSession, paper_id: UUID
+    session: AsyncSession, paper_id: UUID, *, include_pending: bool = False
 ) -> PaperClassification | None:
     """The paper's **effective** classification: the human row when present, else the LLM row
-    (design §3: a human override wins, the LLM suggestion stays stored next to it)."""
+    (design §3: a human override wins, the LLM suggestion stays stored next to it). With
+    ``include_pending``, pending rows staged in this transaction also count (see
+    :func:`llm_classification`)."""
     human = (
         await session.execute(
             select(PaperClassification).where(
@@ -224,14 +242,26 @@ async def effective_classification(
             )
         )
     ).scalar_one_or_none()
+    llm = await llm_classification(session, paper_id, include_pending=include_pending)
+    if include_pending:
+        for obj in session.new:
+            if not (isinstance(obj, PaperClassification) and obj.paper_id == paper_id):
+                continue
+            if obj.source == ClassificationSource.HUMAN:
+                human = obj
+            else:
+                llm = obj
     if human is not None:
         return human
-    return await llm_classification(session, paper_id)
+    return llm
 
 
-async def latest_summary(session: AsyncSession, paper_id: UUID) -> Summary | None:
-    """The paper's newest summary (highest ``version``)."""
-    return (
+async def latest_summary(
+    session: AsyncSession, paper_id: UUID, *, include_pending: bool = False
+) -> Summary | None:
+    """The paper's newest summary (highest ``version``). With ``include_pending``, a pending
+    summary staged in this transaction also counts (see :func:`llm_classification`)."""
+    row = (
         await session.execute(
             select(Summary)
             .where(Summary.paper_id == paper_id)
@@ -239,6 +269,15 @@ async def latest_summary(session: AsyncSession, paper_id: UUID) -> Summary | Non
             .limit(1)
         )
     ).scalar_one_or_none()
+    if include_pending:
+        for obj in session.new:
+            if (
+                isinstance(obj, Summary)
+                and obj.paper_id == paper_id
+                and (row is None or (obj.version or 0) > row.version)
+            ):
+                row = obj
+    return row
 
 
 def section_text(section: PaperSection) -> str:

@@ -110,6 +110,7 @@ class ClassifyTypeSubstep:
                 )
             },
             prompt_version_for=self._prompt_version,
+            include_pending=True,
         )
         return states[0].current
 
@@ -208,4 +209,8 @@ class ClassifyTypeSubstep:
         row.prompt_version = version
         row.paper_type_version = primary.version
         row.stale = False
-        await session.flush()
+        # No explicit flush: the analyze step runs its sub-step loop under ``no_autoflush`` (see
+        # pipeline/steps/analyze/__init__.py), and flushing here would emit the INSERT — whose FK
+        # check locks the ``papers`` row FOR KEY SHARE — before the later sub-steps' LLM calls.
+        # The row is flushed by the next autoflush (normal sessions), the step's final flush, or
+        # the runner's commit; reads within the step use include_pending=True where needed.

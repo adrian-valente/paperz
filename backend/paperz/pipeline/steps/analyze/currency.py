@@ -8,8 +8,9 @@ marks out of date is exactly what a re-run of the ``analyze`` step redoes (the o
 current sub-steps), and the two can never drift.
 
 ``analysis_output_staleness`` returns one :class:`OutputStaleness` per requested sub-step (all of
-:data:`~paperz.contracts.analysis.ANALYSIS_ORDER` by default; pass ``substeps`` for a subset —
-that is how each sub-step's ``is_current`` asks for just its own output). Each entry's ``current``
+:data:`~paperz.contracts.analysis.ANALYSIS_ORDER` except ``label`` by default; pass ``substeps``
+for a subset — that is how each sub-step's ``is_current`` asks for just its own output, and how
+the ``label`` sub-step asks for the LABEL entry). Each entry's ``current``
 is the sub-step's currency test: the stored output row exists, is not flagged stale, and was
 produced with the current model, the active prompt template + taxonomy versions (the composite
 ``prompt_version``) and the still-active version of its taxonomy row — for the input-driven
@@ -32,6 +33,17 @@ abstract only; the basis rides in the composite ``prompt_version`` as a ``|basis
 expects it — so an abstract-basis row is current for a ``needs_pdf`` paper, and out of date
 (reason "classified from abstract") for a paper that is not parked (once its PDF is parsed, the
 next ``analyze`` run re-classifies from the full text). Human rows are never touched.
+
+**Labelling currency (T32):** the LABEL entry is current when **every active pool** has a
+non-stale ``paper_pool_labelings`` row with the current ``label_paper`` model, the current
+composite ``prompt_version`` (the basis part included — abstract only while the paper has no
+parsed text and no PDF, the same U2 predicate :func:`expected_label_basis` implements), the
+pool's current ``version`` and the expected basis. :func:`label_pool_staleness` is the per-pool
+rule (with a reason per pool — ``"pool Topics v1 → v2"``, ``"labelled from abstract"``, ``"never
+labelled"``); the ``label`` sub-step uses it both for ``is_current`` (via this function) and to
+skip already-current pools inside a run, and the API's staleness markers read the same entry, so
+the two can never disagree. With no active pools the LABEL output is vacuously current (and the
+sub-step makes no LLM call at all).
 
 **Summary currency keyed on the paper's own types (T37):** the ``summarize`` prompt renders only
 the paper's effective primary type's ``summary_instructions`` / ``summary_schema`` plus its
@@ -70,6 +82,7 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.llm import PromptTemplate as ContractPromptTemplate
 from paperz.contracts.parsing import ParsedSection
+from paperz.labels.candidates import load_active_pools
 from paperz.llm.defaults import DEFAULT_TEMPLATES_BY_TASK
 from paperz.llm.prompts import prompt_version
 from paperz.models.analysis import (
@@ -80,12 +93,15 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
+from paperz.models.labels import LabelPool, PaperPoolLabeling
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.pipeline.artifacts_regex import extract_artifact_hits
 from paperz.pipeline.steps.analyze.common import (
     citation_type_versions,
     effective_classification,
+    has_parsed_text,
+    has_pdf,
     latest_summary,
     llm_classification,
     load_active_citation_types,
@@ -99,12 +115,15 @@ __all__ = [
     "AVAILABILITY_KINDS",
     "BASIS_PART_PREFIX",
     "PAPER_TYPES_ENTRY_PREFIX",
+    "LabelPoolStaleness",
     "OutputChange",
     "OutputStaleness",
     "PromptVersionFor",
     "analysis_output_staleness",
     "basis_of_prompt_version",
     "expected_classification_basis",
+    "expected_label_basis",
+    "label_pool_staleness",
     "prompt_version_entries",
     "prompt_version_template",
     "resolver_url",
@@ -300,6 +319,131 @@ async def expected_classification_basis(session: AsyncSession, paper: Paper) -> 
     return ClassificationBasis.FULL_TEXT
 
 
+async def expected_label_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
+    """The basis a *current* labelling of ``paper`` must have been made on (T32): the same "no
+    parsed text and no PDF" predicate as the ``analyze`` step's abstract-only branch (U2, see
+    :func:`paperz.pipeline.steps.analyze.common.has_parsed_text` /
+    :func:`~paperz.pipeline.steps.analyze.common.has_pdf`) — :attr:`ClassificationBasis.ABSTRACT`
+    while the paper has neither, :attr:`ClassificationBasis.FULL_TEXT` otherwise. Keyed on the
+    paper's real text/PDF state (not on ``status``), so it agrees with the sub-step both in
+    direct calls and through the runner, where the in-step status has already been committed.
+    An abstract-basis labelling is therefore redone from the full text once a PDF is uploaded
+    and parsed."""
+    if not await has_parsed_text(session, paper.id) and not await has_pdf(session, paper):
+        return ClassificationBasis.ABSTRACT
+    return ClassificationBasis.FULL_TEXT
+
+
+@dataclass(frozen=True)
+class LabelPoolStaleness:
+    """The read-side state of one active pool's labelling of a paper (T32).
+
+    ``current`` is "this pool's ``paper_pool_labelings`` row exists, is not stale, and was
+    produced with the current ``label_paper`` model, the current composite ``prompt_version``
+    (basis part included), the pool's current ``version`` and the expected basis". ``reason``
+    names what moved (``"pool Topics v1 → v2"``, ``"labelled from abstract"``,
+    ``"never labelled"``, ...)."""
+
+    pool: LabelPool
+    exists: bool
+    current: bool
+    changed: tuple[OutputChange, ...]
+    reason: str | None
+
+
+async def label_pool_staleness(
+    session: AsyncSession,
+    paper: Paper,
+    *,
+    model: str,
+    base_prompt_version: str,
+    pools: Sequence[LabelPool] | None = None,
+) -> list[LabelPoolStaleness]:
+    """Per-pool labelling staleness of ``paper`` (T32) — the rule behind the LABEL entry of
+    :func:`analysis_output_staleness` and behind the ``label`` sub-step's per-pool skip, so the
+    two always agree. ``base_prompt_version`` is the current composite ``prompt_version`` of
+    ``label_paper`` *without* the basis part; the expected version gets the basis from
+    :func:`expected_label_basis`. New labels created in a pool do not appear here — they do not
+    change the pool's ``version``, so other papers' labellings stay current."""
+    expected = with_basis(base_prompt_version, await expected_label_basis(session, paper))
+    if pools is None:
+        pools = await load_active_pools(session)
+    rows = list(
+        (
+            await session.execute(
+                select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Pending labellings staged in this transaction (the step loop runs under no_autoflush) count
+    # too, so a re-run inside the same transaction sees them without an INSERT being emitted.
+    for obj in session.new:
+        if isinstance(obj, PaperPoolLabeling) and obj.paper_id == paper.id:
+            rows.append(obj)
+    by_pool = {row.pool_id: row for row in rows}
+    out: list[LabelPoolStaleness] = []
+    for pool in pools:
+        prefix = f"pool {pool.name}"
+        row = by_pool.get(pool.id)
+        if row is None:
+            out.append(
+                LabelPoolStaleness(
+                    pool,
+                    exists=False,
+                    current=False,
+                    changed=(OutputChange.MISSING,),
+                    reason=f"{prefix}: never labelled",
+                )
+            )
+            continue
+        changed: list[OutputChange] = []
+        reasons: list[str] = []
+        if row.stale:
+            changed.append(OutputChange.TAXONOMY)
+            reasons.append(f"{prefix}: marked stale")
+        if row.model != model:
+            changed.append(OutputChange.MODEL)
+            reasons.append(f"{prefix}: model {row.model} → {model}")
+        if row.prompt_version != expected:
+            stored_template = prompt_version_template(row.prompt_version)
+            expected_template = prompt_version_template(expected)
+            row_basis = basis_of_prompt_version(row.prompt_version)
+            if stored_template != expected_template:
+                changed.append(OutputChange.PROMPT)
+                reasons.append(f"{prefix}: prompt v{stored_template} → v{expected_template}")
+            elif row_basis is not None and row_basis != basis_of_prompt_version(expected):
+                changed.append(OutputChange.INPUTS)
+                reasons.append(
+                    f"{prefix}: labelled from abstract"
+                    if row_basis is ClassificationBasis.ABSTRACT
+                    else f"{prefix}: labelled from full text, but the paper has no text and no PDF"
+                )
+            else:
+                changed.append(OutputChange.PROMPT)
+                reasons.append(f"{prefix}: prompt version {row.prompt_version} → {expected}")
+        if row.pool_version != pool.version:
+            changed.append(OutputChange.TAXONOMY)
+            reasons.append(f"pool {pool.name} v{row.pool_version} → v{pool.version}")
+        current = (
+            not row.stale
+            and row.model == model
+            and row.prompt_version == expected
+            and row.pool_version == pool.version
+        )
+        out.append(
+            LabelPoolStaleness(
+                pool,
+                exists=True,
+                current=current,
+                changed=tuple(dict.fromkeys(changed)),
+                reason="; ".join(reasons) if reasons else None,
+            )
+        )
+    return out
+
+
 def _version_changes(
     *,
     stale_flag: bool,
@@ -468,7 +612,7 @@ async def _availability_inputs(session: AsyncSession, paper_id: UUID) -> list[di
         }
         for section in await _availability_sections(session, paper_id)
     ]
-    summary = await latest_summary(session, paper_id)
+    summary = await latest_summary(session, paper_id, include_pending=True)
     if summary is not None:
         for field, value in sorted((summary.content or {}).items()):
             if not field.endswith("_availability"):
@@ -526,10 +670,14 @@ async def analysis_output_staleness(
     substeps: Sequence[AnalysisSubstepName] | None = None,
     models: Mapping[LlmTask, str] | None = None,
     prompt_version_for: PromptVersionFor | None = None,
+    include_pending: bool = False,
 ) -> list[OutputStaleness]:
     """Per-output staleness of a paper's ``analyze`` outputs, in
     :data:`~paperz.contracts.analysis.ANALYSIS_ORDER` order — one entry per sub-step in
-    ``substeps`` (all of them by default).
+    ``substeps`` (all of them **except** ``label`` by default; the label entry is produced when
+    ``substeps`` explicitly asks for it, which the ``label`` sub-step's ``is_current`` does —
+    the API's ``analysis_outputs`` list keeps its sprint-2 shape of one entry per output, T33
+    adds the labels entry there).
 
     This is the shared currency rule: each sub-step's ``is_current`` delegates here (passing its
     own sub-step, model and prompt-version source), and the API's per-output stale markers read
@@ -540,8 +688,16 @@ async def analysis_output_staleness(
     - ``prompt_version_for``: how the current composite ``prompt_version`` of a task is
       produced; default :func:`session_prompt_version` (the session's active template row, with
       the shipped default as fallback).
+    - ``include_pending``: also count not-yet-flushed rows staged in this transaction (the
+      ``analyze`` step's sub-step loop runs under ``no_autoflush`` so that no ``papers`` row lock
+      is held across LLM calls — its sub-steps pass ``include_pending=True`` so a re-run inside
+      the same transaction still sees what an earlier sub-step staged).
     """
-    wanted = set(substeps) if substeps is not None else set(ANALYSIS_ORDER)
+    wanted = (
+        set(substeps)
+        if substeps is not None
+        else {name for name in ANALYSIS_ORDER if name is not AnalysisSubstepName.LABEL}
+    )
     if models is None:
         from paperz.admin.models import get_llm_models
 
@@ -561,7 +717,7 @@ async def analysis_output_staleness(
     ct_by_id = {t.id: t for t in (await session.execute(select(CitationType))).scalars().all()}
     summary: Summary | None = None
     if AnalysisSubstepName.SUMMARIZE in wanted or AnalysisSubstepName.EMBED in wanted:
-        summary = await latest_summary(session, paper_id)
+        summary = await latest_summary(session, paper_id, include_pending=include_pending)
 
     out: list[OutputStaleness] = []
 
@@ -574,7 +730,7 @@ async def analysis_output_staleness(
         # (re-classified from the full text on the next analyze run, e.g. after a PDF upload).
         expected_basis = await expected_classification_basis(session, paper)
         expected = with_basis(expected_full, expected_basis)
-        row = await llm_classification(session, paper_id)
+        row = await llm_classification(session, paper_id, include_pending=include_pending)
         if row is None:
             out.append(
                 OutputStaleness(
@@ -647,7 +803,9 @@ async def analysis_output_staleness(
                 )
             )
         else:
-            effective = await effective_classification(session, paper_id)
+            effective = await effective_classification(
+                session, paper_id, include_pending=include_pending
+            )
             primary = await session.get(PaperType, summary.primary_type_id)
             secondary_type_versions: dict[str, int] = {}
             if effective is not None and effective.secondary_type_ids:
@@ -729,6 +887,46 @@ async def analysis_output_staleness(
                     current=current,
                     changed=changed,
                     reason=reason or None,
+                )
+            )
+
+    # --- label (T32, sprint 3) ----------------------------------------------------------
+    # Current when every active pool has a non-stale labelling with the current label_paper
+    # model, the current composite prompt version (basis part included — abstract only while
+    # the paper has no text and no PDF, the U2 predicate), the pool's version and the expected
+    # basis. No active pools: vacuously current (the sub-step then makes no call at all), and
+    # the prompt version is not even computed. New labels created in a pool do not make other
+    # papers' labellings stale (the pool's version does not move).
+    if AnalysisSubstepName.LABEL in wanted:
+        label_pools = await load_active_pools(session)
+        if not label_pools:
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.LABEL,
+                    exists=False,
+                    current=True,
+                    changed=(),
+                    reason=None,
+                )
+            )
+        else:
+            label_base = await _pv(LlmTask.LABEL_PAPER, None)
+            per_pool = await label_pool_staleness(
+                session,
+                paper,
+                model=models[LlmTask.LABEL_PAPER],
+                base_prompt_version=label_base,
+                pools=label_pools,
+            )
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.LABEL,
+                    exists=any(state.exists for state in per_pool),
+                    current=all(state.current for state in per_pool),
+                    changed=tuple(
+                        dict.fromkeys(change for state in per_pool for change in state.changed)
+                    ),
+                    reason="; ".join(state.reason for state in per_pool if state.reason) or None,
                 )
             )
 

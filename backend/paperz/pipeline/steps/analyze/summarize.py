@@ -228,6 +228,7 @@ class SummarizeSubstep:
                 LlmTask.SUMMARIZE: await current_model(self._settings_reader, LlmTask.SUMMARIZE)
             },
             prompt_version_for=self._prompt_version,
+            include_pending=True,
         )
         return states[0].current
 
@@ -247,7 +248,9 @@ class SummarizeSubstep:
             raise LlmError(
                 f"summarize: paper {paper.id} has a paper_texts row but no paper_sections"
             )
-        effective = await effective_classification(session, paper.id)
+        # include_pending: classify_type staged its row without flushing (the step loop runs
+        # under no_autoflush so no papers row lock is held across LLM calls).
+        effective = await effective_classification(session, paper.id, include_pending=True)
         if effective is None:
             raise LlmError(
                 f"summarize: paper {paper.id} has no classification; classify_type must run first"
@@ -413,7 +416,7 @@ class SummarizeSubstep:
             **cast("dict[str, Any]", summary_output.fields.model_dump(mode="json")),
             "contributions": list(summary_output.contributions),
         }
-        latest = await latest_summary(session, paper.id)
+        latest = await latest_summary(session, paper.id, include_pending=True)
         version_number = (latest.version if latest is not None else 0) + 1
         session.add(
             Summary(
@@ -432,4 +435,7 @@ class SummarizeSubstep:
         # derived from the tldr). The embed sub-step — the last one — records
         # ``papers.embedding_summary_version`` when it embeds, so a new tldr makes the embedding
         # outdated without holding the ``papers`` row lock across the later sub-steps' LLM calls.
-        await session.flush()
+        # No explicit flush here either: the INSERT's FK check would lock the ``papers`` row FOR
+        # KEY SHARE before the later sub-steps' (label, ...) LLM calls (the step loop runs under
+        # ``no_autoflush``); the row is flushed by the step's final flush or the runner's commit,
+        # and same-step reads use include_pending=True.
