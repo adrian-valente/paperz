@@ -40,6 +40,7 @@ from paperz.contracts.domain import (
 from paperz.contracts.pipeline import Priority
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
+from paperz.labels import service as label_service
 from paperz.models.analysis import (
     CitationClassification,
     CitationType,
@@ -275,6 +276,7 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
         sections=await analysis.sections_out(session, paper.id),
         analysis_status=await analysis.analysis_status(session, paper),
         analysis_outputs=await analysis.analysis_outputs_out(session, paper.id),
+        labels=await label_service.paper_label_pools_out(session, paper.id),
         queue=await _queue_status(session, paper),
         discovered_from=paper.discovered_from,
         added_by=paper.added_by,
@@ -388,8 +390,8 @@ async def list_papers(
         UUID | None,
         Query(
             description=(
-                "Sprint 3 (T30 contract; T33 implements): only papers carrying this label. "
-                "501 until T33 lands."
+                "Sprint 3 (T30 contract, implemented by T33): only papers carrying this label "
+                "effectively (non-rejected), including papers labelled with labels merged into it."
             )
         ),
     ] = None,
@@ -397,8 +399,8 @@ async def list_papers(
         UUID | None,
         Query(
             description=(
-                "Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this "
-                "pool. 501 until T33 lands."
+                "Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this "
+                "pool."
             )
         ),
     ] = None,
@@ -406,8 +408,8 @@ async def list_papers(
         str | None,
         Query(
             description=(
-                "Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary "
-                "type has this key (the human override wins). 501 until T33 lands."
+                "Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary "
+                "type has this key (the human override wins)."
             )
         ),
     ] = None,
@@ -432,18 +434,9 @@ async def list_papers(
     By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
     ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
 
-    Sprint 3 (T30 contract): the ``label_id`` / ``pool_id`` / ``type`` filters are declared here
-    and answer 501 until T33 implements the server-side label/type filtering (the rows already
-    carry the label chips, ``PaperListItem.labels``).
-    """
-    if label_id is not None or pool_id is not None or type is not None:
-        raise HTTPException(
-            status_code=http_status.HTTP_501_NOT_IMPLEMENTED,
-            detail=(
-                "the label_id/pool_id/type filters are implemented by T33 "
-                "(labels service and API, planning/2026-11-30-sprint-3.md)"
-            ),
-        )
+    Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
+    :mod:`paperz.labels.service`), and every row carries its label chips
+    (``PaperListItem.labels``)."""
     offset = _parse_cursor(cursor)
     stmt = select(Paper)
     if status is not None:
@@ -458,6 +451,12 @@ async def list_papers(
         stmt = stmt.where(Paper.year <= year_to)
     if q is not None:
         stmt = stmt.where(Paper.title.ilike(f"%{_escape_like(q)}%", escape="\\"))
+    if label_id is not None:
+        stmt = stmt.where(label_service.papers_label_filter(label_id))
+    if pool_id is not None:
+        stmt = stmt.where(label_service.papers_pool_filter(pool_id))
+    if type is not None:
+        stmt = stmt.where(label_service.papers_type_filter(type))
     if not show_unexplored:
         # Hide the unexplored stubs (T26): papers beyond the current max depth that were never
         # processed — no queue item ever existed for them and their status is still `queued`.
@@ -480,6 +479,8 @@ async def list_papers(
     items = [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in page]
     # Sprint 2: the effective primary type of each row, resolved in one batched query (no N+1).
     items = await analysis.attach_primary_types(session, items)
+    # Sprint 3 (T33): the label chips of each row, in one batched query (no N+1).
+    items = await label_service.attach_label_chips(session, items)
     return PaperListResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
 
 
@@ -738,7 +739,9 @@ async def reprocess_paper(
     ``queue_items`` row at priority 80 with ``start_step`` = the first requested step and
     ``queue_items.steps`` = the requested subset (set on the returned item id in the same
     transaction — the frozen ``Enqueuer`` protocol has no ``steps`` argument; see
-    :func:`paperz.admin.reprocess.enqueue_reprocess`) and returns the updated detail.
+    :func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through
+    the same way to ``queue_items.analysis_substeps`` (e.g. ``["label"]`` for a labelling-only
+    reprocess). Returns the updated detail.
 
     404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer
     would otherwise overwrite the running item's kind/steps). Human overrides are never
@@ -756,6 +759,7 @@ async def reprocess_paper(
         paper_id=paper_id,
         depth=paper.min_depth,
         steps=body.steps,
+        substeps=body.substeps,
         enqueued_by=user.id,
     )
     await session.commit()

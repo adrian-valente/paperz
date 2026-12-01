@@ -6554,7 +6554,7 @@
     },
     "/api/v1/label-pools": {
       "get": {
-        "description": "All label pools, active first then archived, ordered by name, each with its label count.\nT30 stub: 501.",
+        "description": "All label pools, active first then archived, ordered by name, each with its label count.",
         "operationId": "list_label_pools_api_v1_label_pools_get",
         "parameters": [
           {
@@ -6598,7 +6598,7 @@
         ]
       },
       "post": {
-        "description": "Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts\nempty at version 1. 409 when the name collides with an active pool. T30 stub: 501.",
+        "description": "Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts\nempty at version 1. 409 when the name collides with an active pool.",
         "operationId": "create_label_pool_api_v1_label_pools_post",
         "requestBody": {
           "content": {
@@ -6640,7 +6640,7 @@
     },
     "/api/v1/label-pools/{pool_id}": {
       "patch": {
-        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale. 404 for an unknown pool, 409 on a name collision. T30 stub: 501.",
+        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale. 404 for an unknown pool, 409 on a name collision.",
         "operationId": "update_label_pool_api_v1_label_pools__pool_id__patch",
         "parameters": [
           {
@@ -6694,7 +6694,7 @@
     },
     "/api/v1/label-pools/{pool_id}/archive": {
       "post": {
-        "description": "Archive a pool (admin): ``archived_at`` is set, the pool stops receiving labellings, its\nlabels and review pages stay. 404 for an unknown pool. T30 stub: 501.",
+        "description": "Archive a pool (admin): ``archived_at`` is set, the pool stops receiving labellings, its\nlabels and review pages stay. 404 for an unknown pool.",
         "operationId": "archive_label_pool_api_v1_label_pools__pool_id__archive_post",
         "parameters": [
           {
@@ -6738,7 +6738,7 @@
     },
     "/api/v1/label-pools/{pool_id}/label-papers": {
       "post": {
-        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool. T30 stub: 501.",
+        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool, 409 when the pool is archived.",
         "operationId": "label_pool_papers_api_v1_label_pools__pool_id__label_papers_post",
         "parameters": [
           {
@@ -6792,7 +6792,7 @@
     },
     "/api/v1/label-pools/{pool_id}/labels": {
       "get": {
-        "description": "The labels of one pool with paper counts, creator and aliases, ordered by name.\n404 for an unknown pool. T30 stub: 501.",
+        "description": "The labels of one pool with paper counts, creator and aliases, ordered by name.\n404 for an unknown pool.",
         "operationId": "list_pool_labels_api_v1_label_pools__pool_id__labels_get",
         "parameters": [
           {
@@ -6848,7 +6848,7 @@
     },
     "/api/v1/labels": {
       "post": {
-        "description": "Create a label by hand in a pool (``created_by = user``). 404 for an unknown pool,\n409 when the pool already has a label or alias with that name. T30 stub: 501.",
+        "description": "Create a label by hand in a pool (``created_by = user``). 404 for an unknown pool,\n409 when the pool already has a label or alias with that name.",
         "operationId": "create_label_api_v1_labels_post",
         "requestBody": {
           "content": {
@@ -6890,7 +6890,7 @@
     },
     "/api/v1/labels/recent": {
       "get": {
-        "description": "The \"recently created labels\" feed (design \u00a76.5c): labels created by the LLM or a user,\nnewest first, cursor-paginated. Declared before ``/labels/{label_id}`` so ``recent`` is not\nparsed as an id. T30 stub: 501.",
+        "description": "The \"recently created labels\" feed (design \u00a76.5c): labels created by the LLM or a user,\nnewest first, cursor-paginated. Declared before ``/labels/{label_id}`` so ``recent`` is not\nparsed as an id.",
         "operationId": "list_recent_labels_api_v1_labels_recent_get",
         "parameters": [
           {
@@ -6954,7 +6954,7 @@
     },
     "/api/v1/labels/{label_id}": {
       "get": {
-        "description": "One label with its papers (each with source/confidence/rationale/basis), cursor-paginated\non the papers. 404 for an unknown label. T30 stub: 501.",
+        "description": "One label with its papers (each with source/confidence/rationale/basis), cursor-paginated\non the papers. 404 for an unknown label.",
         "operationId": "get_label_api_v1_labels__label_id__get",
         "parameters": [
           {
@@ -7026,7 +7026,7 @@
         ]
       },
       "patch": {
-        "description": "Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown\nlabel, 409 on a name collision in the pool. T30 stub: 501.",
+        "description": "Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown\nlabel, 409 on a name collision in the pool.",
         "operationId": "update_label_api_v1_labels__label_id__patch",
         "parameters": [
           {
@@ -7080,7 +7080,7 @@
     },
     "/api/v1/labels/{label_id}/merge": {
       "post": {
-        "description": "Merge label X into Y (design \u00a79.5): repoints X's ``paper_labels`` to Y (human rows win\non conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``, appends X's\nreview page to Y's revision history and marks Y for a full rebuild. Returns Y.\n404 for unknown labels, 422 when ``into`` is X. T30 stub: 501.",
+        "description": "Merge label X into Y (design \u00a79.5): repoints X's ``paper_labels`` to Y (human rows win\non conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``, appends X's\nreview page to Y's revision history and marks Y for a full rebuild. Returns Y.\n404 for unknown labels, 422 when ``into`` is X.",
         "operationId": "merge_label_api_v1_labels__label_id__merge_post",
         "parameters": [
           {
@@ -7466,7 +7466,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.\n\nBy default the unexplored stubs (beyond max depth, never processed) are hidden; pass\n``show_unexplored=true`` to include them (the library's \"Show unexplored references\" toggle).\n\nSprint 3 (T30 contract): the ``label_id`` / ``pool_id`` / ``type`` filters are declared here\nand answer 501 until T33 implements the server-side label/type filtering (the rows already\ncarry the label chips, ``PaperListItem.labels``).",
+        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.\n\nBy default the unexplored stubs (beyond max depth, never processed) are hidden; pass\n``show_unexplored=true`` to include them (the library's \"Show unexplored references\" toggle).\n\nSprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,\n:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -7572,7 +7572,7 @@
             }
           },
           {
-            "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying this label. 501 until T33 lands.",
+            "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
             "in": "query",
             "name": "label_id",
             "required": false,
@@ -7586,12 +7586,12 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying this label. 501 until T33 lands.",
+              "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
               "title": "Label Id"
             }
           },
           {
-            "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this pool. 501 until T33 lands.",
+            "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this pool.",
             "in": "query",
             "name": "pool_id",
             "required": false,
@@ -7605,12 +7605,12 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this pool. 501 until T33 lands.",
+              "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this pool.",
               "title": "Pool Id"
             }
           },
           {
-            "description": "Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary type has this key (the human override wins). 501 until T33 lands.",
+            "description": "Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins).",
             "in": "query",
             "name": "type",
             "required": false,
@@ -7623,7 +7623,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary type has this key (the human override wins). 501 until T33 lands.",
+              "description": "Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins).",
               "title": "Type"
             }
           },
@@ -7938,7 +7938,7 @@
     },
     "/api/v1/papers/{paper_id}/labels": {
       "post": {
-        "description": "Put a label on a paper as a human (``source = human``; reprocessing never removes it).\nThe body either references an existing ``label_id`` or creates a new label from\n``pool_id`` + ``name``. 404 for an unknown paper/label/pool, 409 when the paper already\ncarries the label. T30 stub: 501.",
+        "description": "Put a label on a paper as a human (``source = human``; reprocessing never removes it).\nThe body either references an existing ``label_id`` or creates a new label from\n``pool_id`` + ``name``. 404 for an unknown paper/label/pool, 409 when the paper already\ncarries the label.",
         "operationId": "add_paper_label_api_v1_papers__paper_id__labels_post",
         "parameters": [
           {
@@ -7992,7 +7992,7 @@
     },
     "/api/v1/papers/{paper_id}/labels/{label_id}": {
       "delete": {
-        "description": "Remove a label from a paper as a human: writes the ``paper_labels`` human row with\n``rejected = true`` (the LLM never re-adds it; the stored LLM suggestion stays visible in\n``PaperDetail.labels`` so the UI can offer \"re-add\"). 204 on success, 404 for an unknown\npaper or label. T30 stub: 501.",
+        "description": "Remove a label from a paper as a human: writes the ``paper_labels`` human row with\n``rejected = true`` (the LLM never re-adds it; the stored LLM suggestion stays visible in\n``PaperDetail.labels`` so the UI can offer \"re-add\"). 204 on success, 404 for an unknown\npaper or label.",
         "operationId": "remove_paper_label_api_v1_papers__paper_id__labels__label_id__delete",
         "parameters": [
           {
@@ -8093,7 +8093,7 @@
     },
     "/api/v1/papers/{paper_id}/reprocess": {
       "post": {
-        "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`) and returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps). Human overrides are never\noverwritten by the reprocess itself (that is the analyze step's rule).",
+        "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through\nthe same way to ``queue_items.analysis_substeps`` (e.g. ``[\"label\"]`` for a labelling-only\nreprocess). Returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps). Human overrides are never\noverwritten by the reprocess itself (that is the analyze step's rule).",
         "operationId": "reprocess_paper_api_v1_papers__paper_id__reprocess_post",
         "parameters": [
           {

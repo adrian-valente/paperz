@@ -9,7 +9,9 @@ The frozen :class:`~paperz.contracts.pipeline.Enqueuer` protocol has no ``steps`
 :func:`enqueue_reprocess` sets the ``queue_items.steps`` column on the returned item id with a
 raw ``UPDATE`` **in the same transaction** as the enqueue (the enqueue's own ``ON CONFLICT``
 clause keeps an existing ``steps`` value via ``COALESCE``, so the explicit update is what makes
-the requested subset authoritative).
+the requested subset authoritative). Sprint 3 (T33) does the same for
+``queue_items.analysis_substeps`` (the ``ReprocessRequest.substeps`` passthrough and the labelling
+backfill's ``[label]``): both columns are set authoritatively in that one ``UPDATE``.
 
 Filters (``POST /admin/reprocess{,/estimate}``): by default all of them cover only papers
 **with a PDF** (``pdf_status IN ('found', 'uploaded')``) — ``needs_pdf`` papers are never
@@ -36,6 +38,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin.staleness import stale_paper_ids
+from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import ClassificationSource, PdfStatus, QueueItemKind
 from paperz.contracts.pipeline import PIPELINE_ORDER, Priority, StepName
 from paperz.models.analysis import PaperClassification, Summary
@@ -119,12 +122,14 @@ async def enqueue_reprocess(
     depth: int,
     steps: list[StepName] | None,
     enqueued_by: UUID | None,
+    substeps: list[AnalysisSubstepName] | None = None,
 ) -> UUID:
     """Enqueue one ``reprocess`` item (priority 80) for ``paper_id`` and return its id.
 
-    The frozen ``Enqueuer`` protocol has no ``steps`` argument, so the ``queue_items.steps``
-    column is set on the returned item id with a raw ``UPDATE`` in the same transaction (see the
-    module docstring)."""
+    The frozen ``Enqueuer`` protocol has no ``steps``/``substeps`` arguments, so the
+    ``queue_items.steps`` and ``queue_items.analysis_substeps`` columns are set on the returned
+    item id with a raw ``UPDATE`` in the same transaction (see the module docstring). ``None`` (or
+    empty) means "all" for both and clears the column."""
     normalized = normalize_steps(steps)
     enqueuer = PgEnqueuer(session)
     item_id = await enqueuer(
@@ -137,9 +142,15 @@ async def enqueue_reprocess(
         start_step=start_step_of(steps),
     )
     await session.execute(
-        text("UPDATE queue_items SET steps = CAST(:steps AS step_name[]) WHERE id = :id"),
+        text(
+            "UPDATE queue_items "
+            "SET steps = CAST(:steps AS step_name[]), "
+            "analysis_substeps = CAST(:substeps AS analysis_substep[]) "
+            "WHERE id = :id"
+        ),
         {
             "steps": [step.value for step in normalized] if normalized else None,
+            "substeps": [substep.value for substep in substeps] if substeps else None,
             "id": item_id,
         },
     )

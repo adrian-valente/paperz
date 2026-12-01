@@ -752,14 +752,13 @@ export interface paths {
         /**
          * List Label Pools
          * @description All label pools, active first then archived, ordered by name, each with its label count.
-         *     T30 stub: 501.
          */
         get: operations["list_label_pools_api_v1_label_pools_get"];
         put?: never;
         /**
          * Create Label Pool
          * @description Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts
-         *     empty at version 1. 409 when the name collides with an active pool. T30 stub: 501.
+         *     empty at version 1. 409 when the name collides with an active pool.
          */
         post: operations["create_label_pool_api_v1_label_pools_post"];
         delete?: never;
@@ -784,7 +783,7 @@ export interface paths {
         /**
          * Update Label Pool
          * @description Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and
-         *     marks its labellings stale. 404 for an unknown pool, 409 on a name collision. T30 stub: 501.
+         *     marks its labellings stale. 404 for an unknown pool, 409 on a name collision.
          */
         patch: operations["update_label_pool_api_v1_label_pools__pool_id__patch"];
         trace?: never;
@@ -801,7 +800,7 @@ export interface paths {
         /**
          * Archive Label Pool
          * @description Archive a pool (admin): ``archived_at`` is set, the pool stops receiving labellings, its
-         *     labels and review pages stay. 404 for an unknown pool. T30 stub: 501.
+         *     labels and review pages stay. 404 for an unknown pool.
          */
         post: operations["archive_label_pool_api_v1_label_pools__pool_id__archive_post"];
         delete?: never;
@@ -824,7 +823,7 @@ export interface paths {
          * @description The labelling backfill (design §6.5c): ``estimate_only=true`` returns the paper count and
          *     the cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper
          *     restricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and
-         *     returns the number enqueued. 404 for an unknown pool. T30 stub: 501.
+         *     returns the number enqueued. 404 for an unknown pool, 409 when the pool is archived.
          */
         post: operations["label_pool_papers_api_v1_label_pools__pool_id__label_papers_post"];
         delete?: never;
@@ -843,7 +842,7 @@ export interface paths {
         /**
          * List Pool Labels
          * @description The labels of one pool with paper counts, creator and aliases, ordered by name.
-         *     404 for an unknown pool. T30 stub: 501.
+         *     404 for an unknown pool.
          */
         get: operations["list_pool_labels_api_v1_label_pools__pool_id__labels_get"];
         put?: never;
@@ -866,7 +865,7 @@ export interface paths {
         /**
          * Create Label
          * @description Create a label by hand in a pool (``created_by = user``). 404 for an unknown pool,
-         *     409 when the pool already has a label or alias with that name. T30 stub: 501.
+         *     409 when the pool already has a label or alias with that name.
          */
         post: operations["create_label_api_v1_labels_post"];
         delete?: never;
@@ -886,7 +885,7 @@ export interface paths {
          * List Recent Labels
          * @description The "recently created labels" feed (design §6.5c): labels created by the LLM or a user,
          *     newest first, cursor-paginated. Declared before ``/labels/{label_id}`` so ``recent`` is not
-         *     parsed as an id. T30 stub: 501.
+         *     parsed as an id.
          */
         get: operations["list_recent_labels_api_v1_labels_recent_get"];
         put?: never;
@@ -907,7 +906,7 @@ export interface paths {
         /**
          * Get Label
          * @description One label with its papers (each with source/confidence/rationale/basis), cursor-paginated
-         *     on the papers. 404 for an unknown label. T30 stub: 501.
+         *     on the papers. 404 for an unknown label.
          */
         get: operations["get_label_api_v1_labels__label_id__get"];
         put?: never;
@@ -918,7 +917,7 @@ export interface paths {
         /**
          * Update Label
          * @description Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown
-         *     label, 409 on a name collision in the pool. T30 stub: 501.
+         *     label, 409 on a name collision in the pool.
          */
         patch: operations["update_label_api_v1_labels__label_id__patch"];
         trace?: never;
@@ -937,7 +936,7 @@ export interface paths {
          * @description Merge label X into Y (design §9.5): repoints X's ``paper_labels`` to Y (human rows win
          *     on conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``, appends X's
          *     review page to Y's revision history and marks Y for a full rebuild. Returns Y.
-         *     404 for unknown labels, 422 when ``into`` is X. T30 stub: 501.
+         *     404 for unknown labels, 422 when ``into`` is X.
          */
         post: operations["merge_label_api_v1_labels__label_id__merge_post"];
         delete?: never;
@@ -1078,9 +1077,9 @@ export interface paths {
          *     By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
          *     ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
          *
-         *     Sprint 3 (T30 contract): the ``label_id`` / ``pool_id`` / ``type`` filters are declared here
-         *     and answer 501 until T33 implements the server-side label/type filtering (the rows already
-         *     carry the label chips, ``PaperListItem.labels``).
+         *     Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
+         *     :mod:`paperz.labels.service`), and every row carries its label chips
+         *     (``PaperListItem.labels``).
          */
         get: operations["list_papers_api_v1_papers_get"];
         put?: never;
@@ -1170,7 +1169,7 @@ export interface paths {
          * @description Put a label on a paper as a human (``source = human``; reprocessing never removes it).
          *     The body either references an existing ``label_id`` or creates a new label from
          *     ``pool_id`` + ``name``. 404 for an unknown paper/label/pool, 409 when the paper already
-         *     carries the label. T30 stub: 501.
+         *     carries the label.
          */
         post: operations["add_paper_label_api_v1_papers__paper_id__labels_post"];
         delete?: never;
@@ -1194,7 +1193,7 @@ export interface paths {
          * @description Remove a label from a paper as a human: writes the ``paper_labels`` human row with
          *     ``rejected = true`` (the LLM never re-adds it; the stored LLM suggestion stays visible in
          *     ``PaperDetail.labels`` so the UI can offer "re-add"). 204 on success, 404 for an unknown
-         *     paper or label. T30 stub: 501.
+         *     paper or label.
          */
         delete: operations["remove_paper_label_api_v1_papers__paper_id__labels__label_id__delete"];
         options?: never;
@@ -1240,7 +1239,9 @@ export interface paths {
          *     ``queue_items`` row at priority 80 with ``start_step`` = the first requested step and
          *     ``queue_items.steps`` = the requested subset (set on the returned item id in the same
          *     transaction — the frozen ``Enqueuer`` protocol has no ``steps`` argument; see
-         *     :func:`paperz.admin.reprocess.enqueue_reprocess`) and returns the updated detail.
+         *     :func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through
+         *     the same way to ``queue_items.analysis_substeps`` (e.g. ``["label"]`` for a labelling-only
+         *     reprocess). Returns the updated detail.
          *
          *     404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer
          *     would otherwise overwrite the running item's kind/steps). Human overrides are never
@@ -5269,11 +5270,11 @@ export interface operations {
                 year_from?: number | null;
                 year_to?: number | null;
                 q?: string | null;
-                /** @description Sprint 3 (T30 contract; T33 implements): only papers carrying this label. 501 until T33 lands. */
+                /** @description Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it. */
                 label_id?: string | null;
-                /** @description Sprint 3 (T30 contract; T33 implements): only papers carrying a label of this pool. 501 until T33 lands. */
+                /** @description Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this pool. */
                 pool_id?: string | null;
-                /** @description Sprint 3 (T30 contract; T33 implements): only papers whose *effective* primary type has this key (the human override wins). 501 until T33 lands. */
+                /** @description Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins). */
                 type?: string | null;
                 /** @description Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued — the `unexplored` bucket of the exploration-run counts). Default false: they are hidden. */
                 show_unexplored?: boolean;
