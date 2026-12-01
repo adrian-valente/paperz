@@ -1,8 +1,8 @@
 """T30 (sprint 3): contract-level tests for the stub routes — every new route exists, requires
-auth (``CurrentUser``), the admin ones reject members (``AdminUser`` 403), and the review stubs
-answer 501 with the implementing task in ``detail`` once authenticated. The label routes are
-implemented by T33 (see ``test_t33_api.py``); the ``GET /papers`` label/pool/type filters work
-(T33) and no longer answer 501. Same fixtures as ``test_api_s2_contract_stubs.py`` (the app's
+auth (``CurrentUser``), the admin ones reject members (``AdminUser`` 403), and that none of them
+is a 501 stub any more: the label routes and the ``GET /papers`` label/pool/type filters are
+implemented by T33 (see ``test_t33_api.py``), the review routes by T34 (see ``test_t34_api.py``).
+Same fixtures as ``test_api_s2_contract_stubs.py`` (the app's
 lifespan needs the per-worktree Postgres).
 """
 
@@ -75,7 +75,8 @@ REVIEW_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("put", "/api/v1/reviews/schedule", {"enabled": True, "hour": 3, "timezone": "UTC"}),
 ]
 
-#: The admin-only T30 routes (pools create/update/archive, the review schedule update).
+#: The admin-only T30 routes (pools create/update/archive, the review schedule update). The
+#: schedule update is implemented by T34, so it is only in the 403 test, not the 501 one.
 ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("post", "/api/v1/label-pools", {"name": "Topics"}),
     ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
@@ -83,7 +84,7 @@ ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("put", "/api/v1/reviews/schedule", {"enabled": True, "hour": 3, "timezone": "UTC"}),
 ]
 
-#: The pool admin routes, implemented by T33 (the review schedule update stays a T34 stub).
+#: The pool admin routes (implemented by T33; the schedule update by T34 is checked separately).
 POOL_ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("post", "/api/v1/label-pools", {"name": "Topics"}),
     ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
@@ -119,22 +120,36 @@ async def test_t30_admin_routes_accept_admin(
         assert response.status_code != 501, (
             f"{method.upper()} {path}: {response.status_code} {response.text}"
         )
-    # The review schedule update is still a T34 stub.
+    # The review schedule update is implemented by T34.
     response = await client.put(
         "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
     )
-    assert response.status_code == 501
+    assert response.status_code == 200
 
 
 # --------------------------------------------------------------------------- stubs answer 501
 # ---------------------------------------------------------------------------
 
 
-async def test_t30_review_stubs_answer_501(client: httpx.AsyncClient, authed: None) -> None:
+async def test_t30_review_routes_are_implemented_by_t34(
+    client: httpx.AsyncClient, authed: None, db: AsyncSession
+) -> None:
+    """The review routes no longer answer 501: T34 implemented them (asserted in
+    ``test_t34_api.py``). Here we only check they are not stubs anymore: an unknown label gives
+    404 (not 501), and the status route answers 200."""
+    skip = {"/api/v1/reviews/status", "/api/v1/reviews/schedule"}  # checked below
     for method, path, body in REVIEW_ROUTES:
+        if path in skip:
+            continue
         response = await client.request(method, path, json=body)
-        assert response.status_code == 501, f"{method.upper()} {path}: {response.status_code}"
-        assert "T34" in response.json()["detail"], path
+        assert response.status_code != 501, f"{method.upper()} {path}: {response.status_code}"
+        assert response.status_code == 404, f"{method.upper()} {path}: {response.status_code}"
+    assert (await client.get("/api/v1/reviews/status")).status_code == 200
+    assert (
+        await client.put(
+            "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
+        )
+    ).status_code == 200
 
 
 async def test_t30_label_routes_are_implemented(

@@ -171,25 +171,16 @@ def test_get_papers_declares_the_sprint3_filters() -> None:
 
 
 def test_t30_stub_routes_are_documented() -> None:
-    """Every new route carries a summary and a description (the stubs' docstrings), so the
-    generated TS client and the docs read well. The review routes are still T34 stubs, so their
-    descriptions still document the 501 answer; the label routes are implemented by T33."""
+    """Every new route carries a summary and a description, so the generated TS client and the
+    docs read well. All T30 routes are implemented now (labels by T33, reviews by T34)."""
     schema = create_app().openapi()
-    review_endpoints = {
-        (path, method)
-        for path, method in EXPECTED_T30_ENDPOINTS
-        if "/review" in path
-        or path == "/api/v1/reviews/status"
-        or path == "/api/v1/reviews/schedule"
-    }
     for path, method in EXPECTED_T30_ENDPOINTS:
         op = schema["paths"][path][method]
         assert op.get("summary"), f"{method.upper()} {path} has no summary"
         assert op.get("description"), f"{method.upper()} {path} has no description"
-        if (path, method) in review_endpoints:
-            assert "501" in (op.get("description") or ""), (
-                f"{method.upper()} {path} should document the 501 stub answer"
-            )
+        assert "501" not in (op.get("description") or ""), (
+            f"{method.upper()} {path} still documents a 501 stub answer"
+        )
 
 
 # --------------------------------------------------------------------------- schema round-trips
