@@ -84,6 +84,7 @@ from paperz.pipeline.upsert import upsert_paper
 
 __all__ = [
     "MAX_SEARCHES_PER_PAPER",
+    "MAX_SEARCHES_SEED_PAPER",
     "SEARCH_TITLE_SIMILARITY",
     "SEARCH_YEAR_TOLERANCE",
     "SEARCH_YEAR_TOLERANCE_SAME_AUTHOR",
@@ -99,6 +100,16 @@ logger = logging.getLogger(__name__)
 
 #: Hard cap on source queries (S2 match + Crossref search together) per paper per pass.
 MAX_SEARCHES_PER_PAPER = 60
+
+#: The cap for a paper the user added (queue depth 0): its references matter most (they are the
+#: ones explored), and a recent paper may have most of its ~100+ references only in its PDF, each
+#: costing up to two searches (S2, then Crossref). Searches are rate-limited and free.
+MAX_SEARCHES_SEED_PAPER = 240
+
+#: Exact (canonical) titles at least this long are trusted even when the first-author surnames
+#: differ, as long as the years agree (both known, within ±1): GROBID often mangles author lists
+#: ("Anne Lisa, Oliver Hendricks, ..." for Lisa Anne Hendricks et al.).
+EXACT_TITLE_MIN_WORDS = 6
 
 #: A search candidate's title must be *essentially the same title* as the raw reference's —
 #: :func:`~paperz.pipeline.references.titles_equivalent` (canonical equality, subtitle
@@ -301,6 +312,13 @@ _SEGMENT_SPLIT_RE = re.compile(r"(?<=\.)\s+")
 _AUTHORISH_RE = re.compile(r"^[A-Z][^,]+,\s*[A-Z]\.?$")
 _MIN_TITLE_WORDS = 2
 _MIN_TITLE_CHARS = 10
+#: Segments that name a venue, not a title ("Conference on Computer Vision and Pattern
+#: Recognition (CVPR)", "Transactions on Machine Learning Research"): never picked as the title.
+_VENUE_RE = re.compile(
+    r"\b(?:conference|proceedings|journal|transactions|workshop|symposium|annual meeting|"
+    r"advances in neural information processing|preprint)\b|\([A-Z][A-Za-z]{1,9}\)\s*$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -347,6 +365,8 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
     for index, segment in enumerate(segments):
         if segment.count(",") >= 2 or _AUTHORISH_RE.match(segment):
             continue  # an author list, not a title
+        if _VENUE_RE.search(segment):
+            continue  # a venue, not a title
         if (
             len(segment) >= _MIN_TITLE_CHARS
             and len(segment.split()) >= _MIN_TITLE_WORDS
@@ -413,7 +433,7 @@ def is_confident_match(candidate: SourcePaper, fields: RawReferenceFields) -> bo
     candidate_surname = author_surname(candidate.authors[0].name) if candidate.authors else None
     if fields.surname is not None and candidate_surname is not None:
         if candidate_surname != fields.surname:
-            return False
+            return _exact_long_title_same_year(candidate, fields)
         specific = len(canonical_title(fields.title).split()) >= SAME_AUTHOR_MIN_TITLE_WORDS
         tolerance = SEARCH_YEAR_TOLERANCE_SAME_AUTHOR if specific else SEARCH_YEAR_TOLERANCE
     else:
@@ -423,6 +443,21 @@ def is_confident_match(candidate: SourcePaper, fields: RawReferenceFields) -> bo
         and candidate.year is not None
         and abs(fields.year - candidate.year) > tolerance
     )
+
+
+def _exact_long_title_same_year(candidate: SourcePaper, fields: RawReferenceFields) -> bool:
+    """The first-author check failed: still accept when the canonical titles are identical, the
+    title has at least :data:`EXACT_TITLE_MIN_WORDS` words, and both years are known and within
+    ±:data:`SEARCH_YEAR_TOLERANCE` (a mangled author list, not a different paper)."""
+    assert candidate.title is not None and fields.title is not None
+    exact = canonical_title(candidate.title) == canonical_title(fields.title)
+    long_enough = len(canonical_title(fields.title).split()) >= EXACT_TITLE_MIN_WORDS
+    years_agree = (
+        fields.year is not None
+        and candidate.year is not None
+        and abs(fields.year - candidate.year) <= SEARCH_YEAR_TOLERANCE
+    )
+    return exact and long_enough and years_agree
 
 
 # --- stats -----------------------------------------------------------------------

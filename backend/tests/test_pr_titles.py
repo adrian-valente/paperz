@@ -268,3 +268,40 @@ def test_confident_match_same_author_specific_title_tolerates_a_wrong_year() -> 
     # Beyond the widened window: rejected.
     far = RawReferenceFields(title=fields.title, year=2003, first_author="Tomas Mikolov")
     assert not is_confident_match(candidate, far)
+
+
+def test_confident_match_exact_long_title_tolerates_a_mangled_first_author() -> None:
+    # GROBID read "Lisa Anne Hendricks, Oliver Wang, ..." as "Anne Lisa, Oliver Hendricks, ...".
+    title = "Localizing moments in video with natural language"
+    fields = RawReferenceFields(title=title, year=2017, first_author="Anne Lisa")
+    candidate = _candidate(
+        "Localizing Moments in Video with Natural Language", 2017, "L. Hendricks"
+    )
+    assert is_confident_match(candidate, fields)
+    # ... but only with agreeing, known years,
+    assert not is_confident_match(
+        candidate, RawReferenceFields(title=title, year=2012, first_author="Anne Lisa")
+    )
+    assert not is_confident_match(
+        candidate, RawReferenceFields(title=title, year=None, first_author="Anne Lisa")
+    )
+    # ... an exact title (no near-duplicate slack),
+    near = _candidate("Localizing moments in video with natural language queries", 2017, "X Y")
+    assert not is_confident_match(near, fields)
+    # ... and a long enough title: short titles still need the author.
+    short = RawReferenceFields(title="Cats and dogs", year=2012, first_author="M Omkar")
+    assert not is_confident_match(_candidate("Cats and Dogs", 2012, "O. Parkhi"), short)
+
+
+def test_parse_raw_reference_never_picks_the_venue_as_the_title() -> None:
+    fields = parse_raw_reference(
+        "Dan Hendrycks, Kevin Zhao, Steven Basart, Jacob Steinhardt, Dawn Song. Natural "
+        "adversarial examples. (2021). Conference on Computer Vision and Pattern Recognition "
+        "(CVPR)"
+    )
+    assert fields.title == "Natural adversarial examples"
+    assert fields.year == 2021
+    fields = parse_raw_reference(
+        "Hu Xu, Saining Xie. Demystifying CLIP data. Transactions on Machine Learning Research"
+    )
+    assert fields.title == "Demystifying CLIP data"

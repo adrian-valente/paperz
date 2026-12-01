@@ -66,7 +66,11 @@ from paperz.parsing.tei import parse_tei
 from paperz.pipeline.artifacts_regex import extract_artifact_hits, store_regex_artifacts
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.chunking import build_chunks, store_chunks
-from paperz.pipeline.reference_resolution import resolve_raw_references
+from paperz.pipeline.reference_resolution import (
+    MAX_SEARCHES_PER_PAPER,
+    MAX_SEARCHES_SEED_PAPER,
+    resolve_raw_references,
+)
 from paperz.pipeline.references import apply_grobid_references
 
 __all__ = ["TEI_EXT", "TEI_NAMESPACE", "ParseStep", "select_pdf_artifact"]
@@ -202,6 +206,9 @@ class ParseStep:
                 doc=doc,
                 depth=ctx.depth,
                 cache=self._cache,
+                max_searches=(
+                    MAX_SEARCHES_SEED_PAPER if ctx.depth == 0 else MAX_SEARCHES_PER_PAPER
+                ),
             )
         await session.flush()
 
