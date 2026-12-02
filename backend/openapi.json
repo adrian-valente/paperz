@@ -546,6 +546,17 @@
             "title": "Llm Suggestion",
             "type": "array"
           },
+          "raw_authors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Authors"
+          },
           "raw_reference": {
             "anyOf": [
               {
@@ -556,6 +567,50 @@
               }
             ],
             "title": "Raw Reference"
+          },
+          "raw_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Title"
+          },
+          "raw_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Url"
+          },
+          "raw_venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Venue"
+          },
+          "raw_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Year"
           },
           "sources": {
             "items": {
@@ -3836,7 +3891,7 @@
         "type": "string"
       },
       "ReviewBuildRunOut": {
-        "description": "One ``review_build_runs`` row: a whole review build (a nightly run, or one manual\nrebuild).",
+        "description": "One ``review_build_runs`` row: one review build (a manual create/update/rebuild since R2;\nolder rows may carry the ``nightly`` trigger).",
         "properties": {
           "cost_usd": {
             "anyOf": [
@@ -3936,6 +3991,11 @@
           "content_md": {
             "title": "Content Md",
             "type": "string"
+          },
+          "has_page": {
+            "default": false,
+            "title": "Has Page",
+            "type": "boolean"
           },
           "label_id": {
             "format": "uuid",
@@ -4349,32 +4409,8 @@
         "title": "ReviewRevisionSummary",
         "type": "object"
       },
-      "ReviewSchedule": {
-        "description": "``settings['reviews.schedule']``: when the nightly review build runs.\n\nThe build runs at most once per local calendar day, at or after ``hour`` in ``timezone``,\nfor labels with new papers since their last build (or a merge/rename). Changing the setting\ntakes effect without a restart.",
-        "properties": {
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "hour": {
-            "default": 3,
-            "maximum": 23.0,
-            "minimum": 0.0,
-            "title": "Hour",
-            "type": "integer"
-          },
-          "timezone": {
-            "default": "Europe/Paris",
-            "title": "Timezone",
-            "type": "string"
-          }
-        },
-        "title": "ReviewSchedule",
-        "type": "object"
-      },
       "ReviewStatusOut": {
-        "description": "``GET /reviews/status``: the review schedule, the last and next run, the labels pending\nan update, and the last run's cost (design \u00a76.8, sprint-3 objective 8 \u2014 shown on the admin\npage).",
+        "description": "``GET /reviews/status``: the last run, the labels pending an update, and the last run's\ncost (design \u00a76.8, sprint-3 objective 8 \u2014 shown on the admin page). Since R2 there is no\nschedule: pages are built only on explicit request, so no next run is reported.",
         "properties": {
           "labels_pending": {
             "default": 0,
@@ -4402,26 +4438,8 @@
               }
             ],
             "title": "Last Run Cost Usd"
-          },
-          "next_run_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Run At"
-          },
-          "schedule": {
-            "$ref": "#/components/schemas/ReviewSchedule"
           }
         },
-        "required": [
-          "schedule"
-        ],
         "title": "ReviewStatusOut",
         "type": "object"
       },
@@ -7143,7 +7161,7 @@
     },
     "/api/v1/labels/{label_id}/review": {
       "get": {
-        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet returns an empty page with\n``pending_papers`` = its paper count).",
+        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet \u2014 R2 opt-in \u2014 returns an empty page with\n``has_page = false`` and ``pending_papers`` = its paper count).",
         "operationId": "get_review_page_api_v1_labels__label_id__review_get",
         "parameters": [
           {
@@ -7239,7 +7257,7 @@
     },
     "/api/v1/labels/{label_id}/review/rebuild": {
       "post": {
-        "description": "The \"rebuild now\" button (design \u00a76.8): ``estimate_only=true`` returns the papers count,\nestimated calls and cost of the build (the prompts are rendered for real and priced with the\nconfigured model); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the\nbuild (incremental or full) as a job on the maintenance queue and returns its run id.\n404 for an unknown label.",
+        "description": "The label page's build button (design \u00a76.8; R2: the only way a page is built \u2014 \"Create\nreview page\" when the label has none, \"Update now\" / \"Full rebuild\" otherwise):\n``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the\nprompts are rendered for real and priced with the configured model, and the response's\n``mode`` is the *effective* mode \u2014 e.g. full when the label doubled since its last full\nbuild); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the build as a\njob on the maintenance queue and returns its run id. 404 for an unknown label.",
         "operationId": "rebuild_review_page_api_v1_labels__label_id__review_rebuild_post",
         "parameters": [
           {
@@ -7845,7 +7863,7 @@
     },
     "/api/v1/papers/{paper_id}/citations": {
       "get": {
-        "description": "``direction=out``: the paper's references; ``direction=in``: the in-library papers that\ncite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,\nreference-only metadata); unresolvable references carry only ``raw_reference``. Edges carry\ntheir effective citation types (human override wins), the LLM suggestion when overridden,\nand the structured citation contexts.",
+        "description": "``direction=out``: the paper's references; ``direction=in``: the in-library papers that\ncite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,\nreference-only metadata); unresolvable references carry only ``raw_reference`` plus their\nstructured ``raw_*`` fields (R1: stored on the row, or parsed from ``raw_reference`` at read\ntime when the columns are NULL) so the page can show a title and a link for them. Edges carry\ntheir effective citation types (human override wins), the LLM suggestion when overridden,\nand the structured citation contexts.",
         "operationId": "list_citations_api_v1_papers__paper_id__citations_get",
         "parameters": [
           {
@@ -8294,51 +8312,9 @@
         ]
       }
     },
-    "/api/v1/reviews/schedule": {
-      "put": {
-        "description": "Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value\n(``enabled``, local ``hour``, ``timezone``). Takes effect without a restart \u2014 the worker's\nperiodic tick re-reads it. 422 for an unknown timezone.",
-        "operationId": "put_review_schedule_api_v1_reviews_schedule_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewSchedule"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReviewSchedule"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Put Review Schedule",
-        "tags": [
-          "reviews"
-        ]
-      }
-    },
     "/api/v1/reviews/status": {
       "get": {
-        "description": "The review schedule, the last and next nightly run, the labels pending an update and the\nlast run's cost (design \u00a76.8; shown on the admin labels page).",
+        "description": "The last review run (with cost), the labels pending an update and the last run's cost\n(design \u00a76.8; shown on the admin labels page). Since R2 there is no schedule \u2014 pages are\nbuilt only when the user presses the button on the label page.",
         "operationId": "get_review_status_api_v1_reviews_status_get",
         "responses": {
           "200": {

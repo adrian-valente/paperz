@@ -956,8 +956,8 @@ export interface paths {
          * Get Review Page
          * @description One label's live review page (design §6.8): the Markdown content, who/when it was last
          *     updated, the build watermarks, the pending papers count and ``needs_full_rebuild``.
-         *     404 for an unknown label (a label without a page yet returns an empty page with
-         *     ``pending_papers`` = its paper count).
+         *     404 for an unknown label (a label without a page yet — R2 opt-in — returns an empty page with
+         *     ``has_page = false`` and ``pending_papers`` = its paper count).
          */
         get: operations["get_review_page_api_v1_labels__label_id__review_get"];
         /**
@@ -987,11 +987,13 @@ export interface paths {
         put?: never;
         /**
          * Rebuild Review Page
-         * @description The "rebuild now" button (design §6.8): ``estimate_only=true`` returns the papers count,
-         *     estimated calls and cost of the build (the prompts are rendered for real and priced with the
-         *     configured model); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the
-         *     build (incremental or full) as a job on the maintenance queue and returns its run id.
-         *     404 for an unknown label.
+         * @description The label page's build button (design §6.8; R2: the only way a page is built — "Create
+         *     review page" when the label has none, "Update now" / "Full rebuild" otherwise):
+         *     ``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the
+         *     prompts are rendered for real and priced with the configured model, and the response's
+         *     ``mode`` is the *effective* mode — e.g. full when the label doubled since its last full
+         *     build); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the build as a
+         *     job on the maintenance queue and returns its run id. 404 for an unknown label.
          */
         post: operations["rebuild_review_page_api_v1_labels__label_id__review_rebuild_post"];
         delete?: never;
@@ -1142,7 +1144,9 @@ export interface paths {
          * List Citations
          * @description ``direction=out``: the paper's references; ``direction=in``: the in-library papers that
          *     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
-         *     reference-only metadata); unresolvable references carry only ``raw_reference``. Edges carry
+         *     reference-only metadata); unresolvable references carry only ``raw_reference`` plus their
+         *     structured ``raw_*`` fields (R1: stored on the row, or parsed from ``raw_reference`` at read
+         *     time when the columns are NULL) so the page can show a title and a link for them. Edges carry
          *     their effective citation types (human override wins), the LLM suggestion when overridden,
          *     and the structured citation contexts.
          */
@@ -1341,28 +1345,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/reviews/schedule": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Review Schedule
-         * @description Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value
-         *     (``enabled``, local ``hour``, ``timezone``). Takes effect without a restart — the worker's
-         *     periodic tick re-reads it. 422 for an unknown timezone.
-         */
-        put: operations["put_review_schedule_api_v1_reviews_schedule_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/reviews/status": {
         parameters: {
             query?: never;
@@ -1372,8 +1354,9 @@ export interface paths {
         };
         /**
          * Get Review Status
-         * @description The review schedule, the last and next nightly run, the labels pending an update and the
-         *     last run's cost (design §6.8; shown on the admin labels page).
+         * @description The last review run (with cost), the labels pending an update and the last run's cost
+         *     (design §6.8; shown on the admin labels page). Since R2 there is no schedule — pages are
+         *     built only when the user presses the button on the label page.
          */
         get: operations["get_review_status_api_v1_reviews_status_get"];
         put?: never;
@@ -1677,8 +1660,18 @@ export interface components {
             kind: components["schemas"]["CitationTargetKind"];
             /** Llm Suggestion */
             llm_suggestion?: components["schemas"]["CitationTypeAssignment"][];
+            /** Raw Authors */
+            raw_authors?: string | null;
             /** Raw Reference */
             raw_reference?: string | null;
+            /** Raw Title */
+            raw_title?: string | null;
+            /** Raw Url */
+            raw_url?: string | null;
+            /** Raw Venue */
+            raw_venue?: string | null;
+            /** Raw Year */
+            raw_year?: number | null;
             /** Sources */
             sources?: components["schemas"]["SourceName"][];
             /** Types */
@@ -3079,8 +3072,8 @@ export interface components {
         ReviewBuildMode: "incremental" | "full";
         /**
          * ReviewBuildRunOut
-         * @description One ``review_build_runs`` row: a whole review build (a nightly run, or one manual
-         *     rebuild).
+         * @description One ``review_build_runs`` row: one review build (a manual create/update/rebuild since R2;
+         *     older rows may carry the ``nightly`` trigger).
          */
         ReviewBuildRunOut: {
             /** Cost Usd */
@@ -3127,6 +3120,11 @@ export interface components {
             built_through?: string | null;
             /** Content Md */
             content_md: string;
+            /**
+             * Has Page
+             * @default false
+             */
+            has_page: boolean;
             /**
              * Label Id
              * Format: uuid
@@ -3313,35 +3311,10 @@ export interface components {
             user_id?: string | null;
         };
         /**
-         * ReviewSchedule
-         * @description ``settings['reviews.schedule']``: when the nightly review build runs.
-         *
-         *     The build runs at most once per local calendar day, at or after ``hour`` in ``timezone``,
-         *     for labels with new papers since their last build (or a merge/rename). Changing the setting
-         *     takes effect without a restart.
-         */
-        ReviewSchedule: {
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Hour
-             * @default 3
-             */
-            hour: number;
-            /**
-             * Timezone
-             * @default Europe/Paris
-             */
-            timezone: string;
-        };
-        /**
          * ReviewStatusOut
-         * @description ``GET /reviews/status``: the review schedule, the last and next run, the labels pending
-         *     an update, and the last run's cost (design §6.8, sprint-3 objective 8 — shown on the admin
-         *     page).
+         * @description ``GET /reviews/status``: the last run, the labels pending an update, and the last run's
+         *     cost (design §6.8, sprint-3 objective 8 — shown on the admin page). Since R2 there is no
+         *     schedule: pages are built only on explicit request, so no next run is reported.
          */
         ReviewStatusOut: {
             /**
@@ -3352,9 +3325,6 @@ export interface components {
             last_run?: components["schemas"]["ReviewBuildRunOut"] | null;
             /** Last Run Cost Usd */
             last_run_cost_usd?: number | null;
-            /** Next Run At */
-            next_run_at?: string | null;
-            schedule: components["schemas"]["ReviewSchedule"];
         };
         /**
          * ReviewTrigger
@@ -5685,39 +5655,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueOverview"];
-                };
-            };
-        };
-    };
-    put_review_schedule_api_v1_reviews_schedule_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewSchedule"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReviewSchedule"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
