@@ -362,8 +362,12 @@ async def test_pool_name_unique_among_non_archived(db_session: AsyncSession) -> 
     with pytest.raises(IntegrityError):
         async with db_session.begin_nested():
             await make_pool(db_session, name="topics")
-    # Archiving frees the name.
-    pool = (await db_session.execute(select(LabelPool))).scalars().one()
+    # Archiving frees the name. (R3: migration 0015 seeds a "My labels" pool, so select by name.)
+    pool = (
+        (await db_session.execute(select(LabelPool).where(LabelPool.name == "Topics")))
+        .scalars()
+        .one()
+    )
     pool.archived_at = datetime.now(UTC)
     await db_session.flush()
     await make_pool(db_session, name="TOPICS")

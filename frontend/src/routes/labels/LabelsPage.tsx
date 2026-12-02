@@ -1,9 +1,11 @@
 /**
- * Labels view (`/labels`, design §9.1/§9.5): pools → labels with paper counts, creator, aliases
- * and description; a client-side filter; the "recently created labels" feed (LLM-created
- * highlighted, with the paper that created them); and the create / rename / merge dialogs.
- * Empty state when there are no pools yet (admins get a link to `/admin/labels`). SSE
- * `label.created` invalidates `["labels"]`, so new labels appear live.
+ * Labels view (`/labels`, design §9.1/§9.5; R3 manual pools): pools → labels with paper counts,
+ * creator, aliases and description; a client-side filter; the "recently created labels" feed
+ * (LLM-created highlighted, with the paper that created them); and the create / rename / merge
+ * dialogs. **Manual pools** (``auto_label = false``, e.g. the seeded “My labels”) are listed
+ * first, with a “manual” badge — the LLM never touches them, only the user does. Empty state
+ * when there are no pools yet (admins get a link to `/admin/labels`). SSE `label.created`
+ * invalidates `["labels"]`, so new labels appear live.
  */
 
 import { useMemo, useState } from "react";
@@ -45,8 +47,12 @@ export function LabelsPage() {
   const [mergeFor, setMergeFor] = useState<LabelOut | null>(null);
 
   const needle = query.trim().toLowerCase();
+  // R3: manual pools ("My labels" style — never labelled by the LLM) are listed first.
   const activePools = useMemo(
-    () => (pools.data ?? []).filter((pool) => pool.archived_at == null),
+    () =>
+      (pools.data ?? [])
+        .filter((pool) => pool.archived_at == null)
+        .sort((a, b) => Number(a.auto_label) - Number(b.auto_label) || a.name.localeCompare(b.name)),
     [pools.data],
   );
   const archivedPools = useMemo(
@@ -168,6 +174,14 @@ function PoolSection({
           v{pool.version} · max {pool.max_labels_per_paper} labels per paper
         </span>
         {pool.archived_at != null && <Badge variant="outline">archived</Badge>}
+        {!pool.auto_label && (
+          <Badge
+            variant="outline"
+            title="Manual pool: the LLM never assigns or creates these labels — only you do"
+          >
+            manual
+          </Badge>
+        )}
       </header>
       {pool.description && <p className="text-sm text-muted-foreground">{pool.description}</p>}
       {labels.isPending ? (
@@ -178,7 +192,11 @@ function PoolSection({
         </p>
       ) : visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {needle === "" ? "No labels yet — they appear as papers are labelled." : "No label matches the filter."}
+          {needle === ""
+            ? pool.auto_label
+              ? "No labels yet — they appear as papers are labelled."
+              : "No labels yet — add them from a paper's Labels section."
+            : "No label matches the filter."}
         </p>
       ) : (
         <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">

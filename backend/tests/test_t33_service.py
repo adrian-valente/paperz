@@ -245,6 +245,9 @@ async def test_archived_pool_frees_its_name(db_session: AsyncSession) -> None:
 
 
 async def test_list_pools_active_first_then_archived_by_name(db_session: AsyncSession) -> None:
+    # R3: migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
+    # this test's rolled-back transaction so the exact-list assertions below stay meaningful.
+    await db_session.execute(delete(LabelPool).where(LabelPool.name == "My labels"))
     zeta = await make_pool(db_session, name="Zeta")
     await make_pool(db_session, name="alpha")
     old = await make_pool(db_session, name="Old")

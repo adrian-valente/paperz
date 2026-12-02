@@ -15,7 +15,7 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.auth.deps import current_user
@@ -143,6 +143,10 @@ def member(api_app: FastAPI) -> Any:
 async def test_pool_crud_round_trip(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
+    # R3: migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
+    # this test's rolled-back transaction so the exact-list assertions below stay meaningful.
+    await db.execute(delete(LabelPool).where(LabelPool.name == "My labels"))
+    await db.flush()
     response = await client.get("/api/v1/label-pools")
     assert response.status_code == 200
     assert response.json()["items"] == []

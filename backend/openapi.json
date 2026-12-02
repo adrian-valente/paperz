@@ -1741,8 +1741,13 @@
         "type": "object"
       },
       "LabelPoolCreate": {
-        "description": "``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts\nwith no pools (sprint-3 decision); the user creates them here.",
+        "description": "``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts\nwith no pools (sprint-3 decision); the user creates them here (migration 0015 additionally\nseeds the manual pool \"My labels\").",
         "properties": {
+          "auto_label": {
+            "default": true,
+            "title": "Auto Label",
+            "type": "boolean"
+          },
           "description": {
             "anyOf": [
               {
@@ -1818,6 +1823,11 @@
             ],
             "title": "Archived At"
           },
+          "auto_label": {
+            "default": true,
+            "title": "Auto Label",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1886,8 +1896,19 @@
         "type": "object"
       },
       "LabelPoolUpdate": {
-        "description": "``PATCH /label-pools/{pool_id}`` body (admin). Every field is optional.\n\nChanging ``description`` or ``guidance`` bumps the pool's ``version`` and marks its\n``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name`` or\n``max_labels_per_paper`` does not. 409 when the new name collides with another active pool.",
+        "description": "``PATCH /label-pools/{pool_id}`` body (admin). Every field is optional.\n\nChanging ``description`` or ``guidance`` bumps the pool's ``version`` and marks its\n``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name``,\n``max_labels_per_paper`` or ``auto_label`` does not. 409 when the new name collides with\nanother active pool.",
         "properties": {
+          "auto_label": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Label"
+          },
           "description": {
             "anyOf": [
               {
@@ -6625,7 +6646,7 @@
         ]
       },
       "post": {
-        "description": "Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts\nempty at version 1. 409 when the name collides with an active pool.",
+        "description": "Create a pool (admin): name, description, guidance, ``auto_label`` and\n``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual\npool (R3): the LLM never labels it. 409 when the name collides with an active pool.",
         "operationId": "create_label_pool_api_v1_label_pools_post",
         "requestBody": {
           "content": {
@@ -6667,7 +6688,7 @@
     },
     "/api/v1/label-pools/{pool_id}": {
       "patch": {
-        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale. 404 for an unknown pool, 409 on a name collision.",
+        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not\n(R3: ``auto_label = false`` makes the pool manual \u2014 the LLM stops labelling it but keeps the\nexisting rows). 404 for an unknown pool, 409 on a name collision.",
         "operationId": "update_label_pool_api_v1_label_pools__pool_id__patch",
         "parameters": [
           {
@@ -6765,7 +6786,7 @@
     },
     "/api/v1/label-pools/{pool_id}/label-papers": {
       "post": {
-        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool, 409 when the pool is archived.",
+        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual\n(R3, ``auto_label = false`` \u2014 the LLM never labels a manual pool, so there is nothing to\nbackfill).",
         "operationId": "label_pool_papers_api_v1_label_pools__pool_id__label_papers_post",
         "parameters": [
           {

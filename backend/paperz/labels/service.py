@@ -13,8 +13,15 @@ Semantics implemented here (binding; see the models' docstrings too):
   rejected = true`` next to the kept LLM row, so the UI can show "LLM suggested, you removed" and
   the LLM never re-adds the label.
 - **Pool edits**: changing ``description``/``guidance`` bumps the pool ``version`` and marks its
-  ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper`` does not. Archived
-  pools stop receiving labellings; their labels stay readable.
+  ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
+  not. Archived pools stop receiving labellings; their labels stay readable.
+- **Manual pools (R3, ``auto_label = false``, e.g. the seeded "My labels")**: the LLM never labels
+  them — only humans put their labels on papers. The ``label`` sub-step and the ``pdf_search``
+  abstract hook skip them (no ``label_paper`` call, no ``paper_pool_labelings`` row), their
+  labelling is always current (the currency rule ignores them), their labels are never candidates
+  in any prompt, and "Label existing papers" refuses them with 409. Human add/remove/create/
+  rename/merge work as for any pool. Switching auto → manual stops future labelling but keeps the
+  existing rows; switching back resumes labelling through the usual currency rule.
 - **Name collisions** are case-insensitive within a pool, against non-merged label names *and*
   aliases.
 - **Merge X into Y** (same pool, neither merged): repoints X's ``paper_labels`` to Y per
@@ -383,6 +390,7 @@ async def _pools_out(session: AsyncSession, pools: list[LabelPool]) -> list[Labe
             name=pool.name,
             description=pool.description,
             guidance=pool.guidance,
+            auto_label=pool.auto_label,
             max_labels_per_paper=pool.max_labels_per_paper,
             version=pool.version,
             archived_at=pool.archived_at,
@@ -417,13 +425,15 @@ async def list_pools(session: AsyncSession, *, include_archived: bool) -> list[L
 
 
 async def create_pool(session: AsyncSession, body: LabelPoolCreate) -> LabelPoolOut:
-    """Create a pool (starts empty at version 1); 409 on a name collision with an active pool."""
+    """Create a pool (starts empty at version 1); 409 on a name collision with an active pool.
+    ``auto_label = false`` creates a **manual pool** (R3): the LLM never labels it."""
     if await _pool_name_taken(session, body.name):
         raise _conflict(f"a pool named {body.name!r} already exists")
     pool = LabelPool(
         name=body.name,
         description=body.description,
         guidance=body.guidance,
+        auto_label=body.auto_label,
         max_labels_per_paper=body.max_labels_per_paper,
     )
     session.add(pool)
@@ -433,8 +443,9 @@ async def create_pool(session: AsyncSession, body: LabelPoolCreate) -> LabelPool
 
 async def update_pool(session: AsyncSession, pool_id: UUID, body: LabelPoolUpdate) -> LabelPoolOut:
     """Edit a pool. Changing ``description``/``guidance`` bumps the pool ``version`` and marks its
-    ``paper_pool_labelings`` stale; 404 for an unknown pool, 409 on a name collision or when the
-    pool is archived."""
+    ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
+    not (R3: switching ``auto_label`` stops or resumes LLM labelling but keeps the existing rows).
+    404 for an unknown pool, 409 on a name collision or when the pool is archived."""
     pool = await get_pool(session, pool_id)
     if pool.archived_at is not None:
         raise _conflict("label pool is archived")
@@ -449,6 +460,8 @@ async def update_pool(session: AsyncSession, pool_id: UUID, body: LabelPoolUpdat
         pool.description = body.description
     if guidance_changed:
         pool.guidance = body.guidance
+    if body.auto_label is not None:
+        pool.auto_label = body.auto_label
     if body.max_labels_per_paper is not None:
         pool.max_labels_per_paper = body.max_labels_per_paper
     if description_changed or guidance_changed:
@@ -1091,9 +1104,11 @@ async def _avg_recent_cost(session: AsyncSession, task: LlmTask) -> tuple[float 
 
 
 #: Appended to every backfill ``basis``: a run restricted to the ``label`` sub-step still labels
-#: every *active* pool whose labelling is not current (T32 runs one call per active pool).
+#: every *active auto-labelled* pool whose labelling is not current (T32 runs one call per such
+#: pool; manual pools are skipped, R3).
 BACKFILL_NOTE = (
-    "; one run labels every active pool whose labelling is not current, not only this pool"
+    "; one run labels every active auto-labelled pool whose labelling is not current, "
+    "not only this pool"
 )
 
 
@@ -1147,10 +1162,17 @@ async def label_pool_papers(
     user_id: UUID,
 ) -> LabelPapersResponse:
     """``POST /label-pools/{id}/label-papers``: estimate the backfill, or enqueue it.
-    404 for an unknown pool, 409 when the pool is archived."""
+    404 for an unknown pool, 409 when the pool is archived or **manual** (R3, ``auto_label =
+    false``): the LLM never labels a manual pool, so there is nothing to backfill — its labels
+    are put on papers by hand."""
     pool = await get_pool(session, pool_id)
     if pool.archived_at is not None:
         raise _conflict("label pool is archived")
+    if not pool.auto_label:
+        raise _conflict(
+            f"pool {pool.name!r} is manual (not labelled by the LLM); "
+            "its labels are only put on papers by hand"
+        )
     papers = await backfill_pool_papers(session, pool)
     cost, basis = await estimate_label_backfill(session, len(papers))
     enqueued: int | None = None

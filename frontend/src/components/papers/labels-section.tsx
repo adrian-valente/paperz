@@ -9,6 +9,10 @@
  *
  * Mutations are `POST/DELETE /papers/{id}/labels` (T30 contract): a human add/remove is never
  * undone by reprocessing, and the backend keeps the LLM suggestion on a removal.
+ *
+ * R3 manual pools (``auto_label = false``, e.g. "My labels"): the picker with "create new label"
+ * works as for any pool, but no LLM markers are shown (no source suffix, no "from abstract" hint)
+ * — the LLM never labels a manual pool, only the user does.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -34,13 +38,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
-/** One label chip: pool-colored, source marker, tooltip, optional remove (×) button. */
+/** One label chip: pool-colored, source marker, tooltip, optional remove (×) button.
+ * `manual` (R3, the chip's pool is a manual pool) hides the LLM markers: no source suffix, no
+ * "from abstract" hint — the LLM never labels a manual pool. */
 export function LabelChip({
   label,
   onRemove,
+  manual = false,
 }: {
   label: PaperLabelOut;
   onRemove?: () => void;
+  manual?: boolean;
 }) {
   const color = poolColor(label.pool_id);
   const tooltip = labelTooltip(label);
@@ -57,14 +65,16 @@ export function LabelChip({
           >
             <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
             {label.name}
-            <span className="font-normal text-muted-foreground">
-              {label.source === "llm" ? "LLM" : "you"}
-            </span>
+            {!manual && (
+              <span className="font-normal text-muted-foreground">
+                {label.source === "llm" ? "LLM" : "you"}
+              </span>
+            )}
           </Badge>
         </HoverCardTrigger>
         <HoverCardContent className="w-80 whitespace-pre-line text-xs">{tooltip}</HoverCardContent>
       </HoverCard>
-      {label.basis === "abstract" && (
+      {!manual && label.basis === "abstract" && (
         <span
           className="text-xs text-muted-foreground"
           title="Labelled from the title and abstract only (no PDF available). Once a PDF is parsed, reprocessing re-labels from the full text."
@@ -92,20 +102,23 @@ export function LabelChip({
 function RemovedLabels({
   labels,
   onReAdd,
+  manual = false,
 }: {
   labels: PaperLabelOut[];
   onReAdd: (label: PaperLabelOut) => void;
+  manual?: boolean;
 }) {
   if (labels.length === 0) return null;
   return (
     <details className="text-xs text-muted-foreground" data-testid="removed-labels">
       <summary className="cursor-pointer select-none">
-        removed (LLM suggested): {labels.map((label) => label.name).join(", ")}
+        {manual ? "removed: " : "removed (LLM suggested): "}
+        {labels.map((label) => label.name).join(", ")}
       </summary>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
         {labels.map((label) => (
           <span key={label.label_id} className="inline-flex items-center gap-1">
-            <LabelChip label={label} />
+            <LabelChip label={label} manual={manual} />
             <Button
               type="button"
               variant="outline"
@@ -139,6 +152,8 @@ function PoolRow({
 }) {
   const active = labels.filter((label) => !label.rejected);
   const removed = labels.filter((label) => label.rejected);
+  // R3: a manual pool (auto_label = false) shows the same picker, but no LLM markers on chips.
+  const manual = !pool.auto_label;
   return (
     <div className="flex flex-col gap-1.5" data-testid={`pool-row-${pool.id}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -150,6 +165,11 @@ function PoolRow({
           />
           {pool.name}
         </span>
+        {manual && (
+          <Badge variant="outline" title="Manual pool: the LLM never labels it — only you do">
+            manual
+          </Badge>
+        )}
         <PoolLabelPicker
           pool={pool}
           excludeLabelIds={new Set(labels.map((label) => label.label_id))}
@@ -160,11 +180,11 @@ function PoolRow({
       {active.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {active.map((label) => (
-            <LabelChip key={label.label_id} label={label} onRemove={() => onRemove(label)} />
+            <LabelChip key={label.label_id} label={label} manual={manual} onRemove={() => onRemove(label)} />
           ))}
         </div>
       )}
-      <RemovedLabels labels={removed} onReAdd={onReAdd} />
+      <RemovedLabels labels={removed} onReAdd={onReAdd} manual={manual} />
     </div>
   );
 }
@@ -203,6 +223,7 @@ export function PaperLabelsSection({
         pool: {
           id: group.pool_id,
           name: group.pool_name ?? "Pool",
+          auto_label: true,
           max_labels_per_paper: 5,
           version: 1,
           label_count: 0,

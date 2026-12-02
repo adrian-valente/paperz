@@ -1,6 +1,7 @@
-"""The ``label`` analysis sub-step (design §6.5c, §4.5; planning sprint 3 T32).
+"""The ``label`` analysis sub-step (design §6.5c, §4.5; planning sprint 3 T32; R3 manual pools).
 
-For each **active (non-archived) pool** the sub-step makes one ``label_paper`` call: the prompt
+For each **active, auto-labelled (non-archived, ``auto_label = true``) pool** the sub-step makes
+one ``label_paper`` call: the prompt
 carries the pool (name/description/guidance), the paper (title, year, effective type, and — on the
 full-text basis — the latest summary's tldr and contributions, written by the ``summarize``
 sub-step earlier in the same ``analyze`` run) plus the abstract, and the pool's candidate labels
@@ -21,6 +22,13 @@ Writes (per pool, via :func:`paperz.labels.apply.apply_pool_labelling`): the pap
 labels never re-added; capped at ``max_labels_per_paper``, highest confidence first) and the
 ``paper_pool_labelings`` row is upserted (model, composite ``prompt_version`` incl. the basis,
 pool version, ``stale = false``).
+
+**Manual pools (R3, ``auto_label = false``, e.g. the seeded "My labels") are never labelled by
+the LLM:** both paths (full-text and abstract — the latter also runs from the ``pdf_search``
+hook before parking) load only the auto-labelled pools, so a manual pool gets no ``label_paper``
+call and no ``paper_pool_labelings`` row, and its labels are never candidates in any prompt.
+Its labelling is always current (see
+:func:`paperz.pipeline.steps.analyze.currency.label_pool_staleness`).
 
 **Basis (U2, same predicate as the type classification):** the full-text path
 (:meth:`LabelSubstep.run`) records the plain composite ``prompt_version``; the abstract path
@@ -49,7 +57,7 @@ from paperz.contracts.llm import PromptRepo
 from paperz.labels.apply import LabelAssignment, apply_pool_labelling
 from paperz.labels.candidates import (
     build_name_index,
-    load_active_pools,
+    load_auto_label_pools,
     load_pool_aliases,
     load_pool_labels,
     paper_text_for_embedding,
@@ -105,9 +113,11 @@ class LabelSubstep:
     async def is_current(self, ctx: AnalysisContext) -> bool:
         """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
         — the single implementation of "is this output current", which the API's per-output
-        staleness markers also read. Current when every active pool has a non-stale labelling
+        staleness markers also read. Current when every active **auto-labelled** pool (R3:
+        manual pools are ignored — their labelling is always current) has a non-stale labelling
         with the current ``label_paper`` model, the current composite ``prompt_version`` (basis
-        part included) and the pool's current version; with no active pools, vacuously current."""
+        part included) and the pool's current version; with no auto-labelled pools, vacuously
+        current."""
         states = await analysis_output_staleness(
             ctx.session,
             ctx.paper_id,
@@ -165,9 +175,12 @@ class LabelSubstep:
     async def _run(self, ctx: AnalysisContext, basis: ClassificationBasis) -> None:
         session = ctx.session
         paper = await load_paper(session, ctx.paper_id)
-        pools = await load_active_pools(session)
+        # R3: only pools the LLM may label (``auto_label = true``). Manual pools are skipped
+        # entirely: no ``label_paper`` call, no ``paper_pool_labelings`` row — only humans put
+        # their labels on papers (the ``pdf_search`` abstract hook runs this same method).
+        pools = await load_auto_label_pools(session)
         if not pools:
-            return  # no active pools: current, no call
+            return  # no auto-label pools: current, no call
         model = await current_model(self._settings_reader, LlmTask.LABEL_PAPER)
         embed_model = await current_model(self._settings_reader, LlmTask.EMBED)
         base_version = await current_prompt_version(self._prompts, LlmTask.LABEL_PAPER)

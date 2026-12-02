@@ -87,6 +87,7 @@ export function makePool(overrides: Partial<LabelPoolOut> = {}): LabelPoolOut {
     name: "Topics",
     description: "Research topics.",
     guidance: "Short, reusable names.",
+    auto_label: true,
     max_labels_per_paper: 5,
     version: 1,
     label_count: 0,
@@ -388,6 +389,7 @@ export function installLabelsApi(db: LabelsDb): void {
         name,
         description: (body.description as string | null) ?? null,
         guidance: (body.guidance as string | null) ?? null,
+        auto_label: (body.auto_label as boolean | undefined) ?? true,
         max_labels_per_paper: Number(body.max_labels_per_paper ?? 5),
         version: 1,
         created_at: "2026-12-02T09:00:00Z",
@@ -405,6 +407,11 @@ export function installLabelsApi(db: LabelsDb): void {
     if (path === "/api/v1/label-pools/{pool_id}/label-papers") {
       const pool = db.pools.find((item) => item.id === p.pool_id);
       if (pool == null) return Promise.resolve(fail(404, "pool not found"));
+      if (pool.auto_label === false) {
+        return Promise.resolve(
+          fail(409, `pool ${JSON.stringify(pool.name)} is manual (not labelled by the LLM); its labels are only put on papers by hand`),
+        );
+      }
       const estimateOnly = body.estimate_only === true;
       return Promise.resolve(
         ok({
@@ -523,6 +530,7 @@ export function installLabelsApi(db: LabelsDb): void {
       if (description !== pool.description || guidance !== pool.guidance) pool.version += 1;
       pool.description = description;
       pool.guidance = guidance;
+      if (typeof body.auto_label === "boolean") pool.auto_label = body.auto_label;
       if (typeof body.max_labels_per_paper === "number") pool.max_labels_per_paper = body.max_labels_per_paper;
       pool.updated_at = "2026-12-02T09:00:00Z";
       return Promise.resolve(ok({ ...pool }));

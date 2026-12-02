@@ -34,11 +34,13 @@ expects it — so an abstract-basis row is current for a ``needs_pdf`` paper, an
 (reason "classified from abstract") for a paper that is not parked (once its PDF is parsed, the
 next ``analyze`` run re-classifies from the full text). Human rows are never touched.
 
-**Labelling currency (T32):** the LABEL entry is current when **every active pool** has a
-non-stale ``paper_pool_labelings`` row with the current ``label_paper`` model, the current
-composite ``prompt_version`` (the basis part included — abstract only while the paper has no
-parsed text and no PDF, the same U2 predicate :func:`expected_label_basis` implements), the
-pool's current ``version`` and the expected basis. :func:`label_pool_staleness` is the per-pool
+**Labelling currency (T32, R3 manual pools):** the LABEL entry is current when **every active
+auto-labelled pool** (``auto_label = true``; a manual pool is ignored — the LLM never labels it,
+so its labelling is always current) has a non-stale ``paper_pool_labelings`` row with the current
+``label_paper`` model, the current composite ``prompt_version`` (the basis part included —
+abstract only while the paper has no parsed text and no PDF, the same U2 predicate
+:func:`expected_label_basis` implements), the pool's current ``version`` and the expected basis.
+:func:`label_pool_staleness` is the per-pool
 rule (with a reason per pool — ``"pool Topics v1 → v2"``, ``"labelled from abstract"``, ``"never
 labelled"``); the ``label`` sub-step uses it both for ``is_current`` (via this function) and to
 skip already-current pools inside a run, and the API's staleness markers read the same entry, so
@@ -82,7 +84,7 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.llm import PromptTemplate as ContractPromptTemplate
 from paperz.contracts.parsing import ParsedSection
-from paperz.labels.candidates import load_active_pools
+from paperz.labels.candidates import load_auto_label_pools
 from paperz.llm.defaults import DEFAULT_TEMPLATES_BY_TASK
 from paperz.llm.prompts import prompt_version
 from paperz.models.analysis import (
@@ -364,10 +366,14 @@ async def label_pool_staleness(
     two always agree. ``base_prompt_version`` is the current composite ``prompt_version`` of
     ``label_paper`` *without* the basis part; the expected version gets the basis from
     :func:`expected_label_basis`. New labels created in a pool do not appear here — they do not
-    change the pool's ``version``, so other papers' labellings stay current."""
+    change the pool's ``version``, so other papers' labellings stay current.
+
+    R3: ``pools`` defaults to the **auto-labelled** pools only — a manual pool
+    (``auto_label = false``) is never listed here, so its labelling is always current (it gets no
+    ``paper_pool_labelings`` row from the LLM at all)."""
     expected = with_basis(base_prompt_version, await expected_label_basis(session, paper))
     if pools is None:
-        pools = await load_active_pools(session)
+        pools = await load_auto_label_pools(session)
     rows = list(
         (
             await session.execute(
@@ -886,15 +892,17 @@ async def analysis_output_staleness(
                 )
             )
 
-    # --- label (T32, sprint 3) ----------------------------------------------------------
-    # Current when every active pool has a non-stale labelling with the current label_paper
-    # model, the current composite prompt version (basis part included — abstract only while
-    # the paper has no text and no PDF, the U2 predicate), the pool's version and the expected
-    # basis. No active pools: vacuously current (the sub-step then makes no call at all), and
-    # the prompt version is not even computed. New labels created in a pool do not make other
+    # --- label (T32, sprint 3; R3 manual pools) ----------------------------------------
+    # Current when every active **auto-labelled** pool has a non-stale labelling with the current
+    # label_paper model, the current composite prompt version (basis part included — abstract
+    # only while the paper has no text and no PDF, the U2 predicate), the pool's version and the
+    # expected basis. Manual pools (auto_label = false, R3) are not listed at all: the LLM never
+    # labels them, so their labelling is always current and they never make this entry stale. No
+    # auto-labelled pools: vacuously current (the sub-step then makes no call at all), and the
+    # prompt version is not even computed. New labels created in a pool do not make other
     # papers' labellings stale (the pool's version does not move).
     if AnalysisSubstepName.LABEL in wanted:
-        label_pools = await load_active_pools(session)
+        label_pools = await load_auto_label_pools(session)
         if not label_pools:
             out.append(
                 OutputStaleness(

@@ -31,7 +31,9 @@ export function AdminLabelsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Label pools</h1>
         <p className="text-sm text-muted-foreground">
           Pools drive labelling and own the labels. Editing a pool&apos;s description or guidance
-          marks its labellings stale; the backfill re-runs only the labelling sub-step.
+          marks its labellings stale; the backfill re-runs only the labelling sub-step. A{" "}
+          <em>manual</em> pool (automatic labelling off, e.g. “My labels”) is never labelled by the
+          LLM — you put its labels on papers yourself.
         </p>
       </header>
       <AdminGate>
@@ -96,8 +98,12 @@ function PoolsAdmin() {
                 <TableCell>
                   {pool.archived_at != null ? (
                     <Badge variant="outline">archived</Badge>
-                  ) : (
+                  ) : pool.auto_label ? (
                     <Badge variant="secondary">active</Badge>
+                  ) : (
+                    <Badge variant="outline" title="The LLM never labels this pool; only you put its labels on papers">
+                      manual
+                    </Badge>
                   )}
                 </TableCell>
                 <TableCell className="text-right">
@@ -105,15 +111,18 @@ function PoolsAdmin() {
                     <Button type="button" variant="outline" size="xs" onClick={() => setEditFor(pool)}>
                       Edit
                     </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setBackfillFor(pool)}
-                      disabled={pool.archived_at != null}
-                    >
-                      Label existing papers…
-                    </Button>
+                    {/* R3: a manual pool is never labelled by the LLM, so there is no backfill. */}
+                    {pool.auto_label && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setBackfillFor(pool)}
+                        disabled={pool.archived_at != null}
+                      >
+                        Label existing papers…
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"

@@ -1,9 +1,11 @@
 /**
- * Admin pool dialogs (design §4.5/§6.5c, sprint-3 decisions): create/edit a label pool
- * (editing description or guidance bumps the pool version and marks its labellings stale — the
- * dialog warns), archive a pool with a confirm, and "Label existing papers" (the labelling
- * backfill) with the cost estimate shown before anything is enqueued, then a success note with
- * the number enqueued.
+ * Admin pool dialogs (design §4.5/§6.5c, sprint-3 decisions; R3 manual pools): create/edit a
+ * label pool — including the "Labelled automatically by the LLM" switch (off = manual pool: the
+ * LLM never labels it, only humans put its labels on papers; editing description or guidance of
+ * an auto-labelled pool bumps the pool version and marks its labellings stale — the dialog
+ * warns) — archive a pool with a confirm, and "Label existing papers" (the labelling backfill,
+ * never offered for a manual pool) with the cost estimate shown before anything is enqueued,
+ * then a success note with the number enqueued.
  */
 
 import { useEffect, useState } from "react";
@@ -21,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   useArchiveLabelPool,
   useCreateLabelPool,
@@ -40,7 +43,9 @@ function MutationError({ error, fallback }: { error: unknown; fallback: string }
 
 /**
  * Create (`pool == null`) or edit a pool. The stale warning shows when the edit changes the
- * description or guidance (the API then bumps `version` and marks the pool's labellings stale).
+ * description or guidance of a pool that stays LLM-labelled (the API then bumps `version` and
+ * marks the pool's labellings stale). Unchecking "Labelled automatically by the LLM" makes the
+ * pool manual (R3): the LLM never labels it and "Label existing papers" is not offered.
  */
 export function PoolDialog({
   open,
@@ -60,6 +65,7 @@ export function PoolDialog({
   const [name, setName] = useState(pool?.name ?? "");
   const [description, setDescription] = useState(pool?.description ?? "");
   const [guidance, setGuidance] = useState(pool?.guidance ?? "");
+  const [autoLabel, setAutoLabel] = useState(pool?.auto_label ?? true);
   const [maxLabels, setMaxLabels] = useState(pool != null ? String(pool.max_labels_per_paper) : "5");
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -68,6 +74,7 @@ export function PoolDialog({
       setName(pool?.name ?? "");
       setDescription(pool?.description ?? "");
       setGuidance(pool?.guidance ?? "");
+      setAutoLabel(pool?.auto_label ?? true);
       setMaxLabels(pool != null ? String(pool.max_labels_per_paper) : "5");
       setFormError(null);
     }
@@ -79,8 +86,11 @@ export function PoolDialog({
   const maxNumber = Number(maxLabels);
   const maxValid = maxLabels.trim() !== "" && Number.isInteger(maxNumber) && maxNumber >= 1;
   const nameValid = name.trim() !== "";
+  // Only relevant while the pool is (or stays) LLM-labelled: a manual pool is never backfilled.
   const staleWarning =
-    pool != null && (description !== (pool.description ?? "") || guidance !== (pool.guidance ?? ""));
+    pool != null &&
+    autoLabel &&
+    (description !== (pool.description ?? "") || guidance !== (pool.guidance ?? ""));
 
   const onSubmit = () => {
     if (!nameValid) {
@@ -96,6 +106,7 @@ export function PoolDialog({
       name: name.trim(),
       description: description === "" ? null : description,
       guidance: guidance === "" ? null : guidance,
+      auto_label: autoLabel,
       max_labels_per_paper: maxNumber,
     };
     if (pool != null && update != null) {
@@ -104,6 +115,7 @@ export function PoolDialog({
           name: body.name !== pool.name ? body.name : undefined,
           description: body.description !== (pool.description ?? null) ? body.description : undefined,
           guidance: body.guidance !== (pool.guidance ?? null) ? body.guidance : undefined,
+          auto_label: body.auto_label !== pool.auto_label ? body.auto_label : undefined,
           max_labels_per_paper:
             body.max_labels_per_paper !== pool.max_labels_per_paper ? body.max_labels_per_paper : undefined,
         },
@@ -121,7 +133,8 @@ export function PoolDialog({
           <DialogTitle>{pool != null ? `Edit pool “${pool.name}”` : "Create label pool"}</DialogTitle>
           <DialogDescription>
             The guidance is rendered into the labelling prompt for every paper. The pool starts
-            empty; labelling of existing papers is the separate bulk action.
+            empty; labelling of existing papers is the separate bulk action. Turn the automatic
+            labelling off for a “my labels”-style pool that only you fill.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
@@ -155,10 +168,32 @@ export function PoolDialog({
           <Field
             label="Guidance for the LLM"
             htmlFor="pool-guidance"
-            hint="E.g. “short, reusable names; prefer existing labels”."
+            hint={
+              autoLabel
+                ? "E.g. “short, reusable names; prefer existing labels”."
+                : "Only used when the pool is labelled automatically."
+            }
           >
             <TextArea id="pool-guidance" value={guidance} onChange={(e) => setGuidance(e.target.value)} />
           </Field>
+          <div className="flex items-center gap-2">
+            <input
+              id="pool-auto-label"
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={autoLabel}
+              onChange={(e) => setAutoLabel(e.target.checked)}
+            />
+            <Label htmlFor="pool-auto-label" className="cursor-pointer font-normal">
+              Labelled automatically by the LLM
+            </Label>
+          </div>
+          {!autoLabel && (
+            <p className="text-xs text-muted-foreground">
+              Manual pool: the LLM never assigns or creates its labels and never labels papers with
+              it — you put its labels on papers yourself (e.g. “AI Benchmark”).
+            </p>
+          )}
           <Field label="Max labels per paper" htmlFor="pool-max-labels">
             <Input
               id="pool-max-labels"

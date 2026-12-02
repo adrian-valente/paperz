@@ -63,6 +63,13 @@ class LabelPool(Base):
     ``description`` or ``guidance`` bumps ``version`` and marks that pool's
     ``paper_pool_labelings`` stale (T33). Archiving sets ``archived_at`` instead of deleting, and
     frees the name: the partial unique index on ``lower(name)`` covers only non-archived pools.
+
+    ``auto_label = false`` is a **manual pool** (R3, e.g. the seeded "My labels"): the LLM never
+    labels it — the ``label`` sub-step and the ``pdf_search`` abstract hook skip it, its labelling
+    is always current (no ``paper_pool_labelings`` row is needed), and "Label existing papers"
+    refuses it. Only humans put its labels on papers. Changing ``auto_label`` does not bump
+    ``version``: switching a pool from auto to manual stops future labelling but keeps the
+    existing rows.
     """
 
     __tablename__ = "label_pools"
@@ -80,6 +87,8 @@ class LabelPool(Base):
     description: Mapped[str | None] = mapped_column(Text)
     # Free-form guidance rendered into the ``label_paper`` prompt (design §6.5c).
     guidance: Mapped[str | None] = mapped_column(Text)
+    # R3: false = manual pool, never labelled by the LLM (migration 0015).
+    auto_label: Mapped[bool] = mapped_column(Boolean, server_default="true")
     max_labels_per_paper: Mapped[int] = mapped_column(
         Integer, server_default=str(DEFAULT_MAX_LABELS_PER_PAPER)
     )

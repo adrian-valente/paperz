@@ -757,8 +757,9 @@ export interface paths {
         put?: never;
         /**
          * Create Label Pool
-         * @description Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts
-         *     empty at version 1. 409 when the name collides with an active pool.
+         * @description Create a pool (admin): name, description, guidance, ``auto_label`` and
+         *     ``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual
+         *     pool (R3): the LLM never labels it. 409 when the name collides with an active pool.
          */
         post: operations["create_label_pool_api_v1_label_pools_post"];
         delete?: never;
@@ -783,7 +784,9 @@ export interface paths {
         /**
          * Update Label Pool
          * @description Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and
-         *     marks its labellings stale. 404 for an unknown pool, 409 on a name collision.
+         *     marks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not
+         *     (R3: ``auto_label = false`` makes the pool manual — the LLM stops labelling it but keeps the
+         *     existing rows). 404 for an unknown pool, 409 on a name collision.
          */
         patch: operations["update_label_pool_api_v1_label_pools__pool_id__patch"];
         trace?: never;
@@ -823,7 +826,9 @@ export interface paths {
          * @description The labelling backfill (design §6.5c): ``estimate_only=true`` returns the paper count and
          *     the cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper
          *     restricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and
-         *     returns the number enqueued. 404 for an unknown pool, 409 when the pool is archived.
+         *     returns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual
+         *     (R3, ``auto_label = false`` — the LLM never labels a manual pool, so there is nothing to
+         *     backfill).
          */
         post: operations["label_pool_papers_api_v1_label_pools__pool_id__label_papers_post"];
         delete?: never;
@@ -2208,9 +2213,15 @@ export interface components {
         /**
          * LabelPoolCreate
          * @description ``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts
-         *     with no pools (sprint-3 decision); the user creates them here.
+         *     with no pools (sprint-3 decision); the user creates them here (migration 0015 additionally
+         *     seeds the manual pool "My labels").
          */
         LabelPoolCreate: {
+            /**
+             * Auto Label
+             * @default true
+             */
+            auto_label: boolean;
             /** Description */
             description?: string | null;
             /** Guidance */
@@ -2237,6 +2248,11 @@ export interface components {
         LabelPoolOut: {
             /** Archived At */
             archived_at?: string | null;
+            /**
+             * Auto Label
+             * @default true
+             */
+            auto_label: boolean;
             /**
              * Created At
              * Format: date-time
@@ -2273,10 +2289,13 @@ export interface components {
          * @description ``PATCH /label-pools/{pool_id}`` body (admin). Every field is optional.
          *
          *     Changing ``description`` or ``guidance`` bumps the pool's ``version`` and marks its
-         *     ``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name`` or
-         *     ``max_labels_per_paper`` does not. 409 when the new name collides with another active pool.
+         *     ``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name``,
+         *     ``max_labels_per_paper`` or ``auto_label`` does not. 409 when the new name collides with
+         *     another active pool.
          */
         LabelPoolUpdate: {
+            /** Auto Label */
+            auto_label?: boolean | null;
             /** Description */
             description?: string | null;
             /** Guidance */

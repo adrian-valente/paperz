@@ -2,7 +2,9 @@
 §6.5c, §4.5; planning/2026-11-30-sprint-3.md T32).
 
 - :func:`load_active_pools` / :func:`load_pool_labels` / :func:`load_pool_aliases` are the plain
-  ``SELECT`` loaders (no row locks — they run before the LLM call).
+  ``SELECT`` loaders (no row locks — they run before the LLM call). :func:`load_auto_label_pools`
+  is the same list minus the **manual pools** (R3, ``auto_label = false``): the LLM never labels
+  them, so neither the sub-step nor the currency rule looks at them.
 - :func:`select_candidates` implements the large-pool rule (design §6.5c): a pool with at most
   ``labels.top_k`` labels sends **all** of them; a larger pool sends the top-K by cosine
   similarity between the paper embedding (the ``papers.embedding`` row when it was produced by
@@ -36,6 +38,7 @@ __all__ = [
     "build_name_index",
     "label_aliases_by_id",
     "load_active_pools",
+    "load_auto_label_pools",
     "load_pool_aliases",
     "load_pool_labels",
     "normalize_label_name",
@@ -51,6 +54,21 @@ async def load_active_pools(session: AsyncSession) -> list[LabelPool]:
     rows = (
         await session.execute(
             select(LabelPool).where(LabelPool.archived_at.is_(None)).order_by(LabelPool.name)
+        )
+    ).scalars()
+    return list(rows.all())
+
+
+async def load_auto_label_pools(session: AsyncSession) -> list[LabelPool]:
+    """The active pools the LLM may label (R3): ``auto_label = true``. Manual pools
+    (``auto_label = false``, e.g. "My labels") are excluded — the ``label`` sub-step makes no
+    ``label_paper`` call for them and writes no ``paper_pool_labelings`` row, and the currency
+    rule treats their labelling as always current."""
+    rows = (
+        await session.execute(
+            select(LabelPool)
+            .where(LabelPool.archived_at.is_(None), LabelPool.auto_label.is_(True))
+            .order_by(LabelPool.name)
         )
     ).scalars()
     return list(rows.all())

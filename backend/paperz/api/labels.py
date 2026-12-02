@@ -103,8 +103,9 @@ async def create_label_pool(
     user: AdminUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> LabelPoolOut:
-    """Create a pool (admin): name, description, guidance and ``max_labels_per_paper``; starts
-    empty at version 1. 409 when the name collides with an active pool."""
+    """Create a pool (admin): name, description, guidance, ``auto_label`` and
+    ``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual
+    pool (R3): the LLM never labels it. 409 when the name collides with an active pool."""
     pool = await service.create_pool(session, body)
     await session.commit()
     return pool
@@ -119,7 +120,9 @@ async def update_label_pool(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> LabelPoolOut:
     """Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and
-    marks its labellings stale. 404 for an unknown pool, 409 on a name collision."""
+    marks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not
+    (R3: ``auto_label = false`` makes the pool manual — the LLM stops labelling it but keeps the
+    existing rows). 404 for an unknown pool, 409 on a name collision."""
     pool = await service.update_pool(session, pool_id, body)
     await session.commit()
     return pool
@@ -150,7 +153,9 @@ async def label_pool_papers(
     """The labelling backfill (design §6.5c): ``estimate_only=true`` returns the paper count and
     the cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper
     restricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and
-    returns the number enqueued. 404 for an unknown pool, 409 when the pool is archived."""
+    returns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual
+    (R3, ``auto_label = false`` — the LLM never labels a manual pool, so there is nothing to
+    backfill)."""
     response = await service.label_pool_papers(
         session, pool_id, estimate_only=body.estimate_only, user_id=user.id
     )

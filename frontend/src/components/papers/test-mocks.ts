@@ -124,6 +124,7 @@ export function makePool(overrides: Partial<LabelPoolOut> = {}): LabelPoolOut {
     name: "Topics",
     description: null,
     guidance: null,
+    auto_label: true,
     max_labels_per_paper: 5,
     version: 1,
     archived_at: null,
