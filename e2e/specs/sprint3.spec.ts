@@ -269,7 +269,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // 5. /labels: the recently-created feed lists LLM-created labels; merge one label into the
   //    human one; rename the target (the old name stays as an alias).
   await page.goto("/labels");
-  await expect(page.getByRole("heading", { name: "Labels" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Labels", exact: true })).toBeVisible();
   const recent = await getRecentLabels(page);
   const llmCreated = recent.filter((l) => l.created_by === "llm" && l.pool_id === pool.id);
   expect(llmCreated.length, "the feed lists LLM-created labels of the pool").toBeGreaterThan(0);
