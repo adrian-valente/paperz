@@ -154,9 +154,8 @@ async def test_worker_process_exits_cleanly_on_sigterm(
             await proc.wait()
         output = (await proc.stdout.read()).decode() if proc.stdout else ""
         print("".join(seen) + output)
-        # The real worker runs its review-schedule tick at startup; past the nightly hour it
-        # starts (and commits) a nightly run. Remove what this test's worker wrote so the
-        # committed row cannot leak into later tests that inspect review_build_runs.
+        # R2: the worker registers no periodic review tick, so it cannot write review_build_runs
+        # rows on its own; the delete stays as a guard in case a deferred manual job ran.
         async with committed_db.sm() as session, session.begin():
             await session.execute(
                 delete(ReviewBuildRun).where(ReviewBuildRun.started_at >= started_at)

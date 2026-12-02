@@ -1,17 +1,17 @@
 """Procrastinate plumbing for the review engine (design §6.7 "Other work", §6.8;
-planning/2026-11-30-sprint-3.md T34).
+planning/2026-11-30-sprint-3.md T34, R2).
 
 Two processes touch the ``maintenance`` Procrastinate lane for review builds:
 
-- the **worker** (``paperz.worker``) registers and runs the tasks: the periodic
-  :data:`REVIEW_SCHEDULE_TICK_TASK` (every :data:`REVIEW_TICK_CRON`, decides whether the nightly
-  run is due) and :data:`REVIEW_BUILD_TASK` (one manual "rebuild now" job, deferred by the API);
+- the **worker** (``paperz.worker``) registers and runs the :data:`REVIEW_BUILD_TASK` (one manual
+  "create/update/rebuild" job, deferred by the API) — review pages are built **only on explicit
+  request** (R2: no periodic nightly tick anymore);
 - the **API** (``POST /labels/{label_id}/review/rebuild``) only *defers* a
   :data:`REVIEW_BUILD_TASK` job through :class:`PgReviewJobDeferrer` — the job row lives in
   Postgres, so the worker picks it up like any other maintenance job.
 
 This module owns the small shared pieces both need — the Procrastinate schema name, the DSN
-conversion (the connector speaks psycopg, not asyncpg) and the task names — so
+conversion (the connector speaks psycopg, not asyncpg) and the task name — so
 :mod:`paperz.worker` imports them from here (and re-exports ``procrastinate_dsn`` for the
 existing worker tests) instead of the review modules importing the worker (which would be a
 circular import: the worker imports the review engine).
@@ -31,8 +31,6 @@ from paperz.queue.registry import MAINTENANCE_QUEUE
 __all__ = [
     "PROCRASTINATE_SCHEMA",
     "REVIEW_BUILD_TASK",
-    "REVIEW_SCHEDULE_TICK_TASK",
-    "REVIEW_TICK_CRON",
     "PgReviewJobDeferrer",
     "ReviewJobDeferrer",
     "procrastinate_dsn",
@@ -42,15 +40,9 @@ __all__ = [
 #: unqualified names, so every Procrastinate connection must run with this search_path.
 PROCRASTINATE_SCHEMA = "procrastinate"
 
-#: Procrastinate task name of the periodic review-schedule tick (runs on the maintenance lane).
-REVIEW_SCHEDULE_TICK_TASK = "review-schedule-tick"
-
-#: Procrastinate task name of one manual review build ("rebuild now").
+#: Procrastinate task name of one manual review build (the label page's create/update/rebuild
+#: button; deferred by the API).
 REVIEW_BUILD_TASK = "review-build"
-
-#: Every 15 minutes the tick re-reads ``settings['reviews.schedule']`` and starts the nightly run
-#: when it is due (local hour reached, no run yet on that local date).
-REVIEW_TICK_CRON = "*/15 * * * *"
 
 
 def procrastinate_dsn(database_url: str) -> str:

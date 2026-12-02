@@ -1,15 +1,15 @@
-"""Live literature review pages, revisions, rebuilds and the review schedule (design §4.5,
-§6.8, §11).
+"""Live literature review pages, revisions and rebuilds (design §4.5, §6.8, §11).
 
-Implemented by T34 (review page engine, planning/2026-11-30-sprint-3.md): the route bodies call
-:mod:`paperz.reviews.service`, the page routes live under ``/labels/{label_id}/review`` (design
-§11 sketch), the global status and schedule under ``/reviews``. The build itself runs on the
-worker's ``maintenance`` lane (see :mod:`paperz.reviews.engine` and :mod:`paperz.worker`);
-``POST .../rebuild`` with ``estimate_only=false`` only creates the ``review_build_runs`` row and
-defers the job.
+Implemented by T34 (review page engine, planning/2026-11-30-sprint-3.md); since R2 the pages are
+built only on explicit request: the route bodies call :mod:`paperz.reviews.service`, the page
+routes live under ``/labels/{label_id}/review`` (design §11 sketch), and the global status under
+``/reviews``. The build itself runs on the worker's ``maintenance`` lane (see
+:mod:`paperz.reviews.engine` and :mod:`paperz.worker`); ``POST .../rebuild`` with
+``estimate_only=false`` only creates the ``review_build_runs`` row and defers the job. There is
+no schedule route anymore (R2: no nightly build).
 
 Permissions: reading a page, its revisions, editing/restoring, rebuild and the status are for any
-signed-in user; ``PUT /reviews/schedule`` is admin-only.
+signed-in user.
 """
 
 import logging
@@ -21,8 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi import status as http_status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.auth.deps import AdminUser, CurrentUser
-from paperz.contracts.labels import ReviewSchedule
+from paperz.auth.deps import CurrentUser
 from paperz.contracts.llm import PromptRepo
 from paperz.core.db import get_session
 from paperz.llm.pg_repos import PgPromptRepo
@@ -79,8 +78,8 @@ async def get_review_page(
 ) -> ReviewPageOut:
     """One label's live review page (design §6.8): the Markdown content, who/when it was last
     updated, the build watermarks, the pending papers count and ``needs_full_rebuild``.
-    404 for an unknown label (a label without a page yet returns an empty page with
-    ``pending_papers`` = its paper count)."""
+    404 for an unknown label (a label without a page yet — R2 opt-in — returns an empty page with
+    ``has_page = false`` and ``pending_papers`` = its paper count)."""
     page = await service.get_page_out(session, label_id)
     if page is None:
         raise _not_found(label_id)
@@ -195,11 +194,13 @@ async def rebuild_review_page(
     prompts: Annotated[PromptRepo, Depends(get_review_prompts)],
     deferrer: Annotated[ReviewJobDeferrer, Depends(get_review_deferrer)],
 ) -> ReviewRebuildResponse:
-    """The "rebuild now" button (design §6.8): ``estimate_only=true`` returns the papers count,
-    estimated calls and cost of the build (the prompts are rendered for real and priced with the
-    configured model); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the
-    build (incremental or full) as a job on the maintenance queue and returns its run id.
-    404 for an unknown label."""
+    """The label page's build button (design §6.8; R2: the only way a page is built — "Create
+    review page" when the label has none, "Update now" / "Full rebuild" otherwise):
+    ``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the
+    prompts are rendered for real and priced with the configured model, and the response's
+    ``mode`` is the *effective* mode — e.g. full when the label doubled since its last full
+    build); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the build as a
+    job on the maintenance queue and returns its run id. 404 for an unknown label."""
     if body.estimate_only:
         response = await service.estimate_rebuild_route(
             session, prompts, label_id=label_id, mode=body.mode
@@ -236,7 +237,7 @@ async def rebuild_review_page(
     return response
 
 
-# --------------------------------------------------------------------------- status and schedule
+# --------------------------------------------------------------------------- status
 # ---------------------------------------------------------------------------
 
 
@@ -245,20 +246,7 @@ async def get_review_status(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ReviewStatusOut:
-    """The review schedule, the last and next nightly run, the labels pending an update and the
-    last run's cost (design §6.8; shown on the admin labels page)."""
-    return await service.get_status(session, datetime.now(UTC))
-
-
-@router.put("/reviews/schedule", response_model=ReviewSchedule)
-async def put_review_schedule(
-    body: ReviewSchedule,
-    user: AdminUser,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> ReviewSchedule:
-    """Set the nightly review schedule (admin): the stored ``reviews.schedule`` settings value
-    (``enabled``, local ``hour``, ``timezone``). Takes effect without a restart — the worker's
-    periodic tick re-reads it. 422 for an unknown timezone."""
-    response = await service.put_schedule(session, body)
-    await session.commit()
-    return response
+    """The last review run (with cost), the labels pending an update and the last run's cost
+    (design §6.8; shown on the admin labels page). Since R2 there is no schedule — pages are
+    built only when the user presses the button on the label page."""
+    return await service.get_status(session)

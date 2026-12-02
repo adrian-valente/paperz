@@ -328,10 +328,12 @@ async def test_label_rename_and_merge_via_api(
     x_row = await db.get(Label, x.id)
     await db.refresh(x_row)
     assert x_row is not None and str(x_row.merged_into) == str(y.id)
-    # the review page history of Y got X's page appended (trigger merge)
+    # the review page: Y had none, so it inherits X's page content via the merge revision (R2),
+    # flagged for a full rebuild on its next manual update
     y_page = await db.get(ReviewPage, y.id)
     await db.refresh(y_page)
     assert y_page is not None and y_page.needs_full_rebuild is True
+    assert y_page.content_md == "# X page"
     revisions = (
         (await db.execute(select(ReviewPageRevision).where(ReviewPageRevision.label_id == y.id)))
         .scalars()

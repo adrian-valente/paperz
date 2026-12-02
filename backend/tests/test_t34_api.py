@@ -1,11 +1,11 @@
 """T34 tests: the review API routes in :mod:`paperz.api.reviews` (design §11; planning sprint 3
-T34) — page get/save with the overwrite flag, revisions (list/get/restore), rebuild estimate and
-defer, status and schedule. Same fixtures as the other API tests (``test_api_support``); the
-prompt repo and the maintenance-queue deferrer are overridden with fakes.
+T34; R2: manual builds only) — page get/save with the overwrite flag, revisions
+(list/get/restore), rebuild estimate and defer, and the status (no schedule since R2). Same
+fixtures as the other API tests (``test_api_support``); the prompt repo and the
+maintenance-queue deferrer are overridden with fakes.
 """
 
 from collections.abc import Iterator
-from datetime import datetime
 from uuid import UUID
 
 import httpx
@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.api.reviews import get_review_deferrer, get_review_prompts
-from paperz.contracts.labels import ReviewAuthor, ReviewBuildMode, ReviewSchedule, ReviewTrigger
+from paperz.contracts.labels import ReviewAuthor, ReviewBuildMode, ReviewTrigger
 from paperz.models.labels import Label
 from paperz.models.reviews import ReviewBuildRun, ReviewPageRevision
 from tests.test_api_support import api_app as api_app  # fixture re-export
@@ -73,6 +73,7 @@ async def test_get_review_page_without_page_is_empty_with_pending_count(
     body = response.json()
     assert body["label_id"] == str(label.id)
     assert body["content_md"] == ""
+    assert body["has_page"] is False  # R2: no page until one is explicitly built
     assert body["pending_papers"] == 3
     assert body["built_through"] is None
     assert body["needs_full_rebuild"] is False
@@ -86,6 +87,7 @@ async def test_put_review_page_saves_and_reports_overwrite(
     assert response.status_code == 200
     body = response.json()
     assert body["page"]["content_md"] == "# First"
+    assert body["page"]["has_page"] is True  # a saved page counts as the label's page
     assert body["page"]["updated_by"] == "user"
     assert body["revision"]["trigger"] == "edit"
     assert body["revision"]["author"] == "user"
@@ -265,7 +267,8 @@ async def test_rebuild_unknown_label_404(
         assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------- status and schedule
+# --------------------------------------------------------------------------- status
+# ---------------------------------------------------------------------------
 
 
 async def test_review_status_defaults(
@@ -275,14 +278,12 @@ async def test_review_status_defaults(
     response = await client.get("/api/v1/reviews/status")
     assert response.status_code == 200
     body = response.json()
-    assert body["schedule"] == ReviewSchedule().model_dump(mode="json")
+    # R2: no schedule fields — pages are built only on explicit request.
+    assert "schedule" not in body
+    assert "next_run_at" not in body
     assert body["labels_pending"] == 1
     assert body["last_run"] is None
     assert body["last_run_cost_usd"] is None
-    # enabled by default -> a next run exists, computed in Europe/Paris
-    assert body["next_run_at"] is not None
-    next_run = datetime.fromisoformat(body["next_run_at"].replace("Z", "+00:00"))
-    assert next_run.tzinfo is not None
 
 
 async def test_review_status_shows_the_last_run_with_cost(
@@ -293,7 +294,7 @@ async def test_review_status_shows_the_last_run_with_cost(
     await _label_with_papers(db, 1)
     db.add(
         ReviewBuildRun(
-            trigger=ReviewTrigger.NIGHTLY,
+            trigger=ReviewTrigger.MANUAL,
             started_at=FROZEN_NOW,
             finished_at=FROZEN_NOW,
             labels_built=1,
@@ -304,51 +305,10 @@ async def test_review_status_shows_the_last_run_with_cost(
     await db.flush()
     response = await client.get("/api/v1/reviews/status")
     body = response.json()
-    assert body["last_run"]["trigger"] == "nightly"
+    assert body["last_run"]["trigger"] == "manual"
     assert body["last_run"]["labels_built"] == 1
     assert body["last_run_cost_usd"] == 0.0042
     assert body["labels_pending"] == 1
-
-
-async def test_put_review_schedule_admin_only_and_effective(
-    client: httpx.AsyncClient, authed: None, db: AsyncSession
-) -> None:
-    response = await client.put(
-        "/api/v1/reviews/schedule",
-        json={"enabled": True, "hour": 22, "timezone": "America/New_York"},
-    )
-    assert response.status_code == 200
-    assert response.json() == {"enabled": True, "hour": 22, "timezone": "America/New_York"}
-    status = (await client.get("/api/v1/reviews/status")).json()
-    assert status["schedule"] == {"enabled": True, "hour": 22, "timezone": "America/New_York"}
-
-    # unknown timezone -> 422 (validated by ReviewSchedule)
-    response = await client.put(
-        "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "Nope/Nope"}
-    )
-    assert response.status_code == 422
-
-
-async def test_put_review_schedule_rejects_members(
-    client: httpx.AsyncClient, db: AsyncSession, api_app: FastAPI
-) -> None:
-    import uuid
-
-    from paperz.auth.deps import current_user
-    from paperz.contracts.auth import AuthenticatedUser
-    from paperz.contracts.domain import UserRole
-
-    member = AuthenticatedUser(
-        id=uuid.uuid4(), email="m@example.com", name="Member", role=UserRole.MEMBER, via="token"
-    )
-    api_app.dependency_overrides[current_user] = lambda: member
-    try:
-        response = await client.put(
-            "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
-        )
-        assert response.status_code == 403
-    finally:
-        api_app.dependency_overrides.pop(current_user, None)
 
 
 async def test_review_routes_require_auth(client: httpx.AsyncClient) -> None:
@@ -362,4 +322,3 @@ async def test_review_routes_require_auth(client: httpx.AsyncClient) -> None:
         await client.post(f"/api/v1/labels/{label_id}/review/rebuild", json={})
     ).status_code == 401
     assert (await client.get("/api/v1/reviews/status")).status_code == 401
-    assert (await client.put("/api/v1/reviews/schedule", json={})).status_code == 401

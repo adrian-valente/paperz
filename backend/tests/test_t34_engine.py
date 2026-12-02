@@ -181,9 +181,9 @@ async def test_incremental_build_writes_page_revision_watermark_and_events(
     clock: Clock,
 ) -> None:
     label, _papers = await _setup_label_with_papers(db_session, 2)
-    run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
     result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert result.state == ReviewBuildState.DONE
     assert result.cost_usd == pytest.approx(0.001)  # one fake call at cost_per_call
@@ -203,7 +203,7 @@ async def test_incremental_build_writes_page_revision_watermark_and_events(
     revision = revisions[0]
     assert revision.id == result.revision_id
     assert revision.author == ReviewAuthor.LLM
-    assert revision.trigger == ReviewTrigger.NIGHTLY
+    assert revision.trigger == ReviewTrigger.MANUAL
     assert revision.model == llm.model
     assert revision.content_md == page.content_md
 
@@ -285,7 +285,7 @@ async def test_abstract_only_paper_is_sent_with_its_abstract(
     await add_paper_label(db_session, paper, label, at=FROZEN_NOW)
     run = await make_run(db_session)
     result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert result.state == ReviewBuildState.DONE
     prompt = prompt_texts(llm, LlmTask.REVIEW_UPDATE)[0]
@@ -312,7 +312,7 @@ async def test_paper_without_citation_key_is_excluded_and_logged(
         result = await engine.build_label(
             run.id,
             label.id,
-            trigger=ReviewTrigger.NIGHTLY,
+            trigger=ReviewTrigger.MANUAL,
             requested_mode=ReviewBuildMode.INCREMENTAL,
         )
     assert result.state == ReviewBuildState.DONE
@@ -364,7 +364,7 @@ async def test_llm_result_with_invented_keys_is_stripped_and_counted(
         result = await engine.build_label(
             run.id,
             label.id,
-            trigger=ReviewTrigger.NIGHTLY,
+            trigger=ReviewTrigger.MANUAL,
             requested_mode=ReviewBuildMode.INCREMENTAL,
         )
     assert result.state == ReviewBuildState.DONE
@@ -465,6 +465,8 @@ async def test_more_than_20_new_papers_runs_full_rebuild(
 async def test_auto_full_rebuild_on_doubling(
     db_session: AsyncSession, engine: ReviewEngine, llm: FakeLlmClient
 ) -> None:
+    """R2: the "full rebuild when the label doubled" rule fires only within a manual build —
+    here the user pressed "Update now" (incremental requested) and the build becomes full."""
     label, _papers = await _setup_label_with_papers(db_session, 4)
     # last full build covered 2 papers; the label now has 4 (>= 2x and >= 4) -> auto full
     await make_page(
@@ -476,9 +478,9 @@ async def test_auto_full_rebuild_on_doubling(
         last_full_build_at=FROZEN_NOW - timedelta(days=5),
         papers_at_full_build=2,
     )
-    run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
     result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert result.mode == ReviewBuildMode.FULL
     assert result.state == ReviewBuildState.DONE
@@ -504,7 +506,7 @@ async def test_needs_full_rebuild_flag_forces_full_and_is_cleared(
     await make_page(db_session, label, needs_full_rebuild=True)
     run = await make_run(db_session)
     result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert result.mode == ReviewBuildMode.FULL
     _expire(db_session)
@@ -624,9 +626,9 @@ async def test_human_save_during_build_discards_the_llm_result(
     publisher: RecordingPublisher,
 ) -> None:
     label, _papers = await _setup_label_with_papers(db_session, 2)
-    run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
     plan = await engine.plan_build(
-        label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert plan is not None and plan.fingerprint == (None, 0)
     outputs = await engine.run_llm(plan)
@@ -680,7 +682,7 @@ async def test_human_save_before_build_is_seen_by_the_plan(
     )
     run = await make_run(db_session)
     result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert result.state == ReviewBuildState.DONE
     prompt = prompt_texts(llm, LlmTask.REVIEW_UPDATE)[0]
@@ -703,53 +705,39 @@ async def test_human_save_before_build_is_seen_by_the_plan(
 # --------------------------------------------------------------------------- runs
 
 
-async def test_nightly_run_bookkeeping_cost_and_events(
+async def test_manual_run_bookkeeping_cost_and_events(
     db_session: AsyncSession,
     engine: ReviewEngine,
     llm: FakeLlmClient,
     publisher: RecordingPublisher,
     clock: Clock,
 ) -> None:
-    _label_a, _papers = await _setup_label_with_papers(db_session, 1)
-    pool2 = await make_pool(db_session, "Pool2")
-    label_b = await make_label(db_session, pool2, "second")
-    p = await make_paper(db_session, "pb")
-    await make_summary(db_session, p)
-    await add_paper_label(db_session, p, label_b, at=FROZEN_NOW)
-
-    # start the nightly run through the tick (schedule set to due below)
-    from sqlalchemy import update
-
-    from paperz.contracts.domain import SettingKey
-    from paperz.models.ops import Setting
-
-    await db_session.execute(
-        update(Setting)
-        .where(Setting.key == SettingKey.REVIEWS_SCHEDULE)
-        .values(value={"enabled": True, "hour": 0, "timezone": "UTC"})
-    )
-    run_id = await engine.maybe_start_nightly()
-    assert run_id is not None
+    """R2: the only runs are manual ones (one label per deferred job). The run row records the
+    outcome and cost, the events fire, and the label is no longer pending."""
+    label, _papers = await _setup_label_with_papers(db_session, 1)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
+    run_id = run.id  # capture before the engine's transactions expire the identity map
+    await engine.run_manual_run(run_id, label.id, ReviewBuildMode.INCREMENTAL)
     _expire(db_session)
-    run = await db_session.get(ReviewBuildRun, run_id)
-    assert run is not None
-    assert run.trigger == ReviewTrigger.NIGHTLY
-    assert run.labels_built == 2
-    assert run.labels_failed == 0
-    assert run.finished_at == FROZEN_NOW
-    assert run.error is None
-    assert float(run.cost_usd or 0) == pytest.approx(2 * llm.cost_per_call)
+    run_row = await db_session.get(ReviewBuildRun, run_id)
+    assert run_row is not None
+    assert run_row.trigger == ReviewTrigger.MANUAL
+    assert run_row.labels_built == 1
+    assert run_row.labels_failed == 0
+    assert run_row.finished_at == FROZEN_NOW
+    assert run_row.error is None
+    assert float(run_row.cost_usd or 0) == pytest.approx(llm.cost_per_call)
     states = [
         e.state
         for e in publisher.events
         if isinstance(e, ReviewBuildChanged) and e.label_id is None
     ]
     assert ReviewBuildState.RUNNING in states and ReviewBuildState.DONE in states
-    # both labels are no longer pending
+    # the label is no longer pending
     assert await pending_labels(db_session) == []
 
 
-async def test_llm_unavailable_stops_the_run_and_labels_stay_pending(
+async def test_llm_unavailable_fails_the_manual_run_and_the_label_stays_pending(
     db_session: AsyncSession,
     engine: ReviewEngine,
     llm: FakeLlmClient,
@@ -757,20 +745,17 @@ async def test_llm_unavailable_stops_the_run_and_labels_stay_pending(
     clock: Clock,
 ) -> None:
     label_a, _papers = await _setup_label_with_papers(db_session, 1)
-    _label_b, _papers2 = await _setup_label_with_papers(
-        db_session, 1, pool_name="Topics2", prefix="q"
-    )  # other label
     llm.unavailable = 1  # the first call raises LlmUnavailable
-    run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
     run_id = run.id
-    await engine.run_nightly(run_id)
+    await engine.run_manual_run(run_id, label_a.id, ReviewBuildMode.INCREMENTAL)
     _expire(db_session)
     run_row = await db_session.get(ReviewBuildRun, run_id)
     assert run_row is not None
     assert run_row.labels_built == 0
     assert run_row.error is not None and "LlmUnavailable" in run_row.error
     assert run_row.finished_at == FROZEN_NOW
-    assert await pending_labels(db_session)  # both labels still pending
+    assert await pending_labels(db_session)  # the label is still pending
     assert await db_session.get(ReviewPage, label_a.id) is None  # nothing written
     failed = [
         e for e in publisher.events if isinstance(e, ReviewBuildChanged) and e.label_id is None
@@ -778,7 +763,7 @@ async def test_llm_unavailable_stops_the_run_and_labels_stay_pending(
     assert failed[-1].state == ReviewBuildState.FAILED
 
 
-async def test_permanent_llm_error_fails_one_label_and_the_run_continues(
+async def test_permanent_llm_error_fails_the_label_and_the_run_row_records_it(
     db_session: AsyncSession,
     engine: ReviewEngine,
     llm: FakeLlmClient,
@@ -786,28 +771,22 @@ async def test_permanent_llm_error_fails_one_label_and_the_run_continues(
 ) -> None:
     pool = await make_pool(db_session)
     bad = await make_label(db_session, pool, "BadLabel")
-    good = await make_label(db_session, pool, "GoodLabel")
-    for label in (bad, good):
-        p = await make_paper(db_session, f"p-{label.name}", title=label.name)
-        await make_summary(db_session, p)
-        await add_paper_label(db_session, p, label, at=FROZEN_NOW)
+    p = await make_paper(db_session, "p-bad", title="BadLabel")
+    await make_summary(db_session, p)
+    await add_paper_label(db_session, p, bad, at=FROZEN_NOW)
 
     def responder(messages: Sequence[LlmMessage], output_model: type[BaseModel]) -> BaseModel:
-        text = "\n".join(m["content"] for m in messages)
-        if "BadLabel" in text:
-            raise LlmError("output failed validation twice")
-        return ReviewUpdateOutput(content_md="# Good page", change_summary="ok")
+        raise LlmError("output failed validation twice")
 
     llm.responders[LlmTask.REVIEW_UPDATE] = responder
-    run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
     run_id = run.id
-    await engine.run_nightly(run_id)
+    await engine.run_manual_run(run_id, bad.id, ReviewBuildMode.INCREMENTAL)
     _expire(db_session)
     run_row = await db_session.get(ReviewBuildRun, run_id)
     assert run_row is not None
-    assert run_row.labels_built == 1 and run_row.labels_failed == 1
-    assert run_row.error is None  # the run itself completed
-    assert await db_session.get(ReviewPage, good.id) is not None
+    assert run_row.labels_built == 0 and run_row.labels_failed == 1
+    assert run_row.error is not None and "output failed validation twice" in run_row.error
     assert await db_session.get(ReviewPage, bad.id) is None
     failed = [
         e
@@ -817,7 +796,7 @@ async def test_permanent_llm_error_fails_one_label_and_the_run_continues(
         and e.state == ReviewBuildState.FAILED
     ]
     assert len(failed) == 1
-    # the failed label stays pending
+    # the failed label stays pending (a manual retry can pick it up)
     assert {lbl.id for lbl in await pending_labels(db_session)} == {bad.id}
 
 

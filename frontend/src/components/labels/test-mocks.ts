@@ -2,7 +2,7 @@
  * Shared test doubles for the T35 labels/reviews UI tests: a mock of the `@/lib/api` client
  * (`api`) plus fixture factories and a small stateful in-memory implementation of the T30
  * labels/pools/reviews endpoints (pools CRUD, labels list/detail/create/rename/merge, the
- * recent feed, the review page + revisions + rebuild, the backfill, the schedule and status,
+ * recent feed, the review page + revisions + rebuild, the backfill and the status,
  * and `GET /papers/{id}` for the recent feed's creating paper). Every test file wires the mock:
  *
  *   vi.mock("@/lib/api", async () => {
@@ -27,7 +27,6 @@ type ReviewPageSaveResponse = components["schemas"]["ReviewPageSaveResponse"];
 type ReviewRevisionOut = components["schemas"]["ReviewRevisionOut"];
 type ReviewRevisionSummary = components["schemas"]["ReviewRevisionSummary"];
 type ReviewStatusOut = components["schemas"]["ReviewStatusOut"];
-type ReviewSchedule = components["schemas"]["ReviewSchedule"];
 type ReviewBuildMode = components["schemas"]["ReviewBuildMode"];
 
 /** The `api` object handed to `vi.mock("@/lib/api")`; tests set its method implementations. */
@@ -167,6 +166,7 @@ export function makeLabeledPaper(
 export function makeReviewPage(labelId: string, overrides: Partial<ReviewPageOut> = {}): ReviewPageOut {
   return {
     label_id: labelId,
+    has_page: true,
     content_md: "# Review\n\nSee [@vaswani2017attention].",
     updated_at: "2026-12-01T10:00:00Z",
     updated_by: "llm",
@@ -200,15 +200,12 @@ export function makeRevision(
 }
 
 export function makeReviewStatus(overrides: Partial<ReviewStatusOut> = {}): ReviewStatusOut {
-  const schedule: ReviewSchedule = { enabled: true, hour: 3, timezone: "Europe/Paris" };
   return {
-    schedule,
     labels_pending: 2,
     last_run_cost_usd: 0.31,
-    next_run_at: "2026-12-02T03:00:00+01:00",
     last_run: {
       id: "run-0001",
-      trigger: "nightly",
+      trigger: "manual",
       started_at: "2026-12-01T03:00:00+01:00",
       finished_at: "2026-12-01T03:04:00+01:00",
       labels_built: 4,
@@ -256,6 +253,7 @@ function pageOrDefault(db: LabelsDb, labelId: string): ReviewPageOut {
   const label = db.labels.find((l) => l.id === labelId);
   return {
     label_id: labelId,
+    has_page: false,
     content_md: "",
     updated_at: label?.updated_at ?? "2026-12-01T08:00:00Z",
     updated_by: "llm",
@@ -291,6 +289,7 @@ function savePage(
   db.revisions[labelId] = [...(db.revisions[labelId] ?? []), revision];
   const newPage: ReviewPageOut = {
     ...page,
+    has_page: true, // a save means the label now has a page
     content_md: content,
     updated_at: now,
     updated_by: revision.author,
@@ -543,10 +542,6 @@ export function installLabelsApi(db: LabelsDb): void {
       return Promise.resolve(
         ok({ ...response, overwrote_newer: base != null && base < page.updated_at }),
       );
-    }
-    if (path === "/api/v1/reviews/schedule") {
-      db.status.schedule = body as ReviewSchedule;
-      return Promise.resolve(ok(body));
     }
     return Promise.resolve(fail(404, `no fake for PUT ${path}`));
   });

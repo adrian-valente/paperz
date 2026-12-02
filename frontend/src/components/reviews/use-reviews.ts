@@ -1,8 +1,8 @@
 /**
- * Data hooks for the live review pages (T35; T30 contract, design §6.8): the page, its revision
- * history, the rebuild endpoint and the nightly schedule/status. Every HTTP call goes through
- * `api` from `@/lib/api`; cache keys come from `@/lib/query-keys` so the SSE events
- * (`review.updated`, `review.build`) refresh these views live.
+ * Data hooks for the live review pages (T35; T30 contract, design §6.8; R2: pages are built only
+ * on explicit request — no schedule). Every HTTP call goes through `api` from `@/lib/api`; cache
+ * keys come from `@/lib/query-keys` so the SSE events (`review.updated`, `review.build`) refresh
+ * these views live.
  */
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +22,6 @@ export type ReviewRevisionOut = components["schemas"]["ReviewRevisionOut"];
 export type ReviewRevisionSummary = components["schemas"]["ReviewRevisionSummary"];
 export type ReviewRevisionListResponse = components["schemas"]["ReviewRevisionListResponse"];
 export type ReviewStatusOut = components["schemas"]["ReviewStatusOut"];
-export type ReviewSchedule = components["schemas"]["ReviewSchedule"];
 export type ReviewTrigger = components["schemas"]["ReviewTrigger"];
 export type ReviewAuthor = components["schemas"]["ReviewAuthor"];
 
@@ -81,7 +80,7 @@ export function useReviewRevision(labelId: string, revisionId: string, enabled: 
   });
 }
 
-/** `GET /api/v1/reviews/status` — schedule, last/next run, pending labels, last run's cost. */
+/** `GET /api/v1/reviews/status` — last run (with cost), labels pending an update, last run's cost. */
 export function useReviewStatus() {
   return useQuery({
     queryKey: queryKeys.reviews.status(),
@@ -112,9 +111,11 @@ export function useSaveReviewPage(labelId: string) {
 }
 
 /**
- * `POST /api/v1/labels/{label_id}/review/rebuild` — "rebuild now" (design §6.8).
- * `estimate_only=true` returns the cost estimate; `estimate_only=false` defers the build as a
- * job on the maintenance queue and returns its `review_build_runs` id.
+ * `POST /api/v1/labels/{label_id}/review/rebuild` — the label page's build button (R2: the only
+ * way a page is built — "Create review page" when the label has none, "Update now" / "Full
+ * rebuild" otherwise). `estimate_only=true` returns the cost estimate (with the *effective*
+ * mode); `estimate_only=false` defers the build as a job on the maintenance queue and returns
+ * its `review_build_runs` id.
  */
 export function useRebuildReviewPage(labelId: string) {
   const queryClient = useQueryClient();
@@ -149,17 +150,6 @@ export function useRestoreReviewRevision(labelId: string) {
     onSuccess: (response) => {
       queryClient.setQueryData(queryKeys.reviews.page(labelId), response.page);
       void queryClient.invalidateQueries({ queryKey: queryKeys.reviews.revisions(labelId) });
-    },
-  });
-}
-
-/** `PUT /api/v1/reviews/schedule` — set the nightly review schedule (admin). */
-export function usePutReviewSchedule() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: ReviewSchedule) => unwrap<ReviewSchedule>(api.PUT("/api/v1/reviews/schedule", { body })),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.reviews.status() });
     },
   });
 }

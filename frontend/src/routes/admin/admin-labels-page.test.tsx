@@ -1,9 +1,9 @@
 /**
  * Admin labels page tests (`/admin/labels`): the pools table (create/edit/archive rows), the
  * "Label existing papers" backfill dialog (estimate shown before enqueueing, then the enqueued
- * count), the edit dialog's stale warning when description/guidance change, the review schedule
- * form validation (hour must be a whole 0–23) and save, the status card (pending labels, next
- * run, last run + cost), and the admin gate for members.
+ * count), the edit dialog's stale warning when description/guidance change, the review status
+ * card (pending labels, last run + cost — R2: no schedule form, pages are built on demand), and
+ * the admin gate for members.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -162,37 +162,24 @@ describe("AdminLabelsPage", () => {
     await waitFor(() => expect(db.pools.find((p) => p.id === POOL.id)?.archived_at).not.toBeNull());
   });
 
-  it("review schedule: rejects an invalid hour, saves a valid one with PUT /reviews/schedule, and shows status", async () => {
+  it("review status card: pending labels, last run with cost, and no schedule form (R2)", async () => {
     const db = makeDb();
     installLabelsApi(db);
     renderAt("/admin/labels");
-    const user = userEvent.setup();
 
-    // Status card: pending labels, next run, last run with cost.
+    // Status card: pending labels, last run with cost; the trigger badge is shown.
     const statusCard = (await screen.findByText("Labels pending")).closest("dl") as HTMLElement;
     expect(within(statusCard).getByText("2")).toBeInTheDocument();
-    expect(within(statusCard).getByText("Next run")).toBeInTheDocument();
     expect(within(statusCard).getByText("Last run")).toBeInTheDocument();
     expect(within(statusCard).getByText("$0.31")).toBeInTheDocument();
-    expect(within(statusCard).getAllByText(/nightly/).length).toBeGreaterThan(0);
+    expect(within(statusCard).getByText("manual")).toBeInTheDocument();
+    expect(within(statusCard).getByText(/built only on request/i)).toBeInTheDocument();
 
-    const hourInput = await screen.findByLabelText(/Hour/);
-    // Invalid hour -> validation error + save disabled.
-    await user.clear(hourInput);
-    await user.type(hourInput, "25");
-    expect(await screen.findByText(/whole number between 0 and 23/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
-
-    // Valid hour -> save sends the full schedule.
-    await user.clear(hourInput);
-    await user.type(hourInput, "5");
-    await user.click(screen.getByRole("button", { name: "Save schedule" }));
-    await waitFor(() =>
-      expect(mockApi.PUT).toHaveBeenCalledWith("/api/v1/reviews/schedule", {
-        body: { enabled: true, hour: 5, timezone: "Europe/Paris" },
-      }),
-    );
-    await waitFor(() => expect(db.status.schedule.hour).toBe(5));
+    // R2: no schedule form — no hour input, no save button, no PUT /reviews/schedule call.
+    expect(screen.queryByLabelText(/Hour/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save schedule" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Next run")).not.toBeInTheDocument();
+    expect(mockApi.PUT).not.toHaveBeenCalled();
   });
 
   it("shows the not-allowed panel to a non-admin member", async () => {

@@ -43,7 +43,7 @@ function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
     paperLabels: { [LABEL_A.id]: [], [LABEL_B.id]: [] },
     reviewPages: {},
     revisions: {},
-    status: { schedule: { enabled: true, hour: 3, timezone: "Europe/Paris" }, labels_pending: 0, last_run_cost_usd: null, next_run_at: null, last_run: null },
+    status: { labels_pending: 0, last_run_cost_usd: null, last_run: null },
     backfill: { papers: 0, calls: 0, cost: null },
     rebuildEstimate: { papers: 0, calls: 0, cost: null },
     ...overrides,

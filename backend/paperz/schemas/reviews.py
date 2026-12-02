@@ -1,14 +1,16 @@
 """API schemas for the live literature review pages (design §4.5, §6.8, §9.5, §11;
-planning/2026-11-30-sprint-3.md T30).
+planning/2026-11-30-sprint-3.md T30, R2).
 
-This is the T30 API contract for the routes in :mod:`paperz.api.reviews` (stubs until T34
-implements them). Page routes live under ``/labels/{label_id}/review`` (design §11 sketch); the
-global review status and schedule under ``/reviews``. The enums and the
-:class:`~paperz.contracts.labels.ReviewSchedule` settings shape are the frozen shared
-vocabulary of :mod:`paperz.contracts.labels`.
+This is the API contract for the routes in :mod:`paperz.api.reviews`. Page routes live under
+``/labels/{label_id}/review`` (design §11 sketch); the global review status under ``/reviews``.
+The enums are the frozen shared vocabulary of :mod:`paperz.contracts.labels`.
 
-Permissions (T30): reading a page, its revisions, editing/restoring, rebuild and the status are
-for any signed-in user; ``PUT /reviews/schedule`` is admin-only.
+Since R2, pages are built only on explicit request: there is no ``PUT /reviews/schedule`` route
+and no schedule/next-run fields in the status anymore (the frozen
+:class:`~paperz.contracts.labels.ReviewSchedule` stays in the contracts, unused).
+
+Permissions: reading a page, its revisions, editing/restoring, rebuild and the status are for any
+signed-in user.
 """
 
 from datetime import datetime
@@ -16,7 +18,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from paperz.contracts.labels import ReviewAuthor, ReviewBuildMode, ReviewSchedule, ReviewTrigger
+from paperz.contracts.labels import ReviewAuthor, ReviewBuildMode, ReviewTrigger
 
 # --------------------------------------------------------------------------- the page
 # ---------------------------------------------------------------------------
@@ -27,6 +29,10 @@ class ReviewPageOut(BaseModel):
     ``GET /labels/{label_id}/review`` and after every save."""
 
     label_id: UUID
+    has_page: bool = False
+    """Whether the label has a review page (R2 opt-in): a page row with content, or one built at
+    least once. ``false`` for a label whose page was never requested — the UI then offers
+    "Create review page" instead of "Update now"."""
     content_md: str
     """The Markdown content; citations use ``[@citation_key]`` and render as hover cards
     linking to the paper (design §6.8)."""
@@ -143,13 +149,13 @@ class ReviewRebuildResponse(BaseModel):
     """Set when ``estimate_only=false``: the ``review_build_runs`` row of the deferred build."""
 
 
-# --------------------------------------------------------------------------- status and schedule
+# --------------------------------------------------------------------------- status
 # ---------------------------------------------------------------------------
 
 
 class ReviewBuildRunOut(BaseModel):
-    """One ``review_build_runs`` row: a whole review build (a nightly run, or one manual
-    rebuild)."""
+    """One ``review_build_runs`` row: one review build (a manual create/update/rebuild since R2;
+    older rows may carry the ``nightly`` trigger)."""
 
     id: UUID
     trigger: ReviewTrigger
@@ -164,19 +170,14 @@ class ReviewBuildRunOut(BaseModel):
 
 
 class ReviewStatusOut(BaseModel):
-    """``GET /reviews/status``: the review schedule, the last and next run, the labels pending
-    an update, and the last run's cost (design §6.8, sprint-3 objective 8 — shown on the admin
-    page)."""
+    """``GET /reviews/status``: the last run, the labels pending an update, and the last run's
+    cost (design §6.8, sprint-3 objective 8 — shown on the admin page). Since R2 there is no
+    schedule: pages are built only on explicit request, so no next run is reported."""
 
-    schedule: ReviewSchedule
-    """The ``reviews.schedule`` settings value (nightly hour/timezone, enabled)."""
     last_run: ReviewBuildRunOut | None = None
-    next_run_at: datetime | None = None
-    """The next scheduled nightly run, computed from ``schedule`` (the local hour in
-    ``schedule.timezone``); ``None`` when the schedule is disabled."""
     labels_pending: int = Field(default=0, ge=0)
-    """Labels with papers labelled after their ``built_through``, or flagged by a merge/rename
-    (``needs_full_rebuild``)."""
+    """Labels with papers labelled after their ``built_through``, or flagged by a merge
+    (``needs_full_rebuild``) — waiting for a manual update."""
     last_run_cost_usd: float | None = None
     """``cost_usd`` of ``last_run`` (None when there was no run yet)."""
 

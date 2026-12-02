@@ -194,13 +194,15 @@ def revision_out(revision: ReviewPageRevision) -> ReviewRevisionOut:
 
 
 async def page_out(session: AsyncSession, label: Label, page: ReviewPage | None) -> ReviewPageOut:
-    """The API view of a page. A label without a page yet is an empty page whose
-    ``pending_papers`` is its paper count."""
+    """The API view of a page. A label without a page yet (R2: pages exist only when requested)
+    renders as an empty page with ``has_page = false`` whose ``pending_papers`` is its paper
+    count."""
     built_through = page.built_through if page is not None else None
     pending = await pending_paper_count(session, label.id, built_through)
     if page is None:
         return ReviewPageOut(
             label_id=label.id,
+            has_page=False,
             content_md="",
             updated_at=label.created_at,
             updated_by=ReviewAuthor.USER,
@@ -217,6 +219,7 @@ async def page_out(session: AsyncSession, label: Label, page: ReviewPage | None)
     author = revision.author if revision is not None else ReviewAuthor.USER
     return ReviewPageOut(
         label_id=label.id,
+        has_page=page.content_md.strip() != "" or page.last_built_at is not None,
         content_md=page.content_md,
         updated_at=page.updated_at,
         updated_by=author,

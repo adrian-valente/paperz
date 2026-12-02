@@ -1,18 +1,11 @@
-"""The review page build engine (design §6.8, §9.5; planning/2026-11-30-sprint-3.md T34).
+"""The review page build engine (design §6.8, §9.5; planning/2026-11-30-sprint-3.md T34, R2).
 
 The engine runs in the worker's ``maintenance`` lane (see :mod:`paperz.reviews.jobs` and
-:mod:`paperz.worker`):
-
-- :meth:`ReviewEngine.maybe_start_nightly` is the periodic tick: it re-reads
-  ``settings['reviews.schedule']`` (so a change applies without a restart), and when the local
-  time in the schedule's timezone is at/after the configured hour and no nightly run started on
-  that local date yet, it starts one — the once-per-day guard is a Postgres **advisory lock** plus
-  the ``review_build_runs`` rows, so two workers never both start the nightly run;
-- :meth:`ReviewEngine.run_nightly` builds the pending labels **one at a time** (the LLM client —
-  and so the provider throttle — is shared with the paper queue), each with an incremental
-  update, unless the label needs a full rebuild (merge flag, paper count doubled since the last
-  full build, or more than :data:`~paperz.contracts.labels.REVIEW_CLUSTER_MAX_PAPERS` new papers);
-- :meth:`ReviewEngine.run_manual_run` runs one "rebuild now" job deferred by the API.
+:mod:`paperz.worker`). Since R2, review pages are built **only on explicit request**: the API's
+``POST .../rebuild`` defers one :data:`~paperz.reviews.jobs.REVIEW_BUILD_TASK` job per button press
+("Create review page" / "Update now" / "Full rebuild"), and :meth:`ReviewEngine.run_manual_run`
+executes it. There is no periodic nightly tick anymore. Each build runs with the shared LLM
+client — and so the provider throttle — one label at a time.
 
 A build of one label is three phases (kept separate so tests can interleave a human save between
 them — the human-edit race):
@@ -29,10 +22,15 @@ them — the human-edit race):
    revision, advances ``built_through`` (only on a successful LLM save) and publishes
    ``ReviewPageUpdated`` / ``ReviewBuildChanged``.
 
-Run bookkeeping: one ``review_build_runs`` row per run (nightly or manual) with the labels built /
-failed, the total cost of the calls and the run-level error. ``LlmUnavailable`` mid-run stops the
-run and leaves the remaining labels pending; a permanent ``LlmError`` on one label marks that
-label failed and the run continues with the next.
+The **full rebuild when the label doubled** rule (paper count at least twice
+``papers_at_full_build``) fires only within a manual build — the user pressed "Update now" and the
+build becomes a full one (the estimate shows the effective mode); nothing triggers it
+automatically. A merge flag (``needs_full_rebuild``) likewise only takes effect on the next
+manual build.
+
+Run bookkeeping: one ``review_build_runs`` row per manual run with the labels built / failed, the
+total cost of the calls and the run-level error. ``LlmUnavailable`` marks the run failed and the
+label stays pending (the runner defers); a permanent ``LlmError`` on the label likewise.
 
 A full rebuild always runs the map/reduce pair — one ``review_notes`` call per cluster, then one
 ``review_rebuild`` composing the page from the notes (even for a single cluster: the estimate's
@@ -47,7 +45,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -90,11 +88,8 @@ from paperz.reviews.queries import (
     label_paper_rows,
     latest_summaries,
     library_citation_keys,
-    nightly_run_started_on,
-    pending_labels,
     review_paper_view,
 )
-from paperz.reviews.schedule import get_review_schedule, is_due, local_date
 from paperz.reviews.store import (
     fingerprint_matches,
     lock_page,
@@ -142,11 +137,6 @@ OUTPUT_BUDGET_TOKENS: dict[LlmTask, int] = {
     LlmTask.REVIEW_REBUILD: 4096,
 }
 
-#: Advisory-lock key prefix for the once-per-day nightly guard (one lock per local date).
-NIGHTLY_LOCK_KEY = "paperz-review-nightly"
-
-NIGHTLY_LOCK_SQL = text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)")
-
 
 @dataclass(frozen=True)
 class LabelBuildPlan:
@@ -154,8 +144,8 @@ class LabelBuildPlan:
 
     label: Label
     trigger: ReviewTrigger
-    """The run-level trigger (``nightly`` / ``manual``); the revision trigger may be
-    ``auto_full`` when the doubling rule fired."""
+    """The run-level trigger (``manual``; existing rows may still carry ``nightly``). The
+    revision trigger may be ``auto_full`` when the doubling rule fired."""
     mode: ReviewBuildMode
     revision_trigger: ReviewTrigger
     page: ReviewPage | None
@@ -219,11 +209,13 @@ def resolve_build_mode(
     paper_count: int,
     papers_at_full_build: int | None,
 ) -> tuple[ReviewBuildMode, bool]:
-    """The effective build mode and whether the automatic full-rebuild (doubling) rule fired.
+    """The effective build mode and whether the full-rebuild-on-doubling rule fired.
 
-    Full when: the merge flag is set; the label's paper count is at least twice
-    ``papers_at_full_build`` and at least 4 (the auto-full rule, design §6.8); or an incremental
-    build would have more than :data:`REVIEW_CLUSTER_MAX_PAPERS` new papers.
+    Called for manual builds only (R2: nothing builds automatically). Full when: the merge flag is
+    set; the label's paper count is at least twice ``papers_at_full_build`` and at least 4 (the
+    doubling rule — it fires when the user presses "Update now", design §6.8, and the estimate
+    shows the effective mode); or an incremental build would have more than
+    :data:`REVIEW_CLUSTER_MAX_PAPERS` new papers.
     """
     if needs_full_rebuild:
         return ReviewBuildMode.FULL, False
@@ -380,36 +372,6 @@ class ReviewEngine:
         else:
             await pg_publish(session, event)
 
-    # ------------------------------------------------------------------ scheduling
-
-    async def maybe_start_nightly(self) -> UUID | None:
-        """The periodic tick: start the nightly run when it is due (and not started yet on this
-        local date). Returns the run id, or ``None`` when nothing was started."""
-        now = self._clock()
-        async with self._sessionmaker.begin() as session:
-            schedule = await get_review_schedule(session)
-        if not is_due(schedule, now):
-            return None
-        day = local_date(schedule, now)
-        async with self._sessionmaker.begin() as session:
-            # Serialize the guard across workers: the lock is held until this short transaction
-            # commits, and the run row inserted below is what the next worker sees.
-            await session.execute(
-                NIGHTLY_LOCK_SQL, {"key": f"{NIGHTLY_LOCK_KEY}:{day.isoformat()}"}
-            )
-            if await nightly_run_started_on(session, schedule.timezone, day):
-                return None
-            run = ReviewBuildRun(trigger=ReviewTrigger.NIGHTLY, started_at=now)
-            session.add(run)
-            await session.flush()
-            run_id = run.id
-            await self._emit(
-                session,
-                ReviewBuildChanged(run_id=run_id, label_id=None, state=ReviewBuildState.RUNNING),
-            )
-        await self.run_nightly(run_id)
-        return run_id
-
     # ------------------------------------------------------------------ runs
 
     async def _get_or_insert_run(
@@ -432,46 +394,12 @@ class ReviewEngine:
         assert run is not None
         return run
 
-    async def run_nightly(self, run_id: UUID) -> None:
-        """Build every pending label, one at a time. ``LlmUnavailable`` stops the run (the
-        remaining labels stay pending, the error is recorded on the run row). Any other
-        unexpected failure also finishes the run row with the error, so the once-per-day guard
-        never swallows a crashed run silently."""
-        async with self._sessionmaker.begin() as session:
-            label_ids = [label.id for label in await pending_labels(session)]
-        built = failed = 0
-        cost = 0.0
-        error: str | None = None
-        try:
-            for label_id in label_ids:
-                sink: list[float] = []  # cost of the LLM calls made for this label
-                try:
-                    result = await self.build_label(
-                        run_id,
-                        label_id,
-                        trigger=ReviewTrigger.NIGHTLY,
-                        requested_mode=ReviewBuildMode.INCREMENTAL,
-                        cost_sink=sink,
-                    )
-                except ServiceUnavailable as exc:  # LlmUnavailable & co: stop the run, defer
-                    error = f"{type(exc).__name__}: {exc}"
-                    cost += sum(sink)
-                    logger.warning("review run %s stopped: %s", run_id, error)
-                    break
-                cost += result.cost_usd
-                if result.state == ReviewBuildState.DONE:
-                    built += 1
-                elif result.state == ReviewBuildState.FAILED:
-                    failed += 1
-        except Exception as exc:  # never leave the run row unfinished
-            logger.exception("review run %s crashed", run_id)
-            error = f"{type(exc).__name__}: {exc}"
-        await self._finish_run(run_id, built=built, failed=failed, cost=cost, error=error)
-
     async def run_manual_run(self, run_id: UUID, label_id: UUID, mode: ReviewBuildMode) -> None:
-        """One manual "rebuild now" job: build the label (the run row was created by the API
-        route; re-created defensively here — race-free — if that transaction is not visible
-        yet)."""
+        """One manual build job (the label page's create/update/rebuild button): build the label
+        (the run row was created by the API route; re-created defensively here — race-free — if
+        that transaction is not visible yet). ``LlmUnavailable`` marks the run failed and the
+        label stays pending (the runner defers); any other unexpected failure also finishes the
+        run row with the error."""
         async with self._sessionmaker.begin() as session:
             await self._get_or_insert_run(session, run_id, trigger=ReviewTrigger.MANUAL)
             await self._emit(
@@ -490,7 +418,9 @@ class ReviewEngine:
         except Exception as exc:  # never leave the run row unfinished
             logger.exception("manual review run %s crashed", run_id)
             error = f"{type(exc).__name__}: {exc}"
-        cost = (result.cost_usd if result is not None else 0.0) + sum(sink)
+        # The sink already holds every call's cost (build_label forwards it to run_llm), so it is
+        # the authoritative total — result.cost_usd would double-count the same calls.
+        cost = sum(sink) or (result.cost_usd if result is not None else 0.0)
         await self._finish_run(
             run_id,
             built=1 if result is not None and result.state == ReviewBuildState.DONE else 0,
@@ -503,7 +433,7 @@ class ReviewEngine:
         self, run_id: UUID, *, built: int, failed: int, cost: float, error: str | None
     ) -> None:
         async with self._sessionmaker.begin() as session:
-            run = await self._get_or_insert_run(session, run_id, trigger=ReviewTrigger.NIGHTLY)
+            run = await self._get_or_insert_run(session, run_id, trigger=ReviewTrigger.MANUAL)
             run.labels_built = built
             run.labels_failed = failed
             run.cost_usd = Decimal(str(round(cost, 6)))

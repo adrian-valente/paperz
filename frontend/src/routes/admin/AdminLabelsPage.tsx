@@ -1,9 +1,9 @@
 /**
- * Admin: label pools and the review schedule (`/admin/labels`, design §4.5/§6.5c/§6.8, §9.5).
+ * Admin: label pools and the review build status (`/admin/labels`, design §4.5/§6.5c/§6.8, §9.5).
  * The pools table with create / edit (stale warning) / archive / "label existing papers"
- * (estimate before enqueueing), and the nightly review schedule form with its status (last and
- * next run, labels pending, last run's cost). Admin-only: the API answers 403 to members and
- * `AdminGate` hides the editors client-side too.
+ * (estimate before enqueueing), and the review status card (last run with cost, labels pending).
+ * Since R2 there is no review schedule form: pages are built only on the label page's button.
+ * Admin-only: the API answers 403 to members and `AdminGate` hides the editors client-side too.
  */
 
 import { useState } from "react";
@@ -12,7 +12,7 @@ import { Plus } from "lucide-react";
 import { AdminGate, AdminQueryError } from "@/components/admin/AdminGate";
 import { ArchivePoolDialog, BackfillDialog, PoolDialog } from "@/components/labels/pool-admin";
 import { useLabelPools, type LabelPoolOut } from "@/components/labels/use-labels";
-import { ReviewScheduleAdmin } from "@/components/reviews/review-schedule-admin";
+import { ReviewStatusAdmin } from "@/components/reviews/review-status-admin";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +36,7 @@ export function AdminLabelsPage() {
       </header>
       <AdminGate>
         <PoolsAdmin />
-        <ReviewScheduleAdmin />
+        <ReviewStatusAdmin />
       </AdminGate>
     </section>
   );

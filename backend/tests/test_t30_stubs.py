@@ -72,19 +72,17 @@ REVIEW_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("post", f"/api/v1/labels/{LABEL_ID}/review/revisions/{REVISION_ID}/restore", None),
     ("post", f"/api/v1/labels/{LABEL_ID}/review/rebuild", {"mode": "full", "estimate_only": True}),
     ("get", "/api/v1/reviews/status", None),
-    ("put", "/api/v1/reviews/schedule", {"enabled": True, "hour": 3, "timezone": "UTC"}),
 ]
 
-#: The admin-only T30 routes (pools create/update/archive, the review schedule update). The
-#: schedule update is implemented by T34, so it is only in the 403 test, not the 501 one.
+#: The admin-only T30 routes (pools create/update/archive; R2 removed the review schedule
+#: update route, so it is no longer listed here).
 ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("post", "/api/v1/label-pools", {"name": "Topics"}),
     ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
     ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
-    ("put", "/api/v1/reviews/schedule", {"enabled": True, "hour": 3, "timezone": "UTC"}),
 ]
 
-#: The pool admin routes (implemented by T33; the schedule update by T34 is checked separately).
+#: The pool admin routes (implemented by T33).
 POOL_ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("post", "/api/v1/label-pools", {"name": "Topics"}),
     ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
@@ -120,11 +118,11 @@ async def test_t30_admin_routes_accept_admin(
         assert response.status_code != 501, (
             f"{method.upper()} {path}: {response.status_code} {response.text}"
         )
-    # The review schedule update is implemented by T34.
+    # R2: the review schedule route is gone (404, not 501/200).
     response = await client.put(
         "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
     )
-    assert response.status_code == 200
+    assert response.status_code == 404
 
 
 # --------------------------------------------------------------------------- stubs answer 501
@@ -137,7 +135,7 @@ async def test_t30_review_routes_are_implemented_by_t34(
     """The review routes no longer answer 501: T34 implemented them (asserted in
     ``test_t34_api.py``). Here we only check they are not stubs anymore: an unknown label gives
     404 (not 501), and the status route answers 200."""
-    skip = {"/api/v1/reviews/status", "/api/v1/reviews/schedule"}  # checked below
+    skip = {"/api/v1/reviews/status"}  # checked below
     for method, path, body in REVIEW_ROUTES:
         if path in skip:
             continue
@@ -145,11 +143,12 @@ async def test_t30_review_routes_are_implemented_by_t34(
         assert response.status_code != 501, f"{method.upper()} {path}: {response.status_code}"
         assert response.status_code == 404, f"{method.upper()} {path}: {response.status_code}"
     assert (await client.get("/api/v1/reviews/status")).status_code == 200
+    # R2: PUT /reviews/schedule no longer exists.
     assert (
         await client.put(
             "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
         )
-    ).status_code == 200
+    ).status_code == 404
 
 
 async def test_t30_label_routes_are_implemented(
@@ -174,9 +173,6 @@ async def test_t30_stubs_reject_invalid_bodies_with_422(
     ).status_code == 422
     assert (
         await client.post(f"/api/v1/labels/{LABEL_ID}/review/rebuild", json={"mode": "sideways"})
-    ).status_code == 422
-    assert (
-        await client.put("/api/v1/reviews/schedule", json={"timezone": "Mars/Olympus_Mons"})
     ).status_code == 422
 
 

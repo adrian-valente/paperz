@@ -1,8 +1,9 @@
 /**
- * The review area of the label page (design §6.8): the rendered Markdown page with citation
- * hover cards, the "updated by / last built / pending papers / needs full rebuild" meta line,
- * the "Update now" and "Full rebuild" buttons (with cost estimate), the Markdown editor, and
- * the revision history. Empty state when the label has no page yet.
+ * The review area of the label page (design §6.8; R2: pages are opt-in — built/updated only when
+ * the user presses the button). Without a page the card offers "Create review page" (with the
+ * cost estimate in the confirm dialog, then a build); with a page it offers "Update now"
+ * (incremental) and "Full rebuild" plus the pending-papers count, the rendered Markdown page with
+ * citation hover cards, the Markdown editor and the revision history.
  */
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,7 +41,7 @@ export function ReviewSection({
   }
 
   const data = page.data;
-  const empty = data.content_md.trim() === "" && data.last_built_at == null;
+  const hasPage = data.has_page;
 
   return (
     <Card>
@@ -69,21 +70,36 @@ export function ReviewSection({
           </p>
         </div>
         <div className="flex gap-2">
-          <RebuildReviewButton labelId={labelId} mode="incremental">
-            Update now
-          </RebuildReviewButton>
-          <RebuildReviewButton labelId={labelId} mode="full" variant="secondary">
-            Full rebuild
-          </RebuildReviewButton>
+          {hasPage ? (
+            <>
+              <RebuildReviewButton labelId={labelId} mode="incremental">
+                Update now
+              </RebuildReviewButton>
+              <RebuildReviewButton labelId={labelId} mode="full" variant="secondary">
+                Full rebuild
+              </RebuildReviewButton>
+            </>
+          ) : (
+            <RebuildReviewButton
+              labelId={labelId}
+              mode="full"
+              variant="default"
+              title="Create review page"
+              description="Build the review page from all of the label's papers (clustered for large labels). Nothing is built automatically — pages exist only when you ask for them."
+            >
+              Create review page
+            </RebuildReviewButton>
+          )}
         </div>
       </CardHeader>
       <CardContent>
-        {empty ? (
+        {!hasPage ? (
           <Alert>
             <AlertTitle>No review page yet</AlertTitle>
             <AlertDescription>
-              This label has no review page yet — it will be written at the next nightly build, or
-              press <strong>Update now</strong> to build it right away.
+              This label has no review page — pages are only built when you ask. Press{" "}
+              <strong>Create review page</strong> to write one from the label&apos;s papers (the cost
+              estimate is shown first).
             </AlertDescription>
           </Alert>
         ) : (

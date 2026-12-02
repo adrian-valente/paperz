@@ -1,9 +1,13 @@
-"""API-facing review operations (design §4.5, §6.8, §11; planning sprint 3 T34).
+"""API-facing review operations (design §4.5, §6.8, §11; planning sprint 3 T34, R2).
 
 The bodies of the routes in :mod:`paperz.api.reviews`, on the request's session (the route
 commits). All writes go through :mod:`paperz.reviews.store` and publish
 :class:`~paperz.contracts.events.ReviewPageUpdated` on the same transaction, so the SSE event is
 only delivered when the save commits.
+
+Since R2, pages are built only on explicit request: there is no schedule to read or update (the
+``reviews.schedule`` setting row is simply no longer read), and ``GET /reviews/status`` reports
+the last runs with their cost plus the labels still pending an update.
 """
 
 from datetime import datetime
@@ -17,7 +21,6 @@ from paperz.contracts.events import ReviewPageUpdated
 from paperz.contracts.labels import (
     ReviewAuthor,
     ReviewBuildMode,
-    ReviewSchedule,
     ReviewTrigger,
 )
 from paperz.contracts.llm import PromptRepo
@@ -25,7 +28,6 @@ from paperz.models.reviews import ReviewBuildRun, ReviewPageRevision
 from paperz.queue.events import publish
 from paperz.reviews.engine import estimate_rebuild
 from paperz.reviews.queries import get_label, get_page, pending_label_count
-from paperz.reviews.schedule import get_review_schedule, next_run_at, set_review_schedule
 from paperz.reviews.store import (
     lock_page,
     page_out,
@@ -51,7 +53,6 @@ __all__ = [
     "get_revision",
     "get_status",
     "list_revisions",
-    "put_schedule",
     "request_rebuild",
     "restore_revision",
     "save_page",
@@ -239,9 +240,10 @@ async def estimate_rebuild_route(
     return await estimate_rebuild(session, prompts, label_id, mode, models=models, prices=prices)
 
 
-async def get_status(session: AsyncSession, now: datetime) -> ReviewStatusOut:
-    """``GET /reviews/status``: schedule, last run (with cost), next run, pending labels."""
-    schedule = await get_review_schedule(session)
+async def get_status(session: AsyncSession) -> ReviewStatusOut:
+    """``GET /reviews/status``: the last run (with cost), the labels still pending an update and
+    the last run's cost. Since R2 there is no schedule: pages are built only on explicit request
+    (the label page's button), so there is no next run to report."""
     last_run = (
         await session.execute(
             select(ReviewBuildRun)
@@ -250,7 +252,6 @@ async def get_status(session: AsyncSession, now: datetime) -> ReviewStatusOut:
         )
     ).scalar_one_or_none()
     return ReviewStatusOut(
-        schedule=schedule,
         last_run=(
             ReviewBuildRunOut(
                 id=last_run.id,
@@ -265,7 +266,6 @@ async def get_status(session: AsyncSession, now: datetime) -> ReviewStatusOut:
             if last_run is not None
             else None
         ),
-        next_run_at=next_run_at(schedule, now),
         labels_pending=await pending_label_count(session),
         last_run_cost_usd=(
             float(last_run.cost_usd)
@@ -273,10 +273,3 @@ async def get_status(session: AsyncSession, now: datetime) -> ReviewStatusOut:
             else None
         ),
     )
-
-
-async def put_schedule(session: AsyncSession, schedule: ReviewSchedule) -> ReviewSchedule:
-    """``PUT /reviews/schedule``: upsert the ``reviews.schedule`` settings row (the route
-    commits); the worker's periodic tick re-reads it, so it applies without a restart."""
-    await set_review_schedule(session, schedule)
-    return schedule

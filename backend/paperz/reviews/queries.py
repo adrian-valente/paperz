@@ -16,17 +16,16 @@ Selection and input loading for review builds:
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Date, func, or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from paperz.contracts.domain import ClassificationSource
-from paperz.contracts.labels import ReviewTrigger
 from paperz.llm.defaults.reviews import ReviewEdgeView, ReviewPaperView
 from paperz.models.analysis import (
     CitationClassification,
@@ -37,7 +36,7 @@ from paperz.models.analysis import (
 )
 from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Citation, Paper
-from paperz.models.reviews import ReviewBuildRun, ReviewPage
+from paperz.models.reviews import ReviewPage
 
 __all__ = [
     "LabelledPaper",
@@ -48,7 +47,6 @@ __all__ = [
     "label_paper_rows",
     "latest_summaries",
     "library_citation_keys",
-    "nightly_run_started_on",
     "not_human_removed",
     "pending_label_count",
     "pending_labels",
@@ -107,7 +105,8 @@ def _labelled_at(row: PaperLabel) -> datetime:
 
 
 async def pending_labels(session: AsyncSession) -> list[Label]:
-    """The labels a nightly run would build, oldest first (deterministic)."""
+    """The labels with pending papers (newly labelled since ``built_through``, or flagged
+    ``needs_full_rebuild`` by a merge), oldest first (deterministic)."""
     pending_exists = (
         select(func.count())
         .select_from(PaperLabel)
@@ -317,20 +316,6 @@ def is_review_eligible(paper: Paper, has_summary: bool) -> bool:
     sprint-3 abstract-basis case; such papers are sent with their abstract and flagged
     ``abstract_basis``)."""
     return has_summary or paper.abstract is not None
-
-
-async def nightly_run_started_on(session: AsyncSession, timezone: str, day: date) -> bool:
-    """Whether a nightly run row was already started on the local calendar date ``day`` (computed
-    in ``timezone``): ``timezone(tz, started_at)`` is the local wall time of the run."""
-    stmt = (
-        select(func.count())
-        .select_from(ReviewBuildRun)
-        .where(
-            ReviewBuildRun.trigger == ReviewTrigger.NIGHTLY,
-            func.timezone(timezone, ReviewBuildRun.started_at).cast(Date) == day,
-        )
-    )
-    return int((await session.execute(stmt)).scalar_one()) > 0
 
 
 def edge_views(

@@ -10,10 +10,11 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
   (queue), concurrency 1, which runs the registered maintenance tasks — currently
   :func:`register_maintenance_tasks`'s daily ``evict_expired`` job that physically deletes the
   expired ``external_cache`` rows (design §6.2, §6.7 "Other work"; its tables are created by
-  migration ``0005_T6_procrastinate``), the periodic ``review-schedule-tick`` (every 15 minutes;
-  starts the nightly review build when due — T34, design §6.8) and the deferred ``review-build``
-  jobs (manual "rebuild now", deferred by the API). Periodic tasks are deferred by the worker's
-  own periodic deferrer, so they run on this lane like any other job.
+  migration ``0005_T6_procrastinate``) and the deferred ``review-build`` jobs (one manual
+  review-page build per button press on the label page, deferred by the API — R2: pages are
+  built only on explicit request, there is no periodic nightly review tick anymore). Periodic
+  tasks are deferred by the worker's own periodic deferrer, so they run on this lane like any
+  other job.
 
 The review tasks share the pipeline's LLM client (built once in :func:`run` and passed both to
 :func:`~paperz.pipeline.steps.build_steps` and to :func:`register_maintenance_tasks`), so the
@@ -48,8 +49,6 @@ from paperz.queue.registry import MAINTENANCE_QUEUE
 from paperz.reviews.engine import ReviewEngine
 from paperz.reviews.jobs import (
     REVIEW_BUILD_TASK,
-    REVIEW_SCHEDULE_TICK_TASK,
-    REVIEW_TICK_CRON,
     procrastinate_dsn,
 )
 
@@ -90,7 +89,7 @@ def register_maintenance_tasks(
     llm: LlmClient | None = None,
     prompts: PromptRepo | None = None,
 ) -> None:
-    """Register the maintenance-lane tasks on ``app`` (T26, T34).
+    """Register the maintenance-lane tasks on ``app`` (T26, T34; R2).
 
     ``evict_expired`` runs daily (cron :data:`EVICT_EXPIRED_CACHE_CRON`) on the ``maintenance``
     queue: it physically deletes the ``external_cache`` rows whose TTL has passed
@@ -98,13 +97,12 @@ def register_maintenance_tasks(
     worker's periodic deferrer schedules it; Procrastinate's unique periodic defer makes sure
     concurrent workers defer it only once per scheduled time.
 
-    T34 (review engine, design §6.8): ``review-schedule-tick`` runs every
-    :data:`~paperz.reviews.jobs.REVIEW_TICK_CRON` and starts the nightly review build when the
-    ``reviews.schedule`` setting says it is due (once per local day, guarded in the database), and
-    ``review-build`` runs one manual "rebuild now" job deferred by the API. Both build a
+    T34 (review engine, design §6.8; R2): ``review-build`` runs one manual review-page build
+    deferred by the API (the label page's create/update/rebuild button). It builds a
     :class:`~paperz.reviews.engine.ReviewEngine` over ``sessionmaker`` with the shared LLM client
-    (``llm``/``prompts``; built from ``settings`` when not injected, e.g. by the T26 tests that call
-    this with two arguments).
+    (``llm``/``prompts``; built from ``settings`` when not injected, e.g. by the T26 tests that
+    call this with two arguments). There is deliberately **no periodic review tick** — pages are
+    built only on explicit request.
     """
     settings = settings if settings is not None else get_settings()
     if llm is None:
@@ -122,19 +120,6 @@ def register_maintenance_tasks(
             timestamp,
         )
         return removed
-
-    @app.periodic(cron=REVIEW_TICK_CRON)
-    @app.task(
-        queue=MAINTENANCE_QUEUE,
-        name=REVIEW_SCHEDULE_TICK_TASK,
-        retry=procrastinate_retry.RetryStrategy(max_attempts=3),
-    )
-    async def review_schedule_tick(timestamp: int) -> str | None:
-        engine = ReviewEngine(sessionmaker, llm=llm, prompts=prompts)
-        run_id = await engine.maybe_start_nightly()
-        if run_id is not None:
-            logger.info("review schedule tick: started nightly review run %s", run_id)
-        return str(run_id) if run_id is not None else None
 
     @app.task(
         queue=MAINTENANCE_QUEUE,

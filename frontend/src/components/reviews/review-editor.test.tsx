@@ -45,7 +45,7 @@ function makeDb(page: ReviewPageOut): LabelsDb {
     paperLabels: { [LABEL.id]: [{ paper: PAPER, source: "llm", confidence: 0.9, rationale: null, basis: "full_text", rejected: false }] },
     reviewPages: { [LABEL.id]: page },
     revisions: { [LABEL.id]: [] },
-    status: { schedule: { enabled: true, hour: 3, timezone: "Europe/Paris" }, labels_pending: 0, last_run_cost_usd: null, next_run_at: null, last_run: null },
+    status: { labels_pending: 0, last_run_cost_usd: null, last_run: null },
     backfill: { papers: 0, calls: 0, cost: null },
     rebuildEstimate: { papers: 0, calls: 0, cost: null },
   };

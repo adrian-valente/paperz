@@ -600,9 +600,11 @@ async def test_merge_human_rows_win_over_rejected(db_session: AsyncSession) -> N
     assert rows[p2.id].rejected is False and rows[p2.id].label_id == y.id
 
 
-async def test_merge_appends_review_page_history_and_flags_rebuild(
+async def test_merge_source_page_becomes_target_page_when_target_has_none(
     db_session: AsyncSession,
 ) -> None:
+    """R2: when X had a review page and Y has none, the merge gives Y X's content as its page via
+    a `merge` revision, flagged for a full rebuild on Y's next manual update."""
     user = await make_user(db_session)
     pool = await make_pool(db_session)
     x = await make_label(db_session, pool, "X")
@@ -613,7 +615,7 @@ async def test_merge_appends_review_page_history_and_flags_rebuild(
             label_id=x.id,
             content_md="# X v1",
             author=ReviewAuthor.LLM,
-            trigger=ReviewTrigger.NIGHTLY,
+            trigger=ReviewTrigger.MANUAL,
             model="mistral-large-4",
         )
     )
@@ -624,8 +626,9 @@ async def test_merge_appends_review_page_history_and_flags_rebuild(
 
     y_page = await db_session.get(ReviewPage, y.id)
     await db_session.refresh(y_page)
-    assert y_page is not None and y_page.needs_full_rebuild is True
-    assert y_page.content_md == ""  # the page itself is not rewritten; the rebuild will be
+    assert y_page is not None
+    assert y_page.content_md == "# X review"  # Y inherits X's page content
+    assert y_page.needs_full_rebuild is True  # full rebuild on its next manual update
     revisions = (
         (
             await db_session.execute(

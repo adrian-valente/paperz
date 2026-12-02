@@ -82,7 +82,7 @@ function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
     revisions: {
       [LABEL.id]: [makeRevision(LABEL.id, { id: "rev-1", trigger: "nightly" })],
     },
-    status: { schedule: { enabled: true, hour: 3, timezone: "Europe/Paris" }, labels_pending: 1, last_run_cost_usd: null, next_run_at: null, last_run: null },
+    status: { labels_pending: 1, last_run_cost_usd: null, last_run: null },
     backfill: { papers: 0, calls: 0, cost: null },
     rebuildEstimate: { papers: 2, calls: 1, cost: 0.05 },
     ...overrides,
@@ -143,12 +143,24 @@ describe("LabelPage", () => {
     expect(screen.getByRole("tab", { name: "History" })).toBeInTheDocument();
   });
 
-  it("shows the empty review state for a label without a page yet", async () => {
+  it("shows the create-page state for a label without a page yet (R2: opt-in pages)", async () => {
     installLabelsApi(makeDb({ reviewPages: {} }));
     renderAt(`/labels/${LABEL.id}`);
     expect(await screen.findByText("No review page yet")).toBeInTheDocument();
-    expect(screen.getByText(/next nightly build/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Update now" })).toBeInTheDocument();
+    // Without a page there is no "Update now"/"Full rebuild" — only the create button.
+    expect(screen.getByRole("button", { name: "Create review page" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Full rebuild" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "View" })).not.toBeInTheDocument();
+    expect(screen.getByText(/pages are only built when you ask/i)).toBeInTheDocument();
+  });
+
+  it("offers Update now / Full rebuild once the label has a page", async () => {
+    installLabelsApi(makeDb());
+    renderAt(`/labels/${LABEL.id}`);
+    expect(await screen.findByRole("button", { name: "Update now" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Full rebuild" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create review page" })).not.toBeInTheDocument();
   });
 
   it("shows 'not found' for an unknown label id", async () => {

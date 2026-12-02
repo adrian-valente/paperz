@@ -18,7 +18,8 @@
  *   5. `/labels`: the recently-created feed lists the LLM-created labels; one label is merged
  *      into another (the merged label's papers now carry the target) and the target is renamed
  *      (the old name stays as an alias);
- *   6. the label page: "Update now" (with the estimate) builds a review page whose `[@key]`
+ *   6. the label page: "Create review page" (with the estimate; R2 — pages are opt-in, nothing
+ *      is built automatically) builds a review page whose `[@key]`
  *      citations render as links to the paper pages (the mock's invented key is stripped by the
  *      engine and never rendered); a human edit saves a new revision; the history shows the diff
  *      and restoring the LLM build works;
@@ -335,19 +336,21 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   );
   expect(renamed!.aliases).toContain(mergeSource!.name); // the merge added the source's name as an alias
 
-  // 6. The label page: "Update now" (with estimate) builds the review page; its citations link to
+  // 6. The label page: "Create review page" (R2: the label has no page yet, and nothing builds
+  //    one automatically) — with the estimate — builds the review page; its citations link to
   //    the papers; the invented key is not rendered. Then edit → revision, diff, restore.
   const labelId = human!.id;
   await page.goto(`/labels/${labelId}`);
   await expect(page.getByRole("heading", { name: RENAMED_LABEL, level: 1, exact: true })).toBeVisible();
   const reviewCard = cardByTitle(page, "Review page");
-  await expect(reviewCard.getByRole("button", { name: "Update now" })).toBeVisible();
+  await expect(reviewCard.getByRole("button", { name: "Create review page" })).toBeVisible();
+  await expect(reviewCard.getByRole("button", { name: "Update now" })).toHaveCount(0);
 
-  await reviewCard.getByRole("button", { name: "Update now" }).click();
+  await reviewCard.getByRole("button", { name: "Create review page" }).click();
   const rebuildDialog = page.getByRole("dialog");
-  await expect(rebuildDialog.getByRole("heading", { name: "Update now (incremental)" })).toBeVisible();
+  await expect(rebuildDialog.getByRole("heading", { name: "Create review page" })).toBeVisible();
   await expect(rebuildDialog.getByText(/LLM calls?/)).toBeVisible({ timeout: 30_000 });
-  await rebuildDialog.getByRole("button", { name: "Update now (incremental)" }).click();
+  await rebuildDialog.getByRole("button", { name: "Create review page" }).click();
   await expect(rebuildDialog.getByText("Build enqueued", { exact: true })).toBeVisible({ timeout: 30_000 });
   await rebuildDialog.locator("[data-slot='dialog-footer']").getByRole("button", { name: "Close" }).click();
 
@@ -358,7 +361,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
       builtContent = rp.content_md;
       return rp.last_built_at != null && builtContent.includes("## Overview");
     },
-    { description: "the manual incremental build lands on the review page", timeoutMs: 300_000, intervalMs: 1_000 },
+    { description: "the manual build (create page) lands on the review page", timeoutMs: 300_000, intervalMs: 1_000 },
   );
   expect(builtContent).toContain("## Main threads");
   expect(builtContent).not.toContain(INVENTED_KEY); // stripped by the engine's key validation

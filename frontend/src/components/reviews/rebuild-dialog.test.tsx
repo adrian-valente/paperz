@@ -1,16 +1,20 @@
 /**
- * Rebuild dialog tests (design §6.8): opening "Update now" / "Full rebuild" fetches the estimate
- * (`estimate_only=true`) and shows papers / calls / cost in the confirm dialog before anything
- * starts; confirming posts `estimate_only=false` with the mode and shows the enqueued run id.
+ * Rebuild dialog tests (design §6.8; R2: the build buttons are the only way a page is built).
+ * Opening "Update now" / "Full rebuild" / "Create review page" fetches the estimate
+ * (`estimate_only=true`) and shows papers / calls / cost — plus the effective mode when it
+ * differs from the requested one — in the confirm dialog before anything starts; confirming
+ * posts `estimate_only=false` with the mode and shows the enqueued run id.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
+  fail,
   installDomStubs,
   installLabelsApi,
   makeLabel,
   mockApi,
+  ok,
   type LabelsDb,
 } from "@/components/labels/test-mocks";
 import { renderWithProviders } from "@/components/labels/test-render";
@@ -36,7 +40,7 @@ function makeDb(): LabelsDb {
     paperLabels: { [LABEL.id]: [] },
     reviewPages: {},
     revisions: {},
-    status: { schedule: { enabled: true, hour: 3, timezone: "Europe/Paris" }, labels_pending: 1, last_run_cost_usd: null, next_run_at: null, last_run: null },
+    status: { labels_pending: 1, last_run_cost_usd: null, last_run: null },
     backfill: { papers: 0, calls: 0, cost: null },
     rebuildEstimate: { papers: 7, calls: 3, cost: 0.42 },
   };
@@ -98,5 +102,64 @@ describe("RebuildReviewButton", () => {
     await waitFor(() => expect(mockApi.POST).toHaveBeenCalledTimes(2));
     const calls = mockApi.POST.mock.calls as [string, { body: RebuildCall["body"] }][];
     expect(calls[1]?.[1].body).toEqual({ mode: "full", estimate_only: false });
+  });
+
+  it("the create-page button uses the custom title and sends mode=full", async () => {
+    installLabelsApi(makeDb());
+    renderWithProviders(
+      <RebuildReviewButton labelId={LABEL.id} mode="full" title="Create review page">
+        Create review page
+      </RebuildReviewButton>,
+    );
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Create review page" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("heading", { name: "Create review page" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels/{label_id}/review/rebuild", {
+        params: { path: { label_id: LABEL.id } },
+        body: { mode: "full", estimate_only: true },
+      }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Create review page" }));
+    await waitFor(() =>
+      expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels/{label_id}/review/rebuild", {
+        params: { path: { label_id: LABEL.id } },
+        body: { mode: "full", estimate_only: false },
+      }),
+    );
+    expect(await within(dialog).findByText(/Build enqueued/)).toBeInTheDocument();
+  });
+
+  it("shows the effective mode in the estimate when it differs from the requested one (label doubled)", async () => {
+    // The fake answers every estimate with mode=full although incremental was requested — like
+    // the API does when the label's paper count doubled since its last full build.
+    const db = makeDb();
+    const original = mockApi.POST.getMockImplementation();
+    installLabelsApi(db);
+    mockApi.POST.mockImplementation((path: string, options?: { body?: Record<string, unknown> }) => {
+      if (path === "/api/v1/labels/{label_id}/review/rebuild" && options?.body?.estimate_only === true) {
+        return Promise.resolve(
+          ok({
+            estimate_only: true,
+            mode: "full",
+            papers: 8,
+            estimated_calls: 2,
+            estimated_cost_usd: 0.9,
+            basis: "8 papers, 2 calls",
+            run_id: null,
+          }),
+        );
+      }
+      return original?.(path, options) ?? Promise.resolve(fail(404, "no fake"));
+    });
+    renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="incremental">Update now</RebuildReviewButton>);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Update now" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/full rebuild/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/doubled since its last full build/i)).toBeInTheDocument();
   });
 });

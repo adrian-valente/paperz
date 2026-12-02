@@ -20,7 +20,6 @@ from paperz.contracts.labels import (
     PaperLabelSource,
     ReviewAuthor,
     ReviewBuildMode,
-    ReviewSchedule,
     ReviewTrigger,
 )
 from paperz.main import create_app
@@ -94,9 +93,8 @@ EXPECTED_T30_ENDPOINTS: set[tuple[str, str]] = {
     ("/api/v1/labels/{label_id}/review/revisions/{revision_id}", "get"),
     ("/api/v1/labels/{label_id}/review/revisions/{revision_id}/restore", "post"),
     ("/api/v1/labels/{label_id}/review/rebuild", "post"),
-    # review status / schedule
+    # review status (R2: the schedule update route is gone)
     ("/api/v1/reviews/status", "get"),
-    ("/api/v1/reviews/schedule", "put"),
 }
 
 EXPECTED_T30_SCHEMAS = {
@@ -131,7 +129,6 @@ EXPECTED_T30_SCHEMAS = {
     "ReviewBuildRunOut",
     "ReviewStatusOut",
     # contract enums/schemas reused by the new models
-    "ReviewSchedule",
     "LabelCreatedBy",
     "PaperLabelSource",
     "ReviewAuthor",
@@ -376,6 +373,7 @@ def test_reprocess_request_substeps() -> None:
 def test_review_page_schemas_round_trip() -> None:
     page = ReviewPageOut(
         label_id=LABEL_ID,
+        has_page=True,
         content_md="# Review\n\nSee [@doe2026paper].",
         updated_at=NOW,
         updated_by=ReviewAuthor.LLM,
@@ -389,6 +387,11 @@ def test_review_page_schemas_round_trip() -> None:
         pending_papers=3,
     )
     assert ReviewPageOut.model_validate(page.model_dump()) == page
+    # R2: a label whose page was never requested has has_page=false and defaults to it
+    empty = ReviewPageOut(
+        label_id=LABEL_ID, content_md="", updated_at=NOW, updated_by=ReviewAuthor.USER
+    )
+    assert empty.has_page is False
     update = ReviewPageUpdate(content_md="# Edit", base_updated_at=NOW)
     assert ReviewPageUpdate.model_validate(update.model_dump()) == update
     with pytest.raises(ValidationError):
@@ -449,13 +452,10 @@ def test_review_rebuild_and_status_schemas_round_trip() -> None:
         error=None,
     )
     status = ReviewStatusOut(
-        schedule=ReviewSchedule(),
         last_run=run,
-        next_run_at=NOW,
         labels_pending=3,
         last_run_cost_usd=0.2,
     )
     assert ReviewStatusOut.model_validate(status.model_dump()) == status
-    assert status.schedule.timezone == "Europe/Paris"
     with pytest.raises(ValidationError):
         ReviewRebuildRequest(mode="sideways")

@@ -20,9 +20,12 @@ Semantics implemented here (binding; see the models' docstrings too):
 - **Merge X into Y** (same pool, neither merged): repoints X's ``paper_labels`` to Y per
   (paper, source) — on a conflict Y's row is kept, but the higher confidence wins for LLM rows
   and a human non-rejected row wins over a rejected one; moves X's aliases to Y and adds X's name
-  as an alias of Y; repoints labels previously merged into X; sets ``X.merged_into = Y``; appends
-  X's review page to Y's revision history (``trigger = merge``) and marks Y for a full rebuild.
-  X's revisions are never deleted. All in one transaction.
+  as an alias of Y; repoints labels previously merged into X; sets ``X.merged_into = Y``; review
+  pages (R2 opt-in — a merge never creates a page out of nothing): when X had a page and Y has
+  none, Y inherits X's content as its page via a ``merge`` revision and is flagged for a full
+  rebuild on its next manual update; when Y already has a page, X's page is appended to Y's
+  revision history (``trigger = merge``) and Y is flagged. X's revisions are never deleted. All
+  in one transaction.
 - **Labelling backfill**: eligible papers are parsed papers (they carry a PDF) plus parked
   ``needs_pdf`` papers with a usable abstract (the U2 ``ABSTRACT_MIN_CHARS`` threshold), whose
   labelling for the pool is not current (missing, stale, or an older pool/prompt version). Papers
@@ -591,14 +594,15 @@ async def get_label(
     )
 
 
-async def _flag_page_for_rebuild(session: AsyncSession, label_id: UUID) -> None:
-    """Mark the label's review page for a full rebuild at the next run (after a merge, design
-    §9.5); the page row is created empty when missing."""
+async def _flag_page_for_rebuild(session: AsyncSession, label_id: UUID) -> ReviewPage | None:
+    """Mark the label's *existing* review page for a full rebuild at its next manual update (after
+    a merge, design §9.5). Never creates a page row: since R2 a label gets a page only when the
+    user explicitly builds it, or when a merge hands it the source label's page (see
+    :func:`merge_label`). Returns the page row, or ``None`` when the label has none."""
     page = await session.get(ReviewPage, label_id)
-    if page is None:
-        session.add(ReviewPage(label_id=label_id, content_md="", needs_full_rebuild=True))
-    else:
+    if page is not None:
         page.needs_full_rebuild = True
+    return page
 
 
 async def update_label(session: AsyncSession, label_id: UUID, body: LabelUpdate) -> LabelOut:
@@ -718,19 +722,37 @@ async def merge_label(
     await session.execute(update(Label).where(Label.merged_into == x.id).values(merged_into=y.id))
     x.merged_into = y.id
 
-    # 4. Review page: append X's page to Y's revision history (trigger merge, author user) and
-    #    mark Y for a full rebuild. X's revisions are never deleted.
+    # 4. Review page (R2 opt-in: nothing creates a page implicitly). When X had a page and Y has
+    #    none, Y inherits X's content as its page via a `merge` revision, flagged for a full
+    #    rebuild on its next manual update. When Y already has a page, X's page is appended to Y's
+    #    revision history (trigger merge, author user) and Y is flagged; Y's content is not
+    #    rewritten. X's revisions are never deleted.
     x_page = await session.get(ReviewPage, x.id)
-    await _flag_page_for_rebuild(session, y.id)
+    y_page = await _flag_page_for_rebuild(session, y.id)
     if x_page is not None:
-        revision = ReviewPageRevision(
-            label_id=y.id,
-            content_md=x_page.content_md,
-            author=ReviewAuthor.USER,
-            user_id=user_id,
-            trigger=ReviewTrigger.MERGE,
-        )
-        session.add(revision)
+        if y_page is None:
+            from paperz.reviews.store import write_save
+
+            y_page, revision = await write_save(
+                session,
+                label_id=y.id,
+                content_md=x_page.content_md,
+                author=ReviewAuthor.USER,
+                user_id=user_id,
+                trigger=ReviewTrigger.MERGE,
+                model=None,
+                now=datetime.now(UTC),
+            )
+            y_page.needs_full_rebuild = True
+        else:
+            revision = ReviewPageRevision(
+                label_id=y.id,
+                content_md=x_page.content_md,
+                author=ReviewAuthor.USER,
+                user_id=user_id,
+                trigger=ReviewTrigger.MERGE,
+            )
+            session.add(revision)
         await session.flush()
         if publish is not None:
             await publish(
