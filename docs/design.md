@@ -37,8 +37,8 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | LLM input | Full text when a PDF is available (processing requires it, see above) |
 | Paper types | One primary + optional secondaries; taxonomy and summary templates **editable**, with shipped defaults |
 | Citation types | Default set (§6.5), multiple per edge, **editable** |
-| Labels | Pools of labels; **LLM may always create labels**, guarded by embedding + LLM dedup; human merge/rename tool |
-| Review pages | **Batched/scheduled** LLM updates; humans can edit freely, **last write wins** |
+| Labels | Pools of labels; **LLM may always create labels** in auto-labelled pools, guarded by embedding + LLM dedup; **manual pools** (e.g. "My labels") that only humans fill; human merge/rename tool |
+| Review pages | **Opt-in, on request only**: a label gets a page when a user asks for it, and the LLM updates it only on request (no scheduled builds); humans can edit freely, **last write wins** |
 | Cost | **Tracking only** (usage dashboard), never blocks |
 | Graph viz | Rich local views (Cytoscape.js) **and** global WebGL overview (Sigma.js) |
 | Extra scope | PDF reader + annotations, semantic + full-text search, chat with the library, BibTeX/CSL/RIS export |
@@ -359,7 +359,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 
 ### 6.8 Live literature review pages
 
-- **Schedule.** A periodic task runs nightly by default (configurable cron). It selects labels with ≥ 1 newly labelled `ready` paper since `built_through`, or with a merge or rename since the last build.
+- **On request only** (changed at the sprint-3 close; the nightly build was removed). A label has no page until a user presses "Create review page" (a full build, with the cost estimate first); "Update now" integrates the papers labelled since `built_through`, and "Full rebuild" starts over.
 - **Incremental update.** The input is the current `content_md` (which may include human edits), the summaries of new papers, typed citation edges among the label's papers, and the label description. The LLM returns the updated Markdown. The prompt asks it to integrate the new papers into the existing structure and to preserve existing content unless it is contradicted.
 - **Full rebuild** runs on demand from the admin button, or automatically when the label's paper count has doubled since the last full build. For large labels, papers are clustered with Leiden on the label subgraph combined with embedding similarity. Each cluster is summarized, and then the page is composed from the cluster summaries.
 - **Page structure (default):** Overview → Main threads/sub-problems → Methods landscape → Datasets & resources → Key results & points of disagreement (uses `supports`/`contradicts` edges) → Open questions → Timeline.
@@ -583,7 +583,7 @@ paperz/
 
 ## 17. Open questions
 
-1. ~~**Review page schedule.**~~ Resolved (sprint 3): **nightly** at a configurable hour and timezone, only for labels with new papers or a merge/rename, plus a "rebuild now" button.
+1. ~~**Review page schedule.**~~ Resolved (sprint 3 close): **no schedule**. Pages are opt-in and built or updated only when a user asks (the first live nightly run wrote 44 pages nobody asked for).
 2. **Embedding model.** Should it be a hosted API (e.g. `mistral-embed`, `text-embedding-3-small`) or local (e.g. `bge-m3`)? This affects whether a GPU or extra container is needed.
 3. ~~**Human overrides vs. re-processing.**~~ Resolved (sprint 2): human-set types, labels, and citation types are never overwritten; a label a human removed is never re-added by the LLM.
 4. ~~**Default label pools.**~~ Resolved (sprint 3): paperz **starts with no pools**; the user creates them.
