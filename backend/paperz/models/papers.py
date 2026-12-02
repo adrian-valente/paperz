@@ -237,6 +237,13 @@ class Citation(Base):
     says which, and duplicates are merged on ``sentence``). The sprint-1 column default is the
     empty object ``{}``; once contexts land the value is a list. ``sources`` is a text[] of
     ``SourceName`` values, per design §4.3.
+
+    The ``raw_*`` columns (R1, migration 0014) are the structured fields of a **raw** (unresolved)
+    reference: ``raw_title`` / ``raw_year`` / ``raw_authors`` (a short display form such as
+    ``"A. Radford, J. W. Kim et al."``) / ``raw_venue`` / ``raw_url`` (the reference's http(s)
+    URL). They are filled when a raw citation is created or updated (GROBID parse, id-less S2
+    reference) and backfilled from ``raw_reference`` by 0014; for resolved rows
+    (``cited_id`` set) they may stay NULL — the API falls back to the cited paper's metadata.
     """
 
     __tablename__ = "citations"
@@ -258,6 +265,12 @@ class Citation(Base):
     citing_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
     cited_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("papers.id", ondelete="SET NULL"))
     raw_reference: Mapped[str | None] = mapped_column(Text)
+    # R1 (migration 0014): structured fields of the raw reference, see the class docstring.
+    raw_title: Mapped[str | None] = mapped_column(Text)
+    raw_year: Mapped[int | None] = mapped_column(Integer)
+    raw_authors: Mapped[str | None] = mapped_column(Text)
+    raw_venue: Mapped[str | None] = mapped_column(Text)
+    raw_url: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'::text[]"))
     # jsonb: the sprint-1 default is the empty object ``{}``; once contexts land (T20's parse
     # step, S2) the value is a list of elements, see the class docstring. Typed ``Any`` because

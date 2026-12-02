@@ -4,13 +4,23 @@
  * papers that cite it. Each edge is one of:
  * - `library` — the other side is a full library paper, linked to its page;
  * - `stub` — a discovered reference that exists as a stub paper, linked with its status;
- * - `unresolved` — only `raw_reference` text is known.
+ * - `unresolved` — only the raw reference is known.
+ *
+ * R1: an unresolved edge with a title (`raw_title`) renders that title in place of the paper
+ * title (not a link), a muted "unresolved" badge (tooltip: not found in Semantic Scholar or
+ * Crossref), and authors · year · venue on the second line. The link button opens the
+ * reference's own `raw_url` when it has one, otherwise a Google Scholar search for the title;
+ * the full raw string stays available behind a "show raw" toggle. Without a usable title the
+ * edge keeps the old rendering ("Unresolved reference" + the raw text).
  *
  * Sprint 2 (T23): every edge also shows its citation-type chips with the human override
  * popover (`PATCH /citations/{id}`) and its in-text citation contexts in a hover card.
  */
 
+import { useState } from "react";
+
 import { Link } from "@tanstack/react-router";
+import { LinkIcon, SearchIcon } from "lucide-react";
 
 import { PaperStatusBadge } from "@/components/papers/badges";
 import {
@@ -19,10 +29,67 @@ import {
   CitationTypeOverridePopover,
 } from "@/components/papers/citation-types";
 import { sourceLabel } from "@/components/papers/meta";
-import { useCitations, type CitationDirection } from "@/components/papers/use-papers";
+import { useCitations, type CitationDirection, type CitationEdge } from "@/components/papers/use-papers";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+
+/** Tooltip of the "unresolved" badge on an unresolved edge shown by its title. */
+const UNRESOLVED_TOOLTIP =
+  "Not found in Semantic Scholar or Crossref; shown as written in this paper's reference list";
+
+/** Google Scholar title search — the fallback link when the reference has no URL of its own. */
+function scholarSearchUrl(title: string): string {
+  return `https://scholar.google.com/scholar?q=${encodeURIComponent(title)}`;
+}
+
+/** The link an unresolved edge offers: its `raw_url` when present, else a title search. */
+function RawReferenceLink({ edge }: { edge: CitationEdge }) {
+  if (edge.raw_url != null && edge.raw_url !== "") {
+    return (
+      <a
+        href={edge.raw_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={edge.raw_url}
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
+      >
+        <LinkIcon className="size-3.5" aria-hidden />
+        <span className="sr-only">Open the reference's link in a new tab</span>
+      </a>
+    );
+  }
+  return (
+    <a
+      href={scholarSearchUrl(edge.raw_title ?? "")}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Search this title on Google Scholar"
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
+    >
+      <SearchIcon className="size-3.5" aria-hidden />
+      Search
+    </a>
+  );
+}
+
+/** The full raw string of an unresolved edge with a title, collapsed behind a toggle. */
+function RawReferenceToggle({ raw }: { raw: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="inline-flex flex-col items-start">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+      >
+        {open ? "hide raw" : "show raw"}
+      </button>
+      {open && <p className="text-xs italic text-muted-foreground">{raw}</p>}
+    </span>
+  );
+}
 
 export function CitationList({
   paperId,
@@ -63,6 +130,9 @@ export function CitationList({
     <ul className="flex flex-col divide-y">
       {items.map((edge) => {
         const other = direction === "out" ? edge.cited : edge.citing;
+        // An unresolved edge with a usable title renders the title instead of "Unresolved reference".
+        const unresolvedWithTitle =
+          other == null && edge.raw_title != null && edge.raw_title !== "";
         const sources = (edge.sources ?? [])
           .map((source) => sourceLabel(source))
           .filter((label): label is string => label !== null);
@@ -77,6 +147,18 @@ export function CitationList({
                 >
                   {other.title ?? "(untitled)"}
                 </Link>
+              ) : unresolvedWithTitle ? (
+                <>
+                  <span className="font-medium">{edge.raw_title}</span>
+                  <Badge
+                    variant="outline"
+                    className="font-normal text-muted-foreground"
+                    title={UNRESOLVED_TOOLTIP}
+                  >
+                    unresolved
+                  </Badge>
+                  <RawReferenceLink edge={edge} />
+                </>
               ) : (
                 <span className="font-medium">Unresolved reference</span>
               )}
@@ -93,8 +175,18 @@ export function CitationList({
                   .join(" · ")}
               </p>
             )}
-            {edge.raw_reference != null && (
+            {unresolvedWithTitle && (
+              <p className="text-xs text-muted-foreground">
+                {[edge.raw_authors, edge.raw_year, edge.raw_venue]
+                  .filter((part) => part != null && part !== "")
+                  .join(" · ")}
+              </p>
+            )}
+            {edge.raw_reference != null && !unresolvedWithTitle && (
               <p className="text-xs text-muted-foreground italic">{edge.raw_reference}</p>
+            )}
+            {unresolvedWithTitle && edge.raw_reference != null && (
+              <RawReferenceToggle raw={edge.raw_reference} />
             )}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <CitationTypeChips edge={edge} />

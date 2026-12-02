@@ -283,6 +283,21 @@ class CitationEdge(BaseModel):
     kind: CitationTargetKind
     raw_reference: str | None = None
     """Raw reference string for unresolved references (and as fallback for stubs)."""
+    raw_title: str | None = None
+    """R1: the unresolved reference's title (``citations.raw_title``, or parsed from
+    ``raw_reference`` at read time when the column is NULL) — shown in place of the paper title
+    for unresolved edges."""
+    raw_year: int | None = None
+    """R1: the unresolved reference's year (``citations.raw_year`` / read-time fallback)."""
+    raw_authors: str | None = None
+    """R1: the unresolved reference's authors as a short display form, e.g.
+    ``"A. Radford, J. W. Kim et al."`` (``citations.raw_authors`` / read-time fallback)."""
+    raw_venue: str | None = None
+    """R1: the unresolved reference's venue (``citations.raw_venue``; NULL when no source gave
+    one)."""
+    raw_url: str | None = None
+    """R1: the reference's http(s) URL (``citations.raw_url``) — the link an unresolved edge
+    offers; ``None`` means the frontend falls back to a title search."""
     sources: list[SourceName] = Field(default_factory=list)
     contexts: list[str] = Field(default_factory=list)
     """Citation-context sentences from the citing paper, when a source provides them."""

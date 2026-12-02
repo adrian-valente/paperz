@@ -30,7 +30,11 @@ bibliography order:
    enqueues.
 3. **no ids and no paper**: a citation with ``cited_id = NULL`` and ``raw_reference`` (GROBID's
    raw string, or one synthesized from title/authors/year/venue when GROBID gave none),
-   deduplicated against existing raw edges by the raw string (and by title containment).
+   deduplicated against existing raw edges by the raw string (and by title containment). The raw
+   citation also stores the reference's structured fields — ``raw_title`` / ``raw_year`` /
+   ``raw_authors`` (a short display form, :func:`display_authors`) / ``raw_venue`` / ``raw_url``
+   (R1, migration 0014) — filled on creation and on update, so the API can show a title and a link
+   for an unresolved reference.
 
 Re-running is idempotent: existing edges are matched (never duplicated — the unique index on
 ``(citing_id, cited_id)`` is respected by checking first), mentions are deduplicated by sentence,
@@ -77,6 +81,8 @@ __all__ = [
     "apply_grobid_references",
     "canonical_title",
     "context_elements",
+    "display_authors",
+    "fill_raw_reference_fields",
     "synthesize_raw_reference",
     "title_similarity",
     "titles_equivalent",
@@ -212,6 +218,48 @@ def synthesize_raw_reference(ref: ParsedReference) -> str | None:
     if ref.venue:
         parts.append(ref.venue)
     return ". ".join(parts) or None
+
+
+def _initials_form(name: str) -> str:
+    """``"Jong Wook Kim"`` -> ``"J. W. Kim"``; a single-token name (a bare surname such as
+    ``"Le"``) is kept as-is."""
+    parts = name.split()
+    if len(parts) <= 1:
+        return name
+    *forenames, surname = parts
+    initials = " ".join(f"{part[0].upper()}." for part in forenames if part)
+    return f"{initials} {surname}"
+
+
+def display_authors(authors: Sequence[str], max_names: int = 2) -> str | None:
+    """A short display form of an author list for a raw citation's ``raw_authors`` column:
+    up to ``max_names`` names as initials + surname (``"A. Radford, J. W. Kim"``), then
+    ``" et al."`` when more authors are known — e.g. ``"A. Radford, J. W. Kim et al."``.
+    ``None`` for an empty list."""
+    names = [name.strip() for name in authors if name and name.strip()]
+    if not names:
+        return None
+    shown = ", ".join(_initials_form(name) for name in names[:max_names])
+    if len(names) > max_names:
+        shown += " et al."
+    return shown
+
+
+def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
+    """R1: store the parsed reference's structured fields on a raw (unresolved) citation
+    (``citations.raw_*``), filling only the columns still NULL — an earlier source row (e.g. an
+    id-less S2 reference) may already carry some of them. Called when a raw citation is created or
+    updated by a GROBID parse; ignored for resolved rows (``cited_id`` set)."""
+    if edge.raw_title is None:
+        edge.raw_title = ref.title
+    if edge.raw_year is None:
+        edge.raw_year = ref.year
+    if edge.raw_authors is None:
+        edge.raw_authors = display_authors(ref.authors)
+    if edge.raw_venue is None:
+        edge.raw_venue = ref.venue
+    if edge.raw_url is None:
+        edge.raw_url = ref.url
 
 
 def context_elements(raw: Any) -> list[dict[str, Any]]:
@@ -488,6 +536,9 @@ async def apply_grobid_references(
         if edge is None:
             edge = _match_raw_edge(ref, raw_edges)
         if edge is not None:
+            if edge.cited_id is None:
+                # R1: the raw citation matched by title gets the reference's structured fields.
+                fill_raw_reference_fields(edge, ref)
             stats.mentions_merged += _merge_into_edge(edge, mentions)
             stats.matched_edges += 1
             continue
@@ -537,6 +588,8 @@ async def apply_grobid_references(
         if existing is None:
             existing = _match_raw_edge(ref, raw_edges)
         if existing is not None:
+            # R1: update the existing raw citation with the reference's structured fields.
+            fill_raw_reference_fields(existing, ref)
             stats.mentions_merged += _merge_into_edge(existing, mentions)
             stats.matched_edges += 1
             continue
@@ -546,6 +599,12 @@ async def apply_grobid_references(
             raw_reference=raw_text,
             sources=[GROBID_SOURCE],
             contexts=[],
+            # R1: the structured fields of the raw citation (title, year, authors, venue, URL).
+            raw_title=ref.title,
+            raw_year=ref.year,
+            raw_authors=display_authors(ref.authors),
+            raw_venue=ref.venue,
+            raw_url=ref.url,
         )
         session.add(new_raw)
         await session.flush()

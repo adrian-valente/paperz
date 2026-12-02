@@ -45,6 +45,11 @@ citations of its own. This module gives both a way to become resolved edges:
    (they are retried on the next reprocess), and records what happened in
    :class:`ResolutionStats`. Re-running is idempotent: resolved edges are no longer raw, and
    re-parsing matches the GROBID references onto them by title, so nothing is duplicated.
+
+   R1: a raw citation that **stays raw** keeps its structured fields (``citations.raw_*``) and
+   gains the title/year/first author this pass recovered where the columns are still NULL
+   (:func:`_keep_raw_fields`) — resolved rows keep whatever was stored (the fields are ignored
+   for them).
 """
 
 import json
@@ -77,6 +82,7 @@ from paperz.pipeline.dedup import find_existing
 from paperz.pipeline.references import (
     canonical_title,
     context_elements,
+    display_authors,
     title_similarity,
     titles_equivalent,
 )
@@ -90,6 +96,7 @@ __all__ = [
     "SEARCH_YEAR_TOLERANCE_SAME_AUTHOR",
     "RawReferenceFields",
     "ResolutionStats",
+    "extract_url",
     "is_confident_match",
     "is_plausible_reference_title",
     "parse_raw_reference",
@@ -384,6 +391,37 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
     return RawReferenceFields(title=title, year=year, first_author=first_author)
 
 
+#: An http(s) URL inside a raw reference string (trailing punctuation is stripped).
+_URL_RE = re.compile(r"https?://[^\s<>\"'\[\]()]+")
+
+
+def extract_url(raw: str) -> str | None:
+    """The first http(s) URL in a raw reference string (R1), with trailing sentence punctuation
+    (``.``, ``,``, ``;``, ``:``) stripped — e.g. ``"See https://doi.org/10.1/x."`` yields
+    ``"https://doi.org/10.1/x"``. ``None`` when the string carries no http(s) URL."""
+    match = _URL_RE.search(raw)
+    if match is None:
+        return None
+    return match.group(0).rstrip(".,;:") or None
+
+
+def _keep_raw_fields(edge: Citation, fields: RawReferenceFields) -> None:
+    """R1: a raw citation that **stays raw** keeps its structured fields — and gains the ones the
+    current pass recovered (the parsed document's precise title/year/first author via
+    :func:`_fields_for_edge`) where the row's ``raw_*`` columns are still NULL. A plausible title
+    only: a junk-looking extraction must not become the reference's displayed title."""
+    if (
+        edge.raw_title is None
+        and fields.title is not None
+        and is_plausible_reference_title(fields.title)
+    ):
+        edge.raw_title = fields.title
+    if edge.raw_year is None:
+        edge.raw_year = fields.year
+    if edge.raw_authors is None and fields.first_author is not None:
+        edge.raw_authors = display_authors([fields.first_author])
+
+
 def _fields_for_edge(edge: Citation, doc: ParsedDocument | None) -> RawReferenceFields:
     """The search fields of one raw citation: from the parsed document's reference whose title
     the raw string contains (precise — GROBID parsed it), else from the raw string itself."""
@@ -609,6 +647,7 @@ async def resolve_raw_references(
         fields = _fields_for_edge(edge, doc)
         if fields.title is None or not is_plausible_reference_title(fields.title):
             stats.skipped_no_title += 1
+            _keep_raw_fields(edge, fields)
             continue
 
         # 0. Local dedup first — no network. find_existing's fuzzy rule needs title + first
@@ -656,9 +695,11 @@ async def resolve_raw_references(
 
         if cited is None:
             stats.left_unresolved += 1
+            _keep_raw_fields(edge, fields)
             continue
         if cited.id == citing.id:
             stats.skipped_self += 1
+            _keep_raw_fields(edge, fields)
             continue
 
         existing = resolved_by_cited.get(cited.id)

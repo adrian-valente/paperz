@@ -19,7 +19,10 @@ shape GROBID produces with ``segmentSentences=1`` and ``teiCoordinates=[s, ref, 
 - ``back/listBibl/biblStruct``: the references. ``xml:id`` is the key ("b12"); when GROBID omits
   it, ``b<index>`` is synthesized. DOI/arXiv/PMID come from ``idno`` (normalized like
   :mod:`paperz.pipeline.identifiers`: DOI lowercased without resolver prefix, arXiv without
-  "arXiv:"/version/category suffix); a CoRR-style ``idno`` without type is read as arXiv.
+  "arXiv:"/version/category suffix); a CoRR-style ``idno`` without type is read as arXiv. The
+  reference's URL (R1) is the first http(s) URL of the ``biblStruct`` — the ``target`` of a
+  ``<ptr>`` or ``<ref type="url">``, or an ``<idno type="URL">`` — in document order
+  (:func:`_reference_url`).
 - In-text citations: every ``<ref type="bibr">`` in the document (the abstract included, the
   reference list excluded) becomes one :class:`CitationMention` per target reference. The
   sentence is the enclosing ``<s>`` (or ``<p>`` when GROBID did not segment), the section is the
@@ -314,6 +317,29 @@ def _try_parse_identifier(value: str) -> Identifier | None:
     return parsed if isinstance(parsed, Identifier) else None
 
 
+def _reference_url(bibl: etree._Element) -> str | None:
+    """The first http(s) URL carried by the ``biblStruct``, in document order: the ``target`` of
+    a ``<ptr>`` or a ``<ref type="url">`` (falling back to the ref's text), or the text of an
+    ``<idno>`` whose type mentions URL. Non-http(s) targets (``mailto:``, internal refs) are
+    ignored. R1: the URL an unresolved reference can be linked to."""
+    for element in bibl.iter():
+        if not isinstance(element.tag, str):
+            continue
+        if element.tag == "ptr":
+            target = (element.get("target") or "").strip()
+            if target.startswith(("http://", "https://")):
+                return target
+        elif element.tag == "idno" and "url" in (element.get("type") or "").lower():
+            value = (element.text or "").strip()
+            if value.startswith(("http://", "https://")):
+                return value
+        elif element.tag == "ref" and element.get("type") == "url":
+            target = (element.get("target") or "").strip() or (element.text or "").strip()
+            if target.startswith(("http://", "https://")):
+                return target
+    return None
+
+
 def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReference:
     key = bibl.get(XML_ID) or f"b{index}"
     analytic = bibl.find(t.tag("analytic"))
@@ -404,6 +430,7 @@ def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReferen
         doi=doi,
         arxiv_id=arxiv_id,
         pmid=pmid,
+        url=_reference_url(bibl),
     )
 
 

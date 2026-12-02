@@ -33,7 +33,9 @@ For the paper of the current queue item, ``resolve``:
    is kept and stores what is available. A reference with a resolvable id becomes (or matches) a
    stub paper via ``upsert_paper`` (metadata from the reference only, status ``queued``,
    ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference without one
-   keeps ``raw_reference`` and ``cited_id = NULL`` — unless its title fails the plausibility
+   keeps ``raw_reference`` and ``cited_id = NULL`` — and also stores its structured fields
+   (``raw_title`` / ``raw_year`` / ``raw_authors``, R1/0014), so the API can show a title for the
+   unresolved reference — unless its title fails the plausibility
    heuristic (:func:`~paperz.pipeline.reference_resolution.is_plausible_reference_title`), in
    which case it is S2 junk (a sentence fragment of the citing paper stored as a "reference") and
    is not stored at all; entries with ids are never dropped. ``sources`` are kept per source.
@@ -78,6 +80,7 @@ from paperz.models.queue import QueueItem
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.dedup import ID_COLUMNS
 from paperz.pipeline.reference_resolution import is_plausible_reference_title
+from paperz.pipeline.references import display_authors
 from paperz.pipeline.resolve_url import (
     AlternativeIdSearcher,
     BibliographicSearcher,
@@ -288,6 +291,18 @@ def _compose_raw(ref: SourceRef) -> str | None:
     if ref.year is not None:
         parts.append(f"({ref.year})")
     return ". ".join(parts) or None
+
+
+def _fill_raw_fields(edge: Citation, ref: SourceRef) -> None:
+    """R1: store the id-less reference's structured fields on the raw citation
+    (``citations.raw_*``), filling only the columns still NULL (an earlier row for the same raw
+    string may already carry them)."""
+    if edge.raw_title is None:
+        edge.raw_title = ref.title
+    if edge.raw_year is None:
+        edge.raw_year = ref.year
+    if edge.raw_authors is None:
+        edge.raw_authors = display_authors(ref.authors)
 
 
 class ResolveStep:
@@ -552,11 +567,17 @@ class ResolveStep:
                         raw_reference=text,
                         sources=[(ref_source or SourceName.S2).value],
                         contexts=_contexts(ref_source or SourceName.S2, ref),
+                        # R1: the structured fields of the raw citation (title, year, authors).
+                        raw_title=ref.title,
+                        raw_year=ref.year,
+                        raw_authors=display_authors(ref.authors),
                     )
                     session.add(edge)
                     raw[text] = edge
                 else:
                     _merge_edge(edge, ref_source or SourceName.S2, ref)
+                    # R1: a raw citation updated by another source run keeps gaining fields.
+                    _fill_raw_fields(edge, ref)
         if filtered:
             logger.info(
                 "resolve: filtered %d implausible id-less reference entries of paper %s",

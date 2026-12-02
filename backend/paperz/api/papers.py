@@ -54,6 +54,8 @@ from paperz.pipeline.dedup import ID_COLUMNS, find_existing
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
 from paperz.pipeline.max_depth import exploration_max_depth
 from paperz.pipeline.pdf_fetch import InvalidPdfError, PaperNotFound, attach_uploaded_pdf
+from paperz.pipeline.reference_resolution import parse_raw_reference
+from paperz.pipeline.references import display_authors
 from paperz.pipeline.upsert import (
     identifier_lock_key,
     landing_url_lock_key,
@@ -76,6 +78,7 @@ from paperz.schemas.papers import (
     ArtifactOut,
     AuthorOut,
     CitationDirection,
+    CitationEdge,
     CitationsResponse,
     PaperDetail,
     PaperListResponse,
@@ -516,7 +519,9 @@ async def list_citations(
 ) -> CitationsResponse:
     """``direction=out``: the paper's references; ``direction=in``: the in-library papers that
     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
-    reference-only metadata); unresolvable references carry only ``raw_reference``. Edges carry
+    reference-only metadata); unresolvable references carry only ``raw_reference`` plus their
+    structured ``raw_*`` fields (R1: stored on the row, or parsed from ``raw_reference`` at read
+    time when the columns are NULL) so the page can show a title and a link for them. Edges carry
     their effective citation types (human override wins), the LLM suggestion when overridden,
     and the structured citation contexts."""
     paper = await session.get(Paper, paper_id)
@@ -547,7 +552,32 @@ async def list_citations(
     has_more = len(rows) > limit
     page = rows[:limit]
     items = await analysis.edges_out(session, page)
+    for row, item in zip(page, items, strict=True):
+        _fill_raw_reference_fields(item, row)
     return CitationsResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
+
+
+def _fill_raw_reference_fields(item: CitationEdge, row: Citation) -> None:
+    """R1: fill the edge's raw-reference fields from the row's ``raw_*`` columns. When the columns
+    are NULL (the row predates migration 0014 or was not re-parsed since), compute title / year /
+    first author from ``raw_reference`` at read time with the same parser the pipeline uses, so
+    the API is consistent for old rows too."""
+    item.raw_title = row.raw_title
+    item.raw_year = row.raw_year
+    item.raw_authors = row.raw_authors
+    item.raw_venue = row.raw_venue
+    item.raw_url = row.raw_url
+    if row.raw_reference is None:
+        return
+    if item.raw_title is not None and item.raw_year is not None and item.raw_authors is not None:
+        return
+    fields = parse_raw_reference(row.raw_reference)
+    if item.raw_title is None:
+        item.raw_title = fields.title
+    if item.raw_year is None:
+        item.raw_year = fields.year
+    if item.raw_authors is None and fields.first_author is not None:
+        item.raw_authors = display_authors([fields.first_author])
 
 
 #: Upload read chunk size (design §6.3 caps a PDF at 100 MB; the route never buffers more than
