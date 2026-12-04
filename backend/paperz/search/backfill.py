@@ -22,13 +22,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin.models import get_llm_models
-from paperz.admin.reprocess import enqueue_reprocess, open_item_exists
+from paperz.admin.reprocess import enqueue_reprocess
 from paperz.contracts.analysis import AnalysisSubstepName
-from paperz.contracts.domain import LlmTask, PaperStatus
+from paperz.contracts.domain import LlmTask, PaperStatus, QueueItemState
 from paperz.contracts.pipeline import StepName
 from paperz.models.analysis import PaperSection
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
+from paperz.models.queue import QueueItem
 from paperz.pipeline.steps.analyze.common import has_parsed_text, has_pdf
 from paperz.pipeline.steps.analyze.currency import analysis_output_staleness
 from paperz.search.scope import library_predicate
@@ -188,15 +189,29 @@ async def estimate_embedding_backfill(
     return tokens, tokens * price, basis
 
 
+async def _queued_or_running_item_exists(session: AsyncSession, paper_id: UUID) -> bool:
+    row = (
+        await session.execute(
+            select(QueueItem.id).where(
+                QueueItem.paper_id == paper_id,
+                QueueItem.state.in_((QueueItemState.QUEUED, QueueItemState.RUNNING)),
+            )
+        )
+    ).first()
+    return row is not None
+
+
 async def enqueue_embedding_backfill(
     session: AsyncSession, papers: list[Paper], *, enqueued_by: UUID | None
 ) -> int:
     """Enqueue one ``reprocess`` item per paper restricted to the ``embed`` analysis sub-step
     (``steps = [analyze]``, ``analysis_substeps = [embed]``, priority 80). Papers that already have
-    an open queue item are skipped. Returns how many items were enqueued."""
+    a queued or running item are skipped; a parked ``needs_pdf`` item is reused by the enqueuer,
+    like the labelling backfill does (the paper stays ``needs_pdf`` and a later PDF upload
+    still resumes it). Returns how many items were enqueued."""
     enqueued = 0
     for paper in papers:
-        if await open_item_exists(session, paper.id):
+        if await _queued_or_running_item_exists(session, paper.id):
             continue
         await enqueue_reprocess(
             session,

@@ -8,14 +8,18 @@ paper ever being resolved or searched for a PDF. So the backfill selects ``ready
 ``needs_pdf`` papers only.
 """
 
+import uuid
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.domain import PaperStatus, PdfStatus
+from paperz.contracts.analysis import AnalysisSubstepName
+from paperz.contracts.domain import PaperStatus, PdfStatus, QueueItemKind, QueueItemState
 from paperz.models.papers import Paper
+from paperz.models.queue import QueueItem
 from paperz.pipeline.base import terminal_paper_status
-from paperz.search.backfill import stale_embedding_papers
+from paperz.search.backfill import enqueue_embedding_backfill, stale_embedding_papers
 from paperz.search.scope import library_predicate
 from tests.test_t44_support import make_paper
 
@@ -53,3 +57,52 @@ async def test_backfill_skips_never_processed_library_papers(db_session: AsyncSe
     selected = {paper.id for paper in await stale_embedding_papers(db_session)}
     assert parked.id in selected
     assert unprocessed.id not in selected
+
+
+async def test_backfill_reuses_a_parked_needs_pdf_item(db_session: AsyncSession) -> None:
+    """Like the labelling backfill: a parked needs_pdf item is reused (reactivated with the embed
+    sub-step), not skipped; a queued item still makes the paper skip."""
+    parked_paper = await make_paper(
+        db_session,
+        title="Parked, waiting for a PDF",
+        abstract="About attention, parked.",
+        status=PaperStatus.NEEDS_PDF,
+        pdf_status=PdfStatus.NOT_FOUND,
+    )
+    queued_paper = await make_paper(
+        db_session,
+        title="Already queued",
+        abstract="About attention, queued.",
+        status=PaperStatus.NEEDS_PDF,
+        pdf_status=PdfStatus.NOT_FOUND,
+    )
+    for paper, state in (
+        (parked_paper, QueueItemState.PARKED),
+        (queued_paper, QueueItemState.QUEUED),
+    ):
+        db_session.add(
+            QueueItem(
+                id=uuid.uuid4(),
+                paper_id=paper.id,
+                kind=QueueItemKind.PROCESS,
+                state=state,
+                priority=100,
+                depth=0,
+            )
+        )
+    await db_session.flush()
+
+    papers = [parked_paper, queued_paper]
+    assert await enqueue_embedding_backfill(db_session, papers, enqueued_by=None) == 1
+    await db_session.flush()
+
+    items = {
+        item.paper_id: item
+        for item in (await db_session.execute(select(QueueItem))).scalars().all()
+    }
+    reused = items[parked_paper.id]
+    assert reused.state is QueueItemState.QUEUED
+    assert reused.analysis_substeps == [AnalysisSubstepName.EMBED]
+    assert items[queued_paper.id].analysis_substeps is None
+    # One item per paper: the parked item was reused, not duplicated.
+    assert len(items) == 2
