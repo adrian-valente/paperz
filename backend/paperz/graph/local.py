@@ -17,7 +17,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin.outputs import effective_type_keys, primary_type_refs
-from paperz.models.labels import Label, PaperLabel
+from paperz.labels import effective
 from paperz.models.papers import Citation, Paper
 from paperz.queue.service import citing_counts
 from paperz.schemas.graph import (
@@ -94,42 +94,20 @@ async def _effective_label_ids(
     session: AsyncSession, paper_ids: list[UUID]
 ) -> dict[UUID, list[UUID]]:
     """Sprint 3 (T36): each paper's effective label ids — one query for all ``paper_labels`` rows
-    of ``paper_ids`` joined to their label, no N+1.
+    of ``paper_ids``, no N+1.
 
-    "Effective" (design §3 human overrides win, §9.5 merges): a row with ``rejected = true``
-    (a human removal) removes the label from the paper's set, and a label merged into another
-    (``labels.merged_into``) is reported under the target's id.
+    "Effective" (design §3 human overrides win, §9.5 merges) is the shared rule of
+    :mod:`paperz.labels.effective` (T48): a row with ``rejected = true`` (a human removal) removes
+    the label from the paper's set, and a label merged into another (``labels.merged_into``) is
+    reported under the target's id.
     """
     if not paper_ids:
         return {}
-    rows = (
-        await session.execute(
-            select(
-                PaperLabel.paper_id,
-                PaperLabel.label_id,
-                PaperLabel.rejected,
-                Label.merged_into,
-            )
-            .join(Label, Label.id == PaperLabel.label_id)
-            .where(PaperLabel.paper_id.in_(paper_ids))
-        )
-    ).all()
-    target_of: dict[UUID, UUID] = {}
-    active: dict[UUID, set[UUID]] = {}
-    rejected: set[tuple[UUID, UUID]] = set()
-    for paper_id, label_id, is_rejected, merged_into in rows:
-        target_of[label_id] = merged_into if merged_into is not None else label_id
-        if is_rejected:
-            rejected.add((paper_id, label_id))
-        else:
-            active.setdefault(paper_id, set()).add(label_id)
+    pairs = (await session.execute(effective.effective_label_pairs(paper_ids))).all()
     out: dict[UUID, list[UUID]] = {}
-    for paper_id, label_ids in active.items():
-        dropped = {target_of[label_id] for pid, label_id in rejected if pid == paper_id}
-        kept = {target_of[label_id] for label_id in label_ids} - dropped
-        if kept:
-            out[paper_id] = sorted(kept)
-    return out
+    for paper_id, label_id in pairs:
+        out.setdefault(paper_id, []).append(label_id)
+    return {paper_id: sorted(label_ids) for paper_id, label_ids in out.items()}
 
 
 async def local_graph(

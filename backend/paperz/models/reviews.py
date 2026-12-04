@@ -67,7 +67,9 @@ class ReviewPageRevision(Base):
     Rows are immutable (only ``created_at``, like ``llm_cache``). ``trigger`` says why the revision
     was written (nightly / manual / auto_full / merge / edit / restore); ``model`` is set for LLM
     saves. ``user_id`` is ``SET NULL`` on user deletion — the revision (and its author kind)
-    survives.
+    survives. ``change_summary`` (T48, migration 0017) is the LLM build's own 2-4 sentence summary
+    of what the revision changed, stored for LLM saves and shown in the revision list; ``NULL``
+    for human saves, restores and merges.
     """
 
     __tablename__ = "review_page_revisions"
@@ -80,6 +82,7 @@ class ReviewPageRevision(Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     trigger: Mapped[ReviewTrigger] = mapped_column(review_trigger)
     model: Mapped[str | None] = mapped_column(Text)
+    change_summary: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -17,7 +17,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from paperz.contracts.domain import (
     ArtifactKind,
@@ -133,6 +133,10 @@ class PaperListItem(BaseModel):
     labels: list[PaperLabelChip] = Field(default_factory=list)
     """Sprint 3 (T30 contract; T33 fills it): the paper's current label chips (one per label,
     compact). Empty until the paper is labelled."""
+    pdf_searched_at: datetime | None = None
+    """Sprint 4 (T48): when the ``pdf_search`` step last ran a search for this paper (found or
+    not); ``None`` = never recorded (searched before the column existed). The needs-PDF page shows
+    it as "last searched"."""
     created_at: datetime
 
 
@@ -169,6 +173,24 @@ class PaperQueueStatus(BaseModel):
     last_error: str | None = None
     enqueued_at: datetime
     started_at: datetime | None = None
+
+
+class ReaderInfo(BaseModel):
+    """Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader
+    (``/papers/{id}/read``) opens — the paper's **current PDF**, picked the way the parse step
+    picks the PDF it parses (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the
+    paper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)
+    first, then the most recently added."""
+
+    # Field docstrings become OpenAPI descriptions (the frontend agents code against this).
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    artifact_id: UUID
+    """The ``artifacts`` row of that PDF (served by ``/files/{artifact_id}``)."""
+    mime: str | None = None
+    """The stored PDF's MIME type (``application/pdf``)."""
+    page_count: int | None = None
+    """Pages of the stored PDF, when known (from the parse); ``None`` until parsed."""
 
 
 class PaperDetail(BaseModel):
@@ -214,6 +236,11 @@ class PaperDetail(BaseModel):
     source (llm/human), confidence, rationale, basis and the removed marker for labels a human
     removed (shown with the LLM suggestion, so the UI can offer "re-add")."""
     queue: PaperQueueStatus | None = None
+    reader: ReaderInfo | None = None
+    """Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader opens, or ``None`` when
+    the paper has no stored PDF (the paper page then shows why and links to the upload)."""
+    annotation_count: int = 0
+    """Sprint 4 (T40 contract; T45 fills it): how many annotations the paper has (all PDFs)."""
     discovered_from: UUID | None = None
     """The paper this one was discovered from during exploration, if any."""
     added_by: UUID | None = None
@@ -326,3 +353,34 @@ class PdfUploadResponse(BaseModel):
 
     paper: PaperDetail
     artifact: ArtifactOut
+
+
+class PdfResearchRequest(BaseModel):
+    """``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``
+    papers (sprint 4, T48)."""
+
+    estimate_only: bool = True
+    """``true`` (default): only count the papers a re-search would cover (those not already
+    queued/running); ``false``: enqueue them, one queue item each at the lowest
+    priority."""
+
+
+class PdfResearchResponse(BaseModel):
+    """``POST /papers/pdf-research`` response."""
+
+    estimate_only: bool
+    papers: int = Field(ge=0)
+    """How many ``needs_pdf`` papers the re-search covers (papers already queued or
+    running are skipped)."""
+    enqueued: int | None = None
+    """Set when ``estimate_only=false``: how many queue items were enqueued (``papers``)."""
+
+
+class PdfResearchOneResponse(BaseModel):
+    """``POST /papers/{id}/pdf-research`` response: whether the re-search was enqueued."""
+
+    paper_id: UUID
+    enqueued: bool
+    skipped: str | None = None
+    """When ``enqueued`` is false: why (the paper already has a queued/running item). Idempotent:
+    asking again while the search is queued just reports the skip."""

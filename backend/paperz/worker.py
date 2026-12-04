@@ -10,11 +10,14 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
   (queue), concurrency 1, which runs the registered maintenance tasks — currently
   :func:`register_maintenance_tasks`'s daily ``evict_expired`` job that physically deletes the
   expired ``external_cache`` rows (design §6.2, §6.7 "Other work"; its tables are created by
-  migration ``0005_T6_procrastinate``) and the deferred ``review-build`` jobs (one manual
+  migration ``0005_T6_procrastinate``), the deferred ``review-build`` jobs (one manual
   review-page build per button press on the label page, deferred by the API — R2: pages are
-  built only on explicit request, there is no periodic nightly review tick anymore). Periodic
-  tasks are deferred by the worker's own periodic deferrer, so they run on this lane like any
-  other job.
+  built only on explicit request, there is no periodic nightly review tick anymore) and the
+  **optional periodic PDF re-search** (T48, sprint 4; off by default via
+  ``settings['pdf.research']``): when enabled, it re-queues the ``pdf_search`` work of
+  ``needs_pdf`` papers whose last search is older than the configured interval, at the lowest
+  queue priority. Periodic tasks are deferred by the worker's own periodic deferrer, so they run
+  on this lane like any other job.
 
 The review tasks share the pipeline's LLM client (built once in :func:`run` and passed both to
 :func:`~paperz.pipeline.steps.build_steps` and to :func:`register_maintenance_tasks`), so the
@@ -28,6 +31,7 @@ here is closed the same way.
 import asyncio
 import logging
 import signal
+from datetime import UTC, datetime
 from uuid import UUID
 
 from procrastinate import App
@@ -43,6 +47,7 @@ from paperz.core.settings import Settings, get_settings
 from paperz.core.source_repos import PgCacheRepo
 from paperz.llm import PgPromptRepo, build_llm_client
 from paperz.pipeline.base import Pipeline
+from paperz.pipeline.pdf_research import PDF_RESEARCH_TASK, run_periodic_pdf_research
 from paperz.pipeline.steps import build_steps
 from paperz.queue.dispatcher import Dispatcher
 from paperz.queue.registry import MAINTENANCE_QUEUE
@@ -58,6 +63,8 @@ from paperz.reviews.jobs import (
 __all__ = [
     "EVICT_EXPIRED_CACHE_CRON",
     "EVICT_EXPIRED_CACHE_TASK",
+    "PDF_RESEARCH_CRON",
+    "PDF_RESEARCH_TASK",
     "build_procrastinate_app",
     "procrastinate_dsn",
     "register_maintenance_tasks",
@@ -73,6 +80,13 @@ EVICT_EXPIRED_CACHE_TASK = "evict-expired-cache"
 #: Daily at 04:00 UTC — reads never return expired rows (``PgCacheRepo.get`` filters on
 #: ``expires_at``, now indexed), so physically evicting them once a day is plenty (design §6.2).
 EVICT_EXPIRED_CACHE_CRON = "0 4 * * *"
+
+#: Daily at 05:00 UTC — T48 (sprint 4): the optional periodic open-access PDF re-search for
+#: ``needs_pdf`` papers (``settings['pdf.research']``, **off by default**; a found PDF triggers a
+#: parse and a paid analysis). When enabled, papers whose ``pdf_searched_at`` is older than
+#: ``interval_days`` (or NULL) are re-queued at the lowest priority, at most
+#: ``PDF_RESEARCH_MAX_PER_RUN`` per run.
+PDF_RESEARCH_CRON = "0 5 * * *"
 
 
 def build_procrastinate_app(settings: Settings) -> App:
@@ -130,6 +144,22 @@ def register_maintenance_tasks(
         engine = ReviewEngine(sessionmaker, llm=llm, prompts=prompts)
         await engine.run_manual_run(UUID(run_id), UUID(label_id), ReviewBuildMode(mode))
         return run_id
+
+    # T48 (sprint 4): the optional periodic PDF re-search (off by default, see
+    # ``settings['pdf.research']``). The scheduled timestamp is the run's clock, so tests can
+    # drive the task body with a frozen time (no real sleeps).
+    @app.periodic(cron=PDF_RESEARCH_CRON)
+    @app.task(queue=MAINTENANCE_QUEUE, name=PDF_RESEARCH_TASK)
+    async def pdf_research(timestamp: int) -> int:
+        enqueued = await run_periodic_pdf_research(
+            sessionmaker, now=datetime.fromtimestamp(timestamp, tz=UTC)
+        )
+        logger.info(
+            "pdf_research: enqueued %d needs_pdf papers for a PDF re-search (scheduled at %d)",
+            enqueued,
+            timestamp,
+        )
+        return enqueued
 
 
 async def run() -> None:

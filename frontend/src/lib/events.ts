@@ -124,6 +124,14 @@ export interface ReviewBuildChangedEvent {
   state: "queued" | "running" | "done" | "skipped" | "failed";
 }
 
+/** Sprint 4: an annotation on a paper's PDF was created, edited or deleted. */
+export interface AnnotationChangedEvent {
+  type: "annotation.changed";
+  paper_id: string;
+  annotation_id: string;
+  action: "created" | "updated" | "deleted";
+}
+
 /** Discriminated union, `type` is the discriminator — same as `contracts.events.Event`. */
 export type PaperzEvent =
   | QueueItemChangedEvent
@@ -135,7 +143,8 @@ export type PaperzEvent =
   | SourcePausedEvent
   | LabelCreatedEvent
   | ReviewPageUpdatedEvent
-  | ReviewBuildChangedEvent;
+  | ReviewBuildChangedEvent
+  | AnnotationChangedEvent;
 
 export const EVENT_TYPES = [
   "queue.item",
@@ -148,6 +157,7 @@ export const EVENT_TYPES = [
   "label.created",
   "review.updated",
   "review.build",
+  "annotation.changed",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -180,6 +190,8 @@ export function parseEvent(data: string): PaperzEvent | null {
  * Sprint 3: a new label refreshes every labels query (pools, lists, the recent feed); a new
  * review revision refreshes that label's page, revisions and detail; a build event refreshes the
  * review status (and the label's page when the event is about one label).
+ * Sprint 4: an annotation change refreshes that paper's annotations and its detail (the
+ * annotation count); search results are left alone (re-running a search costs an embedding call).
  */
 export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknown[])[] {
   switch (event.type) {
@@ -207,5 +219,7 @@ export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknow
       return event.label_id === null
         ? [queryKeys.reviews.status()]
         : [queryKeys.reviews.status(), queryKeys.reviews.page(event.label_id)];
+    case "annotation.changed":
+      return [queryKeys.annotations.paper(event.paper_id), queryKeys.papers.detail(event.paper_id)];
   }
 }

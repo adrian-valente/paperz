@@ -3,8 +3,9 @@
 Dedup/upsert/merge logic is T4b's job; this module only defines the tables. The sprint-2
 addition (T14, migration 0007) is ``papers.embedding`` / ``papers.embedding_model``
 (design §4.1): the paper-level pgvector embedding of title + abstract + tldr, with an HNSW
-index using ``vector_cosine_ops``. ``search_tsv`` stays sprint-3 (search is ILIKE + pg_trgm
-in sprint 2).
+index using ``vector_cosine_ops``. The sprint-4 addition (T40, migration 0016) is
+``papers.search_tsv``: the paper-level full-text index of design §7, maintained by database
+triggers (the sprint-1 ILIKE + pg_trgm title search stays for the library list).
 """
 
 import uuid
@@ -25,7 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus, SourceName
@@ -86,6 +87,10 @@ class Paper(Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        # T40 (sprint 4, design §7): paper-level full-text index over title (A), authors and the
+        # current summary's tldr (B), abstract and the current summary's contributions (C),
+        # maintained by database triggers (migration 0016), never by application code.
+        Index("ix_papers_search_tsv", "search_tsv", postgresql_using="gin"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -114,6 +119,9 @@ class Paper(Base):
     pdf_status: Mapped[PdfStatus] = mapped_column(
         pdf_status, server_default=PdfStatus.UNKNOWN.value
     )
+    # T48 (sprint 4, migration 0017): when the ``pdf_search`` step last ran a search for this
+    # paper (set on every search, found or not; ``NULL`` = searched before the column existed).
+    pdf_searched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     field_sources: Mapped[FieldSources | None] = mapped_column(JSONB)
     last_completed_step: Mapped[StepName | None] = mapped_column(step_name)
     # T14 (sprint 2): paper embedding of title + abstract + tldr (design §6.5e), NULL until the
@@ -124,6 +132,12 @@ class Paper(Base):
     # the embed sub-step can tell an outdated embedding (new tldr after a re-summarize) from a
     # current one without anyone writing ``papers`` before the last LLM call of the step.
     embedding_summary_version: Mapped[int | None] = mapped_column(Integer)
+    # T40 (sprint 4, migration 0016, design §7): the paper's full-text search vector (title A;
+    # authors + current summary tldr B; abstract + current summary contributions C). NULL until
+    # the 0016 backfill/trigger runs; kept current by triggers on papers, paper_authors, authors
+    # and summaries, so no code path can forget it. TSVECTOR has no Python type, hence
+    # Mapped[Any] like Chunk.tsv. The sprint-1 ILIKE + pg_trgm title search stays as it is.
+    search_tsv: Mapped[Any] = mapped_column(TSVECTOR, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -33,10 +33,16 @@ today.
 parking it as ``needs_pdf`` during a source outage.
 
 The step runs inside the runner's per-step transaction and never commits.
+
+**Last-searched timestamp (T48, sprint 4):** every time the step actually runs a search (found or
+not) it sets ``papers.pdf_searched_at``, which the Needs-PDF page shows as "last searched" and the
+optional periodic re-search (``settings['pdf.research']``, off by default) uses to pick stale
+papers. A search that defers on ``SourceUnavailable`` is not recorded — the retry sets it.
 """
 
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -149,6 +155,11 @@ class PdfSearchStep:
             # Unpaywall second pass (B1 review): try Unpaywall's OA locations when every
             # first-pass candidate failed.
             artifact = await self._unpaywall_second_pass(session, paper)
+        # T48 (sprint 4): record when this search ran (found or not) — the Needs-PDF page's
+        # "last searched" and the optional periodic re-search read ``papers.pdf_searched_at``.
+        # (A ``SourceUnavailable`` above rolls the step back, so a deferred search is not
+        # recorded; the retry sets it.)
+        paper.pdf_searched_at = datetime.now(UTC)
         if artifact is not None:
             return StepResult.proceed()
 

@@ -190,3 +190,91 @@ describe("NeedsPdfPage — PDF upload", () => {
     expect(within(row).queryByRole("progressbar")).not.toBeInTheDocument();
   });
 });
+
+describe("NeedsPdfPage — PDF re-search (T48)", () => {
+  const THREE_DAYS_AGO = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+
+  function installResearchBackend() {
+    mockApi.POST.mockImplementation((path: string, options?: { body?: Record<string, unknown>; params?: { path?: { paper_id?: string } } }) => {
+      if (String(path).endsWith("/pdf-research")) {
+        const body = options?.body ?? {};
+        if (body.estimate_only === true) {
+          return Promise.resolve(ok({ estimate_only: true, papers: 2, enqueued: null }));
+        }
+        if (body.estimate_only === false) {
+          return Promise.resolve(ok({ estimate_only: false, papers: 2, enqueued: 2 }));
+        }
+        return Promise.resolve(
+          ok({ paper_id: options?.params?.path?.paper_id, enqueued: true, skipped: null }),
+        );
+      }
+      return Promise.resolve(ok({}));
+    });
+  }
+
+  it("shows the 'last searched' column as a relative time, 'never' for null", async () => {
+    installFakeBackend({
+      papers: [
+        SEED,
+        { ...PAYWALL_A, pdf_searched_at: THREE_DAYS_AGO } as typeof PAYWALL_A,
+        { ...PAYWALL_B, pdf_searched_at: null } as typeof PAYWALL_B,
+      ],
+    });
+    renderAt("/needs-pdf");
+    const rows = await tableRows();
+    expect(within(rows[0]!).getByText("3 days ago")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("never")).toBeInTheDocument();
+    // The full timestamp stays available as the tooltip.
+    expect(within(rows[0]!).getByText("3 days ago")).toHaveAttribute("title", expect.stringContaining("202"));
+  });
+
+  it("'Search again' per row posts to /papers/{id}/pdf-research and shows the queued state", async () => {
+    installResearchBackend();
+    renderAt("/needs-pdf");
+    const row = (await tableRows())[0]!;
+    const button = within(row).getByRole("button", { name: "Search again" });
+    await userEvent.click(button);
+    await waitFor(() => {
+      const calls = mockApi.POST.mock.calls.filter(([path]) => String(path).endsWith("/pdf-research"));
+      expect(calls).toHaveLength(1);
+      const [path, options] = calls[0] as [string, { params: { path: { paper_id: string } } }];
+      expect(path).toBe("/api/v1/papers/{paper_id}/pdf-research");
+      expect(options.params.path.paper_id).toBe("paywall-a");
+    });
+    expect(await within(row).findByRole("button", { name: "Queued" })).toBeDisabled();
+  });
+
+  it("'Search all again' confirms with the count and the paid-analysis warning, then enqueues", async () => {
+    installResearchBackend();
+    renderAt("/needs-pdf");
+    await screen.findByText("Alpha Paywalled Paper");
+    await userEvent.click(screen.getByRole("button", { name: "Search all again" }));
+
+    // The dialog fetches the estimate when it opens.
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      const estimateCalls = mockApi.POST.mock.calls.filter(
+        ([path, options]) =>
+          path === "/api/v1/papers/pdf-research" &&
+          (options as { body?: { estimate_only?: boolean } })?.body?.estimate_only === true,
+      );
+      expect(estimateCalls).toHaveLength(1);
+    });
+    expect(await within(dialog).findByText(/2 papers would be re-searched/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/found PDF.*paid LLM analysis|paid LLM analysis/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Search all again" }));
+    await waitFor(() => {
+      const enqueueCalls = mockApi.POST.mock.calls.filter(
+        ([path, options]) =>
+          path === "/api/v1/papers/pdf-research" &&
+          (options as { body?: { estimate_only?: boolean } })?.body?.estimate_only === false,
+      );
+      expect(enqueueCalls).toHaveLength(1);
+    });
+    // The dialog closes after the enqueue succeeds.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});

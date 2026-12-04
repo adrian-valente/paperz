@@ -14,6 +14,7 @@ import {
   makeRevision,
   makeReviewPage,
   mockApi,
+  ok,
   type LabelsDb,
 } from "@/components/labels/test-mocks";
 import { renderWithProviders } from "@/components/labels/test-render";
@@ -132,5 +133,50 @@ describe("RevisionsPanel", () => {
         content_md: expect.stringContaining("Old line A."),
       }),
     );
+  });
+});
+
+describe("RevisionsPanel — change summary (T48)", () => {
+  it("shows the LLM build's change summary as a muted line under the revision header", async () => {
+    const db = makeDb();
+    const llmRevision = db.revisions[LABEL.id]![0]!;
+    db.revisions[LABEL.id]![0] = {
+      ...llmRevision,
+      change_summary: "Integrated 3 new papers on diffusion and rewrote the intro.",
+    };
+    installLabelsApi(db);
+    // The shared labels fake builds revision summaries without change_summary; serve it here.
+    const base = mockApi.GET.getMockImplementation();
+    mockApi.GET.mockImplementation((path: string, options?: unknown) => {
+      if (path === "/api/v1/labels/{label_id}/review/revisions") {
+        const items = [...(db.revisions[LABEL.id] ?? [])]
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .map((r) => ({
+          id: r.id,
+          label_id: r.label_id,
+          author: r.author,
+          user_id: r.user_id,
+          model: r.model,
+          trigger: r.trigger,
+          created_at: r.created_at,
+          change_summary: r.change_summary ?? null,
+          }));
+        return Promise.resolve(ok({ items, next_cursor: null }));
+      }
+      return base?.(path, options as never);
+    });
+    renderWithProviders(<RevisionsPanel labelId={LABEL.id} currentPage={CURRENT} />);
+    const list = await screen.findByRole("list", { name: "Revisions" });
+    const rows = within(list).getAllByRole("listitem");
+    // Newest first: rows[0] is the user edit (no summary), rows[1] the LLM build.
+    const summary = within(rows[1] as HTMLElement).getByText(
+      "Integrated 3 new papers on diffusion and rewrote the intro.",
+    );
+    expect(summary).toBeInTheDocument();
+    expect(summary).toHaveAttribute(
+      "title",
+      "Integrated 3 new papers on diffusion and rewrote the intro.",
+    );
+    expect(within(rows[0] as HTMLElement).queryByText(/Integrated 3 new papers/)).not.toBeInTheDocument();
   });
 });

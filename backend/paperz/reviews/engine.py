@@ -19,8 +19,8 @@ them — the human-edit race):
 3. :meth:`ReviewEngine.apply_build` — re-check the fingerprint under the page row's ``FOR UPDATE``
    lock: if a human saved the page after the plan was made, the LLM result is **discarded** (no
    revision, state ``skipped``, the label stays pending); otherwise the save writes the page and a
-   revision, advances ``built_through`` (only on a successful LLM save) and publishes
-   ``ReviewPageUpdated`` / ``ReviewBuildChanged``.
+   revision (carrying the LLM's ``change_summary``, T48), advances ``built_through`` (only on a
+   successful LLM save) and publishes ``ReviewPageUpdated`` / ``ReviewBuildChanged``.
 
 The **full rebuild when the label doubled** rule (paper count at least twice
 ``papers_at_full_build``) fires only within a manual build — the user pressed "Update now" and the
@@ -692,6 +692,7 @@ class ReviewEngine:
                 trigger=plan.revision_trigger,
                 model=outputs.model,
                 now=now,
+                change_summary=outputs.change_summary,
                 page=page,
             )
             page.last_built_at = now

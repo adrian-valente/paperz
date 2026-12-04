@@ -2,8 +2,9 @@
 
 Selection and input loading for review builds:
 
-- **pending labels** — non-merged labels with at least one effective (non-rejected) ``paper_labels``
-  row created/updated after the page's ``built_through``, or flagged ``needs_full_rebuild``
+- **pending labels** — non-merged labels with at least one effective ``paper_labels`` row
+  (the shared rule of :mod:`paperz.labels.effective`: non-rejected, no rejected sibling)
+  created/updated after the page's ``built_through``, or flagged ``needs_full_rebuild``
   (set by a merge/rename);
 - **the label's papers** — the effective ``paper_labels`` rows joined to their papers, with the
   "labelled at" watermark timestamp (``greatest(created_at, updated_at)``);
@@ -17,15 +18,13 @@ Selection and input loading for review builds:
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
-from sqlalchemy.sql.elements import ColumnElement
 
 from paperz.contracts.domain import ClassificationSource
+from paperz.labels import effective
 from paperz.llm.defaults.reviews import ReviewEdgeView, ReviewPaperView
 from paperz.models.analysis import (
     CitationClassification,
@@ -47,7 +46,6 @@ __all__ = [
     "label_paper_rows",
     "latest_summaries",
     "library_citation_keys",
-    "not_human_removed",
     "pending_label_count",
     "pending_labels",
     "pending_paper_count",
@@ -57,29 +55,6 @@ __all__ = [
 #: ``built_through`` fallback for the pending comparison when the label has no page yet: every
 #: paper label counts as pending.
 BUILT_THROUGH_EPOCH = text("'-infinity'::timestamptz")
-
-
-def not_human_removed(row: Any) -> ColumnElement[bool]:
-    """The **effective label** predicate for one ``paper_labels`` row (design §3 "human overrides
-    win"; ``paperz.models.labels`` docstring, binding for T32/T33/T34): a human removal writes a
-    ``source=human, rejected=true`` row *and keeps the llm row* next to it, so the (paper, label)
-    pair is effectively removed when ANY rejected row exists for it.
-
-    Kept as one small helper here so it can be swapped for T33's implementation once it lands.
-    Combine with ``row.rejected.is_(False)`` — the rejected row itself is excluded by that.
-    """
-
-    rejected_pair = aliased(PaperLabel, name="pl_rejected")
-    return ~(
-        select(1)
-        .select_from(rejected_pair)
-        .where(
-            rejected_pair.paper_id == row.paper_id,
-            rejected_pair.label_id == row.label_id,
-            rejected_pair.rejected.is_(True),
-        )
-        .exists()
-    )
 
 
 @dataclass(frozen=True)
@@ -113,7 +88,7 @@ async def pending_labels(session: AsyncSession) -> list[Label]:
         .where(
             PaperLabel.label_id == Label.id,
             PaperLabel.rejected.is_(False),
-            not_human_removed(PaperLabel),
+            effective.effective_row(),
             func.greatest(PaperLabel.created_at, PaperLabel.updated_at)
             > func.coalesce(ReviewPage.built_through, BUILT_THROUGH_EPOCH),
         )
@@ -136,7 +111,7 @@ async def pending_label_count(session: AsyncSession) -> int:
         .where(
             PaperLabel.label_id == Label.id,
             PaperLabel.rejected.is_(False),
-            not_human_removed(PaperLabel),
+            effective.effective_row(),
             func.greatest(PaperLabel.created_at, PaperLabel.updated_at)
             > func.coalesce(ReviewPage.built_through, BUILT_THROUGH_EPOCH),
         )
@@ -162,7 +137,7 @@ async def label_paper_rows(session: AsyncSession, label_id: UUID) -> list[Labell
         .where(
             PaperLabel.label_id == label_id,
             PaperLabel.rejected.is_(False),
-            not_human_removed(PaperLabel),
+            effective.effective_row(),
         )
         .order_by(PaperLabel.id)
     )
@@ -184,7 +159,7 @@ async def pending_paper_count(
         .where(
             PaperLabel.label_id == label_id,
             PaperLabel.rejected.is_(False),
-            not_human_removed(PaperLabel),
+            effective.effective_row(),
             func.greatest(PaperLabel.created_at, PaperLabel.updated_at)
             > func.coalesce(
                 select(ReviewPage.built_through)

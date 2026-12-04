@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.admin import outputs as analysis
 from paperz.admin.reprocess import enqueue_reprocess, open_item_exists
 from paperz.api.files import get_blob_store
-from paperz.auth.deps import CurrentUser
+from paperz.auth.deps import AdminUser, CurrentUser
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import (
     ArtifactKind,
@@ -49,7 +49,7 @@ from paperz.models.analysis import (
 )
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.models.queue import ExplorationRun, QueueItem
-from paperz.pipeline import pdf_fetch
+from paperz.pipeline import pdf_fetch, pdf_research
 from paperz.pipeline.dedup import ID_COLUMNS, find_existing
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
 from paperz.pipeline.max_depth import exploration_max_depth
@@ -84,6 +84,9 @@ from paperz.schemas.papers import (
     PaperListResponse,
     PaperPatchRequest,
     PaperQueueStatus,
+    PdfResearchOneResponse,
+    PdfResearchRequest,
+    PdfResearchResponse,
     PdfUploadResponse,
 )
 
@@ -650,6 +653,57 @@ async def upload_pdf(
     )
     await session.commit()
     return response
+
+
+# ---------------------------------------------------------------------------
+# Sprint 4 (T48): re-search open-access PDFs for needs_pdf papers
+# ---------------------------------------------------------------------------
+
+
+@router.post("/papers/pdf-research", response_model=PdfResearchResponse)
+async def pdf_research_all(
+    body: PdfResearchRequest,
+    user: AdminUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PdfResearchResponse:
+    """Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin; sprint 4 T48).
+
+    ``estimate_only=true`` (the default) only returns how many papers a re-search would cover —
+    the ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``
+    additionally enqueues each of them through the normal paper queue at the **lowest** priority
+    (behind every user item, one paper at a time in the worker — never in this request), starting
+    at ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze
+    like any found PDF (that paid analysis is the cost the user accepts)."""
+    papers = len(await pdf_research.needs_pdf_papers(session))
+    enqueued: int | None = None
+    if not body.estimate_only:
+        _eligible, enqueued = await pdf_research.enqueue_needs_pdf_research(
+            session, enqueued_by=user.id
+        )
+        await session.commit()
+    return PdfResearchResponse(estimate_only=body.estimate_only, papers=papers, enqueued=enqueued)
+
+
+@router.post("/papers/{paper_id}/pdf-research", response_model=PdfResearchOneResponse)
+async def pdf_research_one(
+    paper_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PdfResearchOneResponse:
+    """Re-search the open-access PDF of one ``needs_pdf`` paper (any user; sprint 4 T48): re-queues
+    its ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then
+    continues through parse and analyze). Idempotent — a paper that already has a queued/running
+    item is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is
+    not waiting for a PDF."""
+    paper, skipped = await pdf_research.research_one_paper(session, paper_id, enqueued_by=user.id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    if skipped == pdf_research.SKIP_NOT_NEEDS_PDF:
+        raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=skipped)
+    enqueued = skipped is None
+    if enqueued:
+        await session.commit()
+    return PdfResearchOneResponse(paper_id=paper_id, enqueued=enqueued, skipped=skipped)
 
 
 # ---------------------------------------------------------------------------

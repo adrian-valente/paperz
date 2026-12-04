@@ -90,6 +90,7 @@ def list_item(paper: Paper, authors: list[Author], *, citing_count: int = 0) -> 
         min_depth=paper.min_depth,
         citation_key=paper.citation_key,
         citing_count=citing_count,
+        pdf_searched_at=paper.pdf_searched_at,
         created_at=paper.created_at,
     )
 

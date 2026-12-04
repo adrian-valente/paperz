@@ -27,6 +27,7 @@ describe("parseEvent", () => {
       { type: "label.created", label_id: "l", pool_id: "pool", name: "RNNs", created_by: "llm" },
       { type: "review.updated", label_id: "l", revision_id: "r", author: "user" },
       { type: "review.build", run_id: "run", label_id: null, state: "running" },
+      { type: "annotation.changed", paper_id: "p", annotation_id: "a", action: "created" },
     ];
     for (const sample of samples) {
       expect(parseEvent(JSON.stringify(sample))).toEqual(sample);
@@ -110,5 +111,19 @@ describe("queryKeysForEvent (sprint 3)", () => {
     expect(queryKeysForEvent(run)).toEqual([queryKeys.reviews.status()]);
     const one = parseEvent(JSON.stringify({ type: "review.build", run_id: "r", label_id: "l", state: "done" }))!;
     expect(queryKeysForEvent(one)).toEqual([queryKeys.reviews.status(), queryKeys.reviews.page("l")]);
+  });
+});
+
+describe("queryKeysForEvent (sprint 4)", () => {
+  it("maps annotation.changed to the paper's annotations and detail, not to search", () => {
+    const event = parseEvent(
+      JSON.stringify({ type: "annotation.changed", paper_id: "p", annotation_id: "a", action: "deleted" }),
+    )!;
+    expect(queryKeysForEvent(event)).toEqual([
+      queryKeys.annotations.paper("p"),
+      queryKeys.papers.detail("p"),
+    ]);
+    expect(queryKeys.annotations.paper("p").slice(0, 1)).toEqual(queryKeys.annotations.all);
+    expect(queryKeys.search.results({ q: "x" }).slice(0, 1)).toEqual(queryKeys.search.all);
   });
 });

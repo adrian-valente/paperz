@@ -134,6 +134,7 @@ async def write_save(
     trigger: ReviewTrigger,
     model: str | None,
     now: datetime,
+    change_summary: str | None = None,
     page: ReviewPage | None = None,
 ) -> tuple[ReviewPage, ReviewPageRevision]:
     """Write one save: lock the page row (unless an already-locked ``page`` is passed), update it
@@ -141,7 +142,9 @@ async def write_save(
 
     ``author = llm`` sets ``updated_by_llm`` (and clears the user id); ``author = user`` sets
     ``updated_by_user_id``. ``updated_at`` is set explicitly to ``now`` so concurrent saves are
-    ordered by the caller's clock, not by the transaction-stable ``now()``.
+    ordered by the caller's clock, not by the transaction-stable ``now()``. ``change_summary``
+    (T48) is stored on the revision for LLM builds only — human saves, restores and merges leave
+    it ``NULL``.
     """
     if page is None:
         page = await lock_page(session, label_id, now)
@@ -164,6 +167,7 @@ async def write_save(
         user_id=user_id if author == ReviewAuthor.USER else None,
         trigger=trigger,
         model=model if author == ReviewAuthor.LLM else None,
+        change_summary=change_summary if author == ReviewAuthor.LLM else None,
         created_at=now,
     )
     session.add(revision)
@@ -183,6 +187,7 @@ def revision_summary(revision: ReviewPageRevision) -> ReviewRevisionSummary:
         user_id=revision.user_id,
         trigger=revision.trigger,
         model=revision.model,
+        change_summary=revision.change_summary,
         created_at=revision.created_at,
     )
 

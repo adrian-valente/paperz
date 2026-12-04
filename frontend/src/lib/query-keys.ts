@@ -38,4 +38,14 @@ export const queryKeys = {
     revisions: (labelId: string) => ["reviews", "revisions", labelId] as const,
     status: () => ["reviews", "status"] as const,
   },
+  /** Sprint 4: a paper's PDF annotations (design §4.6, §9.3). */
+  annotations: {
+    all: ["annotations"] as const,
+    paper: (paperId: string) => ["annotations", "paper", paperId] as const,
+  },
+  /** Sprint 4: hybrid search results (design §7); `params` are the request's query params. */
+  search: {
+    all: ["search"] as const,
+    results: (params: Record<string, unknown>) => ["search", "results", params] as const,
+  },
 };

@@ -562,8 +562,9 @@ async def test_papers_list_filters_and_chips(
     assert titles(response) == {"alpha one", "beta two", "gamma three", "delta four"}
     chips = {i["title"]: {c["name"] for c in i["labels"]} for i in response.json()["items"]}
     assert chips["alpha one"] == {"la"}
-    # p2 carries the merged label's own row (a real merge repoints rows); the chip shows it
-    assert chips["beta two"] == {"merged"}
+    # p2 carries the merged label's own row (a labelling run racing a merge; a real merge
+    # repoints rows): the chip shows the merge target, like the label filter below (sprint 4)
+    assert chips["beta two"] == {"la"}
     assert chips["gamma three"] == {"la", "lb"}
     assert chips["delta four"] == set()  # rejected
 

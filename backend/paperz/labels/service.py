@@ -11,7 +11,8 @@ Semantics implemented here (binding; see the models' docstrings too):
 - **Effective label** of a paper: a ``paper_labels`` row with ``rejected = false`` and no rejected
   sibling row for the same (paper, label). A human removal writes ``source = human,
   rejected = true`` next to the kept LLM row, so the UI can show "LLM suggested, you removed" and
-  the LLM never re-adds the label.
+  the LLM never re-adds the label. The rule is implemented once, in :mod:`paperz.labels.effective`
+  (T48), which this module (and the review queries and the graph) build on.
 - **Pool edits**: changing ``description``/``guidance`` bumps the pool ``version`` and marks its
   ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
   not. Archived pools stop receiving labellings; their labels stay readable.
@@ -45,7 +46,6 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from paperz.admin.outputs import attach_primary_types
@@ -67,6 +67,7 @@ from paperz.contracts.labels import (
     ReviewTrigger,
 )
 from paperz.contracts.pipeline import EventPublisher, StepName
+from paperz.labels import effective
 from paperz.models.analysis import PaperClassification, PaperType
 from paperz.models.labels import Label, LabelAlias, LabelPool, PaperLabel, PaperPoolLabeling
 from paperz.models.llm import LlmUsage
@@ -152,49 +153,14 @@ def _unprocessable(detail: str) -> LabelsError:
 
 # --------------------------------------------------------------------------- shared predicates
 # ---------------------------------------------------------------------------
-
-
-def _no_rejected_sibling() -> ColumnElement[bool]:
-    """True when no ``paper_labels`` row for the same (paper, label) carries ``rejected = true``
-    (only human removals set it), i.e. the outer row is *effective* (design §3)."""
-    rejected = aliased(PaperLabel)
-    return (
-        ~select(1)
-        .where(
-            rejected.paper_id == PaperLabel.paper_id,
-            rejected.label_id == PaperLabel.label_id,
-            rejected.rejected.is_(True),
-        )
-        .exists()
-    )
-
-
-def _effective_rows() -> ColumnElement[bool]:
-    """The ``paper_labels`` predicate for an effective (non-rejected) row."""
-    return and_(PaperLabel.rejected.is_(False), _no_rejected_sibling())
-
-
-def _merged_label_ids(label_id: UUID) -> ColumnElement[bool]:
-    """``label_id`` plus every label merged into it (transitively) — the labels whose papers
-    count for ``label_id`` (a merge repoints rows and ``merged_into`` pointers, so the chain is
-    normally one hop; the recursion keeps the filter correct for any chain)."""
-    merged = (
-        select(Label.id.label("label_id"))
-        .where(Label.id == label_id)
-        .cte(name="merged_labels", recursive=True)
-    )
-    merged = merged.union(select(Label.id).where(Label.merged_into == merged.c.label_id))
-    return PaperLabel.label_id.in_(select(merged.c.label_id))
+# The effective-label rule lives in one place: :mod:`paperz.labels.effective` (design §3 human
+# overrides, §9.5 merges). The filters below compose its building blocks.
 
 
 def papers_label_filter(label_id: UUID) -> ColumnElement[bool]:
     """``GET /papers?label_id=…``: papers carrying the label effectively (non-rejected), including
     papers labelled with labels merged into it."""
-    return (
-        select(1)
-        .where(PaperLabel.paper_id == Paper.id, _merged_label_ids(label_id), _effective_rows())
-        .exists()
-    )
+    return effective.papers_with_label(label_id)
 
 
 def papers_pool_filter(pool_id: UUID) -> ColumnElement[bool]:
@@ -203,7 +169,7 @@ def papers_pool_filter(pool_id: UUID) -> ColumnElement[bool]:
         select(1)
         .select_from(PaperLabel)
         .join(Label, Label.id == PaperLabel.label_id)
-        .where(PaperLabel.paper_id == Paper.id, Label.pool_id == pool_id, _effective_rows())
+        .where(PaperLabel.paper_id == Paper.id, Label.pool_id == pool_id, effective.effective_row())
         .exists()
     )
 
@@ -323,7 +289,7 @@ async def _label_counts(session: AsyncSession, label_ids: list[UUID]) -> dict[UU
     rows = (
         await session.execute(
             select(PaperLabel.label_id, func.count(func.distinct(PaperLabel.paper_id)))
-            .where(PaperLabel.label_id.in_(label_ids), _effective_rows())
+            .where(PaperLabel.label_id.in_(label_ids), effective.effective_row())
             .group_by(PaperLabel.label_id)
         )
     ).all()
@@ -980,15 +946,18 @@ async def attach_label_chips(
     session: AsyncSession, items: list[PaperListItem]
 ) -> list[PaperListItem]:
     """Set the label chips on each library row in place (one query for the whole page, no N+1).
-    Chips are the paper's effective (non-rejected) labels."""
+    Chips are the paper's effective (non-rejected) labels, a merged label shown as its merge target
+    -- the same rule as the label filter and the graph, so filtering by a label never lists a paper
+    without that label's chip (e.g. a labelling run wrote a row on a label merged meanwhile).
+    """
     paper_ids = [item.id for item in items]
     if not paper_ids:
         return items
+    pairs = effective.effective_label_pairs(paper_ids).subquery("chip_pairs")
     rows = (
         await session.execute(
-            select(PaperLabel.paper_id, Label.id, Label.name, Label.pool_id)
-            .join(Label, Label.id == PaperLabel.label_id)
-            .where(PaperLabel.paper_id.in_(paper_ids), _effective_rows())
+            select(pairs.c.paper_id, Label.id, Label.name, Label.pool_id)
+            .join(Label, Label.id == pairs.c.label_id)
             .order_by(func.lower(Label.name), Label.id)
         )
     ).all()

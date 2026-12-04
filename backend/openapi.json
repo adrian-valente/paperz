@@ -212,6 +212,209 @@
         "title": "AnnotationChanged",
         "type": "object"
       },
+      "AnnotationColor": {
+        "description": "Highlight palette. The meaning of each color is the user's.",
+        "enum": [
+          "yellow",
+          "green",
+          "blue",
+          "pink",
+          "purple"
+        ],
+        "title": "AnnotationColor",
+        "type": "string"
+      },
+      "AnnotationCreate": {
+        "description": "``POST /papers/{paper_id}/annotations`` body: a new highlight on the paper's PDF.",
+        "properties": {
+          "artifact_id": {
+            "description": "The stored PDF artifact the highlight is on (must belong to the paper).",
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "color": {
+            "$ref": "#/components/schemas/AnnotationColor",
+            "default": "yellow",
+            "description": "The highlight color (``yellow`` by default)."
+          },
+          "note_md": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional note (Markdown); omitted or ``null`` for a plain highlight.",
+            "title": "Note Md"
+          },
+          "page": {
+            "description": "1-based page of that PDF.",
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "quote": {
+            "description": "The highlighted text.",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "rects": {
+            "description": "The highlight rectangles, normalized to the page box at rotation 0.",
+            "items": {
+              "$ref": "#/components/schemas/NormalizedRect"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Rects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "page",
+          "rects",
+          "quote"
+        ],
+        "title": "AnnotationCreate",
+        "type": "object"
+      },
+      "AnnotationOut": {
+        "description": "One annotation (``annotations`` row joined with its author).",
+        "properties": {
+          "artifact_id": {
+            "description": "The stored PDF the highlight was made on; annotations on a replaced PDF are listed (in\n``PaperAnnotationsResponse.other_pdfs``) but not drawn in the reader.",
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AuthorRef",
+            "description": "Who wrote the annotation."
+          },
+          "can_delete": {
+            "description": "True when the caller may delete it (its author or an admin; T45 computes it).",
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "description": "True when the caller may edit this annotation (its author; T45 computes it).",
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "color": {
+            "$ref": "#/components/schemas/AnnotationColor",
+            "description": "The highlight color."
+          },
+          "created_at": {
+            "description": "When the annotation was created.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "The ``annotations`` row id.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The optional note (Markdown); ``None`` when the highlight has no note.",
+            "title": "Note Md"
+          },
+          "page": {
+            "description": "1-based page of that PDF.",
+            "title": "Page",
+            "type": "integer"
+          },
+          "paper_id": {
+            "description": "The paper the annotation is on.",
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "quote": {
+            "description": "The highlighted text.",
+            "title": "Quote",
+            "type": "string"
+          },
+          "rects": {
+            "description": "Normalized to the page box at rotation 0 (origin top-left); one rect per highlighted\nline usually. Zoom-independent.",
+            "items": {
+              "$ref": "#/components/schemas/NormalizedRect"
+            },
+            "title": "Rects",
+            "type": "array"
+          },
+          "updated_at": {
+            "description": "When it was last edited.",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "paper_id",
+          "artifact_id",
+          "page",
+          "rects",
+          "quote",
+          "note_md",
+          "color",
+          "author",
+          "created_at",
+          "updated_at",
+          "can_edit",
+          "can_delete"
+        ],
+        "title": "AnnotationOut",
+        "type": "object"
+      },
+      "AnnotationUpdate": {
+        "description": "``PATCH /annotations/{id}`` body. Only the annotation's author may patch it (T45).\n\nFields are optional; an **explicit ``null`` for ``note_md`` clears the note** \u2014 distinguish\n\"absent\" from \"null\" with ``model_fields_set`` (T45 only changes the fields the request\nactually carries).",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnnotationColor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new highlight color; absent leaves it unchanged."
+          },
+          "note_md": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new note; an explicit ``null`` clears it, an absent field leaves it unchanged.",
+            "title": "Note Md"
+          }
+        },
+        "title": "AnnotationUpdate",
+        "type": "object"
+      },
       "ApiTokenCreated": {
         "description": "Returned once, right after creation: the only time the full token is visible.",
         "properties": {
@@ -435,6 +638,28 @@
           "name"
         ],
         "title": "AuthorOut",
+        "type": "object"
+      },
+      "AuthorRef": {
+        "description": "The annotation's author, as shown next to it (``users`` row).",
+        "properties": {
+          "id": {
+            "description": "The ``users`` row id.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AuthorRef",
         "type": "object"
       },
       "Body_upload_pdf_api_v1_papers__paper_id__pdf_post": {
@@ -2237,6 +2462,82 @@
         "title": "ModelUpdate",
         "type": "object"
       },
+      "NormalizedRect": {
+        "description": "One rectangle on a page, as fractions of the page box at rotation 0 (origin top-left).",
+        "properties": {
+          "x0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X0",
+            "type": "number"
+          },
+          "x1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X1",
+            "type": "number"
+          },
+          "y0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y0",
+            "type": "number"
+          },
+          "y1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y1",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x0",
+          "y0",
+          "x1",
+          "y1"
+        ],
+        "title": "NormalizedRect",
+        "type": "object"
+      },
+      "PaperAnnotationsResponse": {
+        "description": "``GET /papers/{paper_id}/annotations``: the paper's annotations, grouped by PDF.\n\n``current`` holds the annotations on the paper's **current PDF** (the stored PDF the reader\nopens \u2014 T45 picks it like the parse step picks the PDF it parses,\n:func:`paperz.pipeline.steps.parse.select_pdf_artifact`); ``other_pdfs`` the annotations left\non replaced PDFs (listed with quote + page, not drawn). ``current_artifact_id`` is ``None``\nwhen the paper has no stored PDF.",
+        "properties": {
+          "current": {
+            "description": "Annotations on the current PDF (drawn in the reader).",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationOut"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "current_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The artifact id of the current PDF (``None`` when the paper has no stored PDF).",
+            "title": "Current Artifact Id"
+          },
+          "other_pdfs": {
+            "description": "Annotations on replaced PDFs (listed with quote + page, not drawn).",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationOut"
+            },
+            "title": "Other Pdfs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "current_artifact_id"
+        ],
+        "title": "PaperAnnotationsResponse",
+        "type": "object"
+      },
       "PaperClassificationOut": {
         "description": "The paper's effective classification (``paper_classifications``, design \u00a74.4).\n\n``source`` says who set the effective value: ``human`` when the user overrode the type (then\n``llm_suggestion`` carries the LLM's answer, never overwritten), ``llm`` otherwise.\n``stale`` is true when the taxonomy/prompt/model version changed since the row was written.",
         "properties": {
@@ -2375,6 +2676,11 @@
             "$ref": "#/components/schemas/AnalysisStatus",
             "default": "not_started"
           },
+          "annotation_count": {
+            "default": 0,
+            "title": "Annotation Count",
+            "type": "integer"
+          },
           "artifacts": {
             "items": {
               "$ref": "#/components/schemas/ArtifactOut"
@@ -2489,6 +2795,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PaperQueueStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReaderInfo"
               },
               {
                 "type": "null"
@@ -2823,6 +3139,18 @@
           "min_depth": {
             "title": "Min Depth",
             "type": "integer"
+          },
+          "pdf_searched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Searched At"
           },
           "pdf_status": {
             "$ref": "#/components/schemas/PdfStatus"
@@ -3260,6 +3588,15 @@
         "title": "PaperTypeUpdate",
         "type": "object"
       },
+      "PassageKind": {
+        "description": "What a result passage is.",
+        "enum": [
+          "chunk",
+          "annotation"
+        ],
+        "title": "PassageKind",
+        "type": "string"
+      },
       "PausedSource": {
         "description": "A source whose circuit breaker is open (design \u00a76.2); ``until`` is when it closes.",
         "properties": {
@@ -3283,6 +3620,80 @@
           "source"
         ],
         "title": "PausedSource",
+        "type": "object"
+      },
+      "PdfResearchOneResponse": {
+        "description": "``POST /papers/{id}/pdf-research`` response: whether the re-search was enqueued.",
+        "properties": {
+          "enqueued": {
+            "title": "Enqueued",
+            "type": "boolean"
+          },
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped"
+          }
+        },
+        "required": [
+          "paper_id",
+          "enqueued"
+        ],
+        "title": "PdfResearchOneResponse",
+        "type": "object"
+      },
+      "PdfResearchRequest": {
+        "description": "``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``\npapers (sprint 4, T48).",
+        "properties": {
+          "estimate_only": {
+            "default": true,
+            "title": "Estimate Only",
+            "type": "boolean"
+          }
+        },
+        "title": "PdfResearchRequest",
+        "type": "object"
+      },
+      "PdfResearchResponse": {
+        "description": "``POST /papers/pdf-research`` response.",
+        "properties": {
+          "enqueued": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enqueued"
+          },
+          "estimate_only": {
+            "title": "Estimate Only",
+            "type": "boolean"
+          },
+          "papers": {
+            "minimum": 0.0,
+            "title": "Papers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estimate_only",
+          "papers"
+        ],
+        "title": "PdfResearchResponse",
         "type": "object"
       },
       "PdfStatus": {
@@ -3826,6 +4237,46 @@
         "title": "QueueStepChanged",
         "type": "object"
       },
+      "ReaderInfo": {
+        "description": "Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader\n(``/papers/{id}/read``) opens \u2014 the paper's **current PDF**, picked the way the parse step\npicks the PDF it parses (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the\npaper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)\nfirst, then the most recently added.",
+        "properties": {
+          "artifact_id": {
+            "description": "The ``artifacts`` row of that PDF (served by ``/files/{artifact_id}``).",
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored PDF's MIME type (``application/pdf``).",
+            "title": "Mime"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages of the stored PDF, when known (from the parse); ``None`` until parsed.",
+            "title": "Page Count"
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "title": "ReaderInfo",
+        "type": "object"
+      },
       "ReprocessEstimate": {
         "description": "``POST /admin/reprocess/estimate`` response (design \u00a76.7 \"roughly what it will cost\"):\nshown in the admin UI before the bulk reprocess starts.",
         "properties": {
@@ -4360,6 +4811,17 @@
           "author": {
             "$ref": "#/components/schemas/ReviewAuthor"
           },
+          "change_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Summary"
+          },
           "content_md": {
             "title": "Content Md",
             "type": "string"
@@ -4422,6 +4884,17 @@
         "properties": {
           "author": {
             "$ref": "#/components/schemas/ReviewAuthor"
+          },
+          "change_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Summary"
           },
           "created_at": {
             "format": "date-time",
@@ -4520,6 +4993,220 @@
           "restore"
         ],
         "title": "ReviewTrigger",
+        "type": "string"
+      },
+      "SearchMatch": {
+        "description": "Why a paper matched (a result can carry both).",
+        "enum": [
+          "fulltext",
+          "semantic"
+        ],
+        "title": "SearchMatch",
+        "type": "string"
+      },
+      "SearchMode": {
+        "description": "Which ranked lists a search uses.",
+        "enum": [
+          "hybrid",
+          "fulltext",
+          "semantic"
+        ],
+        "title": "SearchMode",
+        "type": "string"
+      },
+      "SearchPassage": {
+        "description": "One matching passage of a result paper: a parsed-PDF chunk (with its page range) or a\nteam annotation (with its author and color).",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when ``kind == annotation``: the ``annotations`` row the passage is.",
+            "title": "Annotation Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Annotations only: who wrote the annotation."
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when ``kind == chunk``: the ``chunks`` row the passage is.",
+            "title": "Chunk Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnnotationColor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Annotations only: the highlight color."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PassageKind",
+            "description": "What the passage is: a parsed-PDF ``chunk`` or an ``annotation``."
+          },
+          "page_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1-based first page of the passage (chunk page range, or the annotation's page).",
+            "title": "Page From"
+          },
+          "page_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1-based last page of the passage (equal to ``page_from`` for annotations).",
+            "title": "Page To"
+          },
+          "snippet": {
+            "description": "The matching text, split into matched/unmatched segments.",
+            "items": {
+              "$ref": "#/components/schemas/SnippetSegment"
+            },
+            "title": "Snippet",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "snippet"
+        ],
+        "title": "SearchPassage",
+        "type": "object"
+      },
+      "SearchResponse": {
+        "description": "``GET /search`` response: offset-paginated results grouped by paper.",
+        "properties": {
+          "degraded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the semantic part could not run (no embedding key, provider down, timeout past\n``QUERY_EMBEDDING_TIMEOUT_S``), a human-readable notice; the search then ran full text\nonly.",
+            "title": "Degraded"
+          },
+          "limit": {
+            "default": 20,
+            "description": "The page size used (``PAGE_SIZE_DEFAULT`` .. ``PAGE_SIZE_MAX``).",
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mode_used": {
+            "$ref": "#/components/schemas/SearchMode",
+            "description": "The mode actually run; a hybrid search that fell back to full text reports\n``fulltext`` here."
+          },
+          "offset": {
+            "default": 0,
+            "description": "The offset used (results start at this many papers in).",
+            "title": "Offset",
+            "type": "integer"
+          },
+          "results": {
+            "description": "This page of results, best first.",
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "total": {
+            "description": "Total number of matching papers (before pagination).",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "total",
+          "mode_used"
+        ],
+        "title": "SearchResponse",
+        "type": "object"
+      },
+      "SearchResult": {
+        "description": "One result: a paper (library-row shape), its fused score, why it matched and up to\n``MAX_PASSAGES_PER_PAPER`` matching passages.",
+        "properties": {
+          "matched_by": {
+            "description": "Which lists matched the paper (``fulltext`` and/or ``semantic``).",
+            "items": {
+              "$ref": "#/components/schemas/SearchMatch"
+            },
+            "title": "Matched By",
+            "type": "array"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperListItem",
+            "description": "The matching paper, in the library-row shape."
+          },
+          "passages": {
+            "description": "The paper's matching passages (chunks and/or annotations), best first, at most\n``MAX_PASSAGES_PER_PAPER``.",
+            "items": {
+              "$ref": "#/components/schemas/SearchPassage"
+            },
+            "maxItems": 3,
+            "title": "Passages",
+            "type": "array"
+          },
+          "score": {
+            "description": "The reciprocal-rank-fusion score (``RRF_K = 60``) over the ranked lists the mode used.",
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "paper",
+          "score",
+          "matched_by"
+        ],
+        "title": "SearchResult",
+        "type": "object"
+      },
+      "SearchScope": {
+        "description": "Which papers a search covers.",
+        "enum": [
+          "library",
+          "all"
+        ],
+        "title": "SearchScope",
         "type": "string"
       },
       "SectionKind": {
@@ -4661,6 +5348,27 @@
           "password"
         ],
         "title": "SignupRequest",
+        "type": "object"
+      },
+      "SnippetSegment": {
+        "description": "One piece of a highlighted snippet: ``match`` marks the pieces the query matched.\n\nSnippets are returned as segments, **never HTML** \u2014 the frontend renders ``match`` pieces\nwith ``<mark>`` itself.",
+        "properties": {
+          "match": {
+            "description": "True when this piece is part of the query match (rendered with ``<mark>``).",
+            "title": "Match",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "The snippet piece's text.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "match"
+        ],
+        "title": "SnippetSegment",
         "type": "object"
       },
       "SourceName": {
@@ -5805,6 +6513,95 @@
         "summary": "Get Usage",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/annotations/{annotation_id}": {
+      "delete": {
+        "description": "Delete an annotation; its author or an admin may (T45).",
+        "operationId": "delete_annotation_api_v1_annotations__annotation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Annotation",
+        "tags": [
+          "annotations"
+        ]
+      },
+      "patch": {
+        "description": "Edit an annotation's note/color; only its author may (T45). An explicit ``null`` for\n``note_md`` clears the note.",
+        "operationId": "update_annotation_api_v1_annotations__annotation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Annotation",
+        "tags": [
+          "annotations"
         ]
       }
     },
@@ -7831,6 +8628,48 @@
         ]
       }
     },
+    "/api/v1/papers/pdf-research": {
+      "post": {
+        "description": "Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin; sprint 4 T48).\n\n``estimate_only=true`` (the default) only returns how many papers a re-search would cover \u2014\nthe ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``\nadditionally enqueues each of them through the normal paper queue at the **lowest** priority\n(behind every user item, one paper at a time in the worker \u2014 never in this request), starting\nat ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze\nlike any found PDF (that paid analysis is the cost the user accepts).",
+        "operationId": "pdf_research_all_api_v1_papers_pdf_research_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PdfResearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfResearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pdf Research All",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
     "/api/v1/papers/{paper_id}": {
       "get": {
         "description": "One paper with artifacts, field provenance and live queue status; 404 when unknown.",
@@ -7924,6 +8763,102 @@
         "summary": "Patch Paper",
         "tags": [
           "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/annotations": {
+      "get": {
+        "description": "The paper's annotations, grouped into the current PDF's (drawn in the reader) and the\nreplaced PDFs' (listed only). Visible to the whole team. Implemented by T45.",
+        "operationId": "list_paper_annotations_api_v1_papers__paper_id__annotations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperAnnotationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Paper Annotations",
+        "tags": [
+          "annotations"
+        ]
+      },
+      "post": {
+        "description": "Create a highlight (optionally with note and color) on one page of the paper's PDF; the\ncaller becomes its author. Implemented by T45.",
+        "operationId": "create_annotation_api_v1_papers__paper_id__annotations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Annotation",
+        "tags": [
+          "annotations"
         ]
       }
     },
@@ -8184,6 +9119,50 @@
         ]
       }
     },
+    "/api/v1/papers/{paper_id}/pdf-research": {
+      "post": {
+        "description": "Re-search the open-access PDF of one ``needs_pdf`` paper (any user; sprint 4 T48): re-queues\nits ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then\ncontinues through parse and analyze). Idempotent \u2014 a paper that already has a queued/running\nitem is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is\nnot waiting for a PDF.",
+        "operationId": "pdf_research_one_api_v1_papers__paper_id__pdf_research_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfResearchOneResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pdf Research One",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
     "/api/v1/papers/{paper_id}/reprocess": {
       "post": {
         "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through\nthe same way to ``queue_items.analysis_substeps`` (e.g. ``[\"label\"]`` for a labelling-only\nreprocess). Returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps). Human overrides are never\noverwritten by the reprocess itself (that is the analyze step's rule).",
@@ -8397,6 +9376,243 @@
         "summary": "Get Review Status",
         "tags": [
           "reviews"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Implemented by T44.",
+        "operationId": "search_api_v1_search_get",
+        "parameters": [
+          {
+            "description": "The query text (full text and/or semantic, per `mode`).",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "The query text (full text and/or semantic, per `mode`).",
+              "maxLength": 300,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which ranked lists to fuse: `hybrid` (default), `fulltext`, `semantic`.",
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchMode",
+              "default": "hybrid",
+              "description": "Which ranked lists to fuse: `hybrid` (default), `fulltext`, `semantic`."
+            }
+          },
+          {
+            "description": "`library` (default): the Library list's papers, unexplored reference stubs excluded; `all`: every paper, stubs included.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchScope",
+              "default": "library",
+              "description": "`library` (default): the Library list's papers, unexplored reference stubs excluded; `all`: every paper, stubs included."
+            }
+          },
+          {
+            "description": "Only papers whose effective primary type has this `paper_types.key`.",
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only papers whose effective primary type has this `paper_types.key`.",
+              "title": "Type"
+            }
+          },
+          {
+            "description": "Only papers carrying this label effectively.",
+            "in": "query",
+            "name": "label_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only papers carrying this label effectively.",
+              "title": "Label Id"
+            }
+          },
+          {
+            "description": "Only papers carrying a label of this pool.",
+            "in": "query",
+            "name": "pool_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only papers carrying a label of this pool.",
+              "title": "Pool Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3000,
+                  "minimum": 1000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3000,
+                  "minimum": 1000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PaperStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only papers citing this library paper (`citations.cited_id`).",
+            "in": "query",
+            "name": "cites",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only papers citing this library paper (`citations.cited_id`).",
+              "title": "Cites"
+            }
+          },
+          {
+            "description": "Only with `cites`: restrict to edges of this `citation_types.key` (e.g. papers that `uses_data` from X). 422 without `cites`.",
+            "in": "query",
+            "name": "citation_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `cites`: restrict to edges of this `citation_types.key` (e.g. papers that `uses_data` from X). 422 without `cites`.",
+              "title": "Citation Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
+        "tags": [
+          "search"
         ]
       }
     },

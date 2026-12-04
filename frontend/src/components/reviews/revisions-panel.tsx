@@ -150,6 +150,16 @@ function RevisionRow({
           </Button>
         </span>
       </div>
+      {/* Sprint 4 (T48): the LLM build's change summary, a muted line under the header; the full
+          text stays available as the tooltip when it is long. */}
+      {revision.change_summary && (
+        <p
+          className="mt-1 line-clamp-2 text-xs text-muted-foreground"
+          title={revision.change_summary}
+        >
+          {revision.change_summary}
+        </p>
+      )}
       {showDiff && (
         <div className="mt-3">
           {content.isPending ? (

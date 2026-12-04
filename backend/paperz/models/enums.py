@@ -23,6 +23,11 @@ fresh databases, and migration ``0012`` re-creates them only when missing (guard
 for databases migrated before T29. ``llm_task`` and ``setting_key`` additionally gain the
 sprint-3 *values* in 0012 via ``ALTER TYPE ... ADD VALUE IF NOT EXISTS`` (autocommit block), for
 databases whose types were created before T28 extended the contracts.
+
+The sprint-4 type (``annotation_color`` from ``paperz.contracts.annotations``, design §4.6/§9.3)
+was added to ``PG_ENUMS`` by T40 the same way: migration 0002 creates it on fresh databases, and
+migration ``0016`` re-creates it only when missing (guarded ``DO`` block) for databases migrated
+before T40 (e.g. the live instance).
 """
 
 from enum import StrEnum
@@ -30,6 +35,7 @@ from enum import StrEnum
 import sqlalchemy as sa
 
 from paperz.contracts.analysis import AnalysisSubstepName
+from paperz.contracts.annotations import AnnotationColor
 from paperz.contracts.domain import (
     ArtifactKind,
     ClassificationSource,
@@ -103,6 +109,10 @@ review_build_mode = pg_enum(ReviewBuildMode, "review_build_mode")
 review_build_state = pg_enum(ReviewBuildState, "review_build_state")
 analysis_substep = pg_enum(AnalysisSubstepName, "analysis_substep")
 
+# Sprint 4 (T40, design §4.6/§9.3; planning/2026-12-04-sprint-4.md): the annotation highlight
+# palette. 0002 creates the type on fresh databases; 0016 re-creates it when missing.
+annotation_color = pg_enum(AnnotationColor, "annotation_color")
+
 #: All PG enum types of the schema, name -> allowed values (in contract order).
 #: Migration 0002 creates exactly these types on a fresh database; migrations 0007 and 0012
 #: re-create the ones added after them when missing (guarded ``DO`` block) for databases
@@ -131,4 +141,6 @@ PG_ENUMS: dict[str, list[str]] = {
     "review_build_mode": [member.value for member in ReviewBuildMode],
     "review_build_state": [member.value for member in ReviewBuildState],
     "analysis_substep": [member.value for member in AnalysisSubstepName],
+    # sprint 4 (0016, T40): annotation highlight colors.
+    "annotation_color": [member.value for member in AnnotationColor],
 }

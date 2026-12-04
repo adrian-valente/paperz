@@ -24,6 +24,7 @@ class Base(DeclarativeBase):
 # this package).
 from paperz.models import (  # noqa: E402
     analysis,
+    annotations,
     enums,
     labels,
     llm,
@@ -40,6 +41,7 @@ __all__ = [
     "NAMING_CONVENTION",
     "Base",
     "analysis",
+    "annotations",
     "enums",
     "labels",
     "llm",

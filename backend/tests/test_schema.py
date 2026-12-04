@@ -60,6 +60,8 @@ EXPECTED_TABLES = {
     "review_pages",
     "review_page_revisions",
     "review_build_runs",
+    # sprint 4 (0016, T40)
+    "annotations",
 }
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -170,6 +172,7 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
         LabelDedupThresholds,
         ReviewSchedule,
     )
+    from paperz.contracts.sources import PdfResearchSchedule
     from paperz.models.ops import Setting
 
     state = (await db_session.execute(text("SELECT paused, concurrency FROM queue_state"))).one()
@@ -193,6 +196,8 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
         SettingKey.REVIEWS_SCHEDULE: ReviewSchedule().model_dump(),
         SettingKey.LABELS_DEDUP: LabelDedupThresholds().model_dump(),
         SettingKey.LABELS_TOP_K: DEFAULT_LABELS_TOP_K,
+        # sprint 4 (0017, T48): the optional periodic PDF re-search, off by default
+        SettingKey.PDF_RESEARCH: PdfResearchSchedule().model_dump(),
     }
 
 

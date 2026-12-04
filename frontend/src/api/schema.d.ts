@@ -324,6 +324,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/annotations/{annotation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Annotation
+         * @description Delete an annotation; its author or an admin may (T45).
+         */
+        delete: operations["delete_annotation_api_v1_annotations__annotation_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Annotation
+         * @description Edit an annotation's note/color; only its author may (T45). An explicit ``null`` for
+         *     ``note_md`` clears the note.
+         */
+        patch: operations["update_annotation_api_v1_annotations__annotation_id__patch"];
+        trace?: never;
+    };
     "/api/v1/auth/invites": {
         parameters: {
             query?: never;
@@ -1109,6 +1134,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/papers/pdf-research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pdf Research All
+         * @description Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin; sprint 4 T48).
+         *
+         *     ``estimate_only=true`` (the default) only returns how many papers a re-search would cover —
+         *     the ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``
+         *     additionally enqueues each of them through the normal paper queue at the **lowest** priority
+         *     (behind every user item, one paper at a time in the worker — never in this request), starting
+         *     at ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze
+         *     like any found PDF (that paid analysis is the cost the user accepts).
+         */
+        post: operations["pdf_research_all_api_v1_papers_pdf_research_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/papers/{paper_id}": {
         parameters: {
             query?: never;
@@ -1136,6 +1188,32 @@ export interface paths {
          *     row is never modified.
          */
         patch: operations["patch_paper_api_v1_papers__paper_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Paper Annotations
+         * @description The paper's annotations, grouped into the current PDF's (drawn in the reader) and the
+         *     replaced PDFs' (listed only). Visible to the whole team. Implemented by T45.
+         */
+        get: operations["list_paper_annotations_api_v1_papers__paper_id__annotations_get"];
+        put?: never;
+        /**
+         * Create Annotation
+         * @description Create a highlight (optionally with note and color) on one page of the paper's PDF; the
+         *     caller becomes its author. Implemented by T45.
+         */
+        post: operations["create_annotation_api_v1_papers__paper_id__annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/papers/{paper_id}/citations": {
@@ -1227,6 +1305,30 @@ export interface paths {
          *     exceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.
          */
         post: operations["upload_pdf_api_v1_papers__paper_id__pdf_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/pdf-research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pdf Research One
+         * @description Re-search the open-access PDF of one ``needs_pdf`` paper (any user; sprint 4 T48): re-queues
+         *     its ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then
+         *     continues through parse and analyze). Idempotent — a paper that already has a queued/running
+         *     item is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is
+         *     not waiting for a PDF.
+         */
+        post: operations["pdf_research_one_api_v1_papers__paper_id__pdf_research_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1364,6 +1466,28 @@ export interface paths {
          *     built only when the user presses the button on the label page.
          */
         get: operations["get_review_status_api_v1_reviews_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description Hybrid search (design §7): full text over `papers.search_tsv`, chunks and annotations plus
+         *     semantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3
+         *     passages each. Offset pagination. Implemented by T44.
+         */
+        get: operations["search_api_v1_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1539,6 +1663,138 @@ export interface components {
             type: "annotation.changed";
         };
         /**
+         * AnnotationColor
+         * @description Highlight palette. The meaning of each color is the user's.
+         * @enum {string}
+         */
+        AnnotationColor: "yellow" | "green" | "blue" | "pink" | "purple";
+        /**
+         * AnnotationCreate
+         * @description ``POST /papers/{paper_id}/annotations`` body: a new highlight on the paper's PDF.
+         */
+        AnnotationCreate: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             * @description The stored PDF artifact the highlight is on (must belong to the paper).
+             */
+            artifact_id: string;
+            /**
+             * @description The highlight color (``yellow`` by default).
+             * @default yellow
+             */
+            color: components["schemas"]["AnnotationColor"];
+            /**
+             * Note Md
+             * @description Optional note (Markdown); omitted or ``null`` for a plain highlight.
+             */
+            note_md?: string | null;
+            /**
+             * Page
+             * @description 1-based page of that PDF.
+             */
+            page: number;
+            /**
+             * Quote
+             * @description The highlighted text.
+             */
+            quote: string;
+            /**
+             * Rects
+             * @description The highlight rectangles, normalized to the page box at rotation 0.
+             */
+            rects: components["schemas"]["NormalizedRect"][];
+        };
+        /**
+         * AnnotationOut
+         * @description One annotation (``annotations`` row joined with its author).
+         */
+        AnnotationOut: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             * @description The stored PDF the highlight was made on; annotations on a replaced PDF are listed (in
+             *     ``PaperAnnotationsResponse.other_pdfs``) but not drawn in the reader.
+             */
+            artifact_id: string;
+            /** @description Who wrote the annotation. */
+            author: components["schemas"]["AuthorRef"];
+            /**
+             * Can Delete
+             * @description True when the caller may delete it (its author or an admin; T45 computes it).
+             */
+            can_delete: boolean;
+            /**
+             * Can Edit
+             * @description True when the caller may edit this annotation (its author; T45 computes it).
+             */
+            can_edit: boolean;
+            /** @description The highlight color. */
+            color: components["schemas"]["AnnotationColor"];
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the annotation was created.
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The ``annotations`` row id.
+             */
+            id: string;
+            /**
+             * Note Md
+             * @description The optional note (Markdown); ``None`` when the highlight has no note.
+             */
+            note_md: string | null;
+            /**
+             * Page
+             * @description 1-based page of that PDF.
+             */
+            page: number;
+            /**
+             * Paper Id
+             * Format: uuid
+             * @description The paper the annotation is on.
+             */
+            paper_id: string;
+            /**
+             * Quote
+             * @description The highlighted text.
+             */
+            quote: string;
+            /**
+             * Rects
+             * @description Normalized to the page box at rotation 0 (origin top-left); one rect per highlighted
+             *     line usually. Zoom-independent.
+             */
+            rects: components["schemas"]["NormalizedRect"][];
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When it was last edited.
+             */
+            updated_at: string;
+        };
+        /**
+         * AnnotationUpdate
+         * @description ``PATCH /annotations/{id}`` body. Only the annotation's author may patch it (T45).
+         *
+         *     Fields are optional; an **explicit ``null`` for ``note_md`` clears the note** — distinguish
+         *     "absent" from "null" with ``model_fields_set`` (T45 only changes the fields the request
+         *     actually carries).
+         */
+        AnnotationUpdate: {
+            /** @description The new highlight color; absent leaves it unchanged. */
+            color?: components["schemas"]["AnnotationColor"] | null;
+            /**
+             * Note Md
+             * @description The new note; an explicit ``null`` clears it, an absent field leaves it unchanged.
+             */
+            note_md?: string | null;
+        };
+        /**
          * ApiTokenCreated
          * @description Returned once, right after creation: the only time the full token is visible.
          */
@@ -1628,6 +1884,23 @@ export interface components {
             orcid?: string | null;
             /** S2 Author Id */
             s2_author_id?: string | null;
+        };
+        /**
+         * AuthorRef
+         * @description The annotation's author, as shown next to it (``users`` row).
+         */
+        AuthorRef: {
+            /**
+             * Id
+             * Format: uuid
+             * @description The ``users`` row id.
+             */
+            id: string;
+            /**
+             * Name
+             * @description Display name.
+             */
+            name: string;
         };
         /** Body_upload_pdf_api_v1_papers__paper_id__pdf_post */
         Body_upload_pdf_api_v1_papers__paper_id__pdf_post: {
@@ -2434,6 +2707,47 @@ export interface components {
             model: string;
         };
         /**
+         * NormalizedRect
+         * @description One rectangle on a page, as fractions of the page box at rotation 0 (origin top-left).
+         */
+        NormalizedRect: {
+            /** X0 */
+            x0: number;
+            /** X1 */
+            x1: number;
+            /** Y0 */
+            y0: number;
+            /** Y1 */
+            y1: number;
+        };
+        /**
+         * PaperAnnotationsResponse
+         * @description ``GET /papers/{paper_id}/annotations``: the paper's annotations, grouped by PDF.
+         *
+         *     ``current`` holds the annotations on the paper's **current PDF** (the stored PDF the reader
+         *     opens — T45 picks it like the parse step picks the PDF it parses,
+         *     :func:`paperz.pipeline.steps.parse.select_pdf_artifact`); ``other_pdfs`` the annotations left
+         *     on replaced PDFs (listed with quote + page, not drawn). ``current_artifact_id`` is ``None``
+         *     when the paper has no stored PDF.
+         */
+        PaperAnnotationsResponse: {
+            /**
+             * Current
+             * @description Annotations on the current PDF (drawn in the reader).
+             */
+            current?: components["schemas"]["AnnotationOut"][];
+            /**
+             * Current Artifact Id
+             * @description The artifact id of the current PDF (``None`` when the paper has no stored PDF).
+             */
+            current_artifact_id: string | null;
+            /**
+             * Other Pdfs
+             * @description Annotations on replaced PDFs (listed with quote + page, not drawn).
+             */
+            other_pdfs?: components["schemas"]["AnnotationOut"][];
+        };
+        /**
          * PaperClassificationOut
          * @description The paper's effective classification (``paper_classifications``, design §4.4).
          *
@@ -2477,6 +2791,11 @@ export interface components {
             analysis_outputs?: components["schemas"]["AnalysisOutputOut"][];
             /** @default not_started */
             analysis_status: components["schemas"]["AnalysisStatus"];
+            /**
+             * Annotation Count
+             * @default 0
+             */
+            annotation_count: number;
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactOut"][];
             /** Artifacts By Kind */
@@ -2515,6 +2834,7 @@ export interface components {
             /** Publication Date */
             publication_date?: string | null;
             queue?: components["schemas"]["PaperQueueStatus"] | null;
+            reader?: components["schemas"]["ReaderInfo"] | null;
             /** Sections */
             sections?: components["schemas"]["SectionOut"][];
             status: components["schemas"]["PaperStatus"];
@@ -2653,6 +2973,8 @@ export interface components {
             labels?: components["schemas"]["PaperLabelChip"][];
             /** Min Depth */
             min_depth: number;
+            /** Pdf Searched At */
+            pdf_searched_at?: string | null;
             pdf_status: components["schemas"]["PdfStatus"];
             primary_type?: components["schemas"]["TypeRef"] | null;
             status: components["schemas"]["PaperStatus"];
@@ -2811,6 +3133,12 @@ export interface components {
             } | null;
         };
         /**
+         * PassageKind
+         * @description What a result passage is.
+         * @enum {string}
+         */
+        PassageKind: "chunk" | "annotation";
+        /**
          * PausedSource
          * @description A source whose circuit breaker is open (design §6.2); ``until`` is when it closes.
          */
@@ -2818,6 +3146,45 @@ export interface components {
             source: components["schemas"]["SourceName"];
             /** Until */
             until?: string | null;
+        };
+        /**
+         * PdfResearchOneResponse
+         * @description ``POST /papers/{id}/pdf-research`` response: whether the re-search was enqueued.
+         */
+        PdfResearchOneResponse: {
+            /** Enqueued */
+            enqueued: boolean;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Skipped */
+            skipped?: string | null;
+        };
+        /**
+         * PdfResearchRequest
+         * @description ``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``
+         *     papers (sprint 4, T48).
+         */
+        PdfResearchRequest: {
+            /**
+             * Estimate Only
+             * @default true
+             */
+            estimate_only: boolean;
+        };
+        /**
+         * PdfResearchResponse
+         * @description ``POST /papers/pdf-research`` response.
+         */
+        PdfResearchResponse: {
+            /** Enqueued */
+            enqueued?: number | null;
+            /** Estimate Only */
+            estimate_only: boolean;
+            /** Papers */
+            papers: number;
         };
         /**
          * PdfStatus
@@ -3053,6 +3420,32 @@ export interface components {
              * @enum {string}
              */
             type: "queue.step";
+        };
+        /**
+         * ReaderInfo
+         * @description Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader
+         *     (``/papers/{id}/read``) opens — the paper's **current PDF**, picked the way the parse step
+         *     picks the PDF it parses (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the
+         *     paper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)
+         *     first, then the most recently added.
+         */
+        ReaderInfo: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             * @description The ``artifacts`` row of that PDF (served by ``/files/{artifact_id}``).
+             */
+            artifact_id: string;
+            /**
+             * Mime
+             * @description The stored PDF's MIME type (``application/pdf``).
+             */
+            mime?: string | null;
+            /**
+             * Page Count
+             * @description Pages of the stored PDF, when known (from the parse); ``None`` until parsed.
+             */
+            page_count?: number | null;
         };
         /**
          * ReprocessEstimate
@@ -3308,6 +3701,8 @@ export interface components {
          */
         ReviewRevisionOut: {
             author: components["schemas"]["ReviewAuthor"];
+            /** Change Summary */
+            change_summary?: string | null;
             /** Content Md */
             content_md: string;
             /**
@@ -3337,6 +3732,8 @@ export interface components {
          */
         ReviewRevisionSummary: {
             author: components["schemas"]["ReviewAuthor"];
+            /** Change Summary */
+            change_summary?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3380,6 +3777,127 @@ export interface components {
          * @enum {string}
          */
         ReviewTrigger: "nightly" | "manual" | "auto_full" | "merge" | "edit" | "restore";
+        /**
+         * SearchMatch
+         * @description Why a paper matched (a result can carry both).
+         * @enum {string}
+         */
+        SearchMatch: "fulltext" | "semantic";
+        /**
+         * SearchMode
+         * @description Which ranked lists a search uses.
+         * @enum {string}
+         */
+        SearchMode: "hybrid" | "fulltext" | "semantic";
+        /**
+         * SearchPassage
+         * @description One matching passage of a result paper: a parsed-PDF chunk (with its page range) or a
+         *     team annotation (with its author and color).
+         */
+        SearchPassage: {
+            /**
+             * Annotation Id
+             * @description Set when ``kind == annotation``: the ``annotations`` row the passage is.
+             */
+            annotation_id?: string | null;
+            /** @description Annotations only: who wrote the annotation. */
+            author?: components["schemas"]["AuthorRef"] | null;
+            /**
+             * Chunk Id
+             * @description Set when ``kind == chunk``: the ``chunks`` row the passage is.
+             */
+            chunk_id?: string | null;
+            /** @description Annotations only: the highlight color. */
+            color?: components["schemas"]["AnnotationColor"] | null;
+            /** @description What the passage is: a parsed-PDF ``chunk`` or an ``annotation``. */
+            kind: components["schemas"]["PassageKind"];
+            /**
+             * Page From
+             * @description 1-based first page of the passage (chunk page range, or the annotation's page).
+             */
+            page_from?: number | null;
+            /**
+             * Page To
+             * @description 1-based last page of the passage (equal to ``page_from`` for annotations).
+             */
+            page_to?: number | null;
+            /**
+             * Snippet
+             * @description The matching text, split into matched/unmatched segments.
+             */
+            snippet: components["schemas"]["SnippetSegment"][];
+        };
+        /**
+         * SearchResponse
+         * @description ``GET /search`` response: offset-paginated results grouped by paper.
+         */
+        SearchResponse: {
+            /**
+             * Degraded
+             * @description When the semantic part could not run (no embedding key, provider down, timeout past
+             *     ``QUERY_EMBEDDING_TIMEOUT_S``), a human-readable notice; the search then ran full text
+             *     only.
+             */
+            degraded?: string | null;
+            /**
+             * Limit
+             * @description The page size used (``PAGE_SIZE_DEFAULT`` .. ``PAGE_SIZE_MAX``).
+             * @default 20
+             */
+            limit: number;
+            /**
+             * @description The mode actually run; a hybrid search that fell back to full text reports
+             *     ``fulltext`` here.
+             */
+            mode_used: components["schemas"]["SearchMode"];
+            /**
+             * Offset
+             * @description The offset used (results start at this many papers in).
+             * @default 0
+             */
+            offset: number;
+            /**
+             * Results
+             * @description This page of results, best first.
+             */
+            results: components["schemas"]["SearchResult"][];
+            /**
+             * Total
+             * @description Total number of matching papers (before pagination).
+             */
+            total: number;
+        };
+        /**
+         * SearchResult
+         * @description One result: a paper (library-row shape), its fused score, why it matched and up to
+         *     ``MAX_PASSAGES_PER_PAPER`` matching passages.
+         */
+        SearchResult: {
+            /**
+             * Matched By
+             * @description Which lists matched the paper (``fulltext`` and/or ``semantic``).
+             */
+            matched_by: components["schemas"]["SearchMatch"][];
+            /** @description The matching paper, in the library-row shape. */
+            paper: components["schemas"]["PaperListItem"];
+            /**
+             * Passages
+             * @description The paper's matching passages (chunks and/or annotations), best first, at most
+             *     ``MAX_PASSAGES_PER_PAPER``.
+             */
+            passages?: components["schemas"]["SearchPassage"][];
+            /**
+             * Score
+             * @description The reciprocal-rank-fusion score (``RRF_K = 60``) over the ranked lists the mode used.
+             */
+            score: number;
+        };
+        /**
+         * SearchScope
+         * @description Which papers a search covers.
+         * @enum {string}
+         */
+        SearchScope: "library" | "all";
         /**
          * SectionKind
          * @description Kind of a parsed section (design §4.2, extended with conclusion/code availability).
@@ -3433,6 +3951,25 @@ export interface components {
             password: string;
             /** Token */
             token: string;
+        };
+        /**
+         * SnippetSegment
+         * @description One piece of a highlighted snippet: ``match`` marks the pieces the query matched.
+         *
+         *     Snippets are returned as segments, **never HTML** — the frontend renders ``match`` pieces
+         *     with ``<mark>`` itself.
+         */
+        SnippetSegment: {
+            /**
+             * Match
+             * @description True when this piece is part of the query match (rendered with ``<mark>``).
+             */
+            match: boolean;
+            /**
+             * Text
+             * @description The snippet piece's text.
+             */
+            text: string;
         };
         /**
          * SourceName
@@ -4081,6 +4618,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_annotation_api_v1_annotations__annotation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_annotation_api_v1_annotations__annotation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
                 };
             };
             /** @description Validation Error */
@@ -5361,6 +5962,39 @@ export interface operations {
             };
         };
     };
+    pdf_research_all_api_v1_papers_pdf_research_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfResearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfResearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_paper_api_v1_papers__paper_id__get: {
         parameters: {
             query?: never;
@@ -5414,6 +6048,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_paper_annotations_api_v1_papers__paper_id__annotations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperAnnotationsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_annotation_api_v1_papers__paper_id__annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
                 };
             };
             /** @description Validation Error */
@@ -5551,6 +6251,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PdfUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_research_one_api_v1_papers__paper_id__pdf_research_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfResearchOneResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5723,6 +6454,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewStatusOut"];
+                };
+            };
+        };
+    };
+    search_api_v1_search_get: {
+        parameters: {
+            query: {
+                /** @description The query text (full text and/or semantic, per `mode`). */
+                q: string;
+                /** @description Which ranked lists to fuse: `hybrid` (default), `fulltext`, `semantic`. */
+                mode?: components["schemas"]["SearchMode"];
+                /** @description `library` (default): the Library list's papers, unexplored reference stubs excluded; `all`: every paper, stubs included. */
+                scope?: components["schemas"]["SearchScope"];
+                /** @description Only papers whose effective primary type has this `paper_types.key`. */
+                type?: string | null;
+                /** @description Only papers carrying this label effectively. */
+                label_id?: string | null;
+                /** @description Only papers carrying a label of this pool. */
+                pool_id?: string | null;
+                year_from?: number | null;
+                year_to?: number | null;
+                status?: components["schemas"]["PaperStatus"] | null;
+                /** @description Only papers citing this library paper (`citations.cited_id`). */
+                cites?: string | null;
+                /** @description Only with `cites`: restrict to edges of this `citation_types.key` (e.g. papers that `uses_data` from X). 422 without `cites`. */
+                citation_type?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

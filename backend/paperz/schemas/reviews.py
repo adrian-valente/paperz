@@ -88,6 +88,9 @@ class ReviewRevisionSummary(BaseModel):
     trigger: ReviewTrigger
     model: str | None = None
     """The model that wrote the revision, when ``author = llm``."""
+    change_summary: str | None = None
+    """Sprint 4 (T48): the LLM build's own summary of what this revision changed, stored for LLM
+    saves; ``None`` for human saves, restores and merges."""
     created_at: datetime
 
 
