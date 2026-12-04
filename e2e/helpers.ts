@@ -180,6 +180,10 @@ export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
   queue: { item_id: string; state: string; current_step: string | null } | null;
   /** Sprint 3 (T30): the paper's labels grouped by pool. */
   labels: PaperLabelPoolGroupView[];
+  /** Sprint 4 (T40/T45): the stored PDF the reader opens, when the paper has one. */
+  reader: { artifact_id: string; mime: string; page_count: number | null } | null;
+  /** Sprint 4 (T40/T45): the paper's annotation count (the paper page's "Annotations (N)"). */
+  annotation_count: number | null;
 }
 
 /** `GET /api/v1/papers/{id}` (full detail, with the sprint-2 analysis outputs). */
@@ -440,6 +444,121 @@ export async function waitFor(
 /** A buffer that passes the backend's PDF validation: `%PDF-` magic, > 10 KB, PDF mime type. */
 export function makePdfBuffer(): Buffer {
   return Buffer.from(`%PDF-1.4\n% paperz e2e upload ${"x".repeat(12_000)}\n%%EOF\n`, "utf-8");
+}
+
+// --- Sprint-4 views: annotations API, search API, the stored PDF's text lines (T49) --------
+
+export interface AnnotationAuthorView {
+  id: string;
+  name: string;
+}
+
+export interface AnnotationView {
+  id: string;
+  paper_id: string;
+  artifact_id: string;
+  page: number;
+  rects: { x0: number; y0: number; x1: number; y1: number }[];
+  quote: string;
+  note_md: string | null;
+  color: string;
+  author: AnnotationAuthorView;
+  can_edit: boolean;
+  can_delete: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaperAnnotationsView {
+  current_artifact_id: string | null;
+  current: AnnotationView[];
+  other_pdfs: AnnotationView[];
+}
+
+/** `GET /api/v1/papers/{id}/annotations` (current-PDF and other-PDF groups). */
+export async function getPaperAnnotations(
+  page: Page,
+  paperId: string,
+): Promise<PaperAnnotationsView> {
+  const response = await page.request.get(`/api/v1/papers/${paperId}/annotations`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/papers/${paperId}/annotations -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as PaperAnnotationsView;
+}
+
+export interface SnippetSegmentView {
+  text: string;
+  match: boolean;
+}
+
+export interface SearchPassageView {
+  kind: "chunk" | "annotation";
+  chunk_id: string | null;
+  annotation_id: string | null;
+  page_from: number | null;
+  page_to: number | null;
+  snippet: SnippetSegmentView[];
+  author?: AnnotationAuthorView | null;
+  color?: string | null;
+}
+
+export interface SearchResultView {
+  paper: PaperListItem;
+  score: number;
+  matched_by: string[];
+  passages: SearchPassageView[];
+}
+
+export interface SearchResponseView {
+  results: SearchResultView[];
+  total: number;
+  limit: number;
+  offset: number;
+  mode_used: string;
+  degraded?: string | null;
+}
+
+/** `GET /api/v1/search` through the page's request context (sprint 4, T44). */
+export async function searchApi(
+  page: Page,
+  params: {
+    q: string;
+    mode?: "hybrid" | "fulltext" | "semantic";
+    limit?: number;
+    /** Only papers citing this paper id (`cites`). */
+    cites?: string;
+  },
+): Promise<SearchResponseView> {
+  const query = new URLSearchParams({ q: params.q });
+  if (params.mode !== undefined) query.set("mode", params.mode);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.cites !== undefined) query.set("cites", params.cites);
+  const response = await page.request.get(`/api/v1/search?${query.toString()}`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/search?${query} -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as SearchResponseView;
+}
+
+/**
+ * The text lines of the stored PDF served at `/api/v1/files/{artifactId}`, in page order: the
+ * synthetic mock PDFs (T49) draw one Helvetica text line per `Tj` operator, so these lines are
+ * exactly what the reader's text layer shows and what the parsed chunks contain, page by page.
+ */
+export async function fetchPdfTextLines(page: Page, artifactId: string): Promise<string[]> {
+  const response = await page.request.get(`/api/v1/files/${artifactId}`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/files/${artifactId} -> HTTP ${response.status()}`);
+  }
+  const raw = (await response.body()).toString("latin1");
+  const lines: string[] = [];
+  for (const stream of raw.match(/stream\n[\s\S]*?\nendstream/g) ?? []) {
+    for (const match of stream.matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)) {
+      lines.push(match[1].replace(/\\([()\\])/g, "$1"));
+    }
+  }
+  return lines;
 }
 
 /**

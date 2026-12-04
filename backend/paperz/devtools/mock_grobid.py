@@ -11,12 +11,15 @@ bare ``/api/...`` spelling is served too, for a base URL without the ``/grobid``
   fields, which are ignored): the uploaded PDF's sha256 is looked up in
   ``tests/fixtures/grobid.manifest.json``; a hit returns that fixture's TEI verbatim
   (``application/xml``). Otherwise, in ``--synthetic`` mode, :func:`synthetic_tei` builds a small
-  but non-trivial deterministic TEI document (title, abstract, introduction/methods/results/
-  discussion/data-availability/code-availability sections, a reference list derived from what
-  the mock's synthetic S2 papers cite, and in-text ``<ref type="bibr">`` mentions with
-  coordinates) that :func:`paperz.parsing.tei.parse_tei` parses into sections, references and
-  citation mentions. Non-PDF input gets ``400`` like GROBID; an unknown PDF sha256 outside
-  synthetic mode is a loud miss (404), so a missing fixture is easy to spot.
+  but non-trivial deterministic TEI document from the shared :func:`synthetic_document` model —
+  the same model the mock sources render into the synthetic multi-page PDF for that URL, so the
+  TEI's sentences sit on the pages their coords say and match the PDF's text layer (title,
+  abstract, introduction/methods/results/discussion/data-availability/code-availability sections,
+  a reference list derived from what the mock's synthetic S2 papers cite, and in-text
+  ``<ref type="bibr">`` mentions with coordinates) that :func:`paperz.parsing.tei.parse_tei` parses
+  into sections, references and citation mentions. Non-PDF input gets ``400`` like GROBID; an
+  unknown PDF sha256 outside synthetic mode is a loud miss (404), so a missing fixture is easy to
+  spot.
 
 This module is a dev tool: it is only mounted by :mod:`paperz.devtools.mock_sources`.
 """
@@ -41,9 +44,12 @@ logger = logging.getLogger("paperz.devtools.mock_grobid")
 __all__ = [
     "DEFAULT_GROBID_VERSION",
     "GROBID_API_PATHS",
+    "SyntheticDocument",
+    "SyntheticLine",
     "TeiEntry",
     "attach_grobid_routes",
     "load_tei_index",
+    "synthetic_document",
     "synthetic_tei",
 ]
 
@@ -104,7 +110,21 @@ def grobid_version_of(index: dict[str, TeiEntry]) -> str:
     return DEFAULT_GROBID_VERSION
 
 
-# --- synthetic TEI (T18, --synthetic fallback) ------------------------------------
+# --- synthetic document (T18 TEI + T49 PDF, one shared model) --------------------------
+#
+# The synthetic PDF and the synthetic TEI must agree, so both derive from one document model,
+# :func:`synthetic_document`, keyed on the same seed (a synthetic paper's PDF source URL). The
+# PDF renderer (:func:`paperz.devtools.mock_sources.make_synthetic_pdf`) draws every line as one
+# Helvetica text line on the page its coords say, and the TEI puts the same text in an ``<s>``
+# with the same page/line coords — so chunks' ``page_from``/``page_to`` and the reader's text
+# layer match, and a search passage click flashes real text.
+#
+# Layout: page 1 carries the mock marker line (line 0, kept for the E2E smoke check) and the
+# abstract (lines 1-2); pages 2..7 carry the six body sections, each with its head on line 0 and
+# its sentences on the following lines. Exactly one line — the data-availability sentence —
+# contains a standalone 8-hex token (``short``), so a full-text search for that token hits exactly
+# one chunk, and that one-sentence section's chunk text is exactly that PDF line (the semantic
+# search check searches it verbatim with ``mode=semantic``).
 
 # The mock-sources generated PDFs embed their source URL in the content stream; extracting it
 # lets the synthetic TEI's references come from what that (synthetic) paper actually cites.
@@ -118,6 +138,183 @@ _SYNTHETIC_SECTIONS = (
     ("5", "Data Availability"),
     ("6", "Code Availability"),
 )
+
+#: Body-sentence vocabulary: plain ASCII words, no hex, so the only standalone 8-hex token in a
+#: synthetic PDF is the data-availability one.
+_SENTENCE_WORDS = (
+    "retrieval",
+    "diffusion",
+    "graph",
+    "bayesian",
+    "contrastive",
+    "sparse",
+    "multimodal",
+    "causal",
+    "federated",
+    "topological",
+    "adversarial",
+    "robust",
+    "scalable",
+    "stochastic",
+    "hierarchical",
+)
+
+
+@dataclass(frozen=True)
+class SyntheticLine:
+    """One text line of the synthetic document, drawn in the PDF and put in the TEI.
+
+    ``sentence`` is the text without the citation markers and the final period; ``text`` is the
+    full line as drawn in the PDF (and the TEI ``<s>``'s normalized text): ``sentence`` + the
+    ``[n]`` markers + ``.``.
+    """
+
+    line: int
+    role: str  # "marker" | "abstract" | "head" | "body"
+    sentence: str
+    refs: tuple[str, ...] = ()
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class SyntheticDocument:
+    """The pages of one synthetic paper: ``pages[p - 1]`` is page ``p``'s lines, in order."""
+
+    seed: str
+    short: str
+    title: str
+    year: int
+    pages: tuple[tuple[SyntheticLine, ...], ...]
+
+
+def _line_text(sentence: str, refs: Sequence[str]) -> str:
+    """The full line text for ``sentence`` citing ``refs``: ``"... [0] [1]."``."""
+    if not refs:
+        return f"{sentence}."
+    markers = " ".join(f"[{key[1:]}]" for key in refs)
+    return f"{sentence} {markers}."
+
+
+def synthetic_document(seed: str, *, ref_keys: Sequence[str] = ()) -> SyntheticDocument:
+    """The deterministic document for ``seed`` (a synthetic PDF's source URL, or a sha256).
+
+    ``ref_keys`` are the bibl keys the TEI's reference list will carry (``b0``, ``b1``, …), so
+    the citation markers the PDF draws are the same ones the TEI mentions. Seven pages: the
+    marker line + abstract on page 1, one section per page on pages 2..7.
+    """
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
+    short = digest[:8]
+    value = int(digest[:16], 16)
+    title = f"Synthetic mock paper {short} on deterministic parsing"
+    year = 2018 + int(digest[:2], 16) % 7
+    keys = list(ref_keys)
+
+    def pick(i: int) -> str:
+        return _SENTENCE_WORDS[(value >> (i * 5)) % len(_SENTENCE_WORDS)]
+
+    def body(sentence: str, line: int, refs: Sequence[str] = ()) -> SyntheticLine:
+        return SyntheticLine(
+            line=line,
+            role="body",
+            sentence=sentence,
+            refs=tuple(refs),
+            text=_line_text(sentence, refs),
+        )
+
+    # Page 1: the mock marker line (drawn as text so the reader's text layer shows it) and the
+    # abstract's two sentences.
+    page_one: list[SyntheticLine] = [
+        SyntheticLine(
+            line=0,
+            role="marker",
+            sentence=f"paperz mock sources PDF - url: {seed} - synthetic full text",
+            text=f"paperz mock sources PDF - url: {seed} - synthetic full text.",
+        ),
+        SyntheticLine(
+            line=1,
+            role="abstract",
+            sentence=(
+                "This synthetic abstract exists only inside the paperz mock sources service and "
+                "describes the deterministic mock document"
+            ),
+            text=(
+                "This synthetic abstract exists only inside the paperz mock sources service and "
+                "describes the deterministic mock document."
+            ),
+        ),
+        SyntheticLine(
+            line=2,
+            role="abstract",
+            sentence=(
+                "It is parsed by the mock GROBID into sections, references and citation mentions "
+                "for the end to end stack"
+            ),
+            text=(
+                "It is parsed by the mock GROBID into sections, references and citation mentions "
+                "for the end to end stack."
+            ),
+        ),
+    ]
+    pages: list[tuple[SyntheticLine, ...]] = [tuple(page_one)]
+    for index, (number, heading) in enumerate(_SYNTHETIC_SECTIONS):
+        lines: list[SyntheticLine] = [
+            SyntheticLine(line=0, role="head", sentence=heading, text=f"{number} {heading}.")
+        ]
+        if index == 4:
+            # Data availability: exactly one TEI sentence, carrying the only standalone hex
+            # token (the E2E's full-text query word and the exact semantic query text); the
+            # filler line keeps the page at several lines without entering any chunk.
+            refs = (keys[-1],) if keys else ()
+            lines.append(
+                body(
+                    f"Data availability for synthetic paper {short} is stated in this single "
+                    "mock sentence",
+                    1,
+                    refs,
+                )
+            )
+            lines.append(
+                SyntheticLine(
+                    line=2,
+                    role="filler",
+                    sentence="All statements on this page are synthetic and deterministic",
+                    text="All statements on this page are synthetic and deterministic.",
+                )
+            )
+        else:
+            first_refs: tuple[str, ...] = (
+                (keys[index % len(keys)], keys[(index + 1) % len(keys)])
+                if len(keys) >= 2
+                else ((keys[0],) if keys else ())
+            )
+            lines.append(
+                body(
+                    f"The {heading.lower()} of this synthetic mock paper discusses {pick(index)} "
+                    f"and {pick(index + 3)} with deterministic results",
+                    1,
+                    first_refs,
+                )
+            )
+            lines.append(
+                body(
+                    f"Further synthetic sentences keep the {heading.lower()} text non-trivial "
+                    "for chunking and citation contexts",
+                    2,
+                    (keys[(2 * index + 1) % len(keys)],) if keys else (),
+                )
+            )
+            lines.append(
+                body(
+                    f"Every value in the {heading.lower()} is derived from the document seed so "
+                    "the mock stays reproducible",
+                    3,
+                )
+            )
+            if index == 2 and len(keys) >= 2:
+                # A multi-target mention (a citation pair) in the results section.
+                lines.append(body("Related work is cited together here", 4, (keys[0], keys[1])))
+        pages.append(tuple(lines))
+    return SyntheticDocument(seed=seed, short=short, title=title, year=year, pages=tuple(pages))
 
 
 def _pdf_seed(pdf: bytes) -> str:
@@ -182,13 +379,13 @@ def synthetic_tei(
     ``reference_factory`` maps the PDF's seed to S2-shaped reference items (the mock sources
     pass :func:`paperz.devtools.mock_sources.synthetic_reference_items`, so the bibliography
     matches what the synthetic paper cites in S2); without it, generic references are derived
-    from the sha256. The document parses with :func:`paperz.parsing.tei.parse_tei` into a title,
-    an abstract, six sections (intro/methods/results/discussion/data/code availability), the
-    reference list, and in-text ``<ref type="bibr">`` mentions with coordinates.
+    from the sha256. The document's text comes from :func:`synthetic_document` for the same seed,
+    so it agrees line by line with the synthetic PDF the mock sources serve for that URL: the
+    abstract on page 1, six sections (intro/methods/results/discussion/data/code availability)
+    on pages 2..7, the reference list, and in-text ``<ref type="bibr">`` mentions with
+    coordinates. It parses with :func:`paperz.parsing.tei.parse_tei`.
     """
     seed = _pdf_seed(pdf)
-    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
-    short = digest[:8]
     references = (
         reference_factory(seed) if reference_factory is not None else _generic_references(seed)
     )
@@ -199,60 +396,35 @@ def synthetic_tei(
     if not refs:
         title, authors, year, doi, venue = _reference_fields({})
         refs.append(("b0", title, authors, year, doi, venue))
+    document = synthetic_document(seed, ref_keys=[ref[0] for ref in refs])
 
-    title = f"Synthetic mock paper {short} on deterministic parsing"
-    year = 2018 + int(digest[:2], 16) % 7
-
-    def sentence(page: int, line: int, text: str, refs_in: Sequence[str] = ()) -> str:
-        body = _xml_escape(text)
-        for ref_key in refs_in:
-            body += (
-                f'<ref type="bibr" coords="{_coords(page, line)}" target="#{ref_key}">'
-                f"[{ref_key[1:]}]</ref>"
+    def sentence_xml(page: int, line: SyntheticLine) -> str:
+        # The <s> text normalizes to exactly ``line.text`` (the PDF line): the markers sit in
+        # the refs' text, separated by single spaces, with the period as the last tail.
+        if line.refs:
+            refs_xml = " ".join(
+                f'<ref type="bibr" coords="{_coords(page, line.line)}" target="#{key}">'
+                f"[{key[1:]}]</ref>"
+                for key in line.refs
             )
-        return f'<s coords="{_coords(page, line)}">{body}.</s>'
+            body = f"{_xml_escape(line.sentence)} {refs_xml}."
+        else:
+            body = f"{_xml_escape(line.sentence)}."
+        return f'<s coords="{_coords(page, line.line)}">{body}</s>'
 
-    abstract_text_1 = (
-        "This synthetic abstract exists only inside the paperz mock GROBID service and "
-        f"describes mock paper {short}"
+    abstract = "".join(
+        f"<p>{sentence_xml(1, line)}</p>" for line in document.pages[0] if line.role == "abstract"
     )
-    abstract_text_2 = "It is deterministic per PDF and parses into a non-trivial document"
-    abstract = f"<p>{sentence(1, 1, abstract_text_1)}</p><p>{sentence(1, 2, abstract_text_2)}</p>"
 
     section_bodies: list[str] = []
     for index, (number, heading) in enumerate(_SYNTHETIC_SECTIONS):
-        page = 1 + index
-        mentions = (
-            tuple(ref[0] for ref in refs[: max(1, len(refs) - index)][:2]) if index < 4 else ()
-        )
-        sentences = [
-            sentence(
-                page,
-                1,
-                f"Section {number} ({heading.lower()}) of synthetic paper {short} summarises the "
-                "mock evidence",
-                mentions,
-            ),
-            sentence(
-                page,
-                2,
-                "Further synthetic sentences keep the section text non-trivial for chunking and "
-                "context extraction",
-                (refs[-1][0],) if index in (2, 3) else (),
-            ),
-        ]
-        section_bodies.append(
-            f'<div><head n="{number}" coords="{_coords(page, 0)}">{heading}</head>'
-            f"<p>{''.join(sentences)}</p></div>"
-        )
-    # A multi-target mention (a citation pair) in the results section.
-    if len(refs) >= 2:
-        pair = (
-            f'<ref type="bibr" coords="{_coords(3, 3)}" target="#{refs[0][0]} #{refs[1][0]}">'
-            f"[{refs[0][0][1:]}, {refs[1][0][1:]}]</ref>"
-        )
-        pair_sentence = f'<s coords="{_coords(3, 3)}">Related work is cited together {pair}.</s>'
-        section_bodies[2] = section_bodies[2].replace("</p>", f"{pair_sentence}</p>")
+        page = 2 + index
+        lines = document.pages[page - 1]
+        head_line = next((line for line in lines if line.role == "head"), None)
+        head_coords = _coords(page, head_line.line if head_line is not None else 0)
+        head_xml = f'<head n="{number}" coords="{head_coords}">{_xml_escape(heading)}</head>'
+        sentences = "".join(sentence_xml(page, line) for line in lines if line.role == "body")
+        section_bodies.append(f"<div>{head_xml}<p>{sentences}</p></div>")
 
     bibl_entries: list[str] = []
     for key, ref_title, authors, ref_year, doi, venue in refs:
@@ -267,8 +439,8 @@ def synthetic_tei(
             f"{author_xml}</analytic>"
         )
         imprint = (
-            f'<imprint><date type="published" when="{ref_year or year}">'
-            f"{ref_year or year}</date></imprint>"
+            f'<imprint><date type="published" when="{ref_year or document.year}">'
+            f"{ref_year or document.year}</date></imprint>"
         )
         bibl_entries.append(
             f'<biblStruct status="extracted" xml:id="{key}">'
@@ -277,6 +449,8 @@ def synthetic_tei(
             "</biblStruct>"
         )
 
+    title = document.title
+    year = document.year
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <TEI xml:space="preserve" xmlns="http://www.tei-c.org/ns/1.0" xmlns:xlink="http://www.w3.org/1999/xlink">
   <teiHeader xml:lang="en">

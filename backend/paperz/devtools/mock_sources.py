@@ -21,7 +21,11 @@ Behaviour:
 - Requests no fixture covers whose path looks like a PDF (``/pdf/``, ``.pdf``, arXiv/PMC/
   Europe PMC render URLs such as ``?pdf=render``) get a small but **valid** generated PDF
   (> 10 KB, ``%PDF-`` header, unique content per URL so sha256 differs), served as
-  ``application/pdf`` — enough for T5's download validation and sha256 storage.
+  ``application/pdf`` — enough for T5's download validation and sha256 storage. URLs whose
+  legacy PDF sha256 is a recorded GROBID fixture keep those exact bytes; in ``--synthetic``
+  mode every other URL instead gets a realistic **multi-page** PDF
+  (:func:`make_synthetic_pdf`) whose text is the same synthetic document the mock GROBID turns
+  into TEI, so the reader's text layer and the parsed chunks agree (T49).
 - Any other unknown request returns 404 and is logged loudly (and listed at ``GET /misses``),
   so a missing fixture is easy to spot.
 - ``--delay-ms N`` adds latency to every response, so queue behaviour is observable in E2E.
@@ -91,11 +95,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from paperz.contracts.blobstore import sha256_hex
 from paperz.core.http import SENSITIVE_QUERY_PARAMS
 from paperz.devtools.mock_grobid import (
+    SyntheticDocument,
     attach_grobid_routes,
     grobid_version_of,
     load_tei_index,
+    synthetic_document,
 )
 from paperz.devtools.mock_llm import attach_llm_routes
 
@@ -187,6 +194,10 @@ def make_mock_pdf(url: str) -> bytes:
 
     Deterministic per URL (sha256 of the URL is embedded in the content and the padding), and
     always larger than :data:`PDF_MIN_BYTES`, so two different URLs yield different files.
+
+    This is the **legacy** generated PDF: its bytes are what the recorded GROBID fixtures'
+    ``pdf_sha256`` entries were recorded from, so any URL whose legacy sha256 is in the TEI
+    index must keep getting exactly these bytes (see :func:`generated_pdf_bytes`).
     """
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
     content = (
@@ -220,6 +231,135 @@ def make_mock_pdf(url: str) -> bytes:
     result = bytes(out)
     assert result.startswith(b"%PDF-") and len(result) > PDF_MIN_BYTES
     return result
+
+
+# --- synthetic multi-page PDF (T49) -----------------------------------------------------
+#
+# In synthetic mode, a PDF-shaped URL that no recorded TEI fixture claims gets a realistic
+# multi-page PDF whose text is the synthetic document for that URL — the very same model the
+# mock GROBID turns into TEI (:func:`paperz.devtools.mock_grobid.synthetic_document`), so the
+# stored PDF's text layer, the chunks' text and their ``page_from``/``page_to`` all agree.
+
+#: Page geometry of the synthetic PDFs (US Letter, like the legacy one-page PDF).
+_SYN_PAGE_WIDTH = 612
+_SYN_PAGE_HEIGHT = 792
+_SYN_TEXT_X = 72
+_SYN_TEXT_TOP_Y = 740
+_SYN_LINE_HEIGHT = 16
+_SYN_FONT_SIZE = 10
+
+
+def _render_synthetic_pdf(document: SyntheticDocument, url: str) -> bytes:
+    """Render ``document`` as a valid multi-page PDF: every line one Helvetica text line on the
+    page its coords say (page 1 = ``document.pages[0]``), plain ASCII, several lines per page."""
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"",  # the pages object, filled below once the kid refs are known
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    kids: list[str] = []
+    for lines in document.pages:
+        page_obj = len(objects) + 1
+        content_obj = page_obj + 1
+        kids.append(f"{page_obj} 0 R")
+        stream = bytearray()
+        for line in lines:
+            y = _SYN_TEXT_TOP_Y - line.line * _SYN_LINE_HEIGHT
+            stream += (
+                f"BT /F1 {_SYN_FONT_SIZE} Tf {_SYN_TEXT_X} {y} Td "
+                f"({_pdf_escape(line.text).decode('ascii')}) Tj ET\n"
+            ).encode("ascii")
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_SYN_PAGE_WIDTH} {_SYN_PAGE_HEIGHT}] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_obj} 0 R >>".encode()
+        )
+        objects.append(
+            b"<< /Length "
+            + str(len(stream)).encode()
+            + b" >>\nstream\n"
+            + bytes(stream)
+            + b"endstream"
+        )
+    objects[1] = (
+        f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(document.pages)} >>".encode()
+    )
+    # A simple outline (table of contents): one entry per section head, targeting its page —
+    # the reader's outline panel lists these and navigates to the page on click.
+    heads = [
+        (page_number, next(line for line in lines if line.role == "head"))
+        for page_number, lines in enumerate(document.pages, start=1)
+        if any(line.role == "head" for line in lines)
+    ]
+    outline_root = len(objects) + 1  # object numbers are 1-based: index + 1
+    objects.append(b"")  # the outline root, filled below once the items are known
+    first_item = outline_root + 1
+    for index, (page_number, head) in enumerate(heads):
+        page_obj = 4 + 2 * (page_number - 1)  # page objects interleave with their content streams
+        item = (
+            f"<< /Title ({_pdf_escape(head.text[:-1]).decode('ascii')}) /Parent {outline_root} 0 R "
+            f"/Dest [{page_obj} 0 R /Fit]"
+        )
+        if index > 0:
+            item += f" /Prev {first_item + index - 1} 0 R"
+        if index < len(heads) - 1:
+            item += f" /Next {first_item + index + 1} 0 R"
+        objects.append((item + " >>").encode())
+    objects[outline_root - 1] = (
+        f"<< /Type /Outlines /First {first_item} 0 R /Last {first_item + len(heads) - 1} 0 R "
+        f"/Count {len(heads)} >>"
+    ).encode()
+    objects[0] = f"<< /Type /Catalog /Pages 2 0 R /Outlines {outline_root} 0 R >>".encode()
+    out = bytearray(b"%PDF-1.4\n")
+    # A comment line pads the file past 10 KB, makes it unique per URL, and carries the source
+    # URL marker the mock GROBID extracts to find this PDF's seed.
+    out += b"% mock-pdf-synthetic " + digest.encode("ascii") + b" " + b"x" * PDF_PAD_CHARS + b"\n"
+    out += f"% paperz mock sources PDF - url: {url} - sha256(url): {digest}\n".encode("ascii")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_pos = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
+    ).encode()
+    result = bytes(out)
+    assert result.startswith(b"%PDF-") and len(result) > PDF_MIN_BYTES
+    return result
+
+
+def make_synthetic_pdf(url: str) -> bytes:
+    """The realistic multi-page synthetic PDF for ``url`` (synthetic mode only).
+
+    Deterministic per URL and larger than :data:`PDF_MIN_BYTES`; its text is
+    :func:`~paperz.devtools.mock_grobid.synthetic_document` for the URL seed, with the same
+    reference keys the mock GROBID's synthetic TEI cites, so the PDF's text layer and the parsed
+    chunks (text and page ranges) agree line by line.
+    """
+    items = synthetic_reference_items(url)
+    ref_keys = [f"b{i}" for i in range(min(8, len(items)))]
+    document = synthetic_document(url, ref_keys=ref_keys)
+    return _render_synthetic_pdf(document, url)
+
+
+def generated_pdf_bytes(url: str, *, synthetic: bool, tei_index: dict[str, Any]) -> bytes:
+    """The bytes served for one PDF-shaped request to ``url``.
+
+    Recorded-fixture PDFs keep their exact legacy bytes (their sha256 is in ``tei_index``, which
+    is how the mock GROBID finds their recorded TEI) — the recorded fixtures path is untouched.
+    In synthetic mode every other URL gets the multi-page :func:`make_synthetic_pdf`; outside
+    synthetic mode unknown URLs get the legacy one-page :func:`make_mock_pdf`.
+    """
+    legacy = make_mock_pdf(url)
+    if sha256_hex(legacy) in tei_index:
+        return legacy
+    if synthetic:
+        return make_synthetic_pdf(url)
+    return legacy
 
 
 # --- synthetic mode (T12b, opt-in via --synthetic) -------------------------------
@@ -1005,8 +1145,12 @@ def create_app(
                 if not synthetic_is_oa(pmcid):
                     return JSONResponse(status_code=404, content={"error": "not open access"})
             url = f"https://{host}{original_path}" + (f"?{query}" if query else "")
-            logger.info("mock sources: generated PDF for %s", url)
-            return Response(content=make_mock_pdf(url), media_type="application/pdf")
+            # Recorded-fixture PDFs keep their legacy bytes (their sha256 is in the TEI index);
+            # in synthetic mode the rest get the realistic multi-page synthetic PDF that
+            # matches the synthetic TEI (T49).
+            pdf_bytes = generated_pdf_bytes(url, synthetic=synthetic, tei_index=tei_index)
+            logger.info("mock sources: generated PDF for %s (%d bytes)", url, len(pdf_bytes))
+            return Response(content=pdf_bytes, media_type="application/pdf")
 
         if synthetic and request.method == "GET":
             # Any other unknown page (a pasted publisher URL): a landing page whose

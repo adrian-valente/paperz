@@ -117,12 +117,21 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   });
   const queuedWhilePaused = (await getQueue(page)).counts.by_state["queued"] ?? 0;
   expect(queuedWhilePaused).toBeGreaterThan(0); // the check below is not vacuous
+  // Observe a 12 s window while paused by polling the queue (no fixed sleeps): record any claim
+  // that starts during the window.
   const sampleUntil = Date.now() + 12_000;
-  while (Date.now() < sampleUntil) {
-    const overview = await getQueue(page);
-    expect(overview.running, "no new item may start while paused").toBeNull();
-    await page.waitForTimeout(500);
-  }
+  const pausedViolations: string[] = [];
+  await waitFor(
+    async () => {
+      const overview = await getQueue(page);
+      if (overview.running !== null) {
+        pausedViolations.push(`an item started while paused: ${overview.running.paper.id}`);
+      }
+      return Date.now() >= sampleUntil;
+    },
+    { description: "the 12 s paused observation window elapsed", timeoutMs: 30_000 },
+  );
+  expect(pausedViolations, "no new item may start while paused").toEqual([]);
 
   // 6. Resume: claiming continues.
   await resumeQueueViaUi(page);
@@ -148,28 +157,36 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
     },
     { description: "the queue is paused and the running item drained (before the bump)", timeoutMs: 120_000 },
   );
-  // Give a claim that was already in flight when the pause landed time to surface.
-  await page.waitForTimeout(1_000);
-  await waitFor(async () => (await getQueue(page)).running === null, {
-    description: "still nothing running after the pause settled",
-    timeoutMs: 30_000,
-  });
+  // Wait until the queue reads paused-and-idle on two consecutive polls: a claim that was already
+  // in flight when the pause landed surfaces within one poll cycle, so polling (not a fixed
+  // sleep) is what tells "settled" from "not yet".
+  await waitFor(
+    async () => {
+      const first = await getQueue(page);
+      if (!first.paused || first.running !== null) return false;
+      const second = await getQueue(page);
+      return second.paused && second.running === null;
+    },
+    { description: "the queue is paused and idle on consecutive polls (before the bump)", timeoutMs: 30_000 },
+  );
   const runningBeforeBump = (await getQueue(page)).running?.id ?? null;
   await startItemEventLog(page);
   let targetItem: QueueItemView | undefined;
   let bumpBaseline = -1;
   for (let attempt = 0; attempt < 20; attempt++) {
     const firstRow = page.locator("table tbody tr").first();
+    // Poll for the table to offer a row with a paper link instead of sleeping a fixed time.
+    await page
+      .waitForSelector("table tbody tr a[href*='/papers/']", { timeout: 5_000 })
+      .catch(() => null);
     const href = await firstRow.locator("a[href*='/papers/']").first().getAttribute("href").catch(() => null);
     const paperId = href?.split("/papers/")[1];
     if (paperId === undefined) {
-      await page.waitForTimeout(500);
       continue;
     }
     const overview = await getQueue(page);
     targetItem = overview.next_items.find((i) => i.paper.id === paperId && i.state === "queued");
     if (targetItem === undefined) {
-      await page.waitForTimeout(500);
       continue;
     }
     const [bumpResponse] = await Promise.all([

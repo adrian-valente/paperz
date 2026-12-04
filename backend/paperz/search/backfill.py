@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.admin.models import get_llm_models
 from paperz.admin.reprocess import enqueue_reprocess, open_item_exists
 from paperz.contracts.analysis import AnalysisSubstepName
-from paperz.contracts.domain import LlmTask
+from paperz.contracts.domain import LlmTask, PaperStatus
 from paperz.contracts.pipeline import StepName
 from paperz.models.analysis import PaperSection
 from paperz.models.llm import LlmUsage
@@ -71,12 +71,18 @@ async def stale_embedding_papers(session: AsyncSession) -> list[Paper]:
     without embeddings — decided by the shared currency rule (the EMBED entry of
     :func:`analysis_output_staleness`), so the estimate matches exactly what a reprocess of the
     ``embed`` sub-step would redo. Papers the embed sub-step cannot serve (see
-    :func:`_embed_can_run`) are left out."""
+    :func:`_embed_can_run`) are left out, and so are papers that never went through the pipeline
+    (only ``ready`` and ``needs_pdf`` papers are covered): a reprocess item completing on a
+    never-processed ``queued`` paper would give it a terminal status (``ready``) without it
+    ever being resolved or searched for a PDF. Those papers are embedded when they are processed."""
     papers = (
         (
             await session.execute(
                 select(Paper)
-                .where(await library_predicate(session))
+                .where(
+                    await library_predicate(session),
+                    Paper.status.in_((PaperStatus.READY, PaperStatus.NEEDS_PDF)),
+                )
                 .order_by(Paper.created_at, Paper.id)
             )
         )
