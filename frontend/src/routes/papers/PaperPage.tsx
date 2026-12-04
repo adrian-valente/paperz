@@ -18,6 +18,7 @@ import { GroupedArtifacts } from "@/components/papers/artifacts-grouped";
 import { AnalysisProgress } from "@/components/papers/analysis-progress";
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
 import { CitationList } from "@/components/papers/citations";
+import { CitingSearchLink } from "@/components/papers/citing-search-link";
 import { ExternalIdLinks } from "@/components/papers/external-ids";
 import { FieldSourceHint } from "@/components/papers/field-source";
 import { PaperLabelsSection } from "@/components/papers/labels-section";
@@ -239,7 +240,10 @@ export function PaperPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Cited by (in this library)</CardTitle>
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+            <span>Cited by (in this library)</span>
+            <CitingSearchLink paperId={paper.id} />
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <CitationList paperId={paper.id} direction="in" />
