@@ -3,8 +3,13 @@
 The parse step stores the parsed document's sections in ``paper_sections`` and this module turns
 them into ``chunks``: passages of roughly :data:`CHUNK_TARGET_TOKENS` tokens that **never span a
 section boundary** (each chunk points at its ``section_id``), with page ranges for the reader and
-the full-text-search vector ``tsv`` filled by SQL (``to_tsvector('english', text)``). Embeddings
-stay NULL — they are T21a's job.
+the full-text-search vector ``tsv`` filled by SQL (``to_tsvector('english', text)``).
+
+**Embeddings survive a re-parse (T42):** ``store_chunks`` replaces all chunk rows, but a new chunk
+whose text is identical to an old chunk of the same paper keeps the old chunk's
+``embedding``/``embedding_model`` — matched by :func:`chunk_text_hash`, a sha256 of the
+whitespace-normalized text computed in Python (no schema change). Only chunks whose text actually
+changed come back without an embedding; the analyze step's ``embed`` sub-step embeds those.
 
 **Token heuristic** (documented, no tokenizer dependency): one token ≈ 4 characters of English
 text (:func:`estimate_tokens`), the usual rule of thumb. Chunks are packed greedily over the
@@ -17,13 +22,14 @@ GROBID citation mentions whose sentence falls inside the chunk — so a chunk ne
 narrower than its own text (e.g. a single mention page inside a section spanning pages 1-9).
 """
 
+import hashlib
 import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, func, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.parsing import CitationMention, ParsedSection
@@ -35,6 +41,7 @@ __all__ = [
     "ChunkDraft",
     "build_chunks",
     "chunk_text",
+    "chunk_text_hash",
     "estimate_tokens",
     "store_chunks",
 ]
@@ -56,6 +63,14 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 def estimate_tokens(text: str) -> int:
     """Estimated token count of ``text``: ``ceil(len(text) / CHARS_PER_TOKEN)``."""
     return math.ceil(len(text) / CHARS_PER_TOKEN)
+
+
+def chunk_text_hash(text: str) -> str:
+    """The sha256 of the whitespace-normalized chunk text — the key that matches a re-parsed
+    chunk to the old chunk of the same paper with identical text, so the old chunk's embedding
+    can be carried over (:func:`store_chunks`). Computed in Python; no schema change."""
+    normalized = " ".join(text.split())
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 def chunk_text(
@@ -180,13 +195,32 @@ async def store_chunks(
     drafts: Sequence[ChunkDraft],
 ) -> int:
     """REPLACE the paper's ``chunks`` with ``drafts`` (idempotent re-parse) and fill ``tsv``
-    with ``to_tsvector('english', text)`` in one UPDATE. ``embedding``/``embedding_model`` stay
-    NULL (T21a embeds chunks later).
+    with ``to_tsvector('english', text)`` in one UPDATE.
+
+    **Embeddings are kept across a re-parse (T42):** before deleting, the old chunks' embeddings
+    are read and indexed by :func:`chunk_text_hash`; every new chunk whose text hash matches an
+    old chunk inherits that old chunk's ``embedding``/``embedding_model`` (first old chunk wins on
+    duplicate texts). Only chunks whose text changed are stored with a NULL embedding — the
+    analyze step's ``embed`` sub-step embeds exactly those. On a first parse (no old chunks) all
+    embeddings stay NULL, as before.
 
     Returns the number of chunks stored.
     """
+    old_rows = (
+        await session.execute(
+            select(Chunk.text, Chunk.embedding, Chunk.embedding_model).where(
+                Chunk.paper_id == paper_id
+            )
+        )
+    ).all()
+    embeddings_by_hash: dict[str, tuple[list[float], str]] = {}
+    for old_text, embedding, embedding_model in old_rows:
+        if embedding is None or embedding_model is None:
+            continue
+        embeddings_by_hash.setdefault(chunk_text_hash(old_text), (embedding, embedding_model))
     await session.execute(delete(Chunk).where(Chunk.paper_id == paper_id))
     for draft in drafts:
+        kept = embeddings_by_hash.get(chunk_text_hash(draft.text))
         session.add(
             Chunk(
                 paper_id=paper_id,
@@ -195,6 +229,8 @@ async def store_chunks(
                 text=draft.text,
                 page_from=draft.page_from,
                 page_to=draft.page_to,
+                embedding=kept[0] if kept is not None else None,
+                embedding_model=kept[1] if kept is not None else None,
             )
         )
     await session.flush()

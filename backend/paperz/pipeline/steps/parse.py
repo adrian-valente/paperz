@@ -10,8 +10,15 @@ For a paper with a stored PDF the step:
    :func:`~paperz.parsing.tei.parse_tei`;
 3. stores the raw TEI in the blob store (namespace ``tei``) and upserts ``paper_texts``;
 4. **replaces** ``paper_sections`` and ``chunks`` for the paper (idempotent re-parse) — sections
-   from the parsed document, chunks from :mod:`paperz.pipeline.chunking` (``tsv`` filled,
-   embeddings stay NULL for T21a);
+   from the parsed document, chunks from :mod:`paperz.pipeline.chunking`. A chunk whose text is
+   unchanged keeps its embedding (matched by text hash, see
+   :func:`~paperz.pipeline.chunking.store_chunks`); chunks whose text changed come back without
+   one. When this queue item will **not** run the ``analyze`` step (its ``steps`` subset excludes
+   it — e.g. a reprocess with ``steps=[parse]``), the step extends its own item so the runner
+   continues into ``analyze`` restricted to the ``embed`` sub-step
+   (``queue_items.analysis_substeps = [..., embed]``): the embed sub-step then runs **in the same
+   queue item** and no chunk stays without an embedding (T42). A normal pipeline run chains
+   parse → analyze anyway, so nothing is scheduled there.
 5. matches the parsed references to the paper's citations and merges the in-text mentions into
    ``citations.contexts`` (:mod:`paperz.pipeline.references`);
 6. runs the regex artifact pass (:mod:`paperz.pipeline.artifacts_regex`);
@@ -51,17 +58,19 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.blobstore import BlobNotFound, BlobStore
 from paperz.contracts.domain import ArtifactKind, SourceName
 from paperz.contracts.parsing import GrobidClient, GrobidRejected, ParsedDocument
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
 from paperz.contracts.repos import CacheRepo
 from paperz.contracts.sources import SourceClient
-from paperz.models.analysis import PaperSection, PaperText
+from paperz.models.analysis import Chunk, PaperSection, PaperText
 from paperz.models.papers import Artifact, Paper
+from paperz.models.queue import QueueItem
 from paperz.parsing.tei import parse_tei
 from paperz.pipeline.artifacts_regex import extract_artifact_hits, store_regex_artifacts
 from paperz.pipeline.base import PermanentStepError
@@ -192,6 +201,7 @@ class ParseStep:
         section_ids = await self._replace_sections(session, paper.id, doc)
         chunks = build_chunks(doc.sections, mentions=doc.mentions)
         n_chunks = await store_chunks(session, paper.id, section_ids, chunks)
+        n_unembedded = await self._schedule_embed_for_unembedded_chunks(ctx, paper)
         ref_stats = await apply_grobid_references(session, citing=paper, doc=doc, depth=ctx.depth)
         hits = extract_artifact_hits(
             doc.sections, reference_texts=[ref.raw or "" for ref in doc.references]
@@ -234,7 +244,64 @@ class ParseStep:
             resolution_stats.searches if resolution_stats else 0,
             ", capped" if resolution_stats and resolution_stats.capped else "",
         )
+        if n_unembedded:
+            logger.info(
+                "parse step: paper %s has %d chunk(s) without an embedding after the re-parse",
+                paper.id,
+                n_unembedded,
+            )
         return StepResult.proceed()
+
+    async def _schedule_embed_for_unembedded_chunks(self, ctx: StepContext, paper: Paper) -> int:
+        """T42: make sure a re-parse never leaves chunks without an embedding.
+
+        :func:`~paperz.pipeline.chunking.store_chunks` keeps the embedding of every chunk whose
+        text is unchanged, so only the changed chunks come back unembedded. When this queue item
+        **will** run the ``analyze`` step (``steps`` NULL or containing ``analyze`` — a normal
+        pipeline run chains parse → analyze), its ``embed`` sub-step embeds them, and there is
+        nothing to schedule. When only ``parse`` runs (a reprocess whose ``steps`` subset excludes
+        ``analyze``), the item is extended here — inside the step's own transaction, so it commits
+        atomically with the new chunks: ``analyze`` is appended to ``queue_items.steps`` and the
+        ``embed`` sub-step to ``queue_items.analysis_substeps`` (the same columns the reprocess
+        service sets, ``paperz.admin.reprocess.enqueue_reprocess``). The runner re-reads the
+        item's step set at every step boundary (``paperz.pipeline.base.Pipeline.run_item``), so
+        it continues into ``analyze`` restricted to ``embed`` — in the same queue item.
+
+        Returns how many chunks are still unembedded (0 when nothing needed scheduling).
+        """
+        unembedded = int(
+            (
+                await ctx.session.execute(
+                    select(func.count())
+                    .select_from(Chunk)
+                    .where(Chunk.paper_id == paper.id, Chunk.embedding.is_(None))
+                )
+            ).scalar_one()
+        )
+        if unembedded == 0:
+            return 0
+        item = await ctx.session.get(QueueItem, ctx.queue_item_id)
+        if item is None:
+            return unembedded
+        steps = list(item.steps) if item.steps is not None else None
+        if steps is None or StepName.ANALYZE in steps:
+            return unembedded  # analyze runs in this item; its embed sub-step covers the rest
+        item.steps = [*steps, StepName.ANALYZE]
+        substeps = list(item.analysis_substeps or [])
+        if AnalysisSubstepName.EMBED not in substeps:
+            substeps.append(AnalysisSubstepName.EMBED)
+        item.analysis_substeps = substeps
+        await ctx.session.flush()
+        logger.info(
+            "parse step: paper %s re-parse left %d chunk(s) unembedded; scheduled the embed "
+            "sub-step on queue item %s (steps -> %s, analysis_substeps -> %s)",
+            paper.id,
+            unembedded,
+            item.id,
+            [step.value for step in item.steps],
+            [substep.value for substep in item.analysis_substeps],
+        )
+        return unembedded
 
     async def _upsert_paper_text(
         self,

@@ -9,10 +9,15 @@
  *   While a human override is in effect, the stored LLM answer renders as muted
  *   "LLM suggests …" chips.
  * - Contexts: the in-text sentences (`edge.context_details`, with section kind and page) in a
- *   hover card, falling back to the plain `edge.contexts` sentences.
+ *   hover card, falling back to the plain `edge.contexts` sentences. Sprint 4 (T43): a context
+ *   with a page renders "p. N" as a link to the reader of the **citing** paper — the paper whose
+ *   text contains the sentence (`edge.citing`: this paper for its references, the other paper for
+ *   cited-by) — at `?page=N&q=<sentence>`, so the passage is flashed in the reader.
  */
 
 import { useMemo, useState } from "react";
+
+import { Link } from "@tanstack/react-router";
 
 import {
   citationTypeColor,
@@ -208,7 +213,20 @@ export function CitationContexts({ edge }: { edge: CitationEdge }) {
               </blockquote>
               <span className="pl-2 text-[11px] text-muted-foreground">
                 {sectionKindLabel(context.section_kind)}
-                {context.page != null && <> · p. {context.page}</>}
+                {context.page != null && (
+                  <>
+                    {" · "}
+                    <Link
+                      to="/papers/$paperId/read"
+                      params={{ paperId: edge.citing.id }}
+                      search={{ page: context.page, q: context.sentence }}
+                      className="underline-offset-2 hover:underline"
+                      title={`Read the passage on page ${context.page} in ${edge.citing.title ?? "the citing paper"}`}
+                    >
+                      p. {context.page}
+                    </Link>
+                  </>
+                )}
               </span>
             </li>
           ))}

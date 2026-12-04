@@ -22,7 +22,10 @@ crash recovery resume mid-pipeline):
 
 Which steps run for an item: the pipeline order starting at ``item.start_step`` (or
 ``DEFAULT_START_STEP[kind]``), but never before ``papers.last_completed_step + 1`` (crash
-recovery), intersected with ``item.steps`` when the item carries a subset (``reprocess``).
+recovery), intersected with ``item.steps`` when the item carries a subset (``reprocess``). The
+list is re-read at every step boundary, so a step may extend its own item's ``steps`` mid-run —
+the parse step does this after a re-parse to schedule the ``embed`` sub-step in the same queue
+item (T42).
 
 **Ownership (claim epoch).** Every claim sets ``queue_items.started_at = now()``, so
 ``started_at`` doubles as an epoch token: :meth:`Pipeline.run_item` captures the item's
@@ -265,6 +268,13 @@ class Pipeline:
         re-verifies it, so an item reclaimed and re-claimed by another process is never run
         twice: the old owner stops and rolls back.
 
+        The remaining steps are re-read from the item (and the paper's ``last_completed_step``)
+        at **every** step boundary, not once at the start: a step may extend its own item's
+        ``steps`` mid-run — the parse step does exactly that after a re-parse to schedule the
+        ``embed`` sub-step in the same queue item (T42) — and the extension then runs. Without
+        a mid-run extension this is equivalent to computing the list once: ``last_completed_step``
+        only advances past the step that just committed.
+
         Returns the item's state when the runner stops: ``done``, ``parked``, ``queued``
         (retry backoff, defer, or pause/stop requeue) or ``failed``. If the item was dropped,
         cancelled or reclaimed while running, no further steps run and its current state is
@@ -275,10 +285,17 @@ class Pipeline:
             if item.state != QueueItemState.RUNNING:
                 return item.state
             epoch = claim_started_at if claim_started_at is not None else item.started_at
-            paper = await self._locked_paper(session, item.paper_id)
-            names = self.step_names_for(item, paper)
 
-        for name in names:
+        while True:
+            async with self._tx(sessionmaker) as session:
+                item = await self._locked_item(session, item_id)
+                if item.state != QueueItemState.RUNNING:
+                    return item.state
+                paper = await self._locked_paper(session, item.paper_id)
+                names = self.step_names_for(item, paper)
+            if not names:
+                break
+            name = names[0]
             if should_continue is not None and not await should_continue():
                 # Paused or shutting down: the current step already finished; requeue the item.
                 return await self._requeue(sessionmaker, item_id, epoch)
@@ -291,7 +308,7 @@ class Pipeline:
                 return QueueItemState.DONE
             if outcome == _Outcome.STOPPED:
                 return await self._item_state(sessionmaker, item_id)
-            # _Outcome.CONTINUE: run the next step.
+            # _Outcome.CONTINUE: re-read the item and run the next step.
         return await self._complete(sessionmaker, item_id, epoch)
 
     async def _begin_step(

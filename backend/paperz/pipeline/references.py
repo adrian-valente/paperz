@@ -79,10 +79,13 @@ __all__ = [
     "TITLE_SIMILARITY_THRESHOLD",
     "ReferenceMatchStats",
     "apply_grobid_references",
+    "author_list_names",
     "canonical_title",
     "context_elements",
     "display_authors",
     "fill_raw_reference_fields",
+    "looks_like_author_list",
+    "normalize_parsed_reference",
     "synthesize_raw_reference",
     "title_similarity",
     "titles_equivalent",
@@ -207,7 +210,10 @@ def _year_compatible(ref_year: int | None, paper_year: int | None) -> bool:
 
 def synthesize_raw_reference(ref: ParsedReference) -> str | None:
     """A deterministic raw reference string for an unresolved reference when GROBID gave none:
-    ``Authors (Year). Title. Venue.`` — stable across re-parses, so dedup by raw string works."""
+    ``Authors (Year). Title. Venue.`` — stable across re-parses, so dedup by raw string works.
+    An author list in the title field is normalized away first
+    (:func:`normalize_parsed_reference`): it stays in the authors part, never the title."""
+    ref = normalize_parsed_reference(ref)
     parts: list[str] = []
     if ref.authors:
         parts.append(", ".join(ref.authors))
@@ -231,6 +237,128 @@ def _initials_form(name: str) -> str:
     return f"{initials} {surname}"
 
 
+# --- author lists mistaken for titles --------------------------------------------------
+
+#: A capitalized name word: "Efron", "O'Brien", "Smith-Jones", "McDonald", all-caps "LI",
+#: with an optional trailing period. The right single quotation mark is written as chr() so the
+#: source stays ASCII (ruff's ambiguous-unicode check).
+_NAME_WORD_RE = re.compile(r"^[A-Z][A-Za-z'" + chr(0x2019) + r"\-]*\.?$")
+#: One or more initials: a single letter ("J", "J.") or letters each followed by a period
+#: ("R.J.", "R.J"). Multi-letter all-caps words ("NASA") are NOT initials.
+_INITIALS_RE = re.compile(r"^[A-Z]\.?$|^(?:[A-Z]\.)+[A-Z]?$")
+#: Lowercase name particles that are part of a surname, not function words ("Ludwig van
+#: Beethoven", "Werner von Siemens").
+_NAME_PARTICLES = frozenset(
+    {
+        "van",
+        "von",
+        "de",
+        "der",
+        "den",
+        "del",
+        "della",
+        "di",
+        "da",
+        "du",
+        "le",
+        "la",
+        "ten",
+        "ter",
+        "bin",
+        "ibn",
+        "al",
+        "el",
+        "st",
+        "op",
+        "'t",
+    }
+)
+#: Separators between the names of an author list: commas, "and" (any case), "&".
+_NAME_SPLIT_RE = re.compile(r",|\s*&\s*|\s+and\s+", re.IGNORECASE)
+#: A trailing "et al." is part of an author list, not of a title.
+_ET_AL_RE = re.compile(r"\s+et\s+al\.?\s*$", re.IGNORECASE)
+
+#: Backstop limits: a real author list is short.
+_MAX_AUTHOR_LIST_CHARS = 120
+_MAX_AUTHOR_LIST_NAMES = 12
+_MAX_NAME_TOKENS = 5
+
+
+def _name_chunks(text: str) -> list[str] | None:
+    """The individual names of a candidate author list, or ``None`` when any chunk is not a
+    person name (a lowercase function word, a digit, sentence punctuation, ...)."""
+    cleaned = _ET_AL_RE.sub("", text.strip()).strip(" ,")
+    if not cleaned or len(cleaned) > _MAX_AUTHOR_LIST_CHARS:
+        return None
+    if not re.search(r",|\s*&\s*|\s+and\s+", cleaned, re.IGNORECASE):
+        return None  # an author list needs a separator between its names
+    chunks = [chunk.strip(" ,") for chunk in _NAME_SPLIT_RE.split(cleaned)]
+    chunks = [chunk for chunk in chunks if chunk]
+    if not 2 <= len(chunks) <= _MAX_AUTHOR_LIST_NAMES:
+        return None
+    for chunk in chunks:
+        tokens = chunk.split()
+        if not tokens or len(tokens) > _MAX_NAME_TOKENS:
+            return None
+        for token in tokens:
+            if _INITIALS_RE.match(token) or _NAME_WORD_RE.match(token):
+                continue
+            if token.lower() in _NAME_PARTICLES:
+                continue
+            return None  # a lowercase word, digit or punctuation: not a name token
+    return chunks
+
+
+def looks_like_author_list(text: str) -> bool:
+    """Whether ``text`` is an **author list** rather than a title — the sprint-4 follow-up: S2
+    reference entries (and GROBID monograph titles) sometimes carry the author names where the
+    title should be ("Bradley Efron, Robert J Tibshirani" for the book *An Introduction to the
+    Bootstrap*), and such a string must never become a reference's title or the title-search
+    query.
+
+    A string is an author list when it is short, its names are separated by commas / "and" /
+    "&" (at least two names), and **every** token of every name is a person-name token — a
+    capitalized word ("Bradley", "Efron", "O'Brien"), an initial ("J", "R.J."), or a lowercase
+    name particle ("van", "de") — with no lowercase function words, digits or punctuation, and
+    at least one name of two or more tokens ("Given Family") or at least one initial, so that
+    comma-separated single words that are really a title ("Deep, Wide and Sparse", "War and
+    Peace", "NASA, ESA, JAXA") still pass as titles. A trailing "et al." is allowed.
+
+    Conservative by design: anything that does not clearly look like a list of person names is
+    **not** an author list (it may well be a real title with a comma, e.g. "Deep, Wide and
+    Sparse: ..." or "Mastering the game of Go ...").
+    """
+    chunks = _name_chunks(text)
+    if chunks is None:
+        return False
+    has_multi_token_name = any(len(chunk.split()) >= 2 for chunk in chunks)
+    has_initial = any(_INITIALS_RE.match(token) for chunk in chunks for token in chunk.split())
+    return has_multi_token_name or has_initial
+
+
+def author_list_names(text: str) -> list[str]:
+    """The individual person names of an author-list string (see :func:`looks_like_author_list`):
+    comma / "and" / "&"-separated chunks, whitespace-normalized — e.g. ``"Bradley Efron, Robert J
+    Tibshirani"`` -> ``["Bradley Efron", "Robert J Tibshirani"]``. Returns ``[]`` when ``text``
+    is not an author list."""
+    chunks = _name_chunks(text)
+    if chunks is None:
+        return []
+    return [" ".join(chunk.split()) for chunk in chunks]
+
+
+def normalize_parsed_reference(ref: ParsedReference) -> ParsedReference:
+    """If the reference's ``title`` is actually an author list (GROBID sometimes puts the names
+    in the title field of a monograph), move the names to ``authors`` and clear the title — the
+    author list must not become the reference's title, the synthesized raw string's title, or a
+    raw citation's ``raw_title``. References whose title is a real title are returned unchanged."""
+    if ref.title is None or not looks_like_author_list(ref.title):
+        return ref
+    names = author_list_names(ref.title)
+    authors = ref.authors if ref.authors else names
+    return ref.model_copy(update={"title": None, "authors": authors})
+
+
 def display_authors(authors: Sequence[str], max_names: int = 2) -> str | None:
     """A short display form of an author list for a raw citation's ``raw_authors`` column:
     up to ``max_names`` names as initials + surname (``"A. Radford, J. W. Kim"``), then
@@ -249,7 +377,10 @@ def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
     """R1: store the parsed reference's structured fields on a raw (unresolved) citation
     (``citations.raw_*``), filling only the columns still NULL — an earlier source row (e.g. an
     id-less S2 reference) may already carry some of them. Called when a raw citation is created or
-    updated by a GROBID parse; ignored for resolved rows (``cited_id`` set)."""
+    updated by a GROBID parse; ignored for resolved rows (``cited_id`` set). An author list in
+    the reference's title field is normalized to authors first
+    (:func:`normalize_parsed_reference`), so it never lands in ``raw_title``."""
+    ref = normalize_parsed_reference(ref)
     if edge.raw_title is None:
         edge.raw_title = ref.title
     if edge.raw_year is None:
@@ -518,7 +649,9 @@ async def apply_grobid_references(
     edge_by_cited_id = {e.cited_id: e for e in edges if e.cited_id is not None}
     raw_edges = [e for e in edges if e.cited_id is None]
 
-    for ref in doc.references:
+    for raw_ref in doc.references:
+        # An author list in the title field (GROBID monograph) stays authors, never a title.
+        ref = normalize_parsed_reference(raw_ref)
         mentions = mentions_by_key.get(ref.key, [])
         edge: Citation | None = None
         # 1a. match an existing edge by the cited paper's external id (DOI, arXiv, PMID).

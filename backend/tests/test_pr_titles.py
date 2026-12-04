@@ -111,10 +111,12 @@ def test_parse_raw_reference_long_author_list() -> None:
 
 def test_parse_raw_reference_no_title() -> None:
     # The live BERT case: a GROBID reference with authors and a year but no title at all.
+    # T42: the author list is not the title, but its first name is kept as the first author.
     fields = parse_raw_reference("Z Chen, H Zhang, X Zhang, L Zhao. (2018)")
     assert fields.title is None
     assert fields.year == 2018
-    assert fields.first_author is None
+    assert fields.first_author == "Z Chen"
+    assert fields.surname == "chen"
 
 
 def test_parse_raw_reference_empty() -> None:

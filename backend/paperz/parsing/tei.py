@@ -22,7 +22,11 @@ shape GROBID produces with ``segmentSentences=1`` and ``teiCoordinates=[s, ref, 
   "arXiv:"/version/category suffix); a CoRR-style ``idno`` without type is read as arXiv. The
   reference's URL (R1) is the first http(s) URL of the ``biblStruct`` — the ``target`` of a
   ``<ptr>`` or ``<ref type="url">``, or an ``<idno type="URL">`` — in document order
-  (:func:`_reference_url`).
+  (:func:`_reference_url`). **Table fragments**: GROBID sometimes turns a table row into a
+  ``biblStruct`` (no title, no authors, no year, no ids, mostly numbers and short tokens, e.g.
+  "0.82 0.79 91.2"); those are dropped here (:func:`_is_table_fragment`,
+  :func:`looks_like_table_row`) — a reference with any identity (title/authors/year/id/URL) is
+  never dropped.
 - In-text citations: every ``<ref type="bibr">`` in the document (the abstract included, the
   reference list excluded) becomes one :class:`CitationMention` per target reference. The
   sentence is the enclosing ``<s>`` (or ``<p>`` when GROBID did not segment), the section is the
@@ -56,7 +60,7 @@ from paperz.contracts.sources import Identifier, IdKind
 from paperz.parsing.sections import classify_heading, is_fragment_head, parse_number
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
 
-__all__ = ["coords_pages", "expand_targets", "first_page", "parse_tei"]
+__all__ = ["coords_pages", "expand_targets", "first_page", "looks_like_table_row", "parse_tei"]
 
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 
@@ -81,6 +85,57 @@ _ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}$|^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z]{2
 _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 
 MAX_RANGE_EXPANSION = 50
+
+# --- table fragments (GROBID turns table rows into biblStructs) ------------------------------
+
+#: A "numeric-ish" token: digits with the punctuation tables are full of (decimals, ranges,
+#: percentages, comparisons): "0.82", "91.2", "<0.001", "1-3", "p=0.05"? (no — "p=0.05" has a
+#: letter, so it counts as a short word token instead).
+_TABLEISH_TOKEN_RE = re.compile(r"^[\d.,:;%<>=+\-*/|]+$")
+#: An alphabetic token at least this long is a real word ("Nature", "Press"), not a table cell
+#: abbreviation ("ns", "SD", "vs").
+_REAL_WORD_MIN_CHARS = 4
+#: Minimum tokens before a biblStruct's text can be called a table row at all.
+_TABLE_ROW_MIN_TOKENS = 3
+#: Minimum share of numeric-ish tokens in a table row.
+_TABLE_ROW_NUMERIC_SHARE = 0.5
+
+
+def looks_like_table_row(text: str) -> bool:
+    """Whether ``text`` looks like a **table row** rather than reference text: mostly numbers
+    and short tokens (e.g. "0.82 0.79 91.2", "1 2.3 ± 0.4 ns <0.001"), with no real word (an
+    alphabetic token of :data:`_REAL_WORD_MIN_CHARS`+ characters such as "Nature" or "Press").
+
+    GROBID sometimes emits table rows as ``biblStruct``s; such fragments carry no title, no
+    authors, no year and no ids, and are dropped in :func:`parse_tei` (see
+    :func:`_is_table_fragment`). Conservative: anything with a real word, or fewer than
+    :data:`_TABLE_ROW_MIN_TOKENS` tokens, is not a table row.
+    """
+    tokens = text.split()
+    if len(tokens) < _TABLE_ROW_MIN_TOKENS:
+        return False
+    numeric = sum(1 for token in tokens if _TABLEISH_TOKEN_RE.match(token))
+    if numeric == 0:
+        return False
+    for token in tokens:
+        letters = re.sub(r"[^A-Za-z]", "", token)
+        if len(letters) >= _REAL_WORD_MIN_CHARS:
+            return False  # a real word: reference text, not a table cell
+    return numeric / len(tokens) >= _TABLE_ROW_NUMERIC_SHARE
+
+
+def _is_table_fragment(bibl: etree._Element, ref: ParsedReference) -> bool:
+    """Whether a ``biblStruct`` is a GROBID table fragment (a table row parsed as a reference)
+    and must be dropped. A reference with **any** identity — authors, a year, an id (DOI/arXiv/
+    PMID), a URL, or a real (non-table-row) title — is never dropped; only titleless, authorless,
+    yearless, idless biblStructs whose whole text is a table row are."""
+    if ref.authors or ref.year is not None:
+        return False
+    if ref.doi or ref.arxiv_id or ref.pmid or ref.url:
+        return False
+    if ref.title is not None and not looks_like_table_row(ref.title):
+        return False  # a real title (a numeric "title" is the row itself and falls through)
+    return looks_like_table_row(_norm_text(bibl))
 
 
 def _is_url_ref(element: etree._Element) -> bool:
@@ -474,9 +529,16 @@ def parse_tei(tei: str) -> ParsedDocument:
             break
 
     references: list[ParsedReference] = []
+    bibl_index = 0
     for list_bibl in t.iter("listBibl"):
         for bibl in list_bibl.iter(t.tag("biblStruct")):
-            references.append(_parse_reference(t, bibl, len(references)))
+            # The synthesized key index counts every biblStruct (dropped fragments included),
+            # so the keys of the kept references are stable across a drop.
+            parsed_ref = _parse_reference(t, bibl, bibl_index)
+            bibl_index += 1
+            if _is_table_fragment(bibl, parsed_ref):
+                continue  # a table row GROBID turned into a biblStruct: not a reference
+            references.append(parsed_ref)
     known_keys = {ref.key for ref in references}
 
     # --- sections: the abstract first (ordinal 0), then every div under text/ in doc order ---

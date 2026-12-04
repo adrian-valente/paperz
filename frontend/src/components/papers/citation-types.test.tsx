@@ -7,6 +7,12 @@
  * open in a hover card.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -36,6 +42,19 @@ beforeEach(() => {
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
+
+/** Renders inside a minimal router, for components that use `Link` (the reader page links). */
+function renderWithRouter(ui: React.ReactElement) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const rootRoute = createRootRoute({
+    component: () => <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(<RouterProvider router={router} />);
 }
 
 const EDGE: CitationEdge = makeCitationEdge(makeListItem({ id: "citing-1" }), {
@@ -148,13 +167,17 @@ describe("CitationTypeOverridePopover", () => {
 
 describe("CitationContexts", () => {
   it("shows the context count and the sentences with section and page on hover", async () => {
-    renderWithClient(<CitationContexts edge={EDGE} />);
-    const trigger = screen.getByRole("button", { name: "2 citation contexts" });
+    renderWithRouter(<CitationContexts edge={EDGE} />);
+    const trigger = await screen.findByRole("button", { name: "2 citation contexts" });
     await userEvent.hover(trigger);
     expect(await screen.findByText("Following He et al. (2016), we use residual connections.")).toBeInTheDocument();
     expect(screen.getByText("Our best models use the same residual setup as ResNet.")).toBeInTheDocument();
-    expect(screen.getByText("Methods · p. 4")).toBeInTheDocument();
-    expect(screen.getByText("Results · p. 8")).toBeInTheDocument();
+    // T43: the page numbers link to the citing paper's reader at that page with the sentence.
+    const pageLink = screen.getByRole("link", { name: "p. 4" });
+    expect(pageLink).toHaveAttribute("href", expect.stringContaining("/papers/citing-1/read"));
+    expect(pageLink).toHaveAttribute("href", expect.stringContaining("page=4"));
+    expect(pageLink).toHaveAttribute("href", expect.stringContaining("q="));
+    expect(screen.getByRole("link", { name: "p. 8" })).toBeInTheDocument();
   });
 
   it("falls back to the plain contexts when there are no details", async () => {
@@ -162,13 +185,13 @@ describe("CitationContexts", () => {
       contexts: ["A plain context sentence."],
       context_details: [],
     });
-    renderWithClient(<CitationContexts edge={edge} />);
-    await userEvent.hover(screen.getByRole("button", { name: "1 citation context" }));
+    renderWithRouter(<CitationContexts edge={edge} />);
+    await userEvent.hover(await screen.findByRole("button", { name: "1 citation context" }));
     expect(await screen.findByText("A plain context sentence.")).toBeInTheDocument();
   });
 
   it("renders nothing without contexts", () => {
-    const { container } = renderWithClient(
+    const { container } = renderWithRouter(
       <CitationContexts edge={makeCitationEdge(makeListItem(), { contexts: [], context_details: [] })} />,
     );
     expect(container).toBeEmptyDOMElement();

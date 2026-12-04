@@ -73,6 +73,7 @@ from paperz.contracts.sources import (
     SourceError,
     SourcePaper,
     SourceUnavailable,
+    TitleMatchSource,
 )
 from paperz.core.http import utcnow
 from paperz.core.ratelimit import CACHE_TTL_S
@@ -80,9 +81,11 @@ from paperz.models.papers import Citation, Paper
 from paperz.pipeline.citation_keys import author_surname
 from paperz.pipeline.dedup import find_existing
 from paperz.pipeline.references import (
+    author_list_names,
     canonical_title,
     context_elements,
     display_authors,
+    looks_like_author_list,
     title_similarity,
     titles_equivalent,
 )
@@ -350,6 +353,11 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
     period-separated segments; the title is the longest segment that is plausible as a title
     and not an author list; the first author is the first comma-chunk of the leading
     author-like segments. Returns all-``None`` fields when nothing usable is found.
+
+    Sprint 4 (T42): a segment that is an **author list** (e.g. "Bradley Efron, Robert J
+    Tibshirani" — see :func:`~paperz.pipeline.references.looks_like_author_list`) is never the
+    title and never the search query; when no real title segment exists, the first name of the
+    author list becomes the ``first_author`` instead, so the names are kept as authors.
     """
     text = " ".join(raw.split())
     if not text:
@@ -369,9 +377,17 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
     title: str | None = None
     title_index = -1
     best = 0
+    author_list_segment: str | None = None
     for index, segment in enumerate(segments):
-        if segment.count(",") >= 2 or _AUTHORISH_RE.match(segment):
-            continue  # an author list, not a title
+        if (
+            segment.count(",") >= 2
+            or _AUTHORISH_RE.match(segment)
+            or looks_like_author_list(segment)
+        ):
+            # an author list, not a title — remembered for the first_author fallback below
+            if author_list_segment is None:
+                author_list_segment = segment
+            continue
         if _VENUE_RE.search(segment):
             continue  # a venue, not a title
         if (
@@ -388,6 +404,11 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
         author_segment = next((s for s in segments[:title_index] if s), None)
         if author_segment is not None:
             first_author = author_segment.split(",")[0].strip() or None
+    elif author_list_segment is not None:
+        # No title at all, only an author list ("Bradley Efron, Robert J Tibshirani (1993)"):
+        # keep the names as authors — the first name becomes the first author.
+        names = author_list_names(author_list_segment)
+        first_author = names[0] if names else author_list_segment.split(",")[0].strip() or None
     return RawReferenceFields(title=title, year=year, first_author=first_author)
 
 
@@ -424,13 +445,17 @@ def _keep_raw_fields(edge: Citation, fields: RawReferenceFields) -> None:
 
 def _fields_for_edge(edge: Citation, doc: ParsedDocument | None) -> RawReferenceFields:
     """The search fields of one raw citation: from the parsed document's reference whose title
-    the raw string contains (precise — GROBID parsed it), else from the raw string itself."""
+    the raw string contains (precise — GROBID parsed it), else from the raw string itself.
+
+    A parsed reference whose title is an author list (T42) is skipped: its names are not a
+    title, so the raw string's own parsing decides the fields (and keeps the names as authors).
+    """
     raw = edge.raw_reference or ""
     if doc is not None and raw:
         craw = canonical_title(raw)
         if len(craw) >= 8:
             for ref in doc.references:
-                if not ref.title:
+                if not ref.title or looks_like_author_list(ref.title):
                     continue
                 ctitle = canonical_title(ref.title)
                 if len(ctitle) >= 8 and (ctitle in craw or craw in ctitle):
@@ -608,7 +633,9 @@ async def resolve_raw_references(
     stats = ResolutionStats()
     s2 = clients.get(SourceName.S2)
     crossref = clients.get(SourceName.CROSSREF)
-    if s2 is not None and not hasattr(s2, "search_match"):
+    # TitleMatchSource is a method-only runtime-checkable protocol (sprint 4 contract): check
+    # isinstance, not hasattr — see paperz.contracts.sources.TitleMatchSource.
+    if s2 is not None and not isinstance(s2, TitleMatchSource):
         s2 = None
     if crossref is not None and not hasattr(crossref, "search_bibliographic"):
         crossref = None

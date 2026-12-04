@@ -7,7 +7,8 @@ The real multi-process tests (2+ OS processes against committed data) live in
 """
 
 import asyncio
-from collections.abc import Callable
+import inspect
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -63,6 +64,29 @@ def make_dispatcher_committed(sm: async_sessionmaker[AsyncSession], **cfg: float
         recover_interval_s=cfg.get("recover_interval_s", 3600.0),
     )
     return Dispatcher(sm, Pipeline(fake_steps()), config)
+
+
+#: Generous safety deadline for condition waits below. The tests pass as soon as the *condition*
+#: holds, never after a fixed delay, so a loaded CI machine cannot flake them — the deadline only
+#: bounds a genuinely stuck loop (T42: this file used to fail intermittently in CI because it
+#: slept on real time and asserted on wall-clock freshness).
+CONDITION_TIMEOUT_S = 30.0
+
+
+async def wait_until(
+    predicate: Callable[[], bool | Awaitable[bool]], timeout_s: float = CONDITION_TIMEOUT_S
+) -> None:
+    """Wait until ``predicate()`` (sync or async) holds; polls every 10 ms. Raises after
+    ``timeout_s`` — the pass condition is the predicate, not the elapsed time."""
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while asyncio.get_running_loop().time() < deadline:
+        result = predicate()
+        if inspect.isawaitable(result):
+            result = await result
+        if result:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition not reached in time")
 
 
 async def set_queue_state(
@@ -267,6 +291,13 @@ async def test_recover_stale_running_resets_only_stale_items(
 async def test_heartbeat_loop_updates_heartbeat_until_item_leaves_running(
     committed_db: CommittedDB,
 ) -> None:
+    """The heartbeat loop refreshes ``heartbeat_at`` while the item is ``running`` and stops by
+    itself (rowcount 0) once the item leaves ``running``.
+
+    Deterministic (T42): the test waits on *conditions* (the heartbeat actually changed; the loop
+    task actually finished), never on a fixed sleep or a wall-clock freshness window — under CI
+    load the old ``sleep(0.2)`` + "fresh within 10 s" + ``wait_for(task, 2)`` flaked.
+    """
     paper = await committed_db.new_paper(**paper_kwargs("heartbeat"))
     sm = committed_db.sm
     async with sm() as session, session.begin():
@@ -282,27 +313,39 @@ async def test_heartbeat_loop_updates_heartbeat_until_item_leaves_running(
         session.add(item)
         await session.flush()
         item_id = item.id
-    dispatcher = make_dispatcher_committed(sm, heartbeat_interval_s=0.02)
+        old_heartbeat = item.heartbeat_at
+        assert old_heartbeat is not None
+    dispatcher = make_dispatcher_committed(sm, heartbeat_interval_s=0.01)
     stop = asyncio.Event()
     async with sm() as session:
         epoch = (
             await session.execute(select(QueueItem.started_at).where(QueueItem.id == item_id))
         ).scalar_one()
     task = asyncio.create_task(dispatcher._heartbeat_loop(item_id, stop, epoch))
-    await asyncio.sleep(0.2)
+
+    async def heartbeat_refreshed() -> bool:
+        async with sm() as session:
+            hb = (
+                await session.execute(select(QueueItem.heartbeat_at).where(QueueItem.id == item_id))
+            ).scalar_one()
+        return hb is not None and hb > old_heartbeat
+
+    # condition: the loop refreshed the (60 s stale) heartbeat at least once
+    await wait_until(heartbeat_refreshed)
     async with sm() as session:
         fresh = (
             await session.execute(select(QueueItem).where(QueueItem.id == item_id))
         ).scalar_one()
         assert fresh.heartbeat_at is not None
-        assert fresh.heartbeat_at > datetime.now(UTC) - timedelta(seconds=10)
+        assert fresh.heartbeat_at > old_heartbeat
     # item finished meanwhile: the loop stops by itself (rowcount 0)
     async with sm() as session, session.begin():
         await session.execute(
             text("UPDATE queue_items SET state = 'done', heartbeat_at = NULL WHERE id = :id"),
             {"id": item_id},
         )
-    await asyncio.wait_for(task, timeout=2)
+    # condition: the loop task actually terminated
+    await wait_until(lambda: task.done())
     assert task.result() is None
 
 
@@ -362,17 +405,17 @@ async def test_pause_mid_item_requeues_after_current_step(
     stop = asyncio.Event()
     task = asyncio.create_task(dispatcher.run(stop))
 
-    async def wait_for(predicate: Callable[[QueueItem], bool], timeout_s: float = 10.0) -> None:
-        deadline = asyncio.get_running_loop().time() + timeout_s
-        while asyncio.get_running_loop().time() < deadline:
+    async def wait_for(
+        predicate: Callable[[QueueItem], bool], timeout_s: float = CONDITION_TIMEOUT_S
+    ) -> None:
+        async def check() -> bool:
             async with sm() as session:
                 item = (
                     await session.execute(select(QueueItem).where(QueueItem.id == item1_id))
                 ).scalar_one()
-            if predicate(item):
-                return
-            await asyncio.sleep(0.02)
-        raise AssertionError("condition not reached in time")
+            return predicate(item)
+
+        await wait_until(check, timeout_s=timeout_s)
 
     # wait until the first item is running its first step
     def is_running_resolve(item: QueueItem) -> bool:
@@ -385,7 +428,11 @@ async def test_pause_mid_item_requeues_after_current_step(
     step_gate.set()
     # the runner requeues the item (paused) instead of running the next step
     await wait_for(lambda item: item.state is QueueItemState.QUEUED)
-    await asyncio.sleep(0.3)
+    # While paused no claim can happen at all (``claim_next`` returns None — see
+    # test_paused_queue_claims_nothing), so these states are monotone: they cannot flip later,
+    # and asserting them right away cannot race the dispatcher (T42: no fixed sleep here).
+    ran = [c.step for step in steps.values() for c in step.calls]
+    assert ran == [StepName.RESOLVE]  # only the current step ran
     async with sm() as session:
         item = (
             await session.execute(select(QueueItem).where(QueueItem.id == item1_id))
@@ -396,10 +443,8 @@ async def test_pause_mid_item_requeues_after_current_step(
             await session.execute(select(QueueItem).where(QueueItem.paper_id == p2.id))
         ).scalar_one()
         assert other.state is QueueItemState.QUEUED  # never claimed while paused
-    ran = [c.step for step in steps.values() for c in step.calls]
-    assert ran == [StepName.RESOLVE]  # only the current step ran
     stop.set()
-    await asyncio.wait_for(task, timeout=10)
+    await wait_until(lambda: task.done())
     # resume: the item is picked up again and completes
     async with sm() as session, session.begin():
         await service.resume(session)
@@ -407,7 +452,7 @@ async def test_pause_mid_item_requeues_after_current_step(
     task2 = asyncio.create_task(dispatcher.run(stop2))
     await wait_for(lambda item: item.state is QueueItemState.DONE)
     stop2.set()
-    await asyncio.wait_for(task2, timeout=10)
+    await wait_until(lambda: task2.done())
     ran = [c.step for step in steps.values() for c in step.calls]
     # resolve ran once (it committed before the pause requeue); the resumed run continues
     # from pdf_search thanks to papers.last_completed_step
@@ -475,13 +520,14 @@ async def test_cancelled_exploration_run_stops_the_running_item_after_current_st
     dispatcher = Dispatcher(sm, Pipeline(steps), TEST_POLL)
     task = asyncio.create_task(dispatcher.process_claimed(item_id))
     try:
-        await asyncio.wait_for(step_started.wait(), timeout=5)
+        await wait_until(step_started.is_set)
         # cancel the run while the item's first step is running
         async with sm() as session, session.begin():
             await service.cancel_run(session, run_id)
     finally:
         release.set()
-        result = await asyncio.wait_for(task, timeout=10)
+        await wait_until(lambda: task.done())
+        result = task.result()
     assert result is QueueItemState.QUEUED
     ran = [c.step for step in steps.values() for c in step.calls]
     assert ran == [StepName.RESOLVE]  # stopped after the current step

@@ -23,6 +23,7 @@ import { FieldSourceHint } from "@/components/papers/field-source";
 import { PaperLabelsSection } from "@/components/papers/labels-section";
 import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import { QueueStatusPanel, QueueStatusStrip } from "@/components/papers/queue-status";
+import { ReadButton } from "@/components/papers/read-button";
 import { ReprocessMenu } from "@/components/papers/reprocess-menu";
 import { SummaryCard } from "@/components/papers/summary";
 import { PaperTypeOverride } from "@/components/papers/type-badge";
@@ -123,6 +124,7 @@ export function PaperPage() {
             <PaperStatusBadge status={paper.status} />
             <PdfStatusBadge status={paper.pdf_status} />
             <ReprocessMenu paperId={paper.id} />
+            <ReadButton paper={paper} />
             <OpenGraphLink paperId={paper.id} />
           </div>
         </div>
