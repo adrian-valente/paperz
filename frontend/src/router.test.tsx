@@ -34,6 +34,10 @@ describe("route tree", () => {
     ["/labels", "Labels"],
     ["/labels/123", "Label"],
     ["/admin/labels", "Label pools"],
+    ["/papers/123/read", "Reader"],
+    ["/papers/123/read?page=3&q=attention", "Reader"],
+    ["/search", "Search"],
+    ["/search?q=transformers&mode=fulltext", "Search"],
   ])("renders %s", async (path, heading) => {
     renderAt(path);
     expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();

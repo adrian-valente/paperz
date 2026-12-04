@@ -160,6 +160,36 @@ class FakeSourceClient:
         return None if paper is None else paper.references
 
 
+class FakeTitleMatchSourceClient(FakeSourceClient):
+    """A ``FakeSourceClient`` that also implements ``TitleMatchSource``: ``search_match`` returns
+    the canned paper whose title equals the query after case/whitespace/punctuation folding, or
+    the paper registered for that exact query with ``add_match``. Separate from
+    ``FakeSourceClient`` so tests that never expected title searches keep their behaviour."""
+
+    def __init__(self, name: SourceName, papers: list[SourcePaper] | None = None) -> None:
+        super().__init__(name, papers)
+        self.queries: list[str] = []
+        self._matches: dict[str, SourcePaper | None] = {}
+
+    @staticmethod
+    def _fold(text: str) -> str:
+        return " ".join("".join(c if c.isalnum() else " " for c in text.casefold()).split())
+
+    def add_match(self, query: str, paper: SourcePaper | None) -> None:
+        """Answer ``query`` with ``paper`` (or with "no match" for ``None``)."""
+        self._matches[self._fold(query)] = paper
+
+    async def search_match(self, query: str) -> SourcePaper | None:
+        self.queries.append(query)
+        folded = self._fold(query)
+        if folded in self._matches:
+            return self._matches[folded]
+        for paper in self._papers.values():
+            if paper.title is not None and self._fold(paper.title) == folded:
+                return paper
+        return None
+
+
 class FakePdfCandidateProvider:
     def __init__(self, candidates: dict[str, list[PdfCandidate]] | None = None) -> None:
         """``candidates`` maps any identifier string (``str(Identifier)``) to its candidates."""

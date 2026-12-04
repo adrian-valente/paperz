@@ -11,6 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from paperz.contracts.annotations import AnnotationAction
 from paperz.contracts.domain import (
     ExplorationRunState,
     PaperStatus,
@@ -113,6 +114,16 @@ class ReviewBuildChanged(BaseModel):
     state: ReviewBuildState
 
 
+class AnnotationChanged(BaseModel):
+    """An annotation on a paper's PDF was created, edited or deleted -- sprint 4. Open readers
+    and paper pages re-fetch the paper's annotations."""
+
+    type: Literal["annotation.changed"] = "annotation.changed"
+    paper_id: UUID
+    annotation_id: UUID
+    action: AnnotationAction
+
+
 Event = Annotated[
     QueueItemChanged
     | QueueStepChanged
@@ -123,7 +134,8 @@ Event = Annotated[
     | SourcePaused
     | LabelCreated
     | ReviewPageUpdated
-    | ReviewBuildChanged,
+    | ReviewBuildChanged
+    | AnnotationChanged,
     Field(discriminator="type"),
 ]
 

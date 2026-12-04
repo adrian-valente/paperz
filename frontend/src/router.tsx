@@ -1,7 +1,8 @@
 /**
- * Route table. Owned by the integrator (T0 for sprint 1, T13 for sprint 2, T28 for sprint 3) and
- * frozen: tasks fill in their page components under src/routes/<area>/ instead of editing this file
- * (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md, planning/2026-11-30-sprint-3.md).
+ * Route table. Owned by the integrator (T0 for sprint 1, T13 for sprint 2, T28 for sprint 3, T39
+ * for sprint 4) and frozen: tasks fill in their page components under src/routes/<area>/ instead of
+ * editing this file (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md,
+ * planning/2026-11-30-sprint-3.md, planning/2026-12-04-sprint-4.md).
  */
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -29,6 +30,10 @@ import { LibraryPage } from "@/routes/library/LibraryPage";
 import { NeedsPdfPage } from "@/routes/needs-pdf/NeedsPdfPage";
 import { PaperPage } from "@/routes/papers/PaperPage";
 import { QueuePage } from "@/routes/queue/QueuePage";
+import { ReaderPage } from "@/routes/reader/ReaderPage";
+import { validateReaderSearch } from "@/routes/reader/reader-search";
+import { SearchPage } from "@/routes/search/SearchPage";
+import { validateSearchPageSearch } from "@/routes/search/search-params";
 import { SettingsPage } from "@/routes/settings/SettingsPage";
 
 export interface RouterContext {
@@ -76,6 +81,18 @@ const adminUsageRoute = createRoute({ getParentRoute, path: "/admin/usage", comp
 const labelsRoute = createRoute({ getParentRoute, path: "/labels", component: LabelsPage });
 const labelRoute = createRoute({ getParentRoute, path: "/labels/$labelId", component: LabelPage });
 const adminLabelsRoute = createRoute({ getParentRoute, path: "/admin/labels", component: AdminLabelsPage });
+const readerRoute = createRoute({
+  getParentRoute,
+  path: "/papers/$paperId/read",
+  component: ReaderPage,
+  validateSearch: validateReaderSearch,
+});
+const searchRoute = createRoute({
+  getParentRoute,
+  path: "/search",
+  component: SearchPage,
+  validateSearch: validateSearchPageSearch,
+});
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -95,6 +112,8 @@ export const routeTree = rootRoute.addChildren([
   labelsRoute,
   labelRoute,
   adminLabelsRoute,
+  readerRoute,
+  searchRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

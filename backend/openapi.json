@@ -171,6 +171,47 @@
         "title": "AnalysisSubstepName",
         "type": "string"
       },
+      "AnnotationAction": {
+        "description": "What happened to an annotation (the ``AnnotationChanged`` event).",
+        "enum": [
+          "created",
+          "updated",
+          "deleted"
+        ],
+        "title": "AnnotationAction",
+        "type": "string"
+      },
+      "AnnotationChanged": {
+        "description": "An annotation on a paper's PDF was created, edited or deleted -- sprint 4. Open readers\nand paper pages re-fetch the paper's annotations.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AnnotationAction"
+          },
+          "annotation_id": {
+            "format": "uuid",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "annotation.changed",
+            "default": "annotation.changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id",
+          "annotation_id",
+          "action"
+        ],
+        "title": "AnnotationChanged",
+        "type": "object"
+      },
       "ApiTokenCreated": {
         "description": "Returned once, right after creation: the only time the full token is visible.",
         "properties": {
@@ -930,6 +971,7 @@
             "discriminator": {
               "mapping": {
                 "analysis.substep": "#/components/schemas/AnalysisProgress",
+                "annotation.changed": "#/components/schemas/AnnotationChanged",
                 "exploration_run": "#/components/schemas/ExplorationRunChanged",
                 "label.created": "#/components/schemas/LabelCreated",
                 "paper.status": "#/components/schemas/PaperStatusChanged",
@@ -972,6 +1014,9 @@
               },
               {
                 "$ref": "#/components/schemas/ReviewBuildChanged"
+              },
+              {
+                "$ref": "#/components/schemas/AnnotationChanged"
               }
             ],
             "title": "Data"

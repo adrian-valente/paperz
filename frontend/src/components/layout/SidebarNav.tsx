@@ -16,6 +16,7 @@ import {
   ListOrdered,
   Network,
   ScrollText,
+  Search,
   Settings,
   Tag,
   Tags,
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { to: "/library", label: "Library", icon: BookOpen },
+  { to: "/search", label: "Search", icon: Search },
   { to: "/queue", label: "Queue", icon: ListOrdered },
   { to: "/needs-pdf", label: "Needs PDF", icon: Inbox },
   { to: "/graph", label: "Graph", icon: Network },

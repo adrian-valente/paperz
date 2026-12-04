@@ -106,6 +106,10 @@ class SettingKey(StrEnum):
     """:class:`~paperz.contracts.labels.LabelDedupThresholds`: new-label dedup thresholds."""
     LABELS_TOP_K = "labels.top_k"
     """Pools with more labels than this send only the top-K candidates to the LLM (design §6.5c)."""
+    # Sprint 4 (seeded by T48's migration; shape in :mod:`paperz.contracts.sources`).
+    PDF_RESEARCH = "pdf.research"
+    """:class:`~paperz.contracts.sources.PdfResearchSchedule`: optional periodic open-access PDF
+    re-search for needs_pdf papers (off by default)."""
 
 
 # --- Sprint 2: parsing and analysis (design §4.2-§4.4, §6.4-§6.5) ---------------------------

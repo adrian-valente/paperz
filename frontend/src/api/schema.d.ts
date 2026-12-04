@@ -1510,6 +1510,35 @@ export interface components {
          */
         AnalysisSubstepName: "classify_type" | "summarize" | "label" | "classify_citations" | "extract_artifacts" | "embed";
         /**
+         * AnnotationAction
+         * @description What happened to an annotation (the ``AnnotationChanged`` event).
+         * @enum {string}
+         */
+        AnnotationAction: "created" | "updated" | "deleted";
+        /**
+         * AnnotationChanged
+         * @description An annotation on a paper's PDF was created, edited or deleted -- sprint 4. Open readers
+         *     and paper pages re-fetch the paper's annotations.
+         */
+        AnnotationChanged: {
+            action: components["schemas"]["AnnotationAction"];
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "annotation.changed";
+        };
+        /**
          * ApiTokenCreated
          * @description Returned once, right after creation: the only time the full token is visible.
          */
@@ -1815,7 +1844,7 @@ export interface components {
          */
         EventEnvelope: {
             /** Data */
-            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"];
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"];
             /** Event */
             event: string;
             /** Id */

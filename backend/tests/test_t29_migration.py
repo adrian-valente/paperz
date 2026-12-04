@@ -70,6 +70,12 @@ SPRINT3_SETTING_KEYS = {
     SettingKey.LABELS_DEDUP,
     SettingKey.LABELS_TOP_K,
 }
+LATER_SETTING_KEYS = {
+    # Sprint 4 (T39 contract): a real database at 0011 never had it. 0012 adds every contract
+    # value that is missing, in contract order, so the simulated 0011 state must not contain it
+    # either (otherwise it would sit before the sprint-3 keys).
+    SettingKey.PDF_RESEARCH,
+}
 
 
 class TempDb:
@@ -352,7 +358,11 @@ async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> 
         await _shrink_enum(
             db,
             "setting_key",
-            [key.value for key in SettingKey if key not in SPRINT3_SETTING_KEYS],
+            [
+                key.value
+                for key in SettingKey
+                if key not in SPRINT3_SETTING_KEYS and key not in LATER_SETTING_KEYS
+            ],
         )
         for type_name in ("llm_task", "setting_key"):
             values = (await db.public_enums())[type_name]

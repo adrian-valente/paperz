@@ -147,6 +147,8 @@ export interface ArtifactView {
   id: string;
   kind: string;
   url: string | null;
+  /** Set for files paperz stores (served by `/api/v1/files/{id}`). */
+  storage_key: string | null;
   label: string | null;
   source: string;
 }

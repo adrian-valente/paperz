@@ -35,7 +35,7 @@ describe("SidebarNav admin section", () => {
 
     const nav = await screen.findByRole("navigation", { name: "Main" });
     // Existing links are untouched.
-    for (const label of ["Library", "Queue", "Needs PDF", "Graph", "Labels", "Settings"]) {
+    for (const label of ["Library", "Search", "Queue", "Needs PDF", "Graph", "Labels", "Settings"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
     // Admin section with links to the admin routes (appears once the session resolves).

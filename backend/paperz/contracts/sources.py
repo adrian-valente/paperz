@@ -6,7 +6,7 @@ Consumers: T4b (dedup/upsert), T5 (PDF candidates), T7 (pipeline steps).
 
 from datetime import date
 from enum import StrEnum
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -173,8 +173,32 @@ class SourceClient(Protocol):
         ...
 
 
+@runtime_checkable
+class TitleMatchSource(Protocol):
+    """A source that can find the single best paper for a free-text title query (sprint 4
+    contract for what the reference-resolution pass already used). Implemented by
+    ``SemanticScholarClient`` (``GET /paper/search/match``); consumers check
+    ``isinstance(client, TitleMatchSource)`` rather than ``hasattr`` (method-only, so
+    ``issubclass`` works too)."""
+
+    async def search_match(self, query: str) -> SourcePaper | None:
+        """The best match for ``query``, or ``None`` when the source has none. Raises
+        ``SourceUnavailable`` when the source cannot be called right now."""
+        ...
+
+
 class PdfCandidateProvider(Protocol):
     """Returns open-access PDF candidates for a paper, in the design §6.3 order (adjusted to the
     identifiers the paper has, design §17 Q6). Implemented by T3, consumed by T5."""
 
     async def pdf_candidates(self, ids: ExternalIds) -> list[PdfCandidate]: ...
+
+
+class PdfResearchSchedule(BaseModel):
+    """``settings['pdf.research']`` (sprint 4): optional periodic re-search of open-access PDFs
+    for needs_pdf papers. Off by default: a found PDF triggers a parse and a paid analysis. When
+    enabled, papers whose last PDF search is older than ``interval_days`` are re-searched one at
+    a time at the lowest queue priority."""
+
+    enabled: bool = False
+    interval_days: int = Field(default=30, ge=1, le=365)
