@@ -1,11 +1,12 @@
 """U2 tests: the ``analyze`` step on a parked (``needs_pdf``) paper runs only the abstract-basis
-classification.
+sub-steps (classification, labelling, and since T44 the paper embedding).
 
 A reprocess of ``analyze`` that meets a ``needs_pdf`` paper (a bulk backfill of the existing
-library) runs just the ``classify_type`` sub-step's abstract path — summaries, citation types,
-artifacts and embeddings still need the parsed text and stay out of scope. When the paper later
-gets a PDF (upload + parse), the currency rule marks the abstract-basis row out of date and the
-normal analyze run re-classifies from the full text. Human overrides are never touched.
+library) runs just the abstract-basis sub-steps' paths (classify_type, and since T44 the paper
+embedding) — summaries, citation types, artifacts and chunk embeddings still need the parsed
+text and stay out of scope. When the paper later gets a PDF (upload + parse), the currency rule
+marks the abstract-basis rows out of date and the normal analyze run redoes them from the full
+text. Human overrides are never touched.
 """
 
 import pytest
@@ -74,7 +75,7 @@ async def test_analyze_branch_is_runner_independent_of_status(
     assert await latest_summary(db_session, paper.id) is None
 
 
-async def test_analyze_on_needs_pdf_runs_only_abstract_classification(
+async def test_analyze_on_needs_pdf_runs_only_abstract_basis_substeps(
     db_session: AsyncSession,
 ) -> None:
     await ensure_defaults(db_session)
@@ -86,9 +87,10 @@ async def test_analyze_on_needs_pdf_runs_only_abstract_classification(
     result = await step.run(make_step_ctx(db_session, paper.id, publisher))
 
     assert result == StepResult.proceed()
-    # Only the classify_type sub-step ran — no summarize/embed calls.
+    # Only the abstract-basis sub-steps ran — classify_type (chat call) and embed (the abstract
+    # paper embedding, T44); no summarize calls.
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
-    assert llm.embedded == []
+    assert len(llm.embedded) == 1
     call = llm.calls[0]
     assert call.prompt_version is not None and call.prompt_version.endswith("|basis=abstract")
     row = await llm_classification(db_session, paper.id)
@@ -97,9 +99,12 @@ async def test_analyze_on_needs_pdf_runs_only_abstract_classification(
     assert basis_of_prompt_version(row.prompt_version) is ClassificationBasis.ABSTRACT
     # No other analysis output was produced.
     assert await latest_summary(db_session, paper.id) is None
-    # The paper stays parked; only the classify_type progress event was published.
+    # The paper stays parked; the classify_type and embed progress events were published.
     events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert [e.substep for e in events] == [AnalysisSubstepName.CLASSIFY_TYPE.value]
+    assert [e.substep for e in events] == [
+        AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.EMBED.value,
+    ]
     paper_row = (await db_session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
     assert paper_row.status == PaperStatus.NEEDS_PDF
 
@@ -123,6 +128,7 @@ async def test_analyze_on_needs_pdf_skips_when_abstract_row_is_current(
     )
 
     assert result == StepResult.proceed()
+    # The abstract-basis classification AND embedding are current, so nothing re-runs.
     assert llm2.calls == [] and llm2.embedded == []
     assert publisher.events == []
     states = await analysis_output_staleness(

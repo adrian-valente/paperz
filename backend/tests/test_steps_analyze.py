@@ -530,12 +530,12 @@ async def test_model_change_makes_classification_not_current(
 
 async def test_needs_pdf_and_unparsed_papers_are_skipped(db_session: AsyncSession) -> None:
     """A paper with no parsed text and no PDF (the state of a parked ``needs_pdf`` paper) gets
-    only the U2 abstract-basis classification attempt — here it has no usable abstract, so no
-    LLM call happens and no full analysis runs. A paper with a PDF but no parsed text is
-    skipped entirely. The positive case (no text + no PDF + abstract -> abstract-basis
-    classification) lives in ``test_u2_analyze_needs_pdf``. The branch is keyed on the paper's
-    text/PDF state, not on ``status``, so it also fires through the real runner (in-step
-    ``analyzing``)."""
+    only the abstract-basis attempts — here it has no usable abstract, so the classify_type call
+    is skipped, but the T44 embed still runs on the title alone — and no full analysis runs. A
+    paper with a PDF but no parsed text is skipped entirely. The positive case (no text + no PDF
+    + abstract -> abstract-basis classification) lives in ``test_u2_analyze_needs_pdf``. The
+    branch is keyed on the paper's text/PDF state, not on ``status``, so it also fires through
+    the real runner (in-step ``analyzing``)."""
     await ensure_defaults(db_session)
     needs_pdf = await make_paper(db_session, status=PaperStatus.NEEDS_PDF, abstract=None)
     unparsed = await make_paper(
@@ -550,10 +550,14 @@ async def test_needs_pdf_and_unparsed_papers_are_skipped(db_session: AsyncSessio
 
     assert result1 == StepResult.proceed()
     assert result2 == StepResult.proceed()
-    assert llm.calls == [] and llm.embedded == []
-    # Only the classify_type progress event, for the no-text-no-PDF paper (no other sub-step ran).
+    # No chat call (no usable abstract), but the T44 abstract-basis paper embedding of the
+    # title ran for the no-text-no-PDF paper; the unparsed-with-PDF paper was skipped entirely.
+    assert llm.calls == [] and len(llm.embedded) == 1
     events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert [e.substep for e in events] == [AnalysisSubstepName.CLASSIFY_TYPE.value]
+    assert [e.substep for e in events] == [
+        AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.EMBED.value,
+    ]
     assert events[0].paper_id == needs_pdf.id
     assert await llm_classification(db_session, needs_pdf.id) is None
     assert await llm_classification(db_session, unparsed.id) is None

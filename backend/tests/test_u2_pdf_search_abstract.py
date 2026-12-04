@@ -213,8 +213,9 @@ async def test_production_hook_publishes_classify_type_progress(
     db_session: AsyncSession, settings: Settings
 ) -> None:
     """Finding-4 fix: the wired hook (:func:`paperz.pipeline.steps._needs_pdf_classifier`)
-    publishes a ``classify_type`` ``AnalysisProgress`` event — like the analyze step's sub-step
-    loop — so the queue view shows the LLM work happening inside ``pdf_search`` while parking."""
+    publishes a ``classify_type`` (and, since T44, an ``embed``) ``AnalysisProgress`` event —
+    like the analyze step's sub-step loop — so the queue view shows the LLM work happening
+    inside ``pdf_search`` while parking."""
     from paperz.contracts.events import AnalysisProgress
     from paperz.pipeline.steps import _needs_pdf_classifier
 
@@ -230,9 +231,11 @@ async def test_production_hook_publishes_classify_type_progress(
     await hook(ctx)
 
     events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert [e.substep for e in events] == ["classify_type"]
+    # T44: the hook also embeds the paper from the title + abstract before parking.
+    assert [e.substep for e in events] == ["classify_type", "embed"]
     assert events[0].paper_id == paper.id and events[0].item_id == ctx.queue_item_id
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
+    assert len(llm.embedded) == 1
     classification = await llm_classification(db_session, paper.id)
     assert classification is not None
     assert classification.prompt_version is not None

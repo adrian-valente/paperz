@@ -1,15 +1,31 @@
 /**
  * The compact label chips of a library row (`PaperListItem.labels`, T30 contract): pool-colored
  * badges (the color comes from the pool id, see `label-colors.ts`), truncated with a "+N" badge
- * past `max`. Used by the library table's Labels column.
+ * past `max`. Used by the library table's Labels column. `priorityLabelId` (the library's active
+ * label filter) is shown first, so the label a list is filtered by is never hidden behind "+N".
  */
 
 import { poolColor } from "@/components/papers/label-colors";
 import type { PaperLabelChip } from "@/components/papers/use-paper-labels";
 import { Badge } from "@/components/ui/badge";
 
-export function LabelChips({ chips, max = 3 }: { chips: readonly PaperLabelChip[]; max?: number }) {
-  const shown = chips.slice(0, max);
+export function LabelChips({
+  chips,
+  max = 3,
+  priorityLabelId,
+}: {
+  chips: readonly PaperLabelChip[];
+  max?: number;
+  priorityLabelId?: string;
+}) {
+  const ordered =
+    priorityLabelId === undefined
+      ? chips
+      : [
+          ...chips.filter((chip) => chip.label_id === priorityLabelId),
+          ...chips.filter((chip) => chip.label_id !== priorityLabelId),
+        ];
+  const shown = ordered.slice(0, max);
   const rest = chips.length - shown.length;
   if (chips.length === 0) return <span className="text-sm text-muted-foreground">—</span>;
   return (

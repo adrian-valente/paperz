@@ -109,7 +109,7 @@ export function LibraryTable({
                 </div>
               </TableCell>
               <TableCell>
-                <LabelChips chips={paper.labels ?? []} max={3} />
+                <LabelChips chips={paper.labels ?? []} max={3} priorityLabelId={filters.label_id} />
               </TableCell>
               <TableCell>
                 <PaperStatusBadge status={paper.status} />

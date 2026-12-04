@@ -23,6 +23,8 @@ from paperz.schemas.annotations import AuthorRef
 from paperz.schemas.papers import PaperListItem
 
 __all__ = [
+    "SearchEmbeddingsBackfillRequest",
+    "SearchEmbeddingsBackfillResponse",
     "SearchPassage",
     "SearchResponse",
     "SearchResult",
@@ -108,3 +110,44 @@ class SearchResponse(BaseModel):
     """When the semantic part could not run (no embedding key, provider down, timeout past
     ``QUERY_EMBEDDING_TIMEOUT_S``), a human-readable notice; the search then ran full text
     only."""
+
+
+class SearchEmbeddingsBackfillRequest(BaseModel):
+    """``POST /admin/search/embeddings`` body (T44, objective 5): cover every library paper with
+    a current paper embedding.
+
+    ``estimate_only=true`` (the default) only counts the papers and estimates the cost;
+    ``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per paper
+    restricted to the ``embed`` analysis sub-step (``queue_items.analysis_substeps = [embed]``),
+    visible in the queue — one paper at a time."""
+
+    model_config = _DOCSTRINGS_AS_DESCRIPTIONS
+
+    estimate_only: bool = True
+    """True: count and estimate only. False: also enqueue the reprocess items."""
+
+
+class SearchEmbeddingsBackfillResponse(BaseModel):
+    """``POST /admin/search/embeddings`` response (admin; T44, objective 5)."""
+
+    model_config = _DOCSTRINGS_AS_DESCRIPTIONS
+
+    estimate_only: bool
+    """Echo of the request's flag."""
+    papers: int = Field(ge=0)
+    """How many library papers the action covers: papers whose paper embedding is missing or stale
+    (or that have chunks without embeddings), per the shared embed currency rule."""
+    estimated_calls: int = Field(ge=0)
+    """Estimated ``embed`` LLM calls: one embed sub-step run per paper (the paper vector call; the
+    not-yet-embedded chunks ride along in the same run, batched). 0 when ``papers`` is 0."""
+    estimated_tokens: int = Field(ge=0)
+    """Approximate input tokens the backfill will embed (title + abstract + tldr per paper, plus
+    the unembedded chunk texts)."""
+    estimated_cost_usd: float | None = None
+    """Estimated cost: the observed per-input-token price of ``embed`` calls in ``llm_usage`` when
+    available, else LiteLLM's price for the embed model; ``None`` only when no price is known."""
+    basis: str | None = None
+    """How the estimate was computed."""
+    enqueued: int | None = None
+    """Set when ``estimate_only=false``: how many queue items were enqueued (papers that already
+    have an open queue item are skipped)."""

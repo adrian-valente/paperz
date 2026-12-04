@@ -178,7 +178,7 @@ async def test_analysis_substeps_label_only_on_needs_pdf_paper_labels_from_abstr
 # --- the no-text/no-PDF branch -------------------------------------------------------------------
 
 
-async def test_needs_pdf_branch_runs_classify_type_and_label_from_abstract(
+async def test_needs_pdf_branch_runs_abstract_basis_substeps(
     db_session: AsyncSession,
 ) -> None:
     await ensure_defaults(db_session)
@@ -200,8 +200,14 @@ async def test_needs_pdf_branch_runs_classify_type_and_label_from_abstract(
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
     assert llm.calls[1].prompt_version is not None
     assert llm.calls[1].prompt_version.endswith("|basis=abstract")
+    # T44: the embed sub-step also ran on the abstract basis (title + abstract only).
+    assert len(llm.embedded) == 1
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert events == [AnalysisSubstepName.CLASSIFY_TYPE.value, AnalysisSubstepName.LABEL.value]
+    assert events == [
+        AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.LABEL.value,
+        AnalysisSubstepName.EMBED.value,
+    ]
     labelling = (
         await db_session.execute(
             select(PaperPoolLabeling).where(
@@ -226,7 +232,7 @@ async def test_needs_pdf_branch_runs_classify_type_and_label_from_abstract(
 # --- the pdf_search hook -------------------------------------------------------------------------
 
 
-async def test_pdf_search_hook_classifies_then_labels_from_abstract(
+async def test_pdf_search_hook_runs_abstract_basis_substeps(
     db_session: AsyncSession, settings: Settings
 ) -> None:
     await ensure_defaults(db_session)
@@ -246,11 +252,18 @@ async def test_pdf_search_hook_classifies_then_labels_from_abstract(
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
     assert llm.calls[1].prompt_version is not None
     assert llm.calls[1].prompt_version.endswith("|basis=abstract")
+    assert len(llm.embedded) == 1  # T44: the hook also embeds from the title + abstract
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert events == [AnalysisSubstepName.CLASSIFY_TYPE.value, AnalysisSubstepName.LABEL.value]
+    assert events == [
+        AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.LABEL.value,
+        AnalysisSubstepName.EMBED.value,
+    ]
 
 
-async def test_pdf_search_hook_without_pools_only_classifies(db_session: AsyncSession) -> None:
+async def test_pdf_search_hook_without_pools_classifies_and_embeds(
+    db_session: AsyncSession,
+) -> None:
     await ensure_defaults(db_session)
     paper = await make_needs_pdf_paper(db_session, status=PaperStatus.PDF_SEARCH)
     llm = ControlledEmbedLlm({LlmTask.CLASSIFY_TYPE: classify_responder("opinion")})
@@ -260,8 +273,9 @@ async def test_pdf_search_hook_without_pools_only_classifies(db_session: AsyncSe
     await hook(make_step_ctx(db_session, paper.id, publisher))
 
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
+    assert len(llm.embedded) == 1  # T44: the abstract-basis embedding runs even without pools
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert events == [AnalysisSubstepName.CLASSIFY_TYPE.value]
+    assert events == [AnalysisSubstepName.CLASSIFY_TYPE.value, AnalysisSubstepName.EMBED.value]
 
 
 async def test_pdf_search_still_parks_when_the_hook_hits_llm_errors(

@@ -1,8 +1,12 @@
-"""T40 (sprint 4): the search and annotations route stubs — 501 with a clear detail, 401 without
-auth, 422 for invalid parameters — and their presence in the committed OpenAPI contract.
+"""T40 (sprint 4): the search and annotations route contract — 401 without auth, 422 for invalid
+parameters, the annotations stubs' 501 with a clear detail, and the routes' presence in the
+committed OpenAPI contract.
+
+``GET /search`` is implemented by T44 (the annotations routes stay T45's 501 stubs here); the
+search tests below run it with the LLM dependency overridden by a fake, so no provider is called.
 
 Same fixtures as ``test_api_papers.py`` (``test_api_support``): the app with ``current_user``
-overridden, savepoint-wrapped. The stubs never touch the database.
+overridden, savepoint-wrapped.
 """
 
 import json
@@ -13,7 +17,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from paperz.api.search import get_llm_client
 from paperz.contracts.annotations import MAX_QUOTE_CHARS, MAX_RECTS
+from paperz.contracts.fakes import FakeLlmClient
 from paperz.contracts.search import MAX_QUERY_CHARS, PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX
 from tests.test_api_support import api_app as api_app  # fixture re-export
 from tests.test_api_support import authed as authed  # fixture re-export
@@ -56,38 +62,56 @@ async def test_routes_require_auth(client: httpx.AsyncClient) -> None:
     assert (await client.delete(ANNOTATION_PATH)).status_code == 401
 
 
-# --------------------------------------------------------------------------- 501 stubs
+# ------------------------------------------------------- annotations 501 stubs (T45)
+# (GET /search is implemented by T44 — see the tests above.)
 # ---------------------------------------------------------------------------
 
 
-async def test_search_stub_returns_501(authed: None, client: httpx.AsyncClient) -> None:
-    response = await client.get(SEARCH_PATH, params={"q": "graph neural networks"})
-    assert response.status_code == 501
-    assert "T44" in response.json()["detail"]
-
-
-async def test_search_stub_accepts_every_documented_parameter(
-    authed: None, client: httpx.AsyncClient
+async def test_search_returns_the_contract_response(
+    authed: None, api_app: FastAPI, client: httpx.AsyncClient
 ) -> None:
-    response = await client.get(
-        SEARCH_PATH,
-        params={
-            "q": "attention",
-            "mode": "hybrid",
-            "scope": "all",
-            "type": "method",
-            "label_id": str(uuid4()),
-            "pool_id": str(uuid4()),
-            "year_from": 2000,
-            "year_to": 2026,
-            "status": "ready",
-            "cites": str(CITED),
-            "citation_type": "uses_data",
-            "limit": PAGE_SIZE_MAX,
-            "offset": 40,
-        },
-    )
-    assert response.status_code == 501
+    """T44 implemented ``GET /search``: 200 with the contract response shape (the LLM dependency
+    is overridden with a fake, so no provider is called; the empty test DB yields no results)."""
+    api_app.dependency_overrides[get_llm_client] = lambda: FakeLlmClient()
+    try:
+        response = await client.get(SEARCH_PATH, params={"q": "graph neural networks"})
+    finally:
+        api_app.dependency_overrides.pop(get_llm_client, None)
+    assert response.status_code == 200
+    body = response.json()
+    for field in ("results", "total", "limit", "offset", "mode_used", "degraded"):
+        assert field in body
+    assert body["total"] == 0 and body["results"] == []
+
+
+async def test_search_accepts_every_documented_parameter(
+    authed: None, api_app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    api_app.dependency_overrides[get_llm_client] = lambda: FakeLlmClient()
+    try:
+        response = await client.get(
+            SEARCH_PATH,
+            params={
+                "q": "attention",
+                "mode": "hybrid",
+                "scope": "all",
+                "type": "method",
+                "label_id": str(uuid4()),
+                "pool_id": str(uuid4()),
+                "year_from": 2000,
+                "year_to": 2026,
+                "status": "ready",
+                "cites": str(CITED),
+                "citation_type": "uses_data",
+                "limit": PAGE_SIZE_MAX,
+                "offset": 40,
+            },
+        )
+    finally:
+        api_app.dependency_overrides.pop(get_llm_client, None)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["limit"] == PAGE_SIZE_MAX and body["offset"] == 40
 
 
 # The annotation stubs were replaced by T45's implementation (tests in test_t45_*.py).

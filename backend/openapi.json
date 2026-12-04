@@ -4995,6 +4995,91 @@
         "title": "ReviewTrigger",
         "type": "string"
       },
+      "SearchEmbeddingsBackfillRequest": {
+        "description": "``POST /admin/search/embeddings`` body (T44, objective 5): cover every library paper with\na current paper embedding.\n\n``estimate_only=true`` (the default) only counts the papers and estimates the cost;\n``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per paper\nrestricted to the ``embed`` analysis sub-step (``queue_items.analysis_substeps = [embed]``),\nvisible in the queue \u2014 one paper at a time.",
+        "properties": {
+          "estimate_only": {
+            "default": true,
+            "description": "True: count and estimate only. False: also enqueue the reprocess items.",
+            "title": "Estimate Only",
+            "type": "boolean"
+          }
+        },
+        "title": "SearchEmbeddingsBackfillRequest",
+        "type": "object"
+      },
+      "SearchEmbeddingsBackfillResponse": {
+        "description": "``POST /admin/search/embeddings`` response (admin; T44, objective 5).",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the estimate was computed.",
+            "title": "Basis"
+          },
+          "enqueued": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when ``estimate_only=false``: how many queue items were enqueued (papers that already\nhave an open queue item are skipped).",
+            "title": "Enqueued"
+          },
+          "estimate_only": {
+            "description": "Echo of the request's flag.",
+            "title": "Estimate Only",
+            "type": "boolean"
+          },
+          "estimated_calls": {
+            "description": "Estimated ``embed`` LLM calls: one embed sub-step run per paper (the paper vector call; the\nnot-yet-embedded chunks ride along in the same run, batched). 0 when ``papers`` is 0.",
+            "minimum": 0.0,
+            "title": "Estimated Calls",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated cost: the observed per-input-token price of ``embed`` calls in ``llm_usage`` when\navailable, else LiteLLM's price for the embed model; ``None`` only when no price is known.",
+            "title": "Estimated Cost Usd"
+          },
+          "estimated_tokens": {
+            "description": "Approximate input tokens the backfill will embed (title + abstract + tldr per paper, plus\nthe unembedded chunk texts).",
+            "minimum": 0.0,
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "papers": {
+            "description": "How many library papers the action covers: papers whose paper embedding is missing or stale\n(or that have chunks without embeddings), per the shared embed currency rule.",
+            "minimum": 0.0,
+            "title": "Papers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estimate_only",
+          "papers",
+          "estimated_calls",
+          "estimated_tokens"
+        ],
+        "title": "SearchEmbeddingsBackfillResponse",
+        "type": "object"
+      },
       "SearchMatch": {
         "description": "Why a paper matched (a result can carry both).",
         "enum": [
@@ -6176,6 +6261,48 @@
         "summary": "Estimate Reprocess Route",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/search/embeddings": {
+      "post": {
+        "description": "The embedding-coverage backfill (objective 5; admin): every **library** paper gets a current\npaper embedding \u2014 abstract-only ``needs_pdf`` papers included (the ``embed`` sub-step runs on\nthe abstract basis there), and parsed papers whose embedding or chunk embeddings are missing\nor stale.\n\n``estimate_only=true`` (the default) only counts the covered papers and estimates the cost\n(observed per-token price of ``embed`` calls in ``llm_usage``, else LiteLLM's price for the\nembed model). ``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per\npaper restricted to the ``embed`` sub-step (``analysis_substeps = [embed]``), priority 80 \u2014\npapers that already have an open queue item are skipped.",
+        "operationId": "embeddings_backfill_api_v1_admin_search_embeddings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchEmbeddingsBackfillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchEmbeddingsBackfillResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Embeddings Backfill",
+        "tags": [
+          "search"
         ]
       }
     },
@@ -9381,7 +9508,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Implemented by T44.",
+        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Implemented by T44 on top of :mod:`paperz.search`.\n\nThe query embedding is one synchronous ``embed`` call bounded by\n``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with\n``degraded`` set, and ``semantic`` answers 503.",
         "operationId": "search_api_v1_search_get",
         "parameters": [
           {

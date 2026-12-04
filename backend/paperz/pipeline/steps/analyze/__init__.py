@@ -15,10 +15,11 @@ Behaviour:
 - A paper **without parsed text and without a PDF** (no ``paper_texts`` row AND ``pdf_status``
   not ``found``/``uploaded`` AND no ``pdf`` artifact — the state of a paper parked at
   ``pdf_search``) is **not fully analyzed** (summaries, citation types, artifacts and embeddings
-  need the text), but the step runs **the abstract-basis sub-steps** — type classification (U2)
-  and labelling (T32) — from title + abstract, recorded as ``|basis=abstract`` in the rows'
-  ``prompt_version``, so existing parked papers can be backfilled with a reprocess of
-  ``analyze``. The branch is keyed on the paper's text/PDF state, **not** on ``paper.status``:
+  need the text), but the step runs **the abstract-basis sub-steps** — type classification (U2),
+  labelling (T32) and the paper embedding (T44) — from title + abstract, recorded as
+  ``|basis=abstract`` in the rows' ``prompt_version`` / on ``papers.embedding_model``, so existing
+  parked papers can be backfilled with a reprocess of ``analyze``. The branch is keyed on the
+  paper's text/PDF state, **not** on ``paper.status``:
   the runner's ``_begin_step`` commits the in-step status (``analyzing``) before the step body
   runs, so a parked paper must be recognizable here through the real runner too. When those rows
   are already current the step does nothing.
@@ -146,13 +147,14 @@ class AnalyzeStep:
     async def _run_needs_pdf(
         self, ctx: StepContext, paper: Paper, allowed: set[AnalysisSubstepName] | None
     ) -> StepResult:
-        """U2/T32: a paper with no parsed text and no PDF (a paper parked at ``pdf_search``)
-        gets only the abstract-basis sub-steps — **classify_type and label** (both run from the
-        title + abstract, recorded as ``|basis=abstract`` in the rows' ``prompt_version``);
-        the other sub-steps need the parsed text. :meth:`ClassifyTypeSubstep.run_from_abstract`
-        and :meth:`LabelSubstep.run_from_abstract` send title + abstract only;
-        ``is_current`` (the shared currency rule) skips a current row, and ``allowed`` (the
-        queue item's ``analysis_substeps``) restricts which of the two run."""
+        """U2/T32/T44: a paper with no parsed text and no PDF (a paper parked at ``pdf_search``)
+        gets only the abstract-basis sub-steps — **classify_type, label and embed** (all three
+        run from the title + abstract, recorded as ``|basis=abstract`` in the rows'
+        ``prompt_version`` / on ``papers.embedding_model``); the other sub-steps need the parsed
+        text. :meth:`~ClassifyTypeSubstep.run_from_abstract`,
+        :meth:`~LabelSubstep.run_from_abstract` and :meth:`~EmbedSubstep.run_from_abstract` send
+        title + abstract only; ``is_current`` (the shared currency rule) skips a current row, and
+        ``allowed`` (the queue item's ``analysis_substeps``) restricts which of the three run."""
         analysis_ctx = AnalysisContext(
             paper_id=paper.id,
             queue_item_id=ctx.queue_item_id,
@@ -164,7 +166,11 @@ class AnalyzeStep:
         # the ``papers`` row FOR KEY SHARE) is emitted before or across the LLM calls; the
         # final flush below emits them all after the last call.
         with ctx.session.no_autoflush:
-            for name in (AnalysisSubstepName.CLASSIFY_TYPE, AnalysisSubstepName.LABEL):
+            for name in (
+                AnalysisSubstepName.CLASSIFY_TYPE,
+                AnalysisSubstepName.LABEL,
+                AnalysisSubstepName.EMBED,
+            ):
                 if allowed is not None and name not in allowed:
                     continue
                 substep = self._by_name.get(name)
@@ -208,10 +214,10 @@ class AnalyzeStep:
         ).first() is not None
         if not has_text and not await has_pdf(session, paper):
             # No parsed text and no PDF (a paper parked at pdf_search): only the abstract-basis
-            # sub-steps can run (U2 classify_type, T32 label). Keyed on the paper's text/PDF
-            # state, not on ``status`` — through the real runner the paper carries the in-step
-            # status (``analyzing``) here, and a reprocess of analyze backfills the type and the
-            # labels.
+            # sub-steps can run (U2 classify_type, T32 label, T44 embed). Keyed on the paper's
+            # text/PDF state, not on ``status`` — through the real runner the paper carries the
+            # in-step status (``analyzing``) here, and a reprocess of analyze backfills the type,
+            # the labels and the embedding.
             return await self._run_needs_pdf(ctx, paper, await self._allowed_substeps(ctx))
         if not has_text:
             # Has a PDF but not parsed yet (no paper_texts row): nothing to analyze; the

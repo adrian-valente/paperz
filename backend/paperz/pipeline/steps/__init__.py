@@ -4,9 +4,9 @@
 :class:`~paperz.pipeline.steps.parse.ParseStep` whenever a GROBID client is available, and
 ``analyze`` is T21a/T21b/T32's :class:`~paperz.pipeline.steps.analyze.AnalyzeStep` orchestrator
 whenever an LLM client is available (both built in production, injected in tests). When an LLM
-client is available, ``pdf_search`` also gets the U2/T32 ``on_needs_pdf`` hook
-(:func:`_needs_pdf_classifier`): the abstract-basis type classification **and labelling** it runs
-right before parking a paper as ``needs_pdf``.
+client is available, ``pdf_search`` also gets the U2/T32/T44 ``on_needs_pdf`` hook
+(:func:`_needs_pdf_classifier`): the abstract-basis type classification, **labelling and paper
+embedding** it runs right before parking a paper as ``needs_pdf``.
 
 :func:`build_steps` exposes the steps for the worker (``paperz.queue.registry`` loads it with no
 arguments). With no arguments it builds its collaborators from :func:`get_settings`: a
@@ -56,6 +56,7 @@ from paperz.parsing import build_grobid_client
 from paperz.pipeline.base import NoopStep
 from paperz.pipeline.steps.analyze import AnalyzeStep
 from paperz.pipeline.steps.analyze.classify_type import ClassifyTypeSubstep
+from paperz.pipeline.steps.analyze.embed import EmbedSubstep
 from paperz.pipeline.steps.analyze.label import LabelSubstep
 from paperz.pipeline.steps.explore import ExploreStep
 from paperz.pipeline.steps.parse import ParseStep
@@ -77,11 +78,12 @@ __all__ = [
 def _needs_pdf_classifier(
     llm: LlmClient, prompts: PromptRepo, settings_reader: SettingsReader
 ) -> NeedsPdfHook:
-    """U2/T32 wiring: the hook ``pdf_search`` calls right before parking a paper as
+    """U2/T32/T44 wiring: the hook ``pdf_search`` calls right before parking a paper as
     ``needs_pdf`` — the abstract-basis sub-steps run on the step's own session: first
     ``classify_type`` (U2: classifies from the title + abstract), then ``label`` (T32: labels
-    into every active pool from the title + abstract), each recording the basis as a
-    ``|basis=abstract`` part of the row's ``prompt_version`` and each skipped when already
+    into every active pool from the title + abstract) and ``embed`` (T44: the paper embedding
+    from the title + abstract), each recording the basis as a ``|basis=abstract`` part of the
+    row's ``prompt_version`` / of ``papers.embedding_model`` and each skipped when already
     current. Like the ``analyze`` step's sub-step loop, the hook publishes an
     :class:`~paperz.contracts.events.AnalysisProgress` event per sub-step it runs, so the queue
     view shows the LLM work happening inside ``pdf_search``. The closure stays a thin adapter so
@@ -90,6 +92,7 @@ def _needs_pdf_classifier(
     work is retried by a reprocess of ``analyze``)."""
     classify = ClassifyTypeSubstep(prompts=prompts, settings_reader=settings_reader)
     label = LabelSubstep(prompts=prompts, settings_reader=settings_reader)
+    embed = EmbedSubstep(settings_reader=settings_reader)
 
     async def hook(ctx: StepContext) -> None:
         session = ctx.session
@@ -109,6 +112,7 @@ def _needs_pdf_classifier(
         for name, substep in (
             (AnalysisSubstepName.CLASSIFY_TYPE, classify),
             (AnalysisSubstepName.LABEL, label),
+            (AnalysisSubstepName.EMBED, embed),
         ):
             analysis_ctx = AnalysisContext(
                 paper_id=ctx.paper_id,
@@ -231,8 +235,8 @@ def build_steps(
             llm = owned_llm
     if blob_store is None:
         blob_store = create_blob_store(settings)
-    # U2/T32: when an LLM client is available, pdf_search classifies the type and labels the
-    # paper from the title + abstract right before parking it as needs_pdf (the hook;
+    # U2/T32/T44: when an LLM client is available, pdf_search classifies the type, labels and
+    # embeds the paper from the title + abstract right before parking it as needs_pdf (the hook;
     # pdf_search itself never imports the analyze package). With no LLM client there is no
     # hook and parking behaves as before.
     prompts_repo = prompts if prompts is not None else PgPromptRepo(sessionmaker)

@@ -87,6 +87,7 @@ from paperz.pipeline.steps.analyze.common import (
 from paperz.pipeline.steps.analyze.currency import (
     analysis_output_staleness,
     label_pool_staleness,
+    split_embedding_model,
     with_basis,
 )
 from paperz.schemas.analysis import ClassificationBasis
@@ -206,7 +207,8 @@ class LabelSubstep:
             nonlocal embedding_loaded, paper_embedding
             if not embedding_loaded:
                 embedding_loaded = True
-                if paper.embedding is not None and paper.embedding_model == embed_model:
+                stored_model, _basis = split_embedding_model(paper.embedding_model)
+                if paper.embedding is not None and stored_model == embed_model:
                     paper_embedding = paper.embedding
                 else:
                     text = paper_text_for_embedding(paper, abstract)

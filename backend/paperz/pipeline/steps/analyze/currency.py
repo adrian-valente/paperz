@@ -34,6 +34,13 @@ expects it — so an abstract-basis row is current for a ``needs_pdf`` paper, an
 (reason "classified from abstract") for a paper that is not parked (once its PDF is parsed, the
 next ``analyze`` run re-classifies from the full text). Human rows are never touched.
 
+**Embedding basis (T44, sprint 4):** the paper embedding also runs on the abstract basis while
+the paper has no parsed text and no PDF; the basis rides on ``papers.embedding_model`` as a
+``|basis=abstract`` suffix (:func:`embedding_model_with_basis` / :func:`split_embedding_model`),
+and :func:`expected_embedding_basis` is the single rule the EMBED entry below expects — so an
+abstract-basis embedding is current for a parked paper and out of date (reason "embedded from
+abstract") once the paper is parsed, when the next ``analyze`` run re-embeds from the full text.
+
 **Labelling currency (T32, R3 manual pools):** the LABEL entry is current when **every active
 auto-labelled pool** (``auto_label = true``; a manual pool is ignored — the LLM never labels it,
 so its labelling is always current) has a non-stale ``paper_pool_labelings`` row with the current
@@ -123,7 +130,9 @@ __all__ = [
     "PromptVersionFor",
     "analysis_output_staleness",
     "basis_of_prompt_version",
+    "embedding_model_with_basis",
     "expected_classification_basis",
+    "expected_embedding_basis",
     "expected_label_basis",
     "label_pool_staleness",
     "prompt_version_entries",
@@ -131,6 +140,7 @@ __all__ = [
     "resolver_url",
     "session_active_template",
     "session_prompt_version",
+    "split_embedding_model",
     "summary_relevant_type_versions",
     "with_basis",
 ]
@@ -331,9 +341,51 @@ async def expected_label_basis(session: AsyncSession, paper: Paper) -> Classific
     direct calls and through the runner, where the in-step status has already been committed.
     An abstract-basis labelling is therefore redone from the full text once a PDF is uploaded
     and parsed."""
+    return await _expected_text_basis(session, paper)
+
+
+async def expected_embedding_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
+    """The basis a *current* paper embedding of ``paper`` must have been computed on (T44,
+    objective 5): the same "no parsed text and no PDF" predicate as :func:`expected_label_basis`
+    — :attr:`ClassificationBasis.ABSTRACT` while the paper has neither (the ``embed`` sub-step
+    then embeds title + abstract only, like the U2/T32 abstract-basis classification and
+    labelling), :attr:`ClassificationBasis.FULL_TEXT` otherwise, so an abstract-basis embedding
+    is redone from the full text once the paper is parsed."""
+    return await _expected_text_basis(session, paper)
+
+
+async def _expected_text_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
+    """The shared "abstract vs full text" predicate: abstract only while the paper has no parsed
+    text and no PDF (keyed on the real text/PDF state, not on ``status``)."""
     if not await has_parsed_text(session, paper.id) and not await has_pdf(session, paper):
         return ClassificationBasis.ABSTRACT
     return ClassificationBasis.FULL_TEXT
+
+
+def embedding_model_with_basis(model: str, basis: ClassificationBasis) -> str:
+    """``papers.embedding_model`` for an embedding computed on ``basis``: the plain model for
+    :attr:`ClassificationBasis.FULL_TEXT`, ``"<model>|basis=abstract"`` for
+    :attr:`ClassificationBasis.ABSTRACT` — the same ``|basis=...`` convention the composite
+    ``prompt_version`` uses (:func:`with_basis`), on the one free-text field of the papers
+    embedding row, so no migration is needed. Chunk embeddings are always full-text (chunks only
+    exist for parsed papers) and keep the plain model."""
+    return with_basis(model, basis)
+
+
+def split_embedding_model(value: str | None) -> tuple[str | None, ClassificationBasis]:
+    """The inverse of :func:`embedding_model_with_basis`: ``(model, basis)`` of a stored
+    ``papers.embedding_model``. ``None`` model when ``value`` is empty; the basis defaults to
+    :attr:`ClassificationBasis.FULL_TEXT` (every row written before this round carries the plain
+    model)."""
+    if not value:
+        return None, ClassificationBasis.FULL_TEXT
+    model, separator, rest = value.partition("|")
+    if separator and rest.startswith(BASIS_PART_PREFIX):
+        try:
+            return model, ClassificationBasis(rest[len(BASIS_PART_PREFIX) :])
+        except ValueError:
+            return model, ClassificationBasis.FULL_TEXT
+    return value, ClassificationBasis.FULL_TEXT
 
 
 @dataclass(frozen=True)
@@ -1081,9 +1133,15 @@ async def analysis_output_staleness(
             )
 
     # --- embed -----------------------------------------------------------------------
+    # T44 (objective 5): the paper embedding also runs on the abstract basis while the paper has
+    # no parsed text and no PDF; the basis rides on ``embedding_model`` as a ``|basis=abstract``
+    # suffix (split_embedding_model), so an abstract-basis embedding is out of date (reason
+    # "embedded from abstract") once the paper is parsed and the next analyze run re-embeds from
+    # the full text.
     if AnalysisSubstepName.EMBED in wanted:
         embed_model = models[LlmTask.EMBED]
         expected_summary_version = summary.version if summary is not None else None
+        expected_basis = await expected_embedding_basis(session, paper)
         stale_chunks = (
             await session.execute(
                 select(func.count())
@@ -1094,10 +1152,12 @@ async def analysis_output_staleness(
                 )
             )
         ).scalar_one()
+        stored_model, stored_basis = split_embedding_model(paper.embedding_model)
         exists = paper.embedding is not None
         current = (
             exists
-            and paper.embedding_model == embed_model
+            and stored_model == embed_model
+            and stored_basis == expected_basis
             and paper.embedding_summary_version == expected_summary_version
             and stale_chunks == 0
         )
@@ -1107,9 +1167,16 @@ async def analysis_output_staleness(
         else:
             embed_changes: list[OutputChange] = []
             embed_reasons: list[str] = []
-            if paper.embedding_model != embed_model:
+            if stored_model != embed_model:
                 embed_changes.append(OutputChange.MODEL)
-                embed_reasons.append(f"model {paper.embedding_model} → {embed_model}")
+                embed_reasons.append(f"model {stored_model} → {embed_model}")
+            if stored_basis != expected_basis:
+                embed_changes.append(OutputChange.INPUTS)
+                embed_reasons.append(
+                    "embedded from abstract"
+                    if stored_basis is ClassificationBasis.ABSTRACT
+                    else "embedded from full text, but the paper has no text and no PDF"
+                )
             if paper.embedding_summary_version != expected_summary_version:
                 embed_changes.append(OutputChange.INPUTS)
                 embed_reasons.append(

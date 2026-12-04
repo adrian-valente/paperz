@@ -19,7 +19,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi import status as http_status
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin import outputs as analysis
@@ -90,6 +90,7 @@ from paperz.schemas.papers import (
     PdfResearchResponse,
     PdfUploadResponse,
 )
+from paperz.search.scope import library_predicate
 
 router = APIRouter(tags=["papers"])
 
@@ -470,18 +471,10 @@ async def list_papers(
     if type is not None:
         stmt = stmt.where(label_service.papers_type_filter(type))
     if not show_unexplored:
-        # Hide the unexplored stubs (T26): papers beyond the current max depth that were never
-        # processed — no queue item ever existed for them and their status is still `queued`.
-        # Mirrors the `unexplored` bucket of `pipeline.run_counts.compute_run_counts`.
-        max_depth = await exploration_max_depth(session)
-        has_item = select(QueueItem.id).where(QueueItem.paper_id == Paper.id).exists()
-        stmt = stmt.where(
-            or_(
-                Paper.min_depth <= max_depth,
-                Paper.status != PaperStatus.QUEUED,
-                has_item,
-            )
-        )
+        # Hide the unexplored stubs (T26): the Library list's stub-hiding predicate, shared with
+        # the search scope (``scope=library``) so the two can never drift — see
+        # :func:`paperz.search.scope.library_predicate`.
+        stmt = stmt.where(await library_predicate(session))
     stmt = stmt.order_by(Paper.created_at.desc(), Paper.id.desc()).offset(offset).limit(limit + 1)
     papers = (await session.execute(stmt)).scalars().all()
     has_more = len(papers) > limit

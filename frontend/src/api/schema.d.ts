@@ -179,6 +179,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/search/embeddings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Embeddings Backfill
+         * @description The embedding-coverage backfill (objective 5; admin): every **library** paper gets a current
+         *     paper embedding — abstract-only ``needs_pdf`` papers included (the ``embed`` sub-step runs on
+         *     the abstract basis there), and parsed papers whose embedding or chunk embeddings are missing
+         *     or stale.
+         *
+         *     ``estimate_only=true`` (the default) only counts the covered papers and estimates the cost
+         *     (observed per-token price of ``embed`` calls in ``llm_usage``, else LiteLLM's price for the
+         *     embed model). ``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per
+         *     paper restricted to the ``embed`` sub-step (``analysis_substeps = [embed]``), priority 80 —
+         *     papers that already have an open queue item are skipped.
+         */
+        post: operations["embeddings_backfill_api_v1_admin_search_embeddings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/taxonomy/citation-types": {
         parameters: {
             query?: never;
@@ -1491,7 +1520,11 @@ export interface paths {
          * Search
          * @description Hybrid search (design §7): full text over `papers.search_tsv`, chunks and annotations plus
          *     semantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3
-         *     passages each. Offset pagination. Implemented by T44.
+         *     passages each. Offset pagination. Implemented by T44 on top of :mod:`paperz.search`.
+         *
+         *     The query embedding is one synchronous ``embed`` call bounded by
+         *     ``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with
+         *     ``degraded`` set, and ``semantic`` answers 503.
          */
         get: operations["search_api_v1_search_get"];
         put?: never;
@@ -3784,6 +3817,70 @@ export interface components {
          */
         ReviewTrigger: "nightly" | "manual" | "auto_full" | "merge" | "edit" | "restore";
         /**
+         * SearchEmbeddingsBackfillRequest
+         * @description ``POST /admin/search/embeddings`` body (T44, objective 5): cover every library paper with
+         *     a current paper embedding.
+         *
+         *     ``estimate_only=true`` (the default) only counts the papers and estimates the cost;
+         *     ``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per paper
+         *     restricted to the ``embed`` analysis sub-step (``queue_items.analysis_substeps = [embed]``),
+         *     visible in the queue — one paper at a time.
+         */
+        SearchEmbeddingsBackfillRequest: {
+            /**
+             * Estimate Only
+             * @description True: count and estimate only. False: also enqueue the reprocess items.
+             * @default true
+             */
+            estimate_only: boolean;
+        };
+        /**
+         * SearchEmbeddingsBackfillResponse
+         * @description ``POST /admin/search/embeddings`` response (admin; T44, objective 5).
+         */
+        SearchEmbeddingsBackfillResponse: {
+            /**
+             * Basis
+             * @description How the estimate was computed.
+             */
+            basis?: string | null;
+            /**
+             * Enqueued
+             * @description Set when ``estimate_only=false``: how many queue items were enqueued (papers that already
+             *     have an open queue item are skipped).
+             */
+            enqueued?: number | null;
+            /**
+             * Estimate Only
+             * @description Echo of the request's flag.
+             */
+            estimate_only: boolean;
+            /**
+             * Estimated Calls
+             * @description Estimated ``embed`` LLM calls: one embed sub-step run per paper (the paper vector call; the
+             *     not-yet-embedded chunks ride along in the same run, batched). 0 when ``papers`` is 0.
+             */
+            estimated_calls: number;
+            /**
+             * Estimated Cost Usd
+             * @description Estimated cost: the observed per-input-token price of ``embed`` calls in ``llm_usage`` when
+             *     available, else LiteLLM's price for the embed model; ``None`` only when no price is known.
+             */
+            estimated_cost_usd?: number | null;
+            /**
+             * Estimated Tokens
+             * @description Approximate input tokens the backfill will embed (title + abstract + tldr per paper, plus
+             *     the unembedded chunk texts).
+             */
+            estimated_tokens: number;
+            /**
+             * Papers
+             * @description How many library papers the action covers: papers whose paper embedding is missing or stale
+             *     (or that have chunks without embeddings), per the shared embed currency rule.
+             */
+            papers: number;
+        };
+        /**
          * SearchMatch
          * @description Why a paper matched (a result can carry both).
          * @enum {string}
@@ -4409,6 +4506,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReprocessEstimate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    embeddings_backfill_api_v1_admin_search_embeddings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchEmbeddingsBackfillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchEmbeddingsBackfillResponse"];
                 };
             };
             /** @description Validation Error */
