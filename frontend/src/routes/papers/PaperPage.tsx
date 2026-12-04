@@ -16,6 +16,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { outputByName } from "@/components/papers/analysis";
 import { GroupedArtifacts } from "@/components/papers/artifacts-grouped";
 import { AnalysisProgress } from "@/components/papers/analysis-progress";
+import { PaperAnnotationsSection } from "@/components/papers/annotations-section";
 import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
 import { CitationList } from "@/components/papers/citations";
 import { CitingSearchLink } from "@/components/papers/citing-search-link";
@@ -207,6 +208,8 @@ export function PaperPage() {
           <GroupedArtifacts artifacts={paper.artifacts} artifactsByKind={paper.artifacts_by_kind} />
         </CardContent>
       </Card>
+
+      <PaperAnnotationsSection paper={paper} />
 
       <Card>
         <CardHeader>

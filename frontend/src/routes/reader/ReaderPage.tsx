@@ -6,14 +6,21 @@
  * returns to the same page. A paper without a stored PDF shows why (status `needs_pdf` → links
  * to the Needs-PDF page and the upload on the paper page; otherwise "no PDF stored") and links
  * back to the paper page; a PDF that fails to load shows the error and a download link (in the
- * viewer). The PDF is picked by `readerArtifact` (`components/reader/pdf-source.ts`) until T40's
- * `PaperDetail.reader` lands.
+ * viewer). The PDF is picked by `readerArtifact` (`components/reader/pdf-source.ts`, which
+ * prefers `PaperDetail.reader`).
+ *
+ * Sprint 4 / T47: the annotation layer rides on the viewer's extension points — the per-page
+ * overlay (`renderPageOverlay`), the selection popover (`onTextSelection` + `AnnotationPopover`)
+ * and the sidebar slot — with the `?annotation=<id>` deep link handled by `useReaderAnnotations`
+ * through the viewer's imperative handle.
  */
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 
 import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
+import { AnnotationPopover } from "@/components/annotations/annotation-popover";
+import { useReaderAnnotations } from "@/components/annotations/reader-annotations";
 import { readerArtifact, readerFileUrl } from "@/components/reader/pdf-source";
 import type { PdfViewerHandle } from "@/components/reader/reader-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -66,6 +73,16 @@ export function ReaderPage() {
   const [lastDetail, setLastDetail] = useState<PaperDetail | null>(null);
   if (paper.data != null && paper.data.id !== lastDetail?.id) setLastDetail(paper.data);
   const detail = paper.data ?? lastDetail;
+  const artifact = detail != null ? readerArtifact(detail) : null;
+
+  // T47: annotations wiring — the viewer's overlay / selection / sidebar slots, the selection
+  // popover and the `?annotation=<id>` deep link.
+  const annotations = useReaderAnnotations({
+    paperId,
+    artifactId: artifact?.id ?? null,
+    viewerRef,
+    annotationParam: search.annotation,
+  });
 
   // Keep the URL in sync with the current page (replace, debounced): a reload returns to the same
   // page. `q` / `annotation` (T47) are preserved.
@@ -122,8 +139,6 @@ export function ReaderPage() {
     );
   }
 
-  const artifact = readerArtifact(detail);
-
   return (
     <section className="flex h-[calc(100dvh-3rem)] flex-col gap-2">
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -149,8 +164,19 @@ export function ReaderPage() {
             initialPage={search.page}
             passageQuery={search.q}
             onPageChange={setCurrentPage}
+            renderPageOverlay={annotations.renderPageOverlay}
+            onTextSelection={annotations.onTextSelection}
+            sidebar={annotations.sidebar}
           />
         </Suspense>
+      )}
+      {artifact != null && annotations.selection != null && (
+        <AnnotationPopover
+          paperId={paperId}
+          artifactId={artifact.id}
+          selection={annotations.selection}
+          onClose={annotations.closeSelection}
+        />
       )}
     </section>
   );

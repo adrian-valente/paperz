@@ -1,16 +1,22 @@
 /**
- * Which PDF the reader opens for a paper, and its file URL (planning T43).
+ * Which PDF the reader opens for a paper, and its file URL (planning T43; T47 switches to
+ * T40's `PaperDetail.reader`).
  *
- * Until T40 lands `PaperDetail.reader` (`{artifact_id, mime, page_count}`), the stored PDF is
- * picked from `PaperDetail.artifacts` (kind `pdf` with a `storage_key`). When `reader` appears in
- * the generated schema, resolve it here — a one-line change — and keep the artifacts lookup as
- * the fallback for papers whose detail predates the field.
+ * `PaperDetail.reader` (`{artifact_id, mime, page_count}`, the stored PDF the reader opens) wins
+ * when present; the artifacts lookup stays as the fallback for paper details that predate the
+ * field.
  */
 
-import type { ArtifactOut, PaperDetail } from "@/components/papers/use-papers";
+import type { PaperDetail } from "@/components/papers/use-papers";
+
+/** The part of the PDF artifact the reader needs: its id (served by `/files/{id}`). */
+export interface ReaderArtifactRef {
+  id: string;
+}
 
 /** The paper's stored PDF artifact, or `null` when the paper has none. */
-export function readerArtifact(paper: PaperDetail): ArtifactOut | null {
+export function readerArtifact(paper: PaperDetail): ReaderArtifactRef | null {
+  if (paper.reader != null) return { id: paper.reader.artifact_id };
   const artifacts = paper.artifacts ?? [];
   return (
     artifacts.find(
@@ -25,6 +31,6 @@ export function hasStoredPdf(paper: PaperDetail): boolean {
 }
 
 /** URL the viewer fetches the PDF from (same-origin, session-cookie authenticated). */
-export function readerFileUrl(artifact: ArtifactOut): string {
+export function readerFileUrl(artifact: ReaderArtifactRef): string {
   return `/api/v1/files/${artifact.id}`;
 }

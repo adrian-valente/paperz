@@ -61,6 +61,8 @@ AUTHOR_LISTS = [
     "Ludwig van Beethoven, Richard Wagner",  # lowercase name particles are name tokens
     "V Quoc Le, Kyunghyun Cho",
     "Robert J Tibshirani, Bradley Efron",
+    "Niket Tandon, and Bernt Schiele",
+    "Bradley Efron and R. J. Tibshirani",  # "and" only, but with initials
 ]
 
 REAL_TITLES = [
@@ -74,6 +76,12 @@ REAL_TITLES = [
     "Bread and Butter",
     "One, Two, Three: counting games",  # colon + lowercase: a title
     "Do we need hundreds of classifiers to solve real world problems",
+    # Title Case titles joined by "and" (live-DB dry run of the re-derivation, sprint 4):
+    "Prefix Sums and Their Applications",
+    "Macrophage Phenotypes Regulate Scar Formation and Chronic Wound Healing",
+    "Discrete Mathematics and Its Applications",
+    "Information Science and Statistics",
+    "Integral Equations and Operator Theory",
 ]
 
 

@@ -281,7 +281,7 @@ _ET_AL_RE = re.compile(r"\s+et\s+al\.?\s*$", re.IGNORECASE)
 #: Backstop limits: a real author list is short.
 _MAX_AUTHOR_LIST_CHARS = 120
 _MAX_AUTHOR_LIST_NAMES = 12
-_MAX_NAME_TOKENS = 5
+_MAX_NAME_TOKENS = 4
 
 
 def _name_chunks(text: str) -> list[str] | None:
@@ -306,6 +306,13 @@ def _name_chunks(text: str) -> list[str] | None:
             if token.lower() in _NAME_PARTICLES:
                 continue
             return None  # a lowercase word, digit or punctuation: not a name token
+    if "," not in cleaned and not any(
+        _INITIALS_RE.match(token) for chunk in chunks for token in chunk.split()
+    ):
+        # Names joined only by "and"/"&", none with an initial, read exactly like a Title Case
+        # title ("Prefix Sums and Their Applications", "Discrete Mathematics and Its
+        # Applications"): not an author list.
+        return None
     return chunks
 
 
@@ -322,7 +329,10 @@ def looks_like_author_list(text: str) -> bool:
     name particle ("van", "de") — with no lowercase function words, digits or punctuation, and
     at least one name of two or more tokens ("Given Family") or at least one initial, so that
     comma-separated single words that are really a title ("Deep, Wide and Sparse", "War and
-    Peace", "NASA, ESA, JAXA") still pass as titles. A trailing "et al." is allowed.
+    Peace", "NASA, ESA, JAXA") still pass as titles. Names of at most four tokens; a list joined
+    only by "and"/"&" needs an initial somewhere, because "Prefix Sums and Their Applications"
+    has exactly the shape of "Bradley Efron and Robert Tibshirani" (the latter is then treated
+    as a title, the safe side). A trailing "et al." is allowed.
 
     Conservative by design: anything that does not clearly look like a list of person names is
     **not** an author list (it may well be a real title with a comma, e.g. "Deep, Wide and
