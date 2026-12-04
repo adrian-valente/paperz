@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin import outputs as analysis
 from paperz.admin.reprocess import enqueue_reprocess, open_item_exists
+from paperz.annotations import service as annotation_service
 from paperz.api.files import get_blob_store
 from paperz.auth.deps import AdminUser, CurrentUser
 from paperz.contracts.blobstore import BlobStore
@@ -230,7 +231,8 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
     """The full paper page: authors, artifacts (flat and grouped by kind), live queue status,
     provenance, and the sprint-2 analysis outputs (effective classification with the LLM
     suggestion, latest summary rendered with the type schema, section outline, analysis
-    status) — all read from the T14 tables by :mod:`paperz.admin.outputs`."""
+    status) — all read from the T14 tables by :mod:`paperz.admin.outputs`. Sprint 4 (T45) adds
+    the reader info (the stored PDF the reader opens) and the annotation count."""
     authors = await authors_by_paper(session, [paper.id])
     artifacts = (
         (
@@ -288,6 +290,10 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
         added_by=paper.added_by,
         created_at=paper.created_at,
         updated_at=paper.updated_at,
+        # Sprint 4 (T45): the stored PDF the reader opens (None without one) and the paper's
+        # annotation count, across all its PDFs.
+        reader=await annotation_service.reader_info(session, paper.id),
+        annotation_count=await annotation_service.annotation_count(session, paper.id),
     )
 
 

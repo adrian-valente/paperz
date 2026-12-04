@@ -336,15 +336,18 @@ export interface paths {
         post?: never;
         /**
          * Delete Annotation
-         * @description Delete an annotation; its author or an admin may (T45).
+         * @description Delete an annotation; its author or an admin may (403 otherwise). 404 for an unknown
+         *     annotation. Publishes ``annotation.changed`` (``deleted``) on commit.
          */
         delete: operations["delete_annotation_api_v1_annotations__annotation_id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Annotation
-         * @description Edit an annotation's note/color; only its author may (T45). An explicit ``null`` for
-         *     ``note_md`` clears the note.
+         * @description Edit an annotation's note/color; only its author may (403 otherwise). An explicit
+         *     ``null`` for ``note_md`` clears the note; rects/quote/page are immutable (delete and
+         *     recreate). 404 for an unknown annotation. Publishes ``annotation.changed`` (``updated``) on
+         *     commit.
          */
         patch: operations["update_annotation_api_v1_annotations__annotation_id__patch"];
         trace?: never;
@@ -1200,14 +1203,17 @@ export interface paths {
         /**
          * List Paper Annotations
          * @description The paper's annotations, grouped into the current PDF's (drawn in the reader) and the
-         *     replaced PDFs' (listed only). Visible to the whole team. Implemented by T45.
+         *     replaced PDFs' (listed only). Visible to the whole team; sorted by page, then the top of the
+         *     first rect, then creation time. 404 for an unknown paper.
          */
         get: operations["list_paper_annotations_api_v1_papers__paper_id__annotations_get"];
         put?: never;
         /**
          * Create Annotation
          * @description Create a highlight (optionally with note and color) on one page of the paper's PDF; the
-         *     caller becomes its author. Implemented by T45.
+         *     caller becomes its author. 404 for an unknown paper, 422 when ``artifact_id`` is not a stored
+         *     PDF of this paper or ``page`` is beyond the known page count. Publishes ``annotation.changed``
+         *     (``created``) on commit.
          */
         post: operations["create_annotation_api_v1_papers__paper_id__annotations_post"];
         delete?: never;

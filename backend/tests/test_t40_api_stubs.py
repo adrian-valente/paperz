@@ -90,19 +90,7 @@ async def test_search_stub_accepts_every_documented_parameter(
     assert response.status_code == 501
 
 
-async def test_annotation_stubs_return_501(authed: None, client: httpx.AsyncClient) -> None:
-    response = await client.get(ANNOTATIONS_PATH)
-    assert response.status_code == 501
-    assert "T45" in response.json()["detail"]
-
-    response = await client.post(ANNOTATIONS_PATH, json=VALID_ANNOTATION_BODY)
-    assert response.status_code == 501
-
-    response = await client.patch(ANNOTATION_PATH, json={"note_md": "edited", "color": "pink"})
-    assert response.status_code == 501
-
-    response = await client.delete(ANNOTATION_PATH)
-    assert response.status_code == 501
+# The annotation stubs were replaced by T45's implementation (tests in test_t45_*.py).
 
 
 # --------------------------------------------------------------------------- validation (422)
@@ -150,8 +138,8 @@ async def test_annotation_body_validation(authed: None, client: httpx.AsyncClien
     assert (await client.post(ANNOTATIONS_PATH, json=bad)).status_code == 422
     bad = {**VALID_ANNOTATION_BODY, "color": "orange"}
     assert (await client.post(ANNOTATIONS_PATH, json=bad)).status_code == 422
-    # PATCH: note_md <= MAX_NOTE_CHARS (10_000), color from the palette; explicit null clears.
-    assert (await client.patch(ANNOTATION_PATH, json={"note_md": None})).status_code == 501
+    # PATCH: note_md <= MAX_NOTE_CHARS (10_000), color from the palette (explicit null clears
+    # the note: covered by test_t45_annotations_api.py).
     bad = {"note_md": "x" * 10_001}
     assert (await client.patch(ANNOTATION_PATH, json=bad)).status_code == 422
     bad = {"color": "orange"}
