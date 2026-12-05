@@ -188,8 +188,9 @@ async def test_explore_reenqueues_ready_cited_paper_with_explore_only(
     deep_call = enqueuer.items[ready_deep.id]
     assert deep_call.start_step == StepName.EXPLORE  # min_depth dropped 2 -> 1 < max_depth
     assert deep_call.depth == 1
-    shallow_call = enqueuer.items[ready_shallow.id]
-    assert shallow_call.start_step is None  # no drop: full process item
+    # R8: a ``ready`` cited paper whose ``min_depth`` did not drop is not enqueued at all —
+    # never as a full ``process`` item (that is what re-processed ready papers endlessly).
+    assert ready_shallow.id not in enqueuer.items
     row = (await db_session.execute(select(Paper).where(Paper.id == ready_deep.id))).scalar_one()
     assert row.min_depth == 1
 
