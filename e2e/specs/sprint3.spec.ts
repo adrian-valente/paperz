@@ -23,8 +23,9 @@
  *      citations render as links to the paper pages (the mock's invented key is stripped by the
  *      engine and never rendered); a human edit saves a new revision; the history shows the diff
  *      and restoring the LLM build works;
- *   7. the library: filter by pool → label; the list shows only labelled papers and the URL
- *      round-trips the filter;
+ *   7. the library (R4): filter by label via the one combobox over all pools (no pool select);
+ *      the list shows only labelled papers and the URL round-trips label_id; the free-form
+ *      search box finds papers by label name;
  *   8. the graph: highlighting the label dims every node that does not carry it (canvas state
  *      cross-checked with the API's `label_ids`);
  *   9. throughout, the invariant watcher asserts never more than one `running` queue item (2
@@ -424,19 +425,28 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     [...revisionsBefore.map((r) => r.trigger), "restore"].sort(),
   );
 
-  // 7. Library: filter by pool → label; only labelled papers are listed; the URL round-trips.
+  // 7. Library (R4): filter by label through the one combobox over every active pool (no pool
+  // select; the pool name is shown next to the label); only labelled papers are listed; the
+  // URL round-trips label_id (and no pool_id). Then the free-form search box finds the label
+  // by name.
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
-  await page.getByLabel("Pool").click();
-  await page.getByRole("option", { name: POOL_NAME }).click();
+  // The removed controls are gone.
+  await expect(page.getByLabel("Pool")).toHaveCount(0);
+  await expect(page.getByLabel("Status")).toHaveCount(0);
+  await expect(page.getByLabel("Needs PDF only")).toHaveCount(0);
+  await expect(page.getByLabel("Show unexplored references")).toHaveCount(0);
   const labelFilterButton = page.getByRole("button", { name: "Filter by label" });
   await labelFilterButton.click();
   const labelPop = page.locator("[data-slot='popover-content']").last();
-  await labelPop.getByRole("button", { name: new RegExp(escapeRegExp(RENAMED_LABEL)) }).click();
-  await expect(page).toHaveURL(new RegExp(`[?&]pool_id=${pool.id}(&|$)`));
+  // The option shows the pool name next to the label (the combobox covers every active pool).
+  const labelOption = labelPop.getByRole("button", { name: new RegExp(escapeRegExp(RENAMED_LABEL)) });
+  await expect(labelOption).toContainText(POOL_NAME);
+  await labelOption.click();
   await expect(page).toHaveURL(new RegExp(`[?&]label_id=${labelId}(&|$)`));
+  await expect(page).not.toHaveURL(/[?&]pool_id=/);
 
-  const filtered = await listPapers(page, `&pool_id=${pool.id}&label_id=${labelId}`);
+  const filtered = await listPapers(page, `&label_id=${labelId}`);
   expect(filtered.length, "the label has papers").toBeGreaterThan(0);
   for (const item of filtered) {
     expect(item.labels.some((c) => c.label_id === labelId), `${item.id} carries the label`).toBe(true);
@@ -449,10 +459,31 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 
   // The filter round-trips through the URL.
   await page.reload();
-  await expect(page).toHaveURL(/[?&]pool_id=/);
   await expect(page).toHaveURL(/[?&]label_id=/);
+  await expect(page).not.toHaveURL(/[?&]pool_id=/);
   await expect(labelFilterButton).toHaveText(new RegExp(escapeRegExp(RENAMED_LABEL)));
   await expect(labelFilterButton).toHaveAttribute("aria-pressed", "true");
+
+  // The free-form search box (R4): searching the label's name finds the labelled papers —
+  // every term matches the title, an author, the year or an effective label name/alias.
+  await page.goto("/library");
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  const searchBox = page.getByLabel("Library search");
+  await searchBox.fill(RENAMED_LABEL);
+  await expect(page).toHaveURL(/[?&]q=/);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(RENAMED_LABEL);
+  const byLabelName = await listPapers(page, `&q=${encodeURIComponent(RENAMED_LABEL)}`);
+  expect(byLabelName.length, "the label name is searchable").toBeGreaterThan(0);
+  expect(byLabelName.map((item) => item.id)).toContain(seedId);
+  for (const item of byLabelName) {
+    expect(
+      (item.labels ?? []).some((c) => c.name === RENAMED_LABEL) ||
+        (item.title ?? "").toLowerCase().includes(RENAMED_LABEL.toLowerCase()),
+      `${item.id} matches the label-name query`,
+    ).toBe(true);
+  }
+  // A nonsense query finds nothing.
+  expect((await listPapers(page, "&q=zzqxwvut")).length).toBe(0);
 
   // 8. Graph: highlight the label; nodes carrying it stay undimmed, the others are dimmed.
   await page.goto(`/graph?center=${seedId}&hops=1`);

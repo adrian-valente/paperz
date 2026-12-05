@@ -1,22 +1,18 @@
 /**
- * Library filters (objective 8 + sprint 2 + sprint 3 / T36): status, needs-PDF, seed vs.
- * explored, year range, title search, the "Show unexplored references" toggle (T26: beyond-
- * max-depth stubs that were never processed are hidden by default), the paper-type filter
- * (T36: sent server-side as the `type` parameter; only "Not classified" stays client-side),
- * and the label filter (pool select → label search within the pool, sent as `pool_id` /
- * `label_id`). The backend applies the server-side filters (ILIKE title search, cursor
- * pagination).
+ * Library filters (objective 8 + sprint 2 + sprint 3 / T36, R4): the free-form search box
+ * ("Search": title, author, year, label), Origin, Type, the Label combobox over every active
+ * pool's labels, and the year range. The backend applies the filters server-side.
+ *
+ * R4 removed the Status select, the "Needs PDF only" and "Show unexplored references"
+ * checkboxes and the Pool select — the API's `status` / `pool_id` / `show_unexplored`
+ * parameters stay (other callers use them), but the Library view no longer sends them, and the
+ * API's default scope (resolved papers only) applies.
  */
 
-import type { PaperStatus } from "@/components/papers/use-papers";
-import { LabelCombobox } from "@/components/papers/label-picker";
-import { useLabelPools } from "@/components/papers/use-paper-labels";
+import { LibraryLabelCombobox } from "@/routes/library/library-label-combobox";
 import { DEFAULT_PAPER_TYPES, paperTypeLabel } from "@/components/papers/paper-type-colors";
 import {
   INITIAL_FILTERS,
-  LABEL_FILTER_ALL,
-  STATUS_LABELS,
-  STATUS_OPTIONS_LIST,
   TYPE_FILTER_ALL,
   TYPE_FILTER_UNANALYZED,
   type LibraryFilterState,
@@ -40,51 +36,18 @@ export function LibraryFilters({
   value: LibraryFilterState;
   onChange: (next: LibraryFilterState) => void;
 }) {
-  const poolsQuery = useLabelPools();
-  const activePools = (poolsQuery.data?.items ?? []).filter((pool) => pool.archived_at == null);
   return (
     <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="library-search">Title search</Label>
+        <Label htmlFor="library-search">Search</Label>
         <Input
           id="library-search"
+          aria-label="Library search"
           value={value.q}
           onChange={(event) => onChange({ ...value, q: event.target.value })}
-          placeholder="Title contains…"
-          className="w-56"
+          placeholder="Title, author, year, label…"
+          className="w-64"
         />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label id="library-status-label">Status</Label>
-        <Select
-          value={value.needsPdf ? "needs_pdf" : value.status}
-          onValueChange={(next) => onChange({ ...value, status: next as PaperStatus | "all" })}
-          disabled={value.needsPdf}
-        >
-          <SelectTrigger aria-labelledby="library-status-label" className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            {STATUS_OPTIONS_LIST.map((status) => (
-              <SelectItem key={status} value={status}>
-                {STATUS_LABELS[status]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex items-center gap-2 pb-2">
-        <input
-          id="library-needs-pdf"
-          type="checkbox"
-          checked={value.needsPdf}
-          onChange={(event) => onChange({ ...value, needsPdf: event.target.checked })}
-          className="size-4 accent-primary"
-        />
-        <Label htmlFor="library-needs-pdf" className="cursor-pointer font-normal">
-          Needs PDF only
-        </Label>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label id="library-seed-label">Origin</Label>
@@ -102,48 +65,12 @@ export function LibraryFilters({
           </SelectContent>
         </Select>
       </div>
-      <div className="flex items-center gap-2 pb-2">
-        <input
-          id="library-show-unexplored"
-          type="checkbox"
-          checked={value.showUnexplored}
-          onChange={(event) => onChange({ ...value, showUnexplored: event.target.checked })}
-          className="size-4 accent-primary"
-        />
-        <Label htmlFor="library-show-unexplored" className="cursor-pointer font-normal">
-          Show unexplored references
-        </Label>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label id="library-pool-label">Pool</Label>
-        <Select
-          value={value.poolId}
-          onValueChange={(next) =>
-            // Switching the pool resets the label (the label combobox searches within a pool).
-            onChange({ ...value, poolId: next, labelId: LABEL_FILTER_ALL })
-          }
-        >
-          <SelectTrigger aria-labelledby="library-pool-label" className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={LABEL_FILTER_ALL}>All pools</SelectItem>
-            {activePools.map((pool) => (
-              <SelectItem key={pool.id} value={pool.id}>
-                {pool.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
       <div className="flex flex-col gap-1.5">
         <Label id="library-label-label">Label</Label>
         <div aria-labelledby="library-label-label">
-          <LabelCombobox
-            poolId={value.poolId === LABEL_FILTER_ALL ? null : value.poolId}
-            value={value.labelId === LABEL_FILTER_ALL ? null : value.labelId}
-            onChange={(labelId) => onChange({ ...value, labelId: labelId ?? LABEL_FILTER_ALL })}
-            ariaLabel="Filter by label"
+          <LibraryLabelCombobox
+            value={value.labelId}
+            onChange={(labelId) => onChange({ ...value, labelId })}
           />
         </div>
       </div>

@@ -349,6 +349,8 @@ async def test_scope_library_matches_get_papers_default(
             pdf_status=PdfStatus.NOT_FOUND,
         )
         from paperz.contracts.domain import QueueItemKind, QueueItemState
+        from paperz.contracts.pipeline import StepName
+        from paperz.models.queue import StepTiming
 
         db.add(
             QueueItem(
@@ -360,6 +362,16 @@ async def test_scope_library_matches_get_papers_default(
                 depth=9,
                 steps=None,
                 analysis_substeps=None,
+            )
+        )
+        # It resolved once before being re-queued (R4: a resolved paper stays listed even
+        # while its status is back to ``queued``).
+        db.add(
+            StepTiming(
+                id=uuid.uuid4(),
+                paper_id=queued_with_item.id,
+                step=StepName.RESOLVE,
+                duration_ms=5,
             )
         )
         await db.flush()

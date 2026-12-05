@@ -26,7 +26,7 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.pipeline import Priority, StepName
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAuthor
-from paperz.models.queue import ExplorationRun, QueueItem
+from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
 from paperz.schemas.papers import (
     AddPaperResponse,
     CitationsResponse,
@@ -74,6 +74,13 @@ async def _queue_item(db: AsyncSession, paper: Paper, **kwargs: object) -> Queue
     db.add(item)
     await db.flush()
     return item
+
+
+async def _mark_resolved(db: AsyncSession, paper: Paper) -> None:
+    """The resolve step completed once for this paper (a ``step_timings`` row, as the runner
+    writes on every step commit) — R4: the Library lists resolved papers only."""
+    db.add(StepTiming(paper_id=paper.id, step=StepName.RESOLVE, duration_ms=5))
+    await db.flush()
 
 
 # --------------------------------------------------------------------------- auth
@@ -287,6 +294,9 @@ async def _library(db: AsyncSession) -> dict[str, Paper]:
         min_depth=1,
     )
     stub = await _paper(db, title="Stubborn Graph Paper", year=2020, status=PaperStatus.QUEUED)
+    # The three processed papers resolved once; the stub never did (R4: hidden by default).
+    for processed in (seed, ref, paywalled):
+        await _mark_resolved(db, processed)
     # seed cites ref and paywalled; ref cites paywalled too (citing_count of paywalled = 2)
     db.add(Citation(citing_id=seed.id, cited_id=ref.id, sources=["s2"]))
     db.add(Citation(citing_id=seed.id, cited_id=paywalled.id, sources=["s2"]))
@@ -309,12 +319,25 @@ async def test_list_papers_filters_and_citing_count(
 ) -> None:
     papers = await _library(db)
     body = PaperListResponse.model_validate((await client.get("/api/v1/papers")).json())
-    assert len(body.items) == 4
+    # R4: only the resolved papers are listed by default; the queued stub needs
+    # show_unexplored=true.
+    assert len(body.items) == 3
     by_id = {item.id: item for item in body.items}
+    assert papers["stub"].id not in by_id
     assert by_id[papers["paywalled"].id].citing_count == 2
     assert by_id[papers["ref"].id].citing_count == 1
     assert by_id[papers["seed"].id].citing_count == 0
     assert by_id[papers["seed"].id].authors[0].name == "Ashish Vaswani"
+
+    everything = PaperListResponse.model_validate(
+        (await client.get("/api/v1/papers", params={"show_unexplored": "true"})).json()
+    )
+    assert {i.id for i in everything.items} == {
+        papers["seed"].id,
+        papers["ref"].id,
+        papers["paywalled"].id,
+        papers["stub"].id,
+    }
 
     ready = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"status": "ready"})).json()
@@ -334,12 +357,22 @@ async def test_list_papers_filters_and_citing_count(
     years = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"year_from": 2020, "year_to": 2021})).json()
     )
-    assert {i.id for i in years.items} == {papers["paywalled"].id, papers["stub"].id}
+    assert {i.id for i in years.items} == {papers["paywalled"].id}
 
     found = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"q": "ATTENTION"})).json()
     )
     assert [i.id for i in found.items] == [papers["seed"].id]
+
+    # R4 free-form search: an author term, the year term and a quoted phrase.
+    by_author = PaperListResponse.model_validate(
+        (await client.get("/api/v1/papers", params={"q": "vaswani 2017"})).json()
+    )
+    assert [i.id for i in by_author.items] == [papers["seed"].id]
+    by_year = PaperListResponse.model_validate(
+        (await client.get("/api/v1/papers", params={"q": "2016"})).json()
+    )
+    assert [i.id for i in by_year.items] == [papers["ref"].id]
 
     # ILIKE wildcards in q are matched literally
     wildcard = PaperListResponse.model_validate(
@@ -362,7 +395,7 @@ async def test_list_papers_cursor_pagination(
             await client.get("/api/v1/papers", params={"limit": 2, "cursor": first.next_cursor})
         ).json()
     )
-    assert len(second.items) == 2
+    assert len(second.items) == 1  # 3 resolved papers in total; the stub is not listed
     assert {i.id for i in first.items}.isdisjoint(i.id for i in second.items)
     assert second.next_cursor is None
     assert (await client.get("/api/v1/papers", params={"cursor": "nope"})).status_code == 422

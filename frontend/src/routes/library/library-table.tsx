@@ -1,13 +1,13 @@
 /**
- * The library table (objective 8 + sprint 2 / T23 + sprint 3 / T36): title (links to the paper
- * page), first author, year, venue, the paper-type column (badge + "analysis stale" indicator),
- * the labels column (pool-colored chips, truncated with "+N"), status badge, PDF indicator,
- * seed/depth, and when it was added. Cursor pagination via "Load more". Rows refresh live:
- * `paper.status` SSE events invalidate the `["papers"]` queries (T9's `useEvents`).
+ * The library table (objective 8 + sprint 2 / T23 + sprint 3 / T36, R4): title (links to the
+ * paper page), first author, year, venue, the paper-type column (badge + "analysis stale"
+ * indicator), the labels column (pool-colored chips, truncated with "+N"), status badge, PDF
+ * indicator, seed/depth, and when it was added. Cursor pagination via "Load more". Rows refresh
+ * live: `paper.status` SSE events invalidate the `["papers"]` queries (T9's `useEvents`).
  *
- * Sprint 3 (T36): the type / pool / label filters are server-side (`GET /api/v1/papers`
- * parameters), so the table only applies `matchesTypeFilter` client-side for the "Not
- * classified" value, which the API cannot express.
+ * The type / label filters are server-side (`GET /api/v1/papers` parameters), so the table only
+ * applies `matchesTypeFilter` client-side for the "Not classified" value, which the API cannot
+ * express.
  */
 
 import { Link } from "@tanstack/react-router";

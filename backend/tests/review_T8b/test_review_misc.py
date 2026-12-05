@@ -13,8 +13,9 @@ from starlette.types import Message, Scope
 
 from paperz.api.events import EventHub
 from paperz.contracts.domain import PaperStatus, QueueItemKind, QueueItemState
+from paperz.contracts.pipeline import StepName
 from paperz.models.papers import Paper
-from paperz.models.queue import QueueItem
+from paperz.models.queue import QueueItem, StepTiming
 from paperz.queue.enqueue import PgEnqueuer
 from paperz.schemas.papers import PaperListResponse
 from tests.test_api_support import api_app as api_app  # fixture re-export
@@ -158,6 +159,10 @@ async def test_search_underscore_and_backslash_are_literal(
     underscore = await _paper(db, title="a_b special")
     plain = await _paper(db, title="axb ordinary")
     backslash = await _paper(db, title="back\\slash title")
+    # R4: the Library lists resolved papers only — mark the three as resolved.
+    for paper in (underscore, plain, backslash):
+        db.add(StepTiming(paper_id=paper.id, step=StepName.RESOLVE, duration_ms=5))
+    await db.flush()
 
     body = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"q": "a_b"})).json()

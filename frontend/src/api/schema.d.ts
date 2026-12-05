@@ -1136,10 +1136,18 @@ export interface paths {
         };
         /**
          * List Papers
-         * @description The library list: all filters, ILIKE title search and cursor (offset) pagination.
+         * @description The library list: all filters, the free-form search and cursor (offset) pagination.
          *
-         *     By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
-         *     ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
+         *     By default only **resolved** papers are listed — the resolve step completed at least once
+         *     (:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):
+         *     papers waiting in the queue and unexplored reference stubs are hidden. Pass
+         *     ``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /
+         *     ``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes
+         *     (the Needs-PDF page uses ``status=needs_pdf``).
+         *
+         *     ``q`` is the R4 free-form search (title, author, year, effective label name/alias — every
+         *     term must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE
+         *     anymore.
          *
          *     Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
          *     :mod:`paperz.labels.service`), and every row carries its label chips
@@ -1318,6 +1326,37 @@ export interface paths {
          *     paper or label.
          */
         delete: operations["remove_paper_label_api_v1_papers__paper_id__labels__label_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Notes
+         * @description The caller's own note on the paper (design §4.6 ``user_paper_state.note_md``; R5 "Human
+         *     notes"). Notes are private to their author: this returns only the caller's row, with
+         *     ``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown
+         *     paper; 401 without a session.
+         */
+        get: operations["get_notes_api_v1_papers__paper_id__notes_get"];
+        /**
+         * Put Notes
+         * @description Save the caller's note on the paper (R5): upserts their ``user_paper_state`` row,
+         *     leaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A
+         *     whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above
+         *     ``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in
+         *     the route.
+         */
+        put: operations["put_notes_api_v1_papers__paper_id__notes_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3033,6 +3072,39 @@ export interface components {
             items: components["schemas"]["PaperListItem"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * PaperNote
+         * @description ``GET/PUT /papers/{id}/notes`` response: the **caller's own** note on the paper (design
+         *     §4.6 ``user_paper_state.note_md``). Notes are private to their author — the API never returns
+         *     or modifies another user's note.
+         */
+        PaperNote: {
+            /**
+             * Note Md
+             * @description The note (Markdown), or ``None`` when the caller has no note on this paper (never created,
+             *     or cleared with a whitespace-only save).
+             */
+            note_md: string | null;
+            /**
+             * Updated At
+             * @description When the caller's note was last saved; ``None`` when there is no row yet.
+             */
+            updated_at: string | null;
+        };
+        /**
+         * PaperNoteUpdate
+         * @description ``PUT /papers/{id}/notes`` body: the caller's note on the paper. Upserts the caller's
+         *     ``user_paper_state`` row, leaving ``starred`` / ``read_status`` untouched (defaulted on
+         *     insert). A whitespace-only ``note_md`` clears the note (stored as ``NULL``).
+         */
+        PaperNoteUpdate: {
+            /**
+             * Note Md
+             * @description The note (Markdown); at most ``MAX_NOTE_MD_CHARS`` characters (422 above). Whitespace-only
+             *     clears the note.
+             */
+            note_md: string;
         };
         /**
          * PaperPatchRequest
@@ -6026,6 +6098,7 @@ export interface operations {
                 is_seed?: boolean | null;
                 year_from?: number | null;
                 year_to?: number | null;
+                /** @description R4 free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label — see paperz.library.query. */
                 q?: string | null;
                 /** @description Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it. */
                 label_id?: string | null;
@@ -6033,7 +6106,7 @@ export interface operations {
                 pool_id?: string | null;
                 /** @description Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins). */
                 type?: string | null;
-                /** @description Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued — the `unexplored` bucket of the exploration-run counts). Default false: they are hidden. */
+                /** @description R4: lift the library restriction — by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs. */
                 show_unexplored?: boolean;
                 /** @description Opaque cursor from a previous response. */
                 cursor?: string | null;
@@ -6353,6 +6426,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_notes_api_v1_papers__paper_id__notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperNote"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_notes_api_v1_papers__paper_id__notes_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperNoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperNote"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -1,12 +1,17 @@
 /**
  * Library filter state (UI level), its conversion to the `GET /api/v1/papers` query parameters,
- * and its round-trip through the URL search params (`/library?status=ready&pool_id=…&…`).
+ * and its round-trip through the URL search params (`/library?label_id=…&type=…`).
  * Kept separate from the filter components so those only export components.
  *
  * Sprint 2 (T23): the paper-type filter was applied client-side over the loaded pages.
- * Sprint 3 (T36): the `type`, `pool_id` and `label_id` filters are sent to the API (T30
- * contract, implemented by T33) — only the "Not classified" (`unanalyzed`) type value stays
- * client-side, because the API's `type` parameter takes a type key.
+ * Sprint 3 (T36): the `type` and `label_id` filters are sent to the API (T30 contract,
+ * implemented by T33) — only the "Not classified" (`unanalyzed`) type value stays client-side,
+ * because the API's `type` parameter takes a type key.
+ * R4 (follow-up round): the Status select, the "Needs PDF only" and "Show unexplored
+ * references" checkboxes and the Pool select are gone. The Label filter is one combobox over
+ * the labels of every active pool. The old URL params (`status`, `needs_pdf`,
+ * `show_unexplored`, `pool_id`) are ignored when present. The search box is the free-form
+ * `q` (title, author, year, label) sent as-is.
  */
 
 import type { LibraryFilters, PaperListItem, PaperStatus } from "@/components/papers/use-papers";
@@ -17,53 +22,13 @@ export type SeedFilter = "all" | "seed" | "explored";
 export const TYPE_FILTER_ALL = "all";
 export const TYPE_FILTER_UNANALYZED = "unanalyzed";
 
-/** The pool/label filter's "no filter" value. */
+/** The label filter's "no filter" value. */
 export const LABEL_FILTER_ALL = "all";
 
-export interface LibraryFilterState {
-  q: string;
-  status: PaperStatus | "all";
-  needsPdf: boolean;
-  seed: SeedFilter;
-  /** Paper-type key, "unanalyzed", or "all". Sent server-side as `type` when it is a key. */
-  type: string;
-  /** Pool id, or "all"; sent server-side as `pool_id`. */
-  poolId: string;
-  /** Label id within the selected pool, or "all"; sent server-side as `label_id`. */
-  labelId: string;
-  yearFrom: string;
-  yearTo: string;
-  /** "Show unexplored references": also list the beyond-max-depth stubs (T26). */
-  showUnexplored: boolean;
-}
-
-export const INITIAL_FILTERS: LibraryFilterState = {
-  q: "",
-  status: "all",
-  needsPdf: false,
-  seed: "all",
-  type: TYPE_FILTER_ALL,
-  poolId: LABEL_FILTER_ALL,
-  labelId: LABEL_FILTER_ALL,
-  yearFrom: "",
-  yearTo: "",
-  showUnexplored: false,
-};
-
-const STATUS_OPTIONS: PaperStatus[] = [
-  "queued",
-  "resolving",
-  "pdf_search",
-  "needs_pdf",
-  "parsing",
-  "analyzing",
-  "exploring",
-  "ready",
-  "failed",
-];
-
-export const STATUS_OPTIONS_LIST: readonly PaperStatus[] = STATUS_OPTIONS;
-
+/**
+ * Human-readable status labels. R4: the Library view no longer has a Status select, but the
+ * search page's status filter (`components/search/search-filters.tsx`) reuses this map.
+ */
 export const STATUS_LABELS: Record<PaperStatus, string> = {
   queued: "Queued",
   resolving: "Resolving",
@@ -76,6 +41,26 @@ export const STATUS_LABELS: Record<PaperStatus, string> = {
   failed: "Failed",
 };
 
+export interface LibraryFilterState {
+  q: string;
+  seed: SeedFilter;
+  /** Paper-type key, "unanalyzed", or "all". Sent server-side as `type` when it is a key. */
+  type: string;
+  /** Label id (any active pool), or "all"; sent server-side as `label_id`. */
+  labelId: string;
+  yearFrom: string;
+  yearTo: string;
+}
+
+export const INITIAL_FILTERS: LibraryFilterState = {
+  q: "",
+  seed: "all",
+  type: TYPE_FILTER_ALL,
+  labelId: LABEL_FILTER_ALL,
+  yearFrom: "",
+  yearTo: "",
+};
+
 function parseYear(value: string): number | undefined {
   const trimmed = value.trim();
   if (trimmed === "") return undefined;
@@ -84,32 +69,26 @@ function parseYear(value: string): number | undefined {
 }
 
 /**
- * The `GET /api/v1/papers` query parameters the library sends. Extends the shared
- * `LibraryFilters` with the unexplored-stubs toggle (T26): by default the API hides the
- * papers beyond the current max depth that were never processed; `show_unexplored=true`
- * includes them.
+ * The `GET /api/v1/papers` query parameters the library sends. R4: the API's default scope is
+ * resolved papers only (the resolve step completed at least once), so no scope parameter is
+ * sent; `status` / `pdf_status` / `show_unexplored` / `pool_id` stay available for other
+ * callers (the Needs-PDF page uses `status=needs_pdf`) but the Library view does not use them.
  */
-export interface LibraryQueryFilters extends LibraryFilters {
-  show_unexplored?: boolean;
-}
+export type LibraryQueryFilters = LibraryFilters;
 
-/** UI filter state → API query parameters. The needs-PDF toggle forces `status=needs_pdf`.
- * Sprint 3 (T36): `type` (when a real key), `pool_id` and `label_id` go server-side. */
+/** UI filter state → API query parameters. */
 export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters {
   const q = state.q.trim();
   return {
     q: q === "" ? undefined : q,
-    status: state.needsPdf ? "needs_pdf" : state.status === "all" ? undefined : state.status,
     is_seed: state.seed === "all" ? undefined : state.seed === "seed",
     type:
       state.type === TYPE_FILTER_ALL || state.type === TYPE_FILTER_UNANALYZED
         ? undefined
         : state.type,
-    pool_id: state.poolId === LABEL_FILTER_ALL ? undefined : state.poolId,
     label_id: state.labelId === LABEL_FILTER_ALL ? undefined : state.labelId,
     year_from: parseYear(state.yearFrom),
     year_to: parseYear(state.yearTo),
-    show_unexplored: state.showUnexplored ? true : undefined,
   };
 }
 
@@ -127,19 +106,16 @@ export function matchesTypeFilter(paper: PaperListItem, filter: string): boolean
 //
 // The library route has no `validateSearch` in the frozen route table, so the search params
 // are read loosely (`useSearch({ strict: false })`) and written through `navigate`; only
-// non-default values are serialized, so `/library` stays clean.
+// non-default values are serialized, so `/library` stays clean. R4: the removed controls'
+// params (`status`, `needs_pdf`, `show_unexplored`, `pool_id`) are deliberately not read.
 
 const SEARCH_KEYS = {
   q: "q",
-  status: "status",
-  needsPdf: "needs_pdf",
   seed: "seed",
   type: "type",
-  poolId: "pool_id",
   labelId: "label_id",
   yearFrom: "year_from",
   yearTo: "year_to",
-  showUnexplored: "show_unexplored",
 } as const;
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -151,41 +127,29 @@ export function filtersToSearch(state: LibraryFilterState): Record<string, strin
   const search: Record<string, string> = {};
   const q = state.q.trim();
   if (q !== "") search[SEARCH_KEYS.q] = q;
-  if (state.status !== "all") search[SEARCH_KEYS.status] = state.status;
-  if (state.needsPdf) search[SEARCH_KEYS.needsPdf] = "true";
   if (state.seed !== "all") search[SEARCH_KEYS.seed] = state.seed;
   if (state.type !== TYPE_FILTER_ALL) search[SEARCH_KEYS.type] = state.type;
-  if (state.poolId !== LABEL_FILTER_ALL) search[SEARCH_KEYS.poolId] = state.poolId;
   if (state.labelId !== LABEL_FILTER_ALL) search[SEARCH_KEYS.labelId] = state.labelId;
   if (state.yearFrom.trim() !== "") search[SEARCH_KEYS.yearFrom] = state.yearFrom.trim();
   if (state.yearTo.trim() !== "") search[SEARCH_KEYS.yearTo] = state.yearTo.trim();
-  if (state.showUnexplored) search[SEARCH_KEYS.showUnexplored] = "true";
   return search;
 }
 
-/** URL search params → UI filter state (merged over the initial state; unknown values fall back). */
+/** URL search params → UI filter state (merged over the initial state; unknown values fall
+ * back, and the removed controls' params are ignored). */
 export function searchToFilters(search: Record<string, unknown>): LibraryFilterState {
   const state = { ...INITIAL_FILTERS };
   const q = nonEmptyString(search[SEARCH_KEYS.q]);
   if (q !== undefined) state.q = q;
-  const status = nonEmptyString(search[SEARCH_KEYS.status]);
-  if (status !== undefined && (status === "all" || STATUS_OPTIONS.includes(status as PaperStatus)))
-    state.status = status as PaperStatus | "all";
-  if (search[SEARCH_KEYS.needsPdf] === true || search[SEARCH_KEYS.needsPdf] === "true")
-    state.needsPdf = true;
   const seed = nonEmptyString(search[SEARCH_KEYS.seed]);
   if (seed === "all" || seed === "seed" || seed === "explored") state.seed = seed;
   const type = nonEmptyString(search[SEARCH_KEYS.type]);
   if (type !== undefined) state.type = type;
-  const poolId = nonEmptyString(search[SEARCH_KEYS.poolId]);
-  if (poolId !== undefined) state.poolId = poolId;
   const labelId = nonEmptyString(search[SEARCH_KEYS.labelId]);
   if (labelId !== undefined) state.labelId = labelId;
   const yearFrom = nonEmptyString(search[SEARCH_KEYS.yearFrom]);
   if (yearFrom !== undefined) state.yearFrom = yearFrom;
   const yearTo = nonEmptyString(search[SEARCH_KEYS.yearTo]);
   if (yearTo !== undefined) state.yearTo = yearTo;
-  if (search[SEARCH_KEYS.showUnexplored] === true || search[SEARCH_KEYS.showUnexplored] === "true")
-    state.showUnexplored = true;
   return state;
 }

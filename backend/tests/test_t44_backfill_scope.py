@@ -2,10 +2,10 @@
 through the pipeline.
 
 The live library lists ~300 depth-1 references that were created but never processed (status
-``queued``, no queue item, ``pdf_status`` unknown). A backfill reprocess item completing on such a
-paper gives it a terminal status: ``ready`` when the PDF status is not ``not_found``, without the
-paper ever being resolved or searched for a PDF. So the backfill selects ``ready`` and
-``needs_pdf`` papers only.
+``queued``, no queue item, ``pdf_status`` unknown) — with R4's resolved-only library scope they
+are not listed anymore. A backfill reprocess item completing on such a paper gives it a terminal
+status: ``ready`` when the PDF status is not ``not_found``, without the paper ever being resolved
+or searched for a PDF. So the backfill selects ``ready`` and ``needs_pdf`` papers only.
 """
 
 import uuid
@@ -44,13 +44,16 @@ async def test_backfill_skips_never_processed_library_papers(db_session: AsyncSe
         pdf_status=PdfStatus.NOT_FOUND,
     )
 
-    # Both are in the Library scope (the unprocessed one is within the exploration depth)...
+    # The parked needs_pdf paper is in the Library scope (R4: resolved-only predicate — its
+    # status moved past the queue); the never-processed one is not (still ``queued``, no
+    # resolve ``step_timings`` row).
     in_library = set(
         (
             await db_session.execute(select(Paper.id).where(await library_predicate(db_session)))
         ).scalars()
     )
-    assert {unprocessed.id, parked.id} <= in_library
+    assert parked.id in in_library
+    assert unprocessed.id not in in_library
     # ...and a completed run would mark the unprocessed one ready although it never ran.
     assert await terminal_paper_status(db_session, unprocessed) is PaperStatus.READY
 

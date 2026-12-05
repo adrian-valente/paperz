@@ -1,4 +1,6 @@
-/** Unit tests for the library filter state → API query parameters and → URL search params. */
+/** Unit tests for the library filter state → API query parameters and → URL search params.
+ * R4: no status / needs-PDF / unexplored / pool state anymore; their old URL params are
+ * ignored when present. */
 import {
   filtersToSearch,
   INITIAL_FILTERS,
@@ -14,20 +16,15 @@ function state(overrides: Partial<LibraryFilterState> = {}): LibraryFilterState 
 }
 
 describe("toLibraryFilters", () => {
-  it("maps the initial state to no filters (unexplored stubs hidden by default)", () => {
+  it("maps the initial state to no filters (the API's default scope applies)", () => {
     expect(toLibraryFilters(state())).toEqual({
       q: undefined,
-      status: undefined,
       is_seed: undefined,
+      type: undefined,
+      label_id: undefined,
       year_from: undefined,
       year_to: undefined,
-      show_unexplored: undefined,
     });
-  });
-
-  it("maps the unexplored toggle to show_unexplored=true", () => {
-    expect(toLibraryFilters(state({ showUnexplored: true })).show_unexplored).toBe(true);
-    expect(toLibraryFilters(state({ showUnexplored: false })).show_unexplored).toBeUndefined();
   });
 
   it("trims and drops an empty search", () => {
@@ -35,12 +32,10 @@ describe("toLibraryFilters", () => {
     expect(toLibraryFilters(state({ q: "   " })).q).toBeUndefined();
   });
 
-  it("maps the status select", () => {
-    expect(toLibraryFilters(state({ status: "ready" })).status).toBe("ready");
-  });
-
-  it("the needs-PDF toggle forces status=needs_pdf", () => {
-    expect(toLibraryFilters(state({ needsPdf: true, status: "ready" })).status).toBe("needs_pdf");
+  it("sends the free-form search as q unchanged (multi-term, quoted phrases)", () => {
+    expect(toLibraryFilters(state({ q: 'vaswani 2017 "bitter lesson"' })).q).toBe(
+      'vaswani 2017 "bitter lesson"',
+    );
   });
 
   it("maps seeds vs. explored to is_seed", () => {
@@ -63,12 +58,18 @@ describe("toLibraryFilters", () => {
     expect(toLibraryFilters(state({ type: TYPE_FILTER_UNANALYZED })).type).toBeUndefined();
   });
 
-  it("maps the pool and label filters to pool_id / label_id", () => {
-    const filters = toLibraryFilters(state({ poolId: "pool-1", labelId: "label-9" }));
-    expect(filters.pool_id).toBe("pool-1");
+  it("sends the label filter as label_id, without a pool", () => {
+    const filters = toLibraryFilters(state({ labelId: "label-9" }));
     expect(filters.label_id).toBe("label-9");
-    expect(toLibraryFilters(state()).pool_id).toBeUndefined();
+    expect(filters.pool_id).toBeUndefined();
     expect(toLibraryFilters(state()).label_id).toBeUndefined();
+  });
+
+  it("never sends the removed controls' parameters", () => {
+    const filters = toLibraryFilters(state({ q: "x" }));
+    expect(filters.status).toBeUndefined();
+    expect(filters.pdf_status).toBeUndefined();
+    expect(filters.pool_id).toBeUndefined();
   });
 });
 
@@ -80,42 +81,48 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
   it("round-trips a full filter state through the search params", () => {
     const original = state({
       q: "attention",
-      status: "ready",
-      needsPdf: true,
       seed: "seed",
       type: "method",
-      poolId: "pool-1",
       labelId: "label-9",
       yearFrom: "2016",
       yearTo: "2024",
-      showUnexplored: true,
     });
     const search = filtersToSearch(original);
     expect(search).toEqual({
       q: "attention",
-      status: "ready",
-      needs_pdf: "true",
       seed: "seed",
       type: "method",
-      pool_id: "pool-1",
       label_id: "label-9",
       year_from: "2016",
       year_to: "2024",
-      show_unexplored: "true",
     });
     expect(searchToFilters(search)).toEqual(original);
   });
 
-  it("round-trips the sprint-3 label filters alone", () => {
-    const original = state({ poolId: "pool-2", labelId: "label-3", type: "review" });
+  it("round-trips the label filter alone (no pool_id)", () => {
+    const original = state({ labelId: "label-3", type: "review" });
     expect(searchToFilters(filtersToSearch(original))).toEqual(original);
   });
 
+  it("ignores the removed controls' params when present in the URL", () => {
+    const parsed = searchToFilters({
+      status: "ready",
+      needs_pdf: "true",
+      show_unexplored: "true",
+      pool_id: "pool-1",
+      label_id: "label-7",
+      q: "attention",
+    });
+    expect(parsed).toEqual(state({ labelId: "label-7", q: "attention" }));
+    // …and they are not written back.
+    expect(filtersToSearch(parsed)).toEqual({ q: "attention", label_id: "label-7" });
+  });
+
   it("ignores unknown or malformed search params", () => {
-    const parsed = searchToFilters({ status: "not-a-status", seed: "nope", pool_id: 42, q: "" });
-    expect(parsed.status).toBe("all");
+    const parsed = searchToFilters({ seed: "nope", label_id: 42, q: "", type: "" });
     expect(parsed.seed).toBe("all");
-    expect(parsed.poolId).toBe("all");
+    expect(parsed.labelId).toBe("all");
     expect(parsed.q).toBe("");
+    expect(parsed.type).toBe(TYPE_FILTER_ALL);
   });
 });

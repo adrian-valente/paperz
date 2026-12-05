@@ -344,7 +344,9 @@ async def test_resolve_keeps_ids_when_no_source_knows_them(
     assert result.outcome == "continue"
     row = await re_paper(db_session, paper.id)
     assert row.doi == "10.5555/t7-unknown"
-    assert row.citation_key is not None
+    # R7: no source described this paper, so it has neither title nor author and carries no
+    # citation key (NULL) — a placeholder key is only assigned once metadata allows one.
+    assert row.citation_key is None
     citations = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == paper.id)))
         .scalars()

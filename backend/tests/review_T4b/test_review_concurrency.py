@@ -174,6 +174,9 @@ async def test_concurrent_citation_key_collision_retries_with_suffix(settings: S
             await s1.commit()
             k2 = await asyncio.wait_for(t2, 15)  # must retry with the "a" suffix, not crash
             await s2.commit()
+        assert (
+            k1 is not None and k2 is not None
+        )  # full metadata: R7's ensure_citation_key returns str | None
         assert k1 != k2
         assert k2 == k1 + "a"
     finally:

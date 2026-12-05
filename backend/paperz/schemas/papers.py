@@ -384,3 +384,34 @@ class PdfResearchOneResponse(BaseModel):
     skipped: str | None = None
     """When ``enqueued`` is false: why (the paper already has a queued/running item). Idempotent:
     asking again while the search is queued just reports the skip."""
+
+
+#: R5 (follow-up round, design §4.6 ``user_paper_state.note_md``): maximum length of a human
+#: note. A ``PUT /papers/{id}/notes`` body above this is rejected with 422 by the schema.
+MAX_NOTE_MD_CHARS = 100_000
+
+
+class PaperNote(BaseModel):
+    """``GET/PUT /papers/{id}/notes`` response: the **caller's own** note on the paper (design
+    §4.6 ``user_paper_state.note_md``). Notes are private to their author — the API never returns
+    or modifies another user's note."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    note_md: str | None
+    """The note (Markdown), or ``None`` when the caller has no note on this paper (never created,
+    or cleared with a whitespace-only save)."""
+    updated_at: datetime | None
+    """When the caller's note was last saved; ``None`` when there is no row yet."""
+
+
+class PaperNoteUpdate(BaseModel):
+    """``PUT /papers/{id}/notes`` body: the caller's note on the paper. Upserts the caller's
+    ``user_paper_state`` row, leaving ``starred`` / ``read_status`` untouched (defaulted on
+    insert). A whitespace-only ``note_md`` clears the note (stored as ``NULL``)."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    note_md: str = Field(max_length=MAX_NOTE_MD_CHARS)
+    """The note (Markdown); at most ``MAX_NOTE_MD_CHARS`` characters (422 above). Whitespace-only
+    clears the note."""

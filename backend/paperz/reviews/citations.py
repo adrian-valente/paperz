@@ -5,12 +5,20 @@ once. The LLM may only cite keys it was given (the prompt inputs validate that a
 see :mod:`paperz.llm.defaults.reviews`), but it can still invent keys, so **after every LLM
 result** the engine keeps only the citations whose key belongs to a paper in the library and
 strips the rest, logging and counting what was stripped.
+
+When a placeholder citation key is renamed (R7), :func:`rename_citation_key` rewrites
+``[@old]`` → ``[@new]`` in the page's Markdown, keeping groups and Pandoc locators intact.
 """
 
 import logging
 import re
 
-__all__ = ["CITATION_RE", "extract_citation_keys", "strip_unknown_citations"]
+__all__ = [
+    "CITATION_RE",
+    "extract_citation_keys",
+    "rename_citation_key",
+    "strip_unknown_citations",
+]
 
 logger = logging.getLogger("paperz.reviews.citations")
 
@@ -59,3 +67,45 @@ def strip_unknown_citations(content_md: str, known_keys: set[str]) -> tuple[str,
 
     cleaned = CITATION_RE.sub(_replace, content_md)
     return cleaned, len(stripped), sorted(set(stripped))
+
+
+def _rename_element(element: str, old_key: str, new_key: str) -> str:
+    """One group element with its key token replaced (any Pandoc locator is kept as is).
+
+    The first element of a group loses its ``@`` to the ``\\[@`` of :data:`CITATION_RE`, so the
+    ``@`` is restored here.
+    """
+    stripped = element.strip()
+    if not stripped.startswith("@"):
+        stripped = f"@{stripped}"
+    rest = stripped[len(old_key) + 1 :]
+    return f"@{new_key}{rest}"
+
+
+def rename_citation_key(content_md: str, old_key: str, new_key: str | None) -> str:
+    """Rewrite every citation of ``old_key`` in ``content_md`` to ``new_key``.
+
+    Groups (``[@old; @other]``) and locators (``[@old, p. 3]``) are preserved; other keys are
+    left untouched. When ``new_key`` is ``None`` the citation is removed instead (a paper without
+    a key cannot be cited), and a group left with no keys is removed entirely. Returns the
+    content unchanged when it does not cite ``old_key``.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        elements = [e for e in match.group(1).split(";") if e.strip()]
+        if not any(_key_of(e) == old_key for e in elements):
+            return match.group(0)  # nothing renamed: keep the original text verbatim
+        kept: list[str] = []
+        for element in elements:
+            stripped = element.strip()
+            if not stripped.startswith("@"):
+                stripped = f"@{stripped}"
+            if _key_of(element) != old_key:
+                kept.append(stripped)
+            elif new_key is not None:
+                kept.append(_rename_element(element, old_key, new_key))
+        if not kept:
+            return ""
+        return "[" + "; ".join(kept) + "]"
+
+    return CITATION_RE.sub(_replace, content_md)

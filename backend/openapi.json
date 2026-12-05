@@ -3246,6 +3246,58 @@
         "title": "PaperListResponse",
         "type": "object"
       },
+      "PaperNote": {
+        "description": "``GET/PUT /papers/{id}/notes`` response: the **caller's own** note on the paper (design\n\u00a74.6 ``user_paper_state.note_md``). Notes are private to their author \u2014 the API never returns\nor modifies another user's note.",
+        "properties": {
+          "note_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The note (Markdown), or ``None`` when the caller has no note on this paper (never created,\nor cleared with a whitespace-only save).",
+            "title": "Note Md"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the caller's note was last saved; ``None`` when there is no row yet.",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "note_md",
+          "updated_at"
+        ],
+        "title": "PaperNote",
+        "type": "object"
+      },
+      "PaperNoteUpdate": {
+        "description": "``PUT /papers/{id}/notes`` body: the caller's note on the paper. Upserts the caller's\n``user_paper_state`` row, leaving ``starred`` / ``read_status`` untouched (defaulted on\ninsert). A whitespace-only ``note_md`` clears the note (stored as ``NULL``).",
+        "properties": {
+          "note_md": {
+            "description": "The note (Markdown); at most ``MAX_NOTE_MD_CHARS`` characters (422 above). Whitespace-only\nclears the note.",
+            "maxLength": 100000,
+            "title": "Note Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note_md"
+        ],
+        "title": "PaperNoteUpdate",
+        "type": "object"
+      },
       "PaperPatchRequest": {
         "description": "``PATCH /papers/{id}`` body (design \u00a711): human overrides on the paper.\n\nSprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with\n``source = human``, which reprocessing never overwrites (the LLM answer stays visible as\n``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human\noverride, making the LLM classification effective again.",
         "properties": {
@@ -8483,7 +8535,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, ILIKE title search and cursor (offset) pagination.\n\nBy default the unexplored stubs (beyond max depth, never processed) are hidden; pass\n``show_unexplored=true`` to include them (the library's \"Show unexplored references\" toggle).\n\nSprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,\n:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).",
+        "description": "The library list: all filters, the free-form search and cursor (offset) pagination.\n\nBy default only **resolved** papers are listed \u2014 the resolve step completed at least once\n(:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):\npapers waiting in the queue and unexplored reference stubs are hidden. Pass\n``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /\n``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes\n(the Needs-PDF page uses ``status=needs_pdf``).\n\n``q`` is the R4 free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE\nanymore.\n\nSprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,\n:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -8571,6 +8623,7 @@
             }
           },
           {
+            "description": "R4 free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label \u2014 see paperz.library.query.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -8585,6 +8638,7 @@
                   "type": "null"
                 }
               ],
+              "description": "R4 free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label \u2014 see paperz.library.query.",
               "title": "Q"
             }
           },
@@ -8645,13 +8699,13 @@
             }
           },
           {
-            "description": "Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued \u2014 the `unexplored` bucket of the exploration-run counts). Default false: they are hidden.",
+            "description": "R4: lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
             "in": "query",
             "name": "show_unexplored",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Also return the unexplored reference stubs: papers discovered beyond the current exploration.max_depth that have never been processed (no queue item, status queued \u2014 the `unexplored` bucket of the exploration-run counts). Default false: they are hidden.",
+              "description": "R4: lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
               "title": "Show Unexplored",
               "type": "boolean"
             }
@@ -9189,6 +9243,102 @@
         "summary": "Remove Paper Label",
         "tags": [
           "labels"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/notes": {
+      "get": {
+        "description": "The caller's own note on the paper (design \u00a74.6 ``user_paper_state.note_md``; R5 \"Human\nnotes\"). Notes are private to their author: this returns only the caller's row, with\n``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown\npaper; 401 without a session.",
+        "operationId": "get_notes_api_v1_papers__paper_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Notes",
+        "tags": [
+          "papers"
+        ]
+      },
+      "put": {
+        "description": "Save the caller's note on the paper (R5): upserts their ``user_paper_state`` row,\nleaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A\nwhitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above\n``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in\nthe route.",
+        "operationId": "put_notes_api_v1_papers__paper_id__notes_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperNoteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Notes",
+        "tags": [
+          "papers"
         ]
       }
     },

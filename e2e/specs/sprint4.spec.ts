@@ -273,7 +273,9 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   // --- 6. the header search box: "/" focuses it, Enter navigates to /search?q=… -----------
   await page.goto("/library");
   await page.keyboard.press("/");
-  const headerBox = page.getByLabel("Search", { exact: true });
+  // R4: the library page has its own "Search" box, so the header box is found by its
+  // placeholder.
+  const headerBox = page.getByPlaceholder("Search papers, passages, annotations…");
   await expect(headerBox).toBeFocused();
   await headerBox.fill("zeppelin");
   await headerBox.press("Enter");

@@ -357,6 +357,10 @@ async def _apply_source(session: AsyncSession, paper: Paper, source: SourcePaper
 
     await _merge_authors(session, paper_id, source.authors)
     await _add_landing_artifact(session, paper_id, source)
+    # R7: with the source's metadata merged in, ensure a proper citation key — computed when
+    # missing, recomputed when the stored one is a placeholder (built while author/year/title
+    # was missing). A paper with neither title nor first author keeps NULL, so the
+    # add-by-identifier path never touches the citation-key unique index.
     await ensure_citation_key(session, paper)
     return paper
 

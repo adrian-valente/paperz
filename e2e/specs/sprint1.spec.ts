@@ -71,8 +71,10 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   const seedId = await addPaperViaUi(page, SEED_IDENTIFIER);
 
   // 3. Watch the seed reach `ready` in the library UI (live updates, no reloads).
+  // R4: the Library lists resolved papers only, so the row appears once the seed's resolve
+  // step has completed (hence the generous timeout), then flips to Ready via SSE.
   const seedRow = page.locator("tbody tr", { hasText: SEED_TITLE });
-  await expect(seedRow).toBeVisible({ timeout: 30_000 });
+  await expect(seedRow).toBeVisible({ timeout: 180_000 });
   // Find the Status column by its header (sprint 2 added a Type column before it).
   const headers = (await page.locator("thead th").allTextContents()).map((h) => h.trim());
   const statusColumn = headers.indexOf("Status");

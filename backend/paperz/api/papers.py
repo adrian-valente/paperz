@@ -42,6 +42,7 @@ from paperz.contracts.pipeline import Priority
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
 from paperz.labels import service as label_service
+from paperz.library import library_search_predicate
 from paperz.models.analysis import (
     CitationClassification,
     CitationType,
@@ -50,6 +51,8 @@ from paperz.models.analysis import (
 )
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.models.queue import ExplorationRun, QueueItem
+from paperz.notes import service as notes_service
+from paperz.notes.service import NotesError
 from paperz.pipeline import pdf_fetch, pdf_research
 from paperz.pipeline.dedup import ID_COLUMNS, find_existing
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
@@ -83,6 +86,8 @@ from paperz.schemas.papers import (
     CitationsResponse,
     PaperDetail,
     PaperListResponse,
+    PaperNote,
+    PaperNoteUpdate,
     PaperPatchRequest,
     PaperQueueStatus,
     PdfResearchOneResponse,
@@ -110,11 +115,6 @@ def _parse_cursor(cursor: str | None) -> int:
             status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid cursor"
         )
     return offset
-
-
-def _escape_like(value: str) -> str:
-    """Escape ILIKE wildcards so ``q`` matches literally."""
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _artifact_out(artifact: Artifact) -> ArtifactOut:
@@ -398,7 +398,19 @@ async def list_papers(
     is_seed: Annotated[bool | None, Query()] = None,
     year_from: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     year_to: Annotated[int | None, Query(ge=1000, le=3000)] = None,
-    q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+    q: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            max_length=200,
+            description=(
+                "R4 free-form search: every term (whitespace-separated, quoted phrases stay "
+                "one term, at most 8) must match at least one of the title, an author's name, "
+                "the year (4-digit terms) or the name/alias of an effective label — see "
+                "paperz.library.query."
+            ),
+        ),
+    ] = None,
     label_id: Annotated[
         UUID | None,
         Query(
@@ -430,10 +442,11 @@ async def list_papers(
         bool,
         Query(
             description=(
-                "Also return the unexplored reference stubs: papers discovered beyond the "
-                "current exploration.max_depth that have never been processed (no queue item, "
-                "status queued — the `unexplored` bucket of the exploration-run counts). "
-                "Default false: they are hidden."
+                "R4: lift the library restriction — by default only resolved papers are listed "
+                "(the resolve step completed at least once; "
+                ":func:`paperz.search.scope.library_predicate`, shared with the search's "
+                "`scope=library`). Pass true to also list papers still waiting in the queue and "
+                "unexplored reference stubs."
             )
         ),
     ] = False,
@@ -442,10 +455,18 @@ async def list_papers(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> PaperListResponse:
-    """The library list: all filters, ILIKE title search and cursor (offset) pagination.
+    """The library list: all filters, the free-form search and cursor (offset) pagination.
 
-    By default the unexplored stubs (beyond max depth, never processed) are hidden; pass
-    ``show_unexplored=true`` to include them (the library's "Show unexplored references" toggle).
+    By default only **resolved** papers are listed — the resolve step completed at least once
+    (:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):
+    papers waiting in the queue and unexplored reference stubs are hidden. Pass
+    ``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /
+    ``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes
+    (the Needs-PDF page uses ``status=needs_pdf``).
+
+    ``q`` is the R4 free-form search (title, author, year, effective label name/alias — every
+    term must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE
+    anymore.
 
     Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
     :mod:`paperz.labels.service`), and every row carries its label chips
@@ -463,7 +484,9 @@ async def list_papers(
     if year_to is not None:
         stmt = stmt.where(Paper.year <= year_to)
     if q is not None:
-        stmt = stmt.where(Paper.title.ilike(f"%{_escape_like(q)}%", escape="\\"))
+        # R4: the free-form search predicate (title/author/year/effective-label terms) in one
+        # SQL query — :mod:`paperz.library.query`.
+        stmt = stmt.where(await library_search_predicate(session, q))
     if label_id is not None:
         stmt = stmt.where(label_service.papers_label_filter(label_id))
     if pool_id is not None:
@@ -471,9 +494,9 @@ async def list_papers(
     if type is not None:
         stmt = stmt.where(label_service.papers_type_filter(type))
     if not show_unexplored:
-        # Hide the unexplored stubs (T26): the Library list's stub-hiding predicate, shared with
-        # the search scope (``scope=library``) so the two can never drift — see
-        # :func:`paperz.search.scope.library_predicate`.
+        # R4: the Library lists resolved papers only (the resolve step completed at least
+        # once) — the same predicate the search's ``scope=library`` applies, so the two can
+        # never drift; see :func:`paperz.search.scope.library_predicate`.
         stmt = stmt.where(await library_predicate(session))
     stmt = stmt.order_by(Paper.created_at.desc(), Paper.id.desc()).offset(offset).limit(limit + 1)
     papers = (await session.execute(stmt)).scalars().all()
@@ -847,3 +870,44 @@ async def reprocess_paper(
     )
     await session.commit()
     return await _detail(session, paper)
+
+
+# ---------------------------------------------------------------------------
+# Follow-up round R5: human notes on the paper page (design §4.6 user_paper_state.note_md)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/papers/{paper_id}/notes", response_model=PaperNote)
+async def get_notes(
+    paper_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PaperNote:
+    """The caller's own note on the paper (design §4.6 ``user_paper_state.note_md``; R5 "Human
+    notes"). Notes are private to their author: this returns only the caller's row, with
+    ``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown
+    paper; 401 without a session."""
+    try:
+        return await notes_service.get_note(session, paper_id, user.id)
+    except NotesError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+
+
+@router.put("/papers/{paper_id}/notes", response_model=PaperNote)
+async def put_notes(
+    paper_id: UUID,
+    body: PaperNoteUpdate,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PaperNote:
+    """Save the caller's note on the paper (R5): upserts their ``user_paper_state`` row,
+    leaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A
+    whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above
+    ``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in
+    the route."""
+    try:
+        out = await notes_service.upsert_note(session, paper_id, user.id, body)
+    except NotesError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+    await session.commit()
+    return out

@@ -51,13 +51,19 @@ export const PAPERS_PAGE_SIZE = 50;
 /** Citations are listed in one page of the maximum size the API allows. */
 export const CITATIONS_PAGE_SIZE = 200;
 
-/** Filters of `GET /api/v1/papers`, as sent as query parameters. */
+/** Filters of `GET /api/v1/papers`, as sent as query parameters. R4: the Library view sends
+ * `q` (the free-form search: title, author, year, effective label), `is_seed`, `type`,
+ * `label_id` and the year range; the API's default scope is resolved papers only. The
+ * `status` / `pdf_status` / `pool_id` / `show_unexplored` parameters stay for other callers
+ * (the Needs-PDF page uses `status=needs_pdf`). */
 export interface LibraryFilters {
   status?: PaperStatus;
   pdf_status?: PdfStatus;
   is_seed?: boolean;
   year_from?: number;
   year_to?: number;
+  /** R4: the free-form search — every term must match the title, an author, the year or an
+   * effective label's name/alias (server-side; see `paperz.library.query`). */
   q?: string;
   /** Sprint 3 (T30 contract): only papers carrying this label. */
   label_id?: string;

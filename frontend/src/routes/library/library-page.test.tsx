@@ -1,13 +1,14 @@
 /**
- * Library page tests (objective 8 + the add-paper dialog): the table renders rows and links,
- * every filter maps to the right `GET /api/v1/papers` query parameter, the debounced title
+ * Library page tests (objective 8 + the add-paper dialog, R4): the table renders rows and links,
+ * every filter maps to the right `GET /api/v1/papers` query parameter, the debounced free-form
  * search, cursor pagination ("Load more"), and adding a paper shows "added" vs. "already in
- * library" with a link. The API client is mocked (`@/lib/api`), the session comes from a mocked
- * `@/api/auth-api`.
+ * library" with a link. The removed controls (Status select, "Needs PDF only", "Show unexplored
+ * references", Pool select) are gone. The API client is mocked (`@/lib/api`), the session comes
+ * from a mocked `@/api/auth-api`.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
@@ -146,24 +147,17 @@ describe("LibraryPage — table", () => {
 });
 
 describe("LibraryPage — filters", () => {
-  it("filters by status via the select", async () => {
+  it("the removed controls are gone (no Status select, Needs-PDF / unexplored checkboxes, Pool select)", async () => {
     renderAt("/library");
     await screen.findByText("Attention Is All You Need");
-    await userEvent.click(screen.getByRole("combobox", { name: /status/i }));
-    await userEvent.click(screen.getByRole("option", { name: "Needs PDF" }));
-    await waitFor(() => expect(lastListQuery().status).toBe("needs_pdf"));
-    await waitFor(() =>
-      expect(screen.queryByText("Attention Is All You Need")).not.toBeInTheDocument(),
-    );
-    expect(await screen.findByText("Deep Residual Learning")).toBeInTheDocument();
-  });
-
-  it("the needs-PDF toggle forces status=needs_pdf and disables the status select", async () => {
-    renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    await userEvent.click(screen.getByLabelText("Needs PDF only"));
-    await waitFor(() => expect(lastListQuery().status).toBe("needs_pdf"));
-    expect(screen.getByRole("combobox", { name: /status/i })).toBeDisabled();
+    expect(screen.queryByRole("combobox", { name: /status/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Pool" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Needs PDF only")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show unexplored references")).not.toBeInTheDocument();
+    // …and no scope/status parameter is ever sent.
+    expect(lastListQuery().status).toBeUndefined();
+    expect(lastListQuery().show_unexplored).toBeUndefined();
+    expect(lastListQuery().pool_id).toBeUndefined();
   });
 
   it("filters seeds vs. explored references", async () => {
@@ -195,24 +189,30 @@ describe("LibraryPage — filters", () => {
     expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
   });
 
-  it("the unexplored toggle sends show_unexplored=true", async () => {
+  it("debounces the free-form search into q", async () => {
     renderAt("/library");
     await screen.findByText("Attention Is All You Need");
-    expect(lastListQuery().show_unexplored).toBeUndefined();
-    await userEvent.click(screen.getByLabelText("Show unexplored references"));
-    await waitFor(() => expect(lastListQuery().show_unexplored).toBe(true));
-  });
-
-  it("debounces the title search into q", async () => {
-    renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    const search = screen.getByLabelText("Title search");
+    const search = screen.getByPlaceholderText("Title, author, year, label…");
     await userEvent.type(search, "attention");
     await waitFor(() => expect(lastListQuery().q).toBe("attention"), { timeout: 3000 });
     await waitFor(() =>
       expect(screen.queryByText("Deep Residual Learning")).not.toBeInTheDocument(),
     );
     expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
+  });
+
+  it("keeps the search in the URL", async () => {
+    const router = renderAt("/library");
+    await screen.findByText("Attention Is All You Need");
+    await userEvent.type(screen.getByPlaceholderText("Title, author, year, label…"), "vaswani");
+    await waitFor(() => expect(lastListQuery().q).toBe("vaswani"), { timeout: 3000 });
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ q: "vaswani" }),
+    );
+    // And the URL initializes the box on load.
+    cleanup();
+    renderAt("/library?q=attention");
+    expect(await screen.findByPlaceholderText("Title, author, year, label…")).toHaveValue("attention");
   });
 
   it("reset clears all filters", async () => {

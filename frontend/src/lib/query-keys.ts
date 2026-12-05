@@ -18,6 +18,8 @@ export const queryKeys = {
     detail: (paperId: string) => ["papers", "detail", paperId] as const,
     citations: (paperId: string, direction: string) =>
       ["papers", "citations", paperId, direction] as const,
+    /** R5: the caller's private human note on the paper (design §4.6). */
+    notes: (paperId: string) => ["papers", "notes", paperId] as const,
   },
   queue: () => ["queue"] as const,
   explorationRuns: () => ["exploration-runs"] as const,

@@ -78,6 +78,7 @@ from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Citation, Paper, PaperAuthor
 from paperz.models.queue import QueueItem
 from paperz.pipeline.base import PermanentStepError
+from paperz.pipeline.citation_keys import ensure_citation_key
 from paperz.pipeline.dedup import ID_COLUMNS
 from paperz.pipeline.reference_resolution import is_plausible_reference_title
 from paperz.pipeline.references import display_authors
@@ -393,6 +394,14 @@ class ResolveStep:
                 )
             ]
             paper = (await upsert_paper(session, records[0])).paper
+
+        # R7: the metadata is filled now — ensure the paper's citation key: computed when
+        # missing, recomputed when the stored one is a placeholder (a key built while
+        # author/year/title was missing). A paper with neither title nor first author keeps
+        # NULL (the add path never assigns a key, so it never waits on the key's unique index).
+        # upsert_paper already did this per record; this also covers the URL-only claim and
+        # merges, and is idempotent.
+        await ensure_citation_key(session, paper)
 
         await self._store_references(session, ctx, paper, ids, s2_identifier, records)
         return StepResult.proceed()

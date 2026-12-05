@@ -65,7 +65,7 @@ describe("HeaderSearchBox", () => {
   it("'/' focuses the box from anywhere on the page", async () => {
     renderAt("/library");
     await screen.findByRole("heading", { name: "Library" });
-    const box = screen.getByLabelText("Search");
+    const box = screen.getByPlaceholderText("Search papers, passages, annotations…");
     expect(box).not.toHaveFocus();
     fireEvent.keyDown(document.body, { key: "/" });
     expect(box).toHaveFocus();
@@ -74,8 +74,8 @@ describe("HeaderSearchBox", () => {
   it("'/' does not steal focus while typing in an input, and ignores modified '/'", async () => {
     renderAt("/library");
     await screen.findByRole("heading", { name: "Library" });
-    const box = screen.getByLabelText("Search");
-    const otherInput = screen.getByLabelText("Title search");
+    const box = screen.getByPlaceholderText("Search papers, passages, annotations…");
+    const otherInput = screen.getByLabelText("Library search");
     otherInput.focus();
     fireEvent.keyDown(otherInput, { key: "/" });
     expect(box).not.toHaveFocus();
@@ -87,7 +87,7 @@ describe("HeaderSearchBox", () => {
   it("Enter navigates to /search?q=…", async () => {
     const router = renderAt("/library");
     await screen.findByRole("heading", { name: "Library" });
-    const box = screen.getByLabelText("Search");
+    const box = screen.getByPlaceholderText("Search papers, passages, annotations…");
     await userEvent.type(box, "graph neural networks");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/search"));

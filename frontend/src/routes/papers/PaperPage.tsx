@@ -23,6 +23,7 @@ import { CitingSearchLink } from "@/components/papers/citing-search-link";
 import { ExternalIdLinks } from "@/components/papers/external-ids";
 import { FieldSourceHint } from "@/components/papers/field-source";
 import { PaperLabelsSection } from "@/components/papers/labels-section";
+import { PaperNotesSection } from "@/components/papers/notes-section";
 import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import { QueueStatusPanel, QueueStatusStrip } from "@/components/papers/queue-status";
 import { ReadButton } from "@/components/papers/read-button";
@@ -196,6 +197,8 @@ export function PaperPage() {
       />
 
       <PaperLabelsSection paper={paper} staleOutput={outputByName(analysisOutputs, "labels")} />
+
+      <PaperNotesSection paperId={paper.id} />
 
       <Card>
         <CardHeader>

@@ -1,13 +1,15 @@
 /**
- * Library page (`/library`, objective 8 + sprint 3 / T36): the add-paper dialog, the filters
- * (status, needs-PDF, seed vs. explored, year range, ILIKE title search, pool → label, and the
- * type filter sent server-side) and the cursor-paginated table. The title search is debounced
- * so each keystroke does not fire a request.
+ * Library page (`/library`, objective 8 + sprint 3 / T36, R4): the add-paper dialog, the
+ * filters (the free-form search, origin, label across all pools, type, year range) and the
+ * cursor-paginated table. The search is debounced so each keystroke does not fire a request.
  *
- * The filter state round-trips through the URL search params (`/library?status=ready&pool_id=…`)
+ * The filter state round-trips through the URL search params (`/library?label_id=…&type=…`)
  * so a filtered view is linkable; only non-default values are serialized. The library route has
  * no `validateSearch` in the frozen route table, so the search is read loosely and written
  * through `navigate`.
+ *
+ * R4: the list shows the resolved papers only (the API's default scope); the removed controls
+ * (status, needs-PDF, unexplored, pool) are gone and their old URL params are ignored.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -23,7 +25,7 @@ import {
 } from "@/routes/library/library-filter-state";
 import { LibraryTable } from "@/routes/library/library-table";
 
-/** Debounce for the title search box, in ms. */
+/** Debounce for the search box, in ms. */
 const SEARCH_DEBOUNCE_MS = 300;
 
 export function LibraryPage() {
@@ -56,7 +58,7 @@ export function LibraryPage() {
         <div>
           <h1 className="text-2xl font-semibold">Library</h1>
           <p className="text-sm text-muted-foreground">
-            Every paper in your library, seeds and explored references alike.
+            Your resolved papers — seeds and explored references that finished resolving.
           </p>
         </div>
         <AddPaperDialog />
