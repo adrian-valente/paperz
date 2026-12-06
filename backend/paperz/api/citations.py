@@ -23,6 +23,7 @@ from paperz.contracts.domain import ClassificationSource
 from paperz.core.db import get_session
 from paperz.models.analysis import CitationClassification, CitationType
 from paperz.models.papers import Citation
+from paperz.references.display import display_title
 from paperz.schemas.citations import CitationPatchRequest
 from paperz.schemas.papers import CitationEdge
 
@@ -82,4 +83,7 @@ async def patch_citation(
         )
     await session.flush()
     await session.commit()
-    return (await analysis.edges_out(session, [row]))[0]
+    edge = (await analysis.edges_out(session, [row]))[0]
+    # R6: the server-side display title (what the paper wrote) on the returned edge.
+    edge.display_title = display_title(row, edge.cited.title if edge.cited is not None else None)
+    return edge

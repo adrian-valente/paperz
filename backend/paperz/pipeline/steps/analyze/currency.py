@@ -105,6 +105,7 @@ from paperz.models.analysis import (
 from paperz.models.labels import LabelPool, PaperPoolLabeling
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Artifact, Citation, Paper
+from paperz.models.references import ReferenceCheck
 from paperz.pipeline.artifacts_regex import extract_artifact_hits
 from paperz.pipeline.steps.analyze.common import (
     citation_type_versions,
@@ -983,6 +984,52 @@ async def analysis_output_staleness(
                         dict.fromkeys(change for state in per_pool for change in state.changed)
                     ),
                     reason="; ".join(state.reason for state in per_pool if state.reason) or None,
+                )
+            )
+
+    # --- check_references (R6) ----------------------------------------------------------
+    # Current when the paper has no pending reference_checks row (papers without a parse
+    # produce no checks, so they are vacuously current); a decided row is history, not
+    # currency.
+    if AnalysisSubstepName.CHECK_REFERENCES in wanted:
+        check_rows = list(
+            (
+                await session.execute(
+                    select(ReferenceCheck).where(ReferenceCheck.citing_id == paper_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        pending = [r for r in check_rows if r.state == "pending"]
+        if not check_rows:
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CHECK_REFERENCES,
+                    exists=False,
+                    current=True,
+                    changed=(),
+                    reason=None,
+                )
+            )
+        elif not pending:
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CHECK_REFERENCES,
+                    exists=True,
+                    current=True,
+                    changed=(),
+                    reason=None,
+                )
+            )
+        else:
+            out.append(
+                OutputStaleness(
+                    AnalysisSubstepName.CHECK_REFERENCES,
+                    exists=True,
+                    current=False,
+                    changed=(OutputChange.MISSING,),
+                    reason=f"{len(pending)} pending reference check(s) to decide",
                 )
             )
 

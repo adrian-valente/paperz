@@ -75,6 +75,7 @@ from paperz.queue.service import (
     list_item,
     position_of,
 )
+from paperz.references.display import display_title
 from paperz.schemas.analysis import ClassificationBasis, ReprocessRequest
 from paperz.schemas.papers import (
     AddPaperRequest,
@@ -592,6 +593,9 @@ def _fill_raw_reference_fields(item: CitationEdge, row: Citation) -> None:
     item.raw_authors = row.raw_authors
     item.raw_venue = row.raw_venue
     item.raw_url = row.raw_url
+    # R6: the server-side display title — what the paper wrote (linked title, else the raw
+    # fields above, else authors/year, else the URL's host and path).
+    item.display_title = display_title(row, item.cited.title if item.cited is not None else None)
     if row.raw_reference is None:
         return
     if item.raw_title is not None and item.raw_year is not None and item.raw_authors is not None:

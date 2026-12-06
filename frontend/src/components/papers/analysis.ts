@@ -11,6 +11,7 @@ import type { components } from "@/api/schema";
 export const ANALYSIS_SUBSTEPS: readonly string[] = [
   "classify_type",
   "summarize",
+  "check_references",
   "classify_citations",
   "extract_artifacts",
   "embed",
@@ -19,6 +20,7 @@ export const ANALYSIS_SUBSTEPS: readonly string[] = [
 export const ANALYSIS_SUBSTEP_LABELS: Record<string, string> = {
   classify_type: "Classify paper type",
   summarize: "Summarize",
+  check_references: "Check references",
   classify_citations: "Classify citations",
   extract_artifacts: "Extract artifacts",
   embed: "Embed",
@@ -39,6 +41,7 @@ export const ANALYSIS_OUTPUTS: readonly { name: AnalysisOutputName; label: strin
   { name: "type", label: "Type classification" },
   { name: "summary", label: "Summary" },
   { name: "labels", label: "Labels" },
+  { name: "reference_checks", label: "Reference checks" },
   { name: "citation_types", label: "Citation types" },
   { name: "artifacts", label: "Artifacts" },
   { name: "embeddings", label: "Embeddings" },

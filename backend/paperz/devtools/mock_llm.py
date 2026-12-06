@@ -78,6 +78,7 @@ __all__ = [
     "LLM_EMBEDDING_PATHS",
     "SCHEMA_ANSWERERS",
     "attach_llm_routes",
+    "check_references_answer",
     "complete_from_request",
     "embeddings_from_request",
     "extract_echo_ids",
@@ -100,8 +101,9 @@ LLM_EMBEDDING_PATHS = tuple(
     path.replace("chat/completions", "embeddings") for path in LLM_CHAT_PATHS
 )
 
-#: Property names treated as the per-item id when echoing edge ids (T21b's batch prompt).
-ECHO_ID_PROPERTIES = ("edge_id", "id")
+#: Property names treated as the per-item id when echoing edge ids (T21b's batch prompt and
+#: R6's check_references batch prompt).
+ECHO_ID_PROPERTIES = ("edge_id", "id", "item_id")
 
 _STRING_WORDS = (
     "mock",
@@ -730,8 +732,85 @@ def review_notes_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
     return base
 
 
+_ITEM_BLOCK_RE = re.compile(r"^Item (\S+):$", re.MULTILINE)
+_ITEM_TITLE_RE = re.compile(r"^  title: (.+)$", re.MULTILINE)
+
+
+def _parse_check_items(user: str) -> list[tuple[str, str | None, str | None]]:
+    """The items of a rendered ``check_references`` user prompt: ``(item_id, reference title,
+    candidate title)`` per ``Item <id>:`` block (the first ``title:`` line is the reference's,
+    the one after a ``Candidate`` line the candidate's)."""
+    blocks = _ITEM_BLOCK_RE.split(user)
+    # split yields [prefix, id1, body1, id2, body2, ...]
+    out: list[tuple[str, str | None, str | None]] = []
+    for index in range(1, len(blocks) - 1, 2):
+        item_id, body = blocks[index], blocks[index + 1]
+        titles = _ITEM_TITLE_RE.findall(body)
+        reference_title = titles[0] if titles else None
+        candidate_title = titles[1] if len(titles) > 1 else None
+        out.append((item_id, reference_title, candidate_title))
+    return out
+
+
+def _shared_word_share(a: str | None, b: str | None) -> float:
+    """The share of the shorter title's content words that also occur in the longer one."""
+    if not a or not b:
+        return 0.0
+    wa = {w for w in _WORD_RE.findall(a.lower()) if w not in _LABEL_STOPWORDS}
+    wb = {w for w in _WORD_RE.findall(b.lower()) if w not in _LABEL_STOPWORDS}
+    if not wa or not wb:
+        return 0.0
+    smaller, larger = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return len(smaller & larger) / len(smaller)
+
+
+def check_references_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
+    """``CheckReferencesOutput`` (R6/R6c): one item per echoed ``item_id``; ``same_work`` when
+    the reference and candidate titles share most words, else ``different_work``; an item without
+    a candidate and without a title is ``not_a_reference``. A ``different_work`` states its
+    ``basis``: ``contradicting_written_entry`` when the item's block carries a STRONG WRITTEN
+    MATCH (titles equivalent), else ``implausible_candidate``; other verdicts use ``none``."""
+    base = generate_from_schema(schema, seed=seed)
+    user = _role_text(messages, "user")
+    items = _parse_check_items(user)
+    out: list[dict[str, Any]] = []
+    blocks = _ITEM_BLOCK_RE.split(user)
+    bodies = {blocks[i]: blocks[i + 1] for i in range(1, len(blocks) - 1, 2)}
+    for item_id, reference_title, candidate_title in items:
+        if candidate_title is None:
+            verdict = "same_work" if reference_title else "not_a_reference"
+        elif _shared_word_share(reference_title, candidate_title) >= 0.5:
+            verdict = "same_work"
+        else:
+            verdict = "different_work"
+        if verdict == "different_work":
+            basis = (
+                "contradicting_written_entry"
+                if "STRONG WRITTEN MATCH" in bodies.get(item_id, "")
+                else "implausible_candidate"
+            )
+        else:
+            basis = "none"
+        out.append(
+            {
+                "item_id": item_id,
+                "verdict": verdict,
+                "basis": basis,
+                "kind": "web" if "url:" in bodies.get(item_id, "") else "paper",
+                "confidence": 0.8,
+                "reason": (
+                    f"Mock: reference title {reference_title!r} vs candidate {candidate_title!r} "
+                    f"-> {verdict} (basis {basis})."
+                ),
+            }
+        )
+    base["items"] = out
+    return base
+
+
 #: ``response_format.json_schema.name`` -> the semantic answerer for that output model.
 SCHEMA_ANSWERERS: dict[str, Callable[[Any, Sequence[Any], str], Any]] = {
+    "CheckReferencesOutput": check_references_answer,
     "LabelPaperOutput": label_paper_answer,
     "LabelDedupOutput": label_dedup_answer,
     "ReviewUpdateOutput": review_page_answer,

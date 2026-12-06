@@ -343,13 +343,14 @@ def test_review_notes_answers_short_notes_and_themes() -> None:
 # --- dispatch and HTTP route -----------------------------------------------------------------
 
 
-def test_all_five_sprint3_models_have_answerers() -> None:
+def test_all_sprint3_models_have_answerers() -> None:
     assert set(SCHEMA_ANSWERERS) == {
         "LabelPaperOutput",
         "LabelDedupOutput",
         "ReviewUpdateOutput",
         "ReviewNotesOutput",
         "ReviewRebuildOutput",
+        "CheckReferencesOutput",  # R6 (0018)
     }
 
 

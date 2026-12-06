@@ -59,6 +59,7 @@ from paperz.contracts.parsing import (
 from paperz.contracts.sources import Identifier, IdKind
 from paperz.parsing.sections import classify_heading, is_fragment_head, parse_number
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
+from paperz.references.identifiers import normalize_arxiv_value, normalize_doi_value
 
 __all__ = ["coords_pages", "expand_targets", "first_page", "looks_like_table_row", "parse_tei"]
 
@@ -341,27 +342,25 @@ def _parse_pers_name(t: _Tei, pers_name: etree._Element | None) -> str | None:
     return name or (_norm_text(pers_name) or None)
 
 
-def _normalize_doi(value: str) -> str:
-    """Canonical DOI normalization, identical to
+def _normalize_doi(value: str) -> str | None:
+    """Canonical DOI normalization — identical to
     :func:`paperz.pipeline.identifiers.parse_identifier` (percent-decoded, lowercased,
-    bioRxiv/medRxiv ``10.1101/`` version suffix stripped) — T20 matches GROBID references to
-    S2/Crossref by DOI, so the forms must agree. Falls back to resolver-prefix stripping +
-    lowercasing for values the identifier parser rejects."""
-    parsed = _try_parse_identifier(value)
-    if parsed is not None and parsed.kind == IdKind.DOI:
-        return parsed.value
-    return _DOI_PREFIX_RE.sub("", value.strip()).lower()
+    bioRxiv/medRxiv ``10.1101/`` version suffix stripped), so T20 matches GROBID references to
+    S2/Crossref by DOI and the forms agree.
+
+    R6: an invalid DOI (the value must match ``^10\\.\\d{4,9}/\\S+$`` after normalization — e.g.
+    a table number read as a DOI, ``<0.0010.01028/35/7``) is **dropped** (``None``): invalid
+    identifiers never become a reference's identifier, and no stub paper is ever created from
+    one (:func:`paperz.references.identifiers.normalize_doi_value`)."""
+    return normalize_doi_value(value)
 
 
 def _normalize_arxiv(value: str) -> str | None:
     """Canonical arXiv normalization (``pipeline.identifiers``), after stripping the label
-    prefixes GROBID writes ("arXiv:", "CoRR, abs/…", version suffix, category suffix)."""
-    candidate = _ARXIV_CATEGORY_RE.sub("", _ARXIV_PREFIX_RE.sub("", value.strip()))
-    candidate = _VERSION_SUFFIX_RE.sub("", candidate)
-    parsed = _try_parse_identifier(candidate)
-    if parsed is not None and parsed.kind == IdKind.ARXIV:
-        return parsed.value
-    return candidate if _ARXIV_ID_RE.match(candidate) else None
+    prefixes GROBID writes ("arXiv:", "CoRR, abs/…", version suffix, category suffix).
+
+    R6: an invalid arXiv id (new or old format) is dropped (``None``) like an invalid DOI."""
+    return normalize_arxiv_value(value)
 
 
 def _try_parse_identifier(value: str) -> Identifier | None:

@@ -357,6 +357,9 @@ async def test_embedding_columns_and_cosine_search(db_session: AsyncSession) -> 
     await make_paper(db_session, title="far", embedding=[0.0, 1.0] + [0.0] * (EMBEDDING_DIM - 2))
     novec = await make_paper(db_session, title="no vector")
     probe = str([1.0] + [0.0] * (EMBEDDING_DIM - 1))
+    # Exact scan: the HNSW index is approximate, and dead entries left by earlier rolled-back
+    # tests can hide rows from an index scan on this tiny table.
+    await db_session.execute(text("SET LOCAL enable_indexscan = off"))
     rows = (
         (
             await db_session.execute(

@@ -1,7 +1,7 @@
 """Tests for the default taxonomies, seed rows and LLM output models (T17, extended by P1).
 
 Covers: the default paper types and 7 citation types of design §6.5 (schema shape, field
-descriptions, secondary fields) — the original six plus P1's ``experiment`` type —
+descriptions, secondary fields) - the original six plus P1's ``experiment`` type -
 ``merged_summary_schema``, the seed rows / ``ensure_defaults`` (idempotent, never re-activates a
 deactivated row), migration ``0008_T17_seed_defaults`` (up/down/up on a throwaway database, with
 and without T14's tables; at head, 0011 adds the ``experiment`` type and the classify_type v2
@@ -56,7 +56,7 @@ from paperz.schemas.llm_outputs import (
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 #: The chat tasks whose prompt templates 0008 seeds (its version-1 rows; they stay these five
-#: forever — later tasks are seeded by their own migrations).
+#: forever - later tasks are seeded by their own migrations).
 SEED_0008_CHAT_TASKS = [
     LlmTask.CLASSIFY_TYPE.value,
     LlmTask.SUMMARIZE.value,
@@ -75,6 +75,7 @@ SEEDED_CHAT_TASKS = [
     LlmTask.REVIEW_UPDATE.value,
     LlmTask.REVIEW_NOTES.value,
     LlmTask.REVIEW_REBUILD.value,
+    LlmTask.CHECK_REFERENCES.value,  # R6 (0018)
 ]
 
 DESIGN_PAPER_TYPE_KEYS = {
@@ -542,11 +543,15 @@ async def _counts(session: AsyncSession) -> dict[str, int]:
 @pytest.mark.db
 async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: AsyncSession) -> None:
     """``make test`` runs ``alembic upgrade head`` (chain ... -> 0007 -> 0009 -> 0008 -> 0010 ->
-    0011 -> 0013), so the version-1 active default rows must be present in the test database —
+    0011 -> 0013), so the version-1 active default rows must be present in the test database -
     the six paper types and five templates of 0008, plus P1's ``experiment`` type and the
     classify_type template v2 of 0011, plus T31's five label/review templates of 0013."""
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 11}
+    assert counts == {
+        "paper_types": 7,
+        "citation_types": 7,
+        "prompt_templates": 12,
+    }  # + R6's check_references v3 (0018)
 
     paper_types = (
         await db_session.execute(
@@ -591,6 +596,9 @@ async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: Async
         if row[0] == "classify_type":
             # 0011 activated v2 and deactivated the shipped v1
             assert (row[1], row[2]) in {(1, False), (2, True)}
+        elif row[0] == "check_references":
+            # R6c: 0018 seeds the prompt directly at version 3 (active)
+            assert (row[1], row[2]) == (3, True)
         else:
             assert row[1] == 1 and row[2] is True
 
@@ -628,7 +636,11 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
 
     await ensure_defaults(db_session)
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 11}
+    assert counts == {
+        "paper_types": 7,
+        "citation_types": 7,
+        "prompt_templates": 12,
+    }  # + R6's check_references v3 (0018)
 
     rows = default_seed_rows()
     stored = (
@@ -648,11 +660,25 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
         )
     ).all()
     assert ct == [(1, False), (2, True)]
+    # R6c: 0018 seeds check_references directly at version 3, active
+    cr = (
+        await db_session.execute(
+            sa.text(
+                "SELECT version, active FROM prompt_templates WHERE task = 'check_references' "
+                "ORDER BY version"
+            )
+        )
+    ).all()
+    assert cr == [(3, True)]
 
     # second run: no duplicates
     await ensure_defaults(db_session)
     counts = await _counts(db_session)
-    assert counts == {"paper_types": 7, "citation_types": 7, "prompt_templates": 11}
+    assert counts == {
+        "paper_types": 7,
+        "citation_types": 7,
+        "prompt_templates": 12,
+    }  # + R6's check_references v3 (0018)
 
     # a deactivated row stays deactivated
     await db_session.execute(
@@ -756,7 +782,7 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         # label/review templates
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(11,)]
+        assert await sql("SELECT count(*) FROM prompt_templates") == [(12,)]  # + R6 (0018)
         assert [
             tuple(r)
             for r in await sql(
@@ -790,6 +816,6 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         await alembic("upgrade", "head")
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(11,)]
+        assert await sql("SELECT count(*) FROM prompt_templates") == [(12,)]  # + R6 (0018)
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

@@ -5,6 +5,7 @@
  * citation-type chips, the override popover and the context hover card. API mocked via
  * `@/lib/api` (the in-memory fake backend for GETs, `mockApi.PATCH/POST` for the writes).
  */
+import { ANALYSIS_SUBSTEPS } from "@/components/papers/analysis";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -232,7 +233,7 @@ describe("PaperPage — sprint 2 sections", () => {
     await screen.findByRole("heading", { name: /Attention Is All You Need/ });
     const analysis = screen.getByText("Analysis").closest('[data-slot="card"]') as HTMLElement;
     expect(within(analysis).getByText("Analysis done")).toBeInTheDocument();
-    expect(within(analysis).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(analysis).getAllByRole("listitem")).toHaveLength(ANALYSIS_SUBSTEPS.length);
   });
 
   it("renders the type-directed summary: tldr, contributions, fields in order, Not reported", async () => {

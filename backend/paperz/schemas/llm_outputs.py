@@ -39,6 +39,7 @@ from paperz.schemas.llm_outputs_labels import (
     ReviewRebuildOutput,
     ReviewUpdateOutput,
 )
+from paperz.schemas.llm_outputs_references import CheckReferencesOutput
 
 
 class _StrictModel(BaseModel):
@@ -378,6 +379,8 @@ def output_model_for(
         return ReviewNotesOutput
     if task is LlmTask.REVIEW_REBUILD:
         return ReviewRebuildOutput
+    if task is LlmTask.CHECK_REFERENCES:
+        return CheckReferencesOutput
     if task is LlmTask.SUMMARIZE:
         if summary_schema is None:
             raise ValueError("summarize needs the paper's effective summary_schema")

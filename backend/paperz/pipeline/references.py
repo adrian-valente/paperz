@@ -66,11 +66,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import SourceName
 from paperz.contracts.parsing import CitationMention, ParsedDocument, ParsedReference
+from paperz.contracts.references import ReferenceCheckKind
 from paperz.contracts.sources import ExternalIds, SourceAuthor, SourcePaper
 from paperz.models.papers import Author, Citation, Paper, PaperAuthor
 from paperz.pipeline.citation_keys import author_surname
 from paperz.pipeline.dedup import find_existing, normalize_title
 from paperz.pipeline.upsert import upsert_paper
+from paperz.references.checks import (
+    is_change,
+    item_key_for_grobid,
+    record_check,
+    supersede_pending_checks,
+)
+from paperz.references.identifiers import sanitize_external_ids
+from paperz.references.triage import Plan, plan_reconciliation
+from paperz.references.written import grobid_check_payloads
 
 __all__ = [
     "CONTAINMENT_MIN_WORDS",
@@ -362,7 +372,10 @@ def normalize_parsed_reference(ref: ParsedReference) -> ParsedReference:
     in the title field of a monograph), move the names to ``authors`` and clear the title — the
     author list must not become the reference's title, the synthesized raw string's title, or a
     raw citation's ``raw_title``. References whose title is a real title are returned unchanged."""
-    if ref.title is None or not looks_like_author_list(ref.title):
+    if not ref.title or not looks_like_author_list(ref.title):
+        # an empty title string is no title: keep the column NULL instead of ''
+        if ref.title == "":
+            return ref.model_copy(update={"title": None})
         return ref
     names = author_list_names(ref.title)
     authors = ref.authors if ref.authors else names
@@ -383,6 +396,14 @@ def display_authors(authors: Sequence[str], max_names: int = 2) -> str | None:
     return shown
 
 
+def created_edge_ids(session: AsyncSession) -> set[UUID]:
+    """The ids of the citation edges created in the current transaction (a transient registry
+    on :attr:`AsyncSession.info`). The reconciliation counts only NET changes: an edge created
+    and merged away again in the same run is not a change of the stored state."""
+    registry: set[UUID] = session.info.setdefault("r6_created_edge_ids", set())
+    return registry
+
+
 def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
     """R1: store the parsed reference's structured fields on a raw (unresolved) citation
     (``citations.raw_*``), filling only the columns still NULL — an earlier source row (e.g. an
@@ -391,8 +412,8 @@ def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
     the reference's title field is normalized to authors first
     (:func:`normalize_parsed_reference`), so it never lands in ``raw_title``."""
     ref = normalize_parsed_reference(ref)
-    if edge.raw_title is None:
-        edge.raw_title = ref.title
+    if edge.raw_title is None and ref.title:
+        edge.raw_title = ref.title  # an empty title string stays NULL, not ''
     if edge.raw_year is None:
         edge.raw_year = ref.year
     if edge.raw_authors is None:
@@ -482,6 +503,23 @@ class ReferenceMatchStats:
     mentions_merged: int = 0
     self_citations_skipped: int = 0
     unmatched: list[str] = field(default_factory=list)
+    # R6: the deterministic reconciliation layer's counts.
+    artifacts_dropped: int = 0
+    """Clear parsing artifacts (table rows, appendix text, contribution lists): no edge, and
+    an existing artifact edge of a previous parse is deleted."""
+    checks_recorded: int = 0
+    """Ambiguous items recorded as pending ``reference_checks`` (gray artifacts, mismatch
+    pairs) for the ``check_references`` sub-step."""
+    pending_superseded: int = 0
+    """Pending checks of the paper deleted at the start (a re-parse supersedes them)."""
+
+
+def _title_is_plausible(title: str) -> bool:
+    """Lazily-imported :func:`paperz.pipeline.reference_resolution.is_plausible_reference_title`
+    (that module imports this one, so a module-level import would be circular)."""
+    from paperz.pipeline.reference_resolution import is_plausible_reference_title
+
+    return is_plausible_reference_title(title)
 
 
 def _ref_ids(ref: ParsedReference) -> ExternalIds:
@@ -492,10 +530,14 @@ def _ref_source_paper(ref: ParsedReference) -> SourcePaper:
     """The reference as a ``SourcePaper`` for dedup/upsert. ``source`` must be a ``SourceName``
     (frozen enum, no ``grobid`` member): ``REGEX_EXTRACTED`` is the closest — the stub's metadata
     was machine-extracted from the PDF text. The citation *edge* carries the literal ``grobid``.
+
+    R6 backstop: the identifiers are sanitized first (:func:`paperz.references.identifiers.
+    sanitize_external_ids`) — a stub paper is never created from an invalid identifier (e.g. a
+    table number GROBID read as a DOI); with no valid id left the reference takes the raw path.
     """
     return SourcePaper(
         source=SourceName.REGEX_EXTRACTED,
-        ids=_ref_ids(ref),
+        ids=sanitize_external_ids(_ref_ids(ref)),
         title=ref.title,
         authors=[SourceAuthor(name=name) for name in ref.authors],
         year=ref.year,
@@ -519,7 +561,7 @@ def _match_edge_by_title(
     candidates: Sequence[tuple[Paper, Citation]],
     first_authors: Mapping[UUID, str | None] | None = None,
 ) -> Citation | None:
-    """Match an existing edge by title (year ±1) among the edges' cited papers.
+    """Match an existing edge by title among the edges' cited papers.
 
     Comparison runs on :func:`canonical_title` forms, so punctuation, ``&`` vs ``and``, casing
     and trailing periods cannot hide a match. A reference may only attach to an edge whose
@@ -527,6 +569,11 @@ def _match_edge_by_title(
     superset title ("X in French", "X (v2)") is a different work and never matches. Every tier
     requires the winner to be **unique** — ties mean the reference cannot be attributed
     confidently, so no edge is matched rather than an arbitrary one.
+
+    Years are **weak evidence** (R6): GROBID often reads an arXiv id as the year (1909 for
+    ALBERT, 2006 for CLIP) and published versions differ from preprints (RoFormer 2021/2024),
+    so a year mismatch no longer blocks a title match — a year-compatible candidate only wins
+    a tie.
 
     Tiers, in order:
 
@@ -548,7 +595,7 @@ def _match_edge_by_title(
     ref_surname = author_surname(ref.authors[0]) if ref.authors else None
     compatible: list[tuple[str, Citation, Paper]] = []
     for paper, edge in candidates:
-        if not paper.title or not _year_compatible(ref.year, paper.year):
+        if not paper.title:
             continue
         compatible.append((canonical_title(paper.title), edge, paper))
     exact = [edge for title, edge, _ in compatible if title == wanted]
@@ -580,15 +627,21 @@ def _match_edge_by_title(
 
 
 def _match_raw_edge(ref: ParsedReference, raw_edges: Sequence[Citation]) -> Citation | None:
-    """An existing unresolved edge (``cited_id IS NULL``) whose ``raw_reference`` contains the
-    reference's title (canonical, either direction) — the same reference S2/Crossref already
-    stored without ids."""
+    """An existing unresolved edge (``cited_id IS NULL``) for the same reference — S2/Crossref
+    already stored it without ids. Matched by an essentially equal ``raw_title`` first, then by
+    the reference's title contained in the edge's ``raw_reference`` (canonical, either
+    direction)."""
     if not ref.title:
         return None
     wanted = canonical_title(ref.title)
     if len(wanted) < 8:
         return None  # too short to be a reliable containment test
-    for edge in raw_edges:
+    ordered = sorted(raw_edges, key=lambda e: e.id)  # deterministic when several edges match
+    for edge in ordered:
+        hay_title = edge.raw_title or ""
+        if len(canonical_title(hay_title)) >= 8 and titles_equivalent(ref.title, hay_title):
+            return edge
+    for edge in ordered:
         hay = canonical_title(edge.raw_reference or "")
         # An empty raw_reference ("" in wanted is always True) must not swallow the reference.
         if len(hay) < 8:
@@ -598,19 +651,96 @@ def _match_raw_edge(ref: ParsedReference, raw_edges: Sequence[Citation]) -> Cita
     return None
 
 
+def _shares_identifier(ids: ExternalIds, paper: Paper) -> bool:
+    """Whether the paper carries one of the source's identifiers (the match was by id, not by
+    fuzzy title)."""
+    return bool(
+        (ids.doi and paper.doi and paper.doi.lower() == ids.doi.lower())
+        or (ids.arxiv_id and paper.arxiv_id == ids.arxiv_id)
+        or (ids.s2_id and paper.s2_id == ids.s2_id)
+        or (ids.pmid and paper.pmid == ids.pmid)
+        or (ids.pmcid and paper.pmcid == ids.pmcid)
+    )
+
+
+def _titles_contradict(ref: ParsedReference, paper: Paper) -> bool:
+    """Whether the reference's title and the paper's title are both usable but name different
+    works (not essentially equal) - the identifier that matched the paper belongs to another
+    work (S2/library data error)."""
+    from paperz.references.pairing import titles_contradict
+
+    if not ref.title or not paper.title:
+        return False
+    return titles_contradict(ref.title, paper.title)
+
+
+def _pick_edge_by_id(
+    candidates: Sequence[Citation], ref: ParsedReference, cited_papers: Mapping[UUID, Paper]
+) -> Citation | None:
+    """The edge to attach to by identifier. When several cited papers share the id (S2 data
+    errors put two works under one DOI), prefer the one whose cited paper's title is essentially
+    the reference's own title. When NO candidate's title matches and every candidate's title
+    contradicts a usable reference title, return None: the identifier is ambiguous and the
+    reference must not be attached to a different work's edge (fall through to the title /
+    raw-edge / resolve paths, which pick the right work)."""
+    from paperz.references.pairing import _title_is_damaged
+
+    if not candidates:
+        return None
+    if not ref.title or _title_is_damaged(ref.title):
+        return candidates[0]
+    matching = [
+        row
+        for row in candidates
+        if (paper := cited_papers.get(row.cited_id) if row.cited_id else None) is not None
+        and paper.title
+        and titles_equivalent(ref.title, paper.title)
+    ]
+    if matching:
+        return matching[0]
+    contradicting = [
+        row
+        for row in candidates
+        if (paper := cited_papers.get(row.cited_id) if row.cited_id else None) is not None
+        and paper.title
+        and not _title_is_damaged(paper.title)
+    ]
+    if contradicting and len(contradicting) == len(candidates):
+        return None  # every candidate is a different work: do not attach by bare id
+    return candidates[0]
+
+
 async def apply_grobid_references(
     session: AsyncSession,
     *,
     citing: Paper,
     doc: ParsedDocument,
     depth: int,
+    plan: Plan | None = None,
+    supersede_pending: bool = True,
 ) -> ReferenceMatchStats:
     """Match the parsed document's references to the citing paper's citations and store the
     result (see the module docstring for the matching order). Never enqueues anything.
 
     ``depth`` is the queue item's depth, used for newly created stubs' ``min_depth``.
+
+    R6: ``plan`` is the reconciliation plan of the document's references against S2's list
+    (:func:`paperz.references.triage.plan_reconciliation`; computed from the document alone
+    when not given). The plan drives three deviations from the plain matching: clear parsing
+    artifacts are dropped (and an artifact edge of a previous parse is deleted), gray artifacts
+    and mismatch pairs become a raw edge **as written** plus a pending ``reference_checks`` row
+    for the ``check_references`` sub-step (the candidate link is not attached), and every other
+    reference takes the normal path — now with years as weak evidence in the title match. A
+    re-parse supersedes the paper's pending checks first (``supersede_pending=False`` keeps
+    them, for re-runs of the reconciliation devtool, which supersede only the stale ones).
     """
     stats = ReferenceMatchStats(references=len(doc.references))
+    if plan is None:
+        plan = plan_reconciliation(doc.references, [])
+    plan_by_key = {item.key: item for item in plan.grobid}
+    stats.pending_superseded = (
+        await supersede_pending_checks(session, citing.id) if supersede_pending else 0
+    )
     mentions_by_key: dict[str, list[CitationMention]] = {}
     for mention in doc.mentions:
         mentions_by_key.setdefault(mention.reference_key, []).append(mention)
@@ -641,20 +771,20 @@ async def apply_grobid_references(
             )
         ).all()
         first_authors = {paper_id: name for paper_id, name in author_rows}
-    by_doi: dict[str, Citation] = {}
-    by_arxiv: dict[str, Citation] = {}
-    by_pmid: dict[str, Citation] = {}
+    by_doi: dict[str, list[Citation]] = {}
+    by_arxiv: dict[str, list[Citation]] = {}
+    by_pmid: dict[str, list[Citation]] = {}
     titled: list[tuple[Paper, Citation]] = []
     for row in edges:
         if row.cited_id is None or row.cited_id not in cited_papers:
             continue
         paper = cited_papers[row.cited_id]
         if paper.doi:
-            by_doi.setdefault(paper.doi.lower(), row)
+            by_doi.setdefault(paper.doi.lower(), []).append(row)
         if paper.arxiv_id:
-            by_arxiv.setdefault(paper.arxiv_id, row)
+            by_arxiv.setdefault(paper.arxiv_id, []).append(row)
         if paper.pmid:
-            by_pmid.setdefault(paper.pmid, row)
+            by_pmid.setdefault(paper.pmid, []).append(row)
         titled.append((paper, row))
     edge_by_cited_id = {e.cited_id: e for e in edges if e.cited_id is not None}
     raw_edges = [e for e in edges if e.cited_id is None]
@@ -663,14 +793,86 @@ async def apply_grobid_references(
         # An author list in the title field (GROBID monograph) stays authors, never a title.
         ref = normalize_parsed_reference(raw_ref)
         mentions = mentions_by_key.get(ref.key, [])
+        item = plan_by_key.get(ref.key)
+        # R6: a clear parsing artifact produces no edge; an artifact edge of a previous parse
+        # (same raw text) is deleted so a re-parse cleans up.
+        if item is not None and item.drop:
+            artifact_text = ref.raw or synthesize_raw_reference(ref) or ref.title or ""
+            artifact_canon = canonical_title(artifact_text)
+            artifact_title_canon = canonical_title(ref.title or "")
+            for existing in list(raw_edges):
+                hay = canonical_title(existing.raw_reference or "")
+                hay_title = canonical_title(existing.raw_title or "")
+                # delete only the artifact's OWN edge: exact raw or title equality, or a
+                # one-directional containment of a LONG artifact text inside the edge's raw
+                # text (never the reverse - a genuine reference that merely mentions the
+                # artifact's fragment must survive)
+                own = (
+                    (artifact_canon and hay and artifact_canon == hay)
+                    or (artifact_title_canon and hay_title and artifact_title_canon == hay_title)
+                    or (len(artifact_canon) >= 24 and hay and artifact_canon in hay)
+                )
+                if own:
+                    await session.delete(existing)
+                    raw_edges.remove(existing)
+                    stats.artifacts_dropped += 1  # count only actual deletions
+            continue
+        # R6: a gray artifact becomes a raw edge as written plus a pending check; a mismatch
+        # pair also becomes a raw edge as written (the check is recorded by the S2 side, which
+        # points at the linked edge); the candidate link is NOT attached until the LLM decides.
+        if item is not None and item.check is not None:
+            raw_text = ref.raw or synthesize_raw_reference(ref)
+            if raw_text:
+                existing_raw = next((e for e in raw_edges if e.raw_reference == raw_text), None)
+                if existing_raw is None:
+                    existing_raw = _match_raw_edge(ref, raw_edges)
+                if existing_raw is None:
+                    existing_raw = Citation(
+                        citing_id=citing.id,
+                        cited_id=None,
+                        raw_reference=raw_text,
+                        sources=[GROBID_SOURCE],
+                        contexts=[],
+                        raw_title=ref.title,
+                        raw_year=ref.year,
+                        raw_authors=display_authors(ref.authors),
+                        raw_venue=ref.venue,
+                        raw_url=ref.url,
+                    )
+                    session.add(existing_raw)
+                    await session.flush()
+                    created_edge_ids(session).add(existing_raw.id)
+                    raw_edges.append(existing_raw)
+                else:
+                    fill_raw_reference_fields(existing_raw, ref)
+                stats.mentions_merged += _merge_into_edge(existing_raw, mentions)
+                stats.matched_edges += 1
+                if item.check is ReferenceCheckKind.ARTIFACT_CHECK:
+                    # the production payload builder (shared with the eval devtool)
+                    payloads = grobid_check_payloads(plan, item)
+                    check_row = await record_check(
+                        session,
+                        citing_id=citing.id,
+                        item_key=item_key_for_grobid(ref),
+                        kind=item.check,
+                        reference_json=payloads.reference_json,
+                        candidate_json=payloads.candidate_json,
+                        citation_id=existing_raw.id,
+                    )
+                    if is_change(check_row):
+                        stats.checks_recorded += 1  # count inserted or payload-changed rows
+            continue
         edge: Citation | None = None
-        # 1a. match an existing edge by the cited paper's external id (DOI, arXiv, PMID).
+        # 1a. match an existing edge by the cited paper's external id (DOI, arXiv, PMID). When
+        # several cited papers share the id (S2 data errors: two works under one DOI), prefer
+        # the edge whose cited paper's title is essentially the reference's own title - never
+        # attach the reference to a different work's edge just because the id collides.
         if ref.doi and ref.doi.lower() in by_doi:
-            edge = by_doi[ref.doi.lower()]
+            edge = _pick_edge_by_id(by_doi[ref.doi.lower()], ref, cited_papers)
         elif ref.arxiv_id and ref.arxiv_id in by_arxiv:
-            edge = by_arxiv[ref.arxiv_id]
+            edge = _pick_edge_by_id(by_arxiv[ref.arxiv_id], ref, cited_papers)
         elif ref.pmid and ref.pmid in by_pmid:
-            edge = by_pmid[ref.pmid]
+            edge = _pick_edge_by_id(by_pmid[ref.pmid], ref, cited_papers)
         # 1b. fuzzy title + year (author-corroborated when close) against the existing edges'
         # cited papers.
         if edge is None:
@@ -679,9 +881,18 @@ async def apply_grobid_references(
         if edge is None:
             edge = _match_raw_edge(ref, raw_edges)
         if edge is not None:
-            if edge.cited_id is None:
-                # R1: the raw citation matched by title gets the reference's structured fields.
-                fill_raw_reference_fields(edge, ref)
+            # R1/R6: the matched edge gets the reference's structured fields (filled where NULL,
+            # so a linked edge also carries the reference as written as its fallback display).
+            # A title is never filled onto a LINKED edge unless it is essentially the cited
+            # paper's own title: GROBID attaches a real DOI to table-caption biblStructs and
+            # venue/boilerplate entries pair through their authors, and such a title belongs to
+            # a different work than the edge's link — attaching it would mislabel the edge (the
+            # linked paper's title is the display title anyway).
+            # R1/R6: the matched edge gets the reference's structured fields as written
+            # (filled where NULL, so a linked edge also carries the reference as written)
+            fill_raw_reference_fields(edge, ref)
+            if edge.raw_reference is None and ref.raw:
+                edge.raw_reference = ref.raw
             stats.mentions_merged += _merge_into_edge(edge, mentions)
             stats.matched_edges += 1
             continue
@@ -689,12 +900,24 @@ async def apply_grobid_references(
         # 2. resolve the reference to a paper in the library (ids, aliases, fuzzy title).
         source_paper = _ref_source_paper(ref)
         cited: Paper | None = None
+        id_points_at_other_work = False
         if not source_paper.ids.is_empty() or ref.title:
-            cited = await find_existing(session, source_paper)
+            found = await find_existing(session, source_paper)
+            if (
+                found is not None
+                and _shares_identifier(source_paper.ids, found)
+                and _titles_contradict(ref, found)
+            ):
+                # the identifier matches a DIFFERENT work's paper (S2/library data error: one
+                # arXiv/DOI under two titles) - never attach the reference to that edge; keep
+                # the reference as written (raw edge) instead
+                id_points_at_other_work = True
+            else:
+                cited = found
         if cited is not None and cited.id == citing.id:
             stats.self_citations_skipped += 1
             continue  # self-citation: no edge
-        if cited is None and not source_paper.ids.is_empty():
+        if cited is None and not id_points_at_other_work and not source_paper.ids.is_empty():
             result = await upsert_paper(session, source_paper, discovered_from=citing.id)
             cited = result.paper
             if result.created:
@@ -702,10 +925,11 @@ async def apply_grobid_references(
                 cited.min_depth = depth + 1
                 stats.stubs_created += 1
         if cited is not None:
-            existing = edge_by_cited_id.get(cited.id)
-            if existing is not None:
+            existing_edge = edge_by_cited_id.get(cited.id)
+            if existing_edge is not None:
                 # The paper was already cited through another reference: merge, never duplicate.
-                stats.mentions_merged += _merge_into_edge(existing, mentions)
+                fill_raw_reference_fields(existing_edge, ref)
+                stats.mentions_merged += _merge_into_edge(existing_edge, mentions)
                 stats.matched_edges += 1
                 continue
             new_edge = Citation(
@@ -717,6 +941,9 @@ async def apply_grobid_references(
             )
             session.add(new_edge)
             await session.flush()
+            created_edge_ids(session).add(new_edge.id)
+            # R6: the linked edge also carries the reference as written (fallback display)
+            fill_raw_reference_fields(new_edge, ref)
             edge_by_cited_id[cited.id] = new_edge
             stats.mentions_merged += _merge_into_edge(new_edge, mentions)
             stats.edges_created += 1
@@ -727,13 +954,13 @@ async def apply_grobid_references(
         if not raw_text:
             stats.unmatched.append(ref.key)
             continue
-        existing = next((e for e in raw_edges if e.raw_reference == raw_text), None)
-        if existing is None:
-            existing = _match_raw_edge(ref, raw_edges)
-        if existing is not None:
+        existing_raw_edge = next((e for e in raw_edges if e.raw_reference == raw_text), None)
+        if existing_raw_edge is None:
+            existing_raw_edge = _match_raw_edge(ref, raw_edges)
+        if existing_raw_edge is not None:
             # R1: update the existing raw citation with the reference's structured fields.
-            fill_raw_reference_fields(existing, ref)
-            stats.mentions_merged += _merge_into_edge(existing, mentions)
+            fill_raw_reference_fields(existing_raw_edge, ref)
+            stats.mentions_merged += _merge_into_edge(existing_raw_edge, mentions)
             stats.matched_edges += 1
             continue
         new_raw = Citation(
@@ -751,6 +978,7 @@ async def apply_grobid_references(
         )
         session.add(new_raw)
         await session.flush()
+        created_edge_ids(session).add(new_raw.id)
         raw_edges.append(new_raw)
         stats.mentions_merged += _merge_into_edge(new_raw, mentions)
         stats.raw_edges_created += 1

@@ -88,6 +88,7 @@ from paperz.pipeline.resolve_url import (
     resolve_landing_page,
 )
 from paperz.pipeline.upsert import merge_papers, upsert_paper
+from paperz.references.identifiers import sanitize_external_ids
 
 __all__ = ["ResolveStep", "fillin_targets"]
 
@@ -523,10 +524,14 @@ class ResolveStep:
                 raw[row.raw_reference] = row
 
         for ref in refs:
-            if not ref.ids.is_empty():
+            # R6 backstop: a stub paper is never created from an invalid identifier (e.g. a
+            # table number a source read as a DOI) — the ids are sanitized first, and when
+            # nothing valid is left the entry takes the raw path below.
+            ref_ids = sanitize_external_ids(ref.ids)
+            if not ref_ids.is_empty():
                 stub = SourcePaper(
                     source=ref_source or SourceName.S2,
-                    ids=ref.ids,
+                    ids=ref_ids,
                     title=ref.title,
                     authors=[SourceAuthor(name=name) for name in ref.authors],
                     year=ref.year,

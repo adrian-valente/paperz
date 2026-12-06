@@ -84,6 +84,7 @@ const LLM_TASKS = [
   "review_update",
   "review_notes",
   "review_rebuild",
+  "check_references",
 ];
 
 test("sprint 2 end-to-end: parse + analyze with mocks, paper page, override + reprocess, graph, admin", async ({

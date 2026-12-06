@@ -158,3 +158,8 @@ class LlmTask(StrEnum):
     """Full rebuild, map step: notes on one cluster of a label's papers."""
     REVIEW_REBUILD = "review_rebuild"
     """Full rebuild, reduce step: compose the page from the cluster notes."""
+    # R6 (follow-up round R4-R7): the LLM check of ambiguous references (analysis sub-step
+    # ``check_references``, one batched call per paper).
+    CHECK_REFERENCES = "check_references"
+    """Decide the ambiguous reference items of one paper (same work / different work / not a
+    reference); the deterministic layer already handled the clear cases."""

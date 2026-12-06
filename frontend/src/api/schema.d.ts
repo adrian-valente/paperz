@@ -1649,7 +1649,7 @@ export interface components {
          * @description The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step.
          * @enum {string}
          */
-        AnalysisOutputName: "type" | "summary" | "labels" | "citation_types" | "artifacts" | "embeddings";
+        AnalysisOutputName: "type" | "summary" | "labels" | "reference_checks" | "citation_types" | "artifacts" | "embeddings";
         /**
          * AnalysisOutputOut
          * @description One of a paper's analysis outputs with its per-output staleness (PP polish round): computed
@@ -1710,7 +1710,7 @@ export interface components {
          * AnalysisSubstepName
          * @enum {string}
          */
-        AnalysisSubstepName: "classify_type" | "summarize" | "label" | "classify_citations" | "extract_artifacts" | "embed";
+        AnalysisSubstepName: "classify_type" | "summarize" | "label" | "check_references" | "classify_citations" | "extract_artifacts" | "embed";
         /**
          * AnnotationAction
          * @description What happened to an annotation (the ``AnnotationChanged`` event).
@@ -2035,6 +2035,8 @@ export interface components {
             context_details?: components["schemas"]["CitationContext"][];
             /** Contexts */
             contexts?: string[];
+            /** Display Title */
+            display_title?: string | null;
             /** Human Override */
             human_override?: boolean;
             /**
@@ -2734,7 +2736,7 @@ export interface components {
          *     ``llm_usage.task``. Sprint 3 adds labelling and review tasks.
          * @enum {string}
          */
-        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed" | "label_paper" | "label_dedup" | "review_update" | "review_notes" | "review_rebuild";
+        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed" | "label_paper" | "label_dedup" | "review_update" | "review_notes" | "review_rebuild" | "check_references";
         /**
          * LocalGraphResponse
          * @description ``GET /graph/local`` response: compact nodes and edges plus the truncation flag.

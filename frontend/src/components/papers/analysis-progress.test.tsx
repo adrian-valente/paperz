@@ -7,7 +7,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 
-import { ANALYSIS_SUBSTEPS, analysisSubstepIndex } from "@/components/papers/analysis";
+import { ANALYSIS_SUBSTEPS, ANALYSIS_SUBSTEP_LABELS, analysisSubstepIndex } from "@/components/papers/analysis";
 import {
   AnalysisProgress,
   AnalysisStaleIndicator,
@@ -64,12 +64,14 @@ describe("analysisSubstepIndex", () => {
     expect(ANALYSIS_SUBSTEPS).toEqual([
       "classify_type",
       "summarize",
+      "check_references",
       "classify_citations",
       "extract_artifacts",
       "embed",
     ]);
     expect(analysisSubstepIndex("summarize")).toBe(1);
-    expect(analysisSubstepIndex("embed")).toBe(4);
+    expect(analysisSubstepIndex("check_references")).toBe(2);
+    expect(analysisSubstepIndex("embed")).toBe(5);
     expect(analysisSubstepIndex("nope")).toBe(-1);
   });
 });
@@ -145,7 +147,7 @@ describe("AnalysisProgress", () => {
     const substeps = screen.getByTestId("analysis-substeps");
     for (const substep of ANALYSIS_SUBSTEPS) {
       const li = within(substeps).getByText(
-        { classify_type: "Classify paper type", summarize: "Summarize", classify_citations: "Classify citations", extract_artifacts: "Extract artifacts", embed: "Embed" }[substep] ?? substep,
+        ANALYSIS_SUBSTEP_LABELS[substep] ?? substep,
       ).closest("li") as HTMLElement;
       expect(li.querySelector("svg")?.className.baseVal).toContain("text-green-600");
     }

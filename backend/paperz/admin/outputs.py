@@ -294,6 +294,7 @@ _OUTPUT_NAMES: dict[AnalysisSubstepName, AnalysisOutputName] = {
     AnalysisSubstepName.CLASSIFY_TYPE: AnalysisOutputName.TYPE,
     AnalysisSubstepName.SUMMARIZE: AnalysisOutputName.SUMMARY,
     AnalysisSubstepName.LABEL: AnalysisOutputName.LABELS,
+    AnalysisSubstepName.CHECK_REFERENCES: AnalysisOutputName.REFERENCE_CHECKS,
     AnalysisSubstepName.CLASSIFY_CITATIONS: AnalysisOutputName.CITATION_TYPES,
     AnalysisSubstepName.EXTRACT_ARTIFACTS: AnalysisOutputName.ARTIFACTS,
     AnalysisSubstepName.EMBED: AnalysisOutputName.EMBEDDINGS,

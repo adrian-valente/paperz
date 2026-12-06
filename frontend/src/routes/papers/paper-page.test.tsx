@@ -314,8 +314,11 @@ describe("PaperPage — references and cited-by", () => {
     });
     expect(stubLink).toHaveAttribute("href", "/papers/stub-1");
     expect(within(references).getByText("stub")).toBeInTheDocument();
-    expect(within(references).getByText(/Doe J. Journal of Examples 42, 2019./)).toBeInTheDocument();
-    expect(within(references).getByText("Unresolved reference")).toBeInTheDocument();
+    // R6: an unresolved edge with a raw string shows it as the title (never "Unresolved
+    // reference" when anything is known), plus the unresolved badge
+    expect(within(references).getByText(/Doe J. Journal of Examples 42, 2019./).className).toContain("font-medium");
+    expect(within(references).getByText("unresolved")).toBeInTheDocument();
+    expect(within(references).queryByText("Unresolved reference")).not.toBeInTheDocument();
   });
 
   it("lists in-library citers under Cited by", async () => {

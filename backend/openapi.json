@@ -67,6 +67,7 @@
           "type",
           "summary",
           "labels",
+          "reference_checks",
           "citation_types",
           "artifacts",
           "embeddings"
@@ -164,6 +165,7 @@
           "classify_type",
           "summarize",
           "label",
+          "check_references",
           "classify_citations",
           "extract_artifacts",
           "embed"
@@ -792,6 +794,17 @@
             },
             "title": "Contexts",
             "type": "array"
+          },
+          "display_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Title"
           },
           "human_override": {
             "title": "Human Override",
@@ -2354,7 +2367,8 @@
           "label_dedup",
           "review_update",
           "review_notes",
-          "review_rebuild"
+          "review_rebuild",
+          "check_references"
         ],
         "title": "LlmTask",
         "type": "string"

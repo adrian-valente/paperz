@@ -145,7 +145,7 @@ describe("CitationList — unresolved references by title (R1)", () => {
     expect(screen.getByText("unresolved")).toBeInTheDocument();
   });
 
-  it("keeps the old rendering when the unresolved edge has no usable title", async () => {
+  it("R6: shows the raw text as the title when the unresolved edge has nothing better", async () => {
     const junk = "We provide examples of the pre-training tasks in the following";
     installFakeBackend({
       papers: [CITING],
@@ -154,12 +154,26 @@ describe("CitationList — unresolved references by title (R1)", () => {
     renderList();
     await waitForList();
 
-    expect(screen.getByText("Unresolved reference")).toBeInTheDocument();
-    // The raw text is shown directly, and there is no title badge / toggle / search link.
-    expect(screen.getByText(junk)).toBeInTheDocument();
-    expect(screen.queryByText("unresolved")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /show raw/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /search/i })).not.toBeInTheDocument();
+    // R6: never "Unresolved reference" when anything is known — the raw string is shown as the
+    // title (bold), with the unresolved badge and the scholar search link.
+    expect(screen.queryByText("Unresolved reference")).not.toBeInTheDocument();
+    expect(screen.getByText(junk).className).toContain("font-medium");
+    expect(screen.getByText("unresolved")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /search/i })).toBeInTheDocument();
+  });
+
+  it("R6: prefers the server-side display_title for an unresolved edge", async () => {
+    installFakeBackend({
+      papers: [CITING],
+      citations: [
+        ["paper-1", null, { raw_reference: "raw…", raw_title: null, display_title: "Shown title" }],
+      ],
+    });
+    renderList();
+    await waitForList();
+
+    expect(screen.getByText("Shown title").className).toContain("font-medium");
+    expect(screen.getByText("unresolved")).toBeInTheDocument();
   });
 
   it("still links resolved edges to the paper page", async () => {

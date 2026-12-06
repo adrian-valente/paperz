@@ -81,6 +81,8 @@ from paperz.pipeline.reference_resolution import (
     resolve_raw_references,
 )
 from paperz.pipeline.references import apply_grobid_references
+from paperz.references.reconcile import load_s2_refs, reconcile_s2_edges
+from paperz.references.triage import plan_reconciliation
 
 __all__ = ["TEI_EXT", "TEI_NAMESPACE", "ParseStep", "select_pdf_artifact"]
 
@@ -202,7 +204,19 @@ class ParseStep:
         chunks = build_chunks(doc.sections, mentions=doc.mentions)
         n_chunks = await store_chunks(session, paper.id, section_ids, chunks)
         n_unembedded = await self._schedule_embed_for_unembedded_chunks(ctx, paper)
-        ref_stats = await apply_grobid_references(session, citing=paper, doc=doc, depth=ctx.depth)
+        # R6: reconcile S2's reference list with GROBID's. The list is read without the
+        # network (response cache, else the paper's current S2 edges); the plan decides the
+        # clear cases deterministically and records the ambiguous ones as pending checks for
+        # the check_references sub-step (which runs before explore, so a wrong link is never
+        # explored).
+        s2_refs = await load_s2_refs(self._cache, session, paper)
+        plan = plan_reconciliation(doc.references, s2_refs)
+        ref_stats = await apply_grobid_references(
+            session, citing=paper, doc=doc, depth=ctx.depth, plan=plan
+        )
+        s2_stats = await reconcile_s2_edges(
+            session, citing=paper, doc=doc, s2_refs=s2_refs, plan=plan, depth=ctx.depth
+        )
         hits = extract_artifact_hits(
             doc.sections, reference_texts=[ref.raw or "" for ref in doc.references]
         )
@@ -224,7 +238,9 @@ class ParseStep:
 
         logger.info(
             "parse step: paper %s parsed with GROBID %s: %d sections, %d chunks, "
-            "%d references (%d matched, %d edges created, %d stubs, %d raw), %d regex artifacts, "
+            "%d references (%d matched, %d edges created, %d stubs, %d raw, %d artifacts dropped, "
+            "%d checks), s2 side: %d merged, %d noise dropped, %d checks, "
+            "%d regex artifacts, "
             "raw-citation resolution: %d raw (%d resolved, %d merged, %d junk removed, "
             "%d searches%s)",
             paper.id,
@@ -236,6 +252,11 @@ class ParseStep:
             ref_stats.edges_created,
             ref_stats.stubs_created,
             ref_stats.raw_edges_created,
+            ref_stats.artifacts_dropped,
+            ref_stats.checks_recorded,
+            s2_stats.merged_into_grobid,
+            s2_stats.noise_dropped,
+            s2_stats.checks_recorded,
             n_artifacts,
             resolution_stats.raw if resolution_stats else 0,
             resolution_stats.resolved if resolution_stats else 0,

@@ -79,6 +79,7 @@ from paperz.llm.settings import SettingsReader
 from paperz.models.analysis import PaperSection, PaperText
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
+from paperz.pipeline.steps.analyze.check_references import CheckReferencesSubstep
 from paperz.pipeline.steps.analyze.classify_citations import ClassifyCitationsSubstep
 from paperz.pipeline.steps.analyze.classify_type import ClassifyTypeSubstep
 from paperz.pipeline.steps.analyze.common import has_pdf
@@ -94,17 +95,20 @@ def default_substeps(
     *, prompts: PromptRepo, settings_reader: SettingsReader
 ) -> list[AnalysisSubstep]:
     """The default sub-step list: the full :data:`~paperz.contracts.analysis.ANALYSIS_ORDER`
-    (classify_type, summarize, label, classify_citations, extract_artifacts, embed).
+    (classify_type, summarize, label, check_references, classify_citations, extract_artifacts,
+    embed).
 
     T21a's sub-steps and T32's ``label`` take the injected ``prompts`` / ``settings_reader``
     collaborators; T21b's two read the active template and the model-per-task from the step's
     own session (``prompt_templates`` / the ``llm.models`` setting), so they take no constructor
-    arguments — that is the integration contract between the two halves.
+    arguments — that is the integration contract between the two halves. R6's
+    ``check_references`` follows the same session-based pattern.
     """
     return [
         ClassifyTypeSubstep(prompts=prompts, settings_reader=settings_reader),
         SummarizeSubstep(prompts=prompts, settings_reader=settings_reader),
         LabelSubstep(prompts=prompts, settings_reader=settings_reader),
+        CheckReferencesSubstep(),
         ClassifyCitationsSubstep(),
         ExtractArtifactsSubstep(),
         EmbedSubstep(settings_reader=settings_reader),

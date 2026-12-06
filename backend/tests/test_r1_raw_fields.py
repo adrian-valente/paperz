@@ -169,9 +169,12 @@ async def test_grobid_reference_matches_raw_edge_by_title_containment(
     assert edge.raw_url == "https://doi.org/10.48550/arxiv.2104.08821"
 
 
-async def test_resolved_edge_from_grobid_gets_no_raw_fields(db_session: AsyncSession) -> None:
-    """A GROBID reference that resolves to a library paper creates a resolved edge; the raw_*
-    columns stay NULL there (the API shows the cited paper's metadata instead)."""
+async def test_resolved_edge_from_grobid_carries_raw_fields_as_fallback(
+    db_session: AsyncSession,
+) -> None:
+    """R6: a GROBID reference that resolves to a library paper creates a resolved edge that also
+    carries the reference as written (``raw_*``) as its fallback display — the API prefers the
+    cited paper's title, but ``display_title`` falls back to these fields."""
     citing = await _citing(db_session)
     cited = Paper(doi="10.5555/r1-cited", title=CLIP_TITLE, year=2021)
     db_session.add(cited)
@@ -186,7 +189,8 @@ async def test_resolved_edge_from_grobid_gets_no_raw_fields(db_session: AsyncSes
     assert stats.edges_created == 1
     (edge,) = await _edges_of(db_session, citing.id)
     assert edge.cited_id == cited.id
-    assert edge.raw_title is None and edge.raw_url is None
+    # R6: the linked edge keeps the reference as written as fallback display fields
+    assert edge.raw_title == CLIP_TITLE and edge.raw_year == 2021
 
 
 # --- id-less S2 references (resolve step) ------------------------------------------

@@ -77,6 +77,11 @@ LATER_SETTING_KEYS = {
     SettingKey.PDF_RESEARCH,
 }
 
+#: R6 (follow-up round): a real database at 0011/0017 never had the ``check_references``
+#: ``llm_task`` value — 0018 adds it with ``ALTER TYPE ... ADD VALUE IF NOT EXISTS``, so the
+#: simulated pre-R6 state must not contain it either.
+LATER_LLM_TASKS = {LlmTask.CHECK_REFERENCES}
+
 
 class TempDb:
     """A throwaway database plus alembic/scalar helpers, like test_migrations.py's."""
@@ -196,7 +201,9 @@ async def _assert_head_state(db: TempDb, *, custom_model_kept: bool) -> None:
     0013's prompt seeds, are tested by their own tasks)."""
     assert await db.scalar("SELECT version_num FROM alembic_version") == "0012"
     assert await db.public_tables() >= T29_TABLES
-    # The public enums match the live contracts exactly (new types + new enum values).
+    # The public enums match the live contracts exactly (new types + new enum values) — 0012
+    # itself adds every contract value missing from llm_task / setting_key, so the shrunk
+    # pre-R6 state is already restored by the time we assert here.
     assert await db.public_enums() == PG_ENUMS
     # Indexes: partial unique name indexes, the HNSW embedding index, label/paper lookups.
     indexes = {
@@ -353,7 +360,11 @@ async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> 
         await _shrink_enum(
             db,
             "llm_task",
-            [task.value for task in LlmTask if task not in SPRINT3_LLM_TASKS],
+            [
+                task.value
+                for task in LlmTask
+                if task not in SPRINT3_LLM_TASKS and task not in LATER_LLM_TASKS
+            ],
         )
         await _shrink_enum(
             db,
@@ -367,6 +378,7 @@ async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> 
         for type_name in ("llm_task", "setting_key"):
             values = (await db.public_enums())[type_name]
             assert not ({task.value for task in SPRINT3_LLM_TASKS} & set(values))
+            assert not ({task.value for task in LATER_LLM_TASKS} & set(values))
 
         # Fill it like the live database: a paper, a classification, and settings rows with a
         # custom model entry (the user changed summarize's model) and a custom max_parallel.

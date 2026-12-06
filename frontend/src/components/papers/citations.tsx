@@ -10,8 +10,13 @@
  * title (not a link), a muted "unresolved" badge (tooltip: not found in Semantic Scholar or
  * Crossref), and authors · year · venue on the second line. The link button opens the
  * reference's own `raw_url` when it has one, otherwise a Google Scholar search for the title;
- * the full raw string stays available behind a "show raw" toggle. Without a usable title the
- * edge keeps the old rendering ("Unresolved reference" + the raw text).
+ * the full raw string stays available behind a "show raw" toggle.
+ *
+ * R6: every reference shows what the paper wrote — the server-side `display_title` (linked
+ * title, else GROBID's title, else a title parsed from the raw string, else "authors (year)",
+ * else the URL's host and path). The frontend never shows "Unresolved reference" or
+ * "(untitled)" when anything is known; the "unresolved" badge and link (URL, else a Google
+ * Scholar search) stay.
  *
  * Sprint 2 (T23): every edge also shows its citation-type chips with the human override
  * popover (`PATCH /citations/{id}`) and its in-text citation contexts in a hover card.
@@ -130,9 +135,13 @@ export function CitationList({
     <ul className="flex flex-col divide-y">
       {items.map((edge) => {
         const other = direction === "out" ? edge.cited : edge.citing;
-        // An unresolved edge with a usable title renders the title instead of "Unresolved reference".
-        const unresolvedWithTitle =
-          other == null && edge.raw_title != null && edge.raw_title !== "";
+        // R6: what the paper wrote — the server-side display title, else the raw fields, else
+        // the raw string; "Unresolved reference" only when literally nothing is known.
+        const shownTitle =
+          edge.display_title ??
+          edge.raw_title ??
+          (edge.raw_reference != null && edge.raw_reference !== "" ? edge.raw_reference : null);
+        const unresolvedWithTitle = other == null && shownTitle != null;
         const sources = (edge.sources ?? [])
           .map((source) => sourceLabel(source))
           .filter((label): label is string => label !== null);
@@ -145,11 +154,11 @@ export function CitationList({
                   params={{ paperId: other.id }}
                   className="font-medium hover:underline"
                 >
-                  {other.title ?? "(untitled)"}
+                  {other.title ?? edge.display_title ?? "(untitled)"}
                 </Link>
               ) : unresolvedWithTitle ? (
                 <>
-                  <span className="font-medium">{edge.raw_title}</span>
+                  <span className="font-medium">{shownTitle}</span>
                   <Badge
                     variant="outline"
                     className="font-normal text-muted-foreground"

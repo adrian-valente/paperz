@@ -140,6 +140,8 @@ class AnalysisOutputName(StrEnum):
     """The type-directed summary (``summarize``)."""
     LABELS = "labels"
     """The paper's labels in every active label pool (``label``, sprint 3)."""
+    REFERENCE_CHECKS = "reference_checks"
+    """The ambiguous reference checks decided by the LLM (``check_references``, R6)."""
     CITATION_TYPES = "citation_types"
     """The outgoing citations' types (``classify_citations``)."""
     ARTIFACTS = "artifacts"

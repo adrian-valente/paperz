@@ -325,6 +325,12 @@ class CitationEdge(BaseModel):
     raw_url: str | None = None
     """R1: the reference's http(s) URL (``citations.raw_url``) — the link an unresolved edge
     offers; ``None`` means the frontend falls back to a title search."""
+    display_title: str | None = None
+    """R6: the server-side display title of the reference — what the paper wrote: the S2/stub
+    title when linked and present, else GROBID's title, else a title parsed from
+    ``raw_reference``, else "authors (year)", else the URL's host and path
+    (:func:`paperz.references.display.display_title`). The frontend never shows "Unresolved
+    reference" or "(untitled)" when this (or any raw field) is known."""
     sources: list[SourceName] = Field(default_factory=list)
     contexts: list[str] = Field(default_factory=list)
     """Citation-context sentences from the citing paper, when a source provides them."""

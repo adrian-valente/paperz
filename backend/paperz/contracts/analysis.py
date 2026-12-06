@@ -30,6 +30,7 @@ class AnalysisSubstepName(StrEnum):
     CLASSIFY_TYPE = "classify_type"
     SUMMARIZE = "summarize"
     LABEL = "label"
+    CHECK_REFERENCES = "check_references"
     CLASSIFY_CITATIONS = "classify_citations"
     EXTRACT_ARTIFACTS = "extract_artifacts"
     EMBED = "embed"
@@ -39,13 +40,16 @@ ANALYSIS_ORDER: tuple[AnalysisSubstepName, ...] = (
     AnalysisSubstepName.CLASSIFY_TYPE,
     AnalysisSubstepName.SUMMARIZE,
     AnalysisSubstepName.LABEL,
+    AnalysisSubstepName.CHECK_REFERENCES,
     AnalysisSubstepName.CLASSIFY_CITATIONS,
     AnalysisSubstepName.EXTRACT_ARTIFACTS,
     AnalysisSubstepName.EMBED,
 )
 """Order matters: the summary uses the effective type; labelling uses the summary's tldr and
 contributions (design §5: type → summary → labels → citation types → embeddings); citation
-classification and the paper embedding use the summary's tldr."""
+classification and the paper embedding use the summary's tldr. R6 places ``check_references``
+right before ``classify_citations``: citation types are classified on the cleaned reference list,
+and the sub-step runs before ``explore``, so a wrong link is never explored."""
 
 
 @dataclass

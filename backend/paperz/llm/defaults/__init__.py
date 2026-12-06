@@ -11,7 +11,7 @@ extended by P1 and by sprint 3's T31).
   template versions later migrations add on top (P1's ``classify_type`` v2).
   :data:`LABEL_TEMPLATES` / :data:`REVIEW_TEMPLATES` (sprint 3, T31) hold the version-1 rows of
   the five label/review tasks seeded by migration ``0013_T31_label_review_prompts``;
-  :data:`ALL_DEFAULT_TEMPLATES` / :data:`ALL_DEFAULT_TEMPLATES_BY_TASK` cover all ten.
+  :data:`ALL_DEFAULT_TEMPLATES` / :data:`ALL_DEFAULT_TEMPLATES_BY_TASK` cover all of them.
   Each new task also ships a typed render input + render helpers (e.g.
   :class:`LabelPaperInput`, :func:`render_label_paper`) — the variable contract for T32/T34.
 - :func:`default_seed_rows` / :func:`label_review_seed_rows` / :func:`ensure_defaults` — the
@@ -50,6 +50,15 @@ from paperz.llm.defaults.paper_types import (
     PaperTypeDefault,
     merged_summary_schema,
 )
+from paperz.llm.defaults.references import (
+    CHECK_REFERENCES_TEMPLATE,
+    REFERENCE_TEMPLATES,
+    CheckReferencesInput,
+    CheckReferencesItem,
+    ReferenceView,
+    load_and_render_check_references,
+    render_check_references,
+)
 from paperz.llm.defaults.reviews import (
     REVIEW_NOTES_TEMPLATE,
     REVIEW_REBUILD_TEMPLATE,
@@ -71,6 +80,7 @@ from paperz.llm.defaults.reviews import (
 from paperz.llm.defaults.seed import (
     LABEL_REVIEW_TEMPLATES,
     LLM_TASK_ENUM,
+    REFERENCE_SEED_TEMPLATES,
     SeedRows,
     citation_types_table,
     default_seed_rows,
@@ -89,18 +99,21 @@ from paperz.llm.defaults.templates import (
 )
 
 ALL_DEFAULT_TEMPLATES: tuple[PromptTemplate, ...] = (
-    DEFAULT_PROMPT_TEMPLATES + LABEL_REVIEW_TEMPLATES
+    DEFAULT_PROMPT_TEMPLATES + LABEL_REVIEW_TEMPLATES + REFERENCE_TEMPLATES
 )
-"""All ten shipped chat-task templates at their seeded versions (0008's five plus 0013's five)."""
+"""All shipped chat-task templates at their seeded versions (0008's five, 0013's five, 0018's
+one)."""
 
 ALL_DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
     t.task: t for t in ALL_DEFAULT_TEMPLATES
 }
-"""Like :data:`DEFAULT_TEMPLATES_BY_TASK`, but including the sprint-3 label/review tasks."""
+"""Like :data:`DEFAULT_TEMPLATES_BY_TASK`, but including the sprint-3 label/review tasks
+(``check_references`` ships at version 2)."""
 
 __all__ = [
     "ALL_DEFAULT_TEMPLATES",
     "ALL_DEFAULT_TEMPLATES_BY_TASK",
+    "CHECK_REFERENCES_TEMPLATE",
     "CITATION_TYPES_BY_KEY",
     "CLASSIFY_TYPE_TEMPLATE_V2",
     "DEFAULT_CITATION_TYPES",
@@ -116,10 +129,14 @@ __all__ = [
     "LABEL_TEMPLATES",
     "LLM_TASK_ENUM",
     "PAPER_TYPES_BY_KEY",
+    "REFERENCE_SEED_TEMPLATES",
+    "REFERENCE_TEMPLATES",
     "REVIEW_NOTES_TEMPLATE",
     "REVIEW_REBUILD_TEMPLATE",
     "REVIEW_TEMPLATES",
     "REVIEW_UPDATE_TEMPLATE",
+    "CheckReferencesInput",
+    "CheckReferencesItem",
     "CitationTypeDefault",
     "ClusterNotes",
     "DedupLabelView",
@@ -129,6 +146,7 @@ __all__ = [
     "LabelPoolView",
     "LabelledPaperView",
     "PaperTypeDefault",
+    "ReferenceView",
     "ReviewEdgeView",
     "ReviewNotesInput",
     "ReviewPaperView",
@@ -139,6 +157,7 @@ __all__ = [
     "default_seed_rows",
     "ensure_defaults",
     "label_review_seed_rows",
+    "load_and_render_check_references",
     "load_and_render_label_dedup",
     "load_and_render_label_paper",
     "load_and_render_review_notes",
@@ -149,6 +168,7 @@ __all__ = [
     "paper_types_table",
     "prompt_template_row",
     "prompt_templates_table",
+    "render_check_references",
     "render_label_dedup",
     "render_label_paper",
     "render_review_notes",
