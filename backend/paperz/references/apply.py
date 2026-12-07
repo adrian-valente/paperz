@@ -24,6 +24,12 @@ The ``check_references`` sub-step calls :func:`apply_verdict` for every decided 
   usually a genuine reference of the citing paper (only our pairing was wrong), so the S2 edge
   STAYS linked to the candidate with its own S2 data (no GROBID fields of the other work), and
   the written reference becomes/keeps its own edge, raw as written. The stub is never deleted.
+  R9 exception (:func:`is_junk_candidate`): when the model states ``implausible_candidate`` AND
+  the candidate is a generic record (a title of at most two words, no arXiv id: "Anomaly",
+  "Google", "Cursor"), the S2 entry was S2's wrong resolution of this written reference, not a
+  separate citation: the S2 edge is folded into the written reference's edge (contexts and
+  classifications move over, none of its S2 data) and its stub goes through the deletion rule.
+  When the check's own edge is the written raw edge, it is reused (never duplicated).
 - ``not_a_reference`` — R6b: removes only the artifact side — a raw edge is deleted
   (classifications cascade); a linked S2 citation of another work is never removed.
 
@@ -56,9 +62,15 @@ from paperz.pipeline.dedup import find_existing
 from paperz.pipeline.references import GROBID_SOURCE, context_elements, display_authors
 from paperz.pipeline.upsert import upsert_paper
 from paperz.references.identifiers import sanitize_external_ids
-from paperz.references.written import strong_title_match
+from paperz.references.written import generic_candidate_title, strong_title_match
 
-__all__ = ["VerdictApplyResult", "apply_verdict", "maybe_delete_stub"]
+__all__ = [
+    "VerdictApplyResult",
+    "apply_verdict",
+    "is_junk_candidate",
+    "maybe_delete_stub",
+    "reapply_split_verdict",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -320,9 +332,31 @@ async def _find_raw_edge_for_payload(
         for row in rows:
             if row.id != linked_edge_id and row.raw_reference == raw:
                 return row
+    url = payload.get("url")
+    if url:
+        # R9: a title-less written reference (a web page) is identified by its URL
+        for row in rows:
+            if row.id != linked_edge_id and row.raw_url == url:
+                return row
     title = payload.get("title")
     if title:
         wanted = canonical_title(title)
+        # R9: the raw edge a split created from this payload carries its title as raw_title
+        # (its raw_reference is NULL when the payload had no raw string)
+        year = payload.get("year")
+        if wanted:
+            for row in rows:
+                if (
+                    row.id != linked_edge_id
+                    and row.raw_title
+                    and canonical_title(row.raw_title) == wanted
+                    and not (
+                        isinstance(year, int)
+                        and row.raw_year is not None
+                        and abs(row.raw_year - year) > 1
+                    )
+                ):
+                    return row
         if len(wanted) >= 8:
             for row in rows:
                 if row.id == linked_edge_id:
@@ -401,6 +435,215 @@ def _strong_written_match(payload: dict[str, Any], candidate: dict[str, Any]) ->
     if not payload.get("grobid_key"):
         return False
     return strong_title_match(payload.get("title"), candidate.get("title"))
+
+
+def is_junk_candidate(basis: str | None, candidate: dict[str, Any]) -> bool:
+    """R9: whether a ``different_work`` on a ``pair_mismatch`` / ``artifact_check`` removes the
+    S2 link instead of only splitting the pair. Requires both the model's
+    ``implausible_candidate`` basis and a deterministic confirmation: the candidate has no arXiv
+    id and a generic title (:func:`paperz.references.written.generic_candidate_title`). A
+    specific work the model calls implausible ("GPT-4 Technical Report") stays linked: it is
+    most likely a separate genuine reference."""
+    try:
+        basis_enum = DifferentWorkBasis(basis) if basis else None
+    except ValueError:
+        return False
+    if basis_enum is not DifferentWorkBasis.IMPLAUSIBLE_CANDIDATE:
+        return False
+    if (candidate.get("ids") or {}).get("arxiv"):
+        return False
+    return generic_candidate_title(candidate.get("title"))
+
+
+def _same_written_text(a: Citation, b: Citation) -> bool:
+    """Whether two raw edges carry the same reference as written (identical raw string, or the
+    same canonical title)."""
+    from paperz.pipeline.references import canonical_title
+
+    if a.raw_reference and a.raw_reference == b.raw_reference:
+        return True
+    title_a = canonical_title(a.raw_title or "")
+    return bool(title_a) and title_a == canonical_title(b.raw_title or "")
+
+
+async def _fold_edge(session: AsyncSession, target: Citation, source: Citation) -> None:
+    """Fold ``source`` into ``target`` and delete it: in-text contexts are unioned and the
+    classifications move over (human rows included, never duplicated). No raw field or source of
+    ``source`` is copied: ``target`` keeps the reference as written."""
+    elements = context_elements(target.contexts)
+    seen = {e["sentence"] for e in elements if isinstance(e.get("sentence"), str)}
+    for element in context_elements(source.contexts):
+        if isinstance(element.get("sentence"), str) and element["sentence"] not in seen:
+            seen.add(element["sentence"])
+            elements.append(element)
+    target.contexts = elements
+    await _move_classifications(session, source.id, target)
+    await session.flush()
+    await session.delete(source)
+    await session.flush()
+
+
+async def _linked_edge_for_candidate(
+    session: AsyncSession, citing_id: UUID, candidate: dict[str, Any]
+) -> Citation | None:
+    """The citing paper's edge linked to the check's candidate (found by its identifiers)."""
+    raw_ids = candidate.get("ids") or {}
+    ids = sanitize_external_ids(
+        ExternalIds(
+            doi=raw_ids.get("doi"),
+            arxiv_id=raw_ids.get("arxiv"),
+            s2_id=raw_ids.get("s2"),
+            pmid=raw_ids.get("pmid"),
+            pmcid=raw_ids.get("pmcid"),
+        )
+    )
+    if ids.is_empty():
+        return None
+    cited = await find_existing(
+        session,
+        SourcePaper(
+            source=SourceName.S2,
+            ids=ids,
+            title=candidate.get("title"),
+            authors=[SourceAuthor(name=n) for n in candidate.get("authors") or []],
+            year=candidate.get("year"),
+            venue=candidate.get("venue"),
+        ),
+    )
+    if cited is None:
+        return None
+    return (
+        await session.execute(
+            select(Citation).where(Citation.citing_id == citing_id, Citation.cited_id == cited.id)
+        )
+    ).scalar_one_or_none()
+
+
+async def _finish_split(
+    session: AsyncSession,
+    check: ReferenceCheck,
+    edge: Citation | None,
+    payload: dict[str, Any],
+    candidate: dict[str, Any],
+    basis: str | None,
+    result: VerdictApplyResult,
+    *,
+    create_missing: bool = True,
+) -> None:
+    """Apply a ``different_work`` on a ``pair_mismatch`` / ``artifact_check``: the written
+    reference gets (or keeps) its own raw edge; the S2 edge stays linked unless the candidate is
+    junk (:func:`is_junk_candidate`), in which case it is folded into the written edge.
+
+    ``create_missing=False`` (the re-apply path) never creates a written edge: a junk S2 edge
+    whose written edge cannot be found is unlinked in place and becomes the written reference."""
+    citing_id = check.citing_id
+    result.split = True
+    written: Citation | None = None
+    if edge is not None and edge.cited_id is None:
+        # the check's edge is the GROBID side's raw edge: it IS the written reference; an
+        # identical raw edge left by an earlier split folds into it
+        _fill_raw_fields_from_payload(edge, payload)
+        written = edge
+        twin = await _find_raw_edge_for_payload(session, citing_id, payload, edge.id)
+        if twin is not None and _same_written_text(twin, edge):
+            await _fold_edge(session, edge, twin)
+            result.merged_raw_edge = twin.id
+    else:
+        if edge is not None:
+            result.notes.append(
+                "pair split: the S2 link stays linked; the written reference keeps its own edge"
+            )
+        raw_match = await _find_raw_edge_for_payload(
+            session, citing_id, payload, edge.id if edge is not None else None
+        )
+        if raw_match is not None:
+            _fill_raw_fields_from_payload(raw_match, payload)
+            written = raw_match
+        elif create_missing:
+            # no raw edge for the written reference yet: create it, as written
+            written = Citation(
+                citing_id=citing_id,
+                cited_id=None,
+                raw_reference=payload.get("raw"),
+                sources=[GROBID_SOURCE],
+                contexts=[
+                    {"sentence": sentence, "source": GROBID_SOURCE}
+                    for sentence in (payload.get("contexts") or [])
+                ],
+                raw_title=payload.get("title"),
+                raw_year=payload.get("year"),
+                raw_authors=display_authors(list(payload.get("authors") or [])) or None,
+                raw_venue=payload.get("venue"),
+                raw_url=payload.get("url"),
+            )
+            session.add(written)
+            await session.flush()
+            result.merged_raw_edge = written.id
+    if is_junk_candidate(basis, candidate):
+        s2_edge = (
+            edge
+            if edge is not None and edge.cited_id is not None
+            else await _linked_edge_for_candidate(session, citing_id, candidate)
+        )
+        if s2_edge is not None and (written is None or s2_edge.id != written.id):
+            stub_id = s2_edge.cited_id
+            s2_edge_id = s2_edge.id
+            if written is not None:
+                if check.citation_id == s2_edge_id:
+                    check.citation_id = written.id
+                await _fold_edge(session, written, s2_edge)
+                result.notes.append(
+                    "junk S2 candidate: its link was folded into the written reference"
+                )
+            else:
+                # re-apply without a findable written edge: the S2 edge becomes it, unlinked
+                s2_edge.cited_id = None
+                _fill_raw_fields_from_payload(s2_edge, payload)
+                _add_source(s2_edge, GROBID_SOURCE)
+                await session.flush()
+                result.notes.append("junk S2 candidate: unlinked in place, kept as written")
+            result.unlinked = True
+            if stub_id is not None and await maybe_delete_stub(
+                session, stub_id, citing_id=citing_id, exclude_edge_ids=[s2_edge_id]
+            ):
+                result.stub_deleted = stub_id
+            elif stub_id is not None:
+                result.stub_kept = stub_id
+                result.notes.append(f"stub {stub_id} kept (not deletable)")
+    await session.flush()
+
+
+async def reapply_split_verdict(
+    session: AsyncSession, check: ReferenceCheck
+) -> VerdictApplyResult | None:
+    """R9: re-run an already decided ``different_work`` split (``pair_mismatch`` /
+    ``artifact_check``) under the current rules, without changing the decision or calling the
+    LLM - the junk-candidate unlink and the written-edge reuse. Returns ``None`` when the row is
+    not such a decision or its edge is gone; idempotent."""
+    if check.state != "decided" or check.verdict != ReferenceCheckVerdict.DIFFERENT_WORK.value:
+        return None
+    if check.kind not in (
+        ReferenceCheckKind.PAIR_MISMATCH.value,
+        ReferenceCheckKind.ARTIFACT_CHECK.value,
+    ):
+        return None
+    if check.citation_id is None:
+        return None
+    edge = await session.get(Citation, check.citation_id)
+    if edge is None:
+        return None
+    result = VerdictApplyResult(verdict=ReferenceCheckVerdict.DIFFERENT_WORK)
+    await _finish_split(
+        session,
+        check,
+        edge,
+        dict(check.reference_json or {}),
+        dict(check.candidate_json or {}),
+        check.basis,
+        result,
+        create_missing=False,
+    )
+    return result
 
 
 async def apply_verdict(
@@ -567,45 +810,11 @@ async def apply_verdict(
         if check_kind in (ReferenceCheckKind.PAIR_MISMATCH, ReferenceCheckKind.ARTIFACT_CHECK):
             # R6b split semantics: in a pair_mismatch (or a gray artifact paired with an S2
             # entry) the S2 entry is usually a genuine reference of the citing paper - only OUR
-            # pairing was wrong. The S2 edge STAYS linked to the
-            # candidate (with its own S2 data only - no GROBID fields of the other work), and the
-            # written reference becomes/keeps its own edge, raw as written. The stub is never
-            # deleted.
-            result.split = True
-            if edge is not None and edge.cited_id is None:
-                # the check's edge is the GROBID side's raw edge: fill it as written
-                _fill_raw_fields_from_payload(edge, payload)
-            elif edge is not None:
-                result.notes.append(
-                    "pair split: the S2 link stays linked; the written reference keeps its own edge"
-                )
-            raw_match = await _find_raw_edge_for_payload(
-                session, citing_id, payload, edge.id if edge is not None else None
-            )
-            if raw_match is not None:
-                if edge is None or raw_match.id != edge.id:
-                    _fill_raw_fields_from_payload(raw_match, payload)
-            else:
-                # no raw edge for the written reference yet: create it, as written
-                new_raw = Citation(
-                    citing_id=citing_id,
-                    cited_id=None,
-                    raw_reference=payload.get("raw"),
-                    sources=[GROBID_SOURCE],
-                    contexts=[
-                        {"sentence": sentence, "source": GROBID_SOURCE}
-                        for sentence in (payload.get("contexts") or [])
-                    ],
-                    raw_title=payload.get("title"),
-                    raw_year=payload.get("year"),
-                    raw_authors=display_authors(list(payload.get("authors") or [])) or None,
-                    raw_venue=payload.get("venue"),
-                    raw_url=payload.get("url"),
-                )
-                session.add(new_raw)
-                await session.flush()
-                result.merged_raw_edge = new_raw.id
-            await session.flush()
+            # pairing was wrong. The S2 edge STAYS linked to the candidate (with its own S2 data
+            # only - no GROBID fields of the other work), and the written reference
+            # becomes/keeps its own edge, raw as written. R9: a junk candidate's S2 edge is
+            # folded into the written edge instead (see _finish_split).
+            await _finish_split(session, check, edge, payload, candidate, basis, result)
             return result
         # link_check (and any other kind): the S2 link itself is judged wrong - R6c: unlink ONLY
         # with positive evidence (an allowed basis; a contradicting basis additionally needs the

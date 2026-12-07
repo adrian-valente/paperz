@@ -42,11 +42,13 @@ from paperz.references.checks import reference_view_from_parsed, reference_view_
 from paperz.references.triage import Plan, S2PlanItem
 
 __all__ = [
+    "GENERIC_TITLE_MAX_WORDS",
     "MAX_WRITTEN_CANDIDATES",
     "STRONG_TITLE_SIMILARITY",
     "WRITTEN_CANDIDATE_FLOOR",
     "CheckPayloads",
     "contexts_for_keys",
+    "generic_candidate_title",
     "grobid_check_payloads",
     "s2_check_payloads",
     "score_written_candidate",
@@ -183,6 +185,26 @@ def strong_title_match(written_title: str | None, candidate_title: str | None) -
         or strip_leading_article(ca) == strip_leading_article(cb)
         or _title_similarity(written_title, candidate_title) >= STRONG_TITLE_SIMILARITY
     )
+
+
+#: A Semantic Scholar candidate whose title has at most this many words is a **generic record**
+#: ("Anomaly", "Google", "Cursor", "SIGNATURE VERIFICATION"): an encyclopedia entry, a book
+#: chapter or a placeholder that S2 matched to a specific reference (R9).
+GENERIC_TITLE_MAX_WORDS = 2
+
+_TITLE_WORD_RE = re.compile(r"[0-9a-z]+")
+
+
+def generic_candidate_title(title: str | None) -> bool:
+    """R9: whether an S2 candidate's title is a generic record title (at most
+    :data:`GENERIC_TITLE_MAX_WORDS` words). Together with the model's ``implausible_candidate``
+    basis and the absence of an arXiv id, this is the deterministic guard that lets a
+    ``pair_mismatch`` remove the S2 link (:mod:`paperz.references.apply`); a specific title
+    ("GPT-4 Technical Report", "Perceiver IO: ...") is never generic."""
+    if not title:
+        return False
+    words = _TITLE_WORD_RE.findall(title.lower())
+    return 0 < len(words) <= GENERIC_TITLE_MAX_WORDS
 
 
 def score_written_candidate(g: ParsedReference, s2: SourceRef) -> float:

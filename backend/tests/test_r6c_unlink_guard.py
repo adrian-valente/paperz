@@ -412,9 +412,10 @@ async def test_no_written_evidence_cannot_contradict(db_session: AsyncSession) -
 @pytest.mark.db
 async def test_pair_mismatch_split_is_independent_of_basis(db_session: AsyncSession) -> None:
     """A ``pair_mismatch`` ``different_work`` splits regardless of the basis (R6b semantics kept):
-    the S2 edge stays linked."""
+    the S2 edge stays linked. (R9: only a junk candidate - implausible basis, generic title, no
+    arXiv id - loses its link; see ``test_r9_junk_candidates``. This candidate is specific.)"""
     citing = await _paper(db_session)
-    stub = Paper(title="Anomaly", doi="10.1038/anomaly", status="queued")
+    stub = Paper(title="Anomaly detection in streams", doi="10.1038/anomaly", status="queued")
     stub.discovered_from = citing.id
     db_session.add(stub)
     await db_session.flush()
@@ -427,7 +428,11 @@ async def test_pair_mismatch_split_is_independent_of_basis(db_session: AsyncSess
         item_key="s2:21",
         kind=ReferenceCheckKind.PAIR_MISMATCH,
         reference_json=_unrelated_reference(),
-        candidate_json={"title": "Anomaly", "ids": {"doi": "10.1038/anomaly"}, "source": "s2"},
+        candidate_json={
+            "title": "Anomaly detection in streams",
+            "ids": {"doi": "10.1038/anomaly"},
+            "source": "s2",
+        },
         citation_id=edge.id,
     )
     assert row is not None

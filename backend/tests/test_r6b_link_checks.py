@@ -50,7 +50,7 @@ from paperz.models.analysis import PaperText
 from paperz.models.papers import Paper
 from paperz.models.references import ReferenceCheck
 from paperz.pipeline.steps.analyze.check_references import CheckReferencesSubstep
-from paperz.references.apply import apply_verdict
+from paperz.references.apply import apply_verdict, is_junk_candidate
 from paperz.references.checks import check_input_items, pending_checks
 from paperz.references.written import (
     contexts_for_keys,
@@ -653,8 +653,9 @@ async def test_fake_verdicts_on_every_pending_check_lose_no_s2_linked_citation(
 ) -> None:
     """The integrator's live-run regression test: applying a fake ``different_work`` (and
     ``not_a_reference``) to EVERY pending check of a fixture paper must not lose any S2-linked
-    citation, except the link_check edges (whose S2 link itself is judged wrong) - and never
-    deletes a stub for a pair_mismatch."""
+    citation, except the link_check edges (whose S2 link itself is judged wrong) and, R9, the
+    pair_mismatch edges of a junk candidate (implausible basis, generic title, no arXiv id) -
+    and never deletes another pair_mismatch stub."""
     for verdict, basis in (
         (ReferenceCheckVerdict.DIFFERENT_WORK, "implausible_candidate"),
         (ReferenceCheckVerdict.DIFFERENT_WORK, "contradicting_written_entry"),
@@ -675,6 +676,16 @@ async def test_fake_verdicts_on_every_pending_check_lose_no_s2_linked_citation(
             e.cited_id
             for e in edges_before
             if e.id in link_check_citations and e.cited_id is not None
+        }
+        junk_citations = {
+            r.citation_id
+            for r in rows
+            if r.kind != ReferenceCheckKind.LINK_CHECK.value
+            and r.citation_id
+            and is_junk_candidate(basis, dict(r.candidate_json or {}))
+        }
+        allowed |= {
+            e.cited_id for e in edges_before if e.id in junk_citations and e.cited_id is not None
         }
         strong_citation_ids = {
             r.citation_id
