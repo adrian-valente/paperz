@@ -1,0 +1,99 @@
+/* Slide frame shared by the three proposal decks and the overview (1600x1000 CSS px).
+   Only the frame lives here (header, stage, annotation rail, pins, footer). Each proposal's app
+   tokens live in its own tokens.css. */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1600px; height: 1000px; overflow: hidden; }
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.slide {
+  --deck-bg: #ecebe7;
+  --deck-fg: #1d1d1f;
+  --deck-muted: #6e6e73;
+  --deck-line: rgba(0, 0, 0, 0.09);
+  --deck-card: #ffffff;
+  --deck-pin: #1d1d1f;
+  --deck-pin-fg: #ffffff;
+  --deck-accent: var(--proposal, #1d1d1f);
+  position: relative;
+  width: 1600px;
+  height: 1000px;
+  overflow: hidden;
+  background: var(--deck-bg);
+  color: var(--deck-fg);
+  font-family: system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+.slide.deck-dark {
+  --deck-bg: #121214;
+  --deck-fg: #f2f2f4;
+  --deck-muted: #9a9aa2;
+  --deck-line: rgba(255, 255, 255, 0.1);
+  --deck-card: #1e1e22;
+  --deck-pin: #f2f2f4;
+  --deck-pin-fg: #121214;
+}
+
+/* Header: proposal tag, slide title + one-line subtitle, slide number. */
+.deck-head {
+  position: absolute; top: 0; left: 0; right: 0; height: 84px;
+  display: flex; align-items: center; gap: 18px; padding: 0 48px;
+}
+.deck-tag {
+  display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0;
+  font-size: 13px; font-weight: 600; letter-spacing: 0.01em; color: var(--deck-muted);
+}
+.deck-tag b {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
+  background: var(--deck-accent); color: #fff; font-size: 15px; font-weight: 700;
+}
+.deck-titles { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 18px;
+  border-left: 1px solid var(--deck-line); }
+.deck-title { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.15; }
+.deck-sub { font-size: 14px; color: var(--deck-muted); line-height: 1.3; }
+.deck-num { margin-left: auto; font-size: 13px; color: var(--deck-muted);
+  font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Stage: everything between header and footer. 1504 x 876. */
+.deck-stage { position: absolute; top: 84px; left: 48px; right: 48px; bottom: 40px; }
+
+.deck-foot {
+  position: absolute; left: 48px; right: 48px; bottom: 0; height: 40px;
+  display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--deck-muted);
+}
+.deck-foot .sp { margin-left: auto; }
+
+/* App window: the mockup surface. Size it per slide with inline width/height. */
+.win {
+  position: absolute; overflow: hidden; border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 18px 50px -12px rgba(0, 0, 0, 0.28);
+}
+.deck-dark .win { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 50px -12px rgba(0, 0, 0, 0.7); }
+
+/* Annotation rail with numbered notes matching the pins on the mockup. */
+.rail { position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 14px; }
+.note { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; }
+.note .n, .pin {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--deck-pin); color: var(--deck-pin-fg); font-size: 12px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.note h4 { font-size: 14px; font-weight: 650; line-height: 1.25; margin-top: 2px; }
+.note p { font-size: 12.5px; line-height: 1.45; color: var(--deck-muted); margin-top: 3px; }
+.pin { position: absolute; z-index: 50; box-shadow: 0 0 0 3px var(--deck-bg); }
+.new {
+  display: inline-block; vertical-align: 1px; margin-left: 6px; padding: 1px 6px; border-radius: 5px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  background: var(--deck-accent); color: #fff;
+}
+.rail-h { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--deck-muted); }
+
+/* Generic deck typography for concept / map / motion slides. */
+.k { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--deck-muted); }
+.card {
+  background: var(--deck-card); border-radius: 16px; padding: 20px;
+  box-shadow: 0 0 0 1px var(--deck-line);
+}
