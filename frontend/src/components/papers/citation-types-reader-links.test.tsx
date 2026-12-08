@@ -1,22 +1,16 @@
 /**
- * Citation-context page links (planning T43): in the paper page's references / cited-by hover
- * cards, a context with a page renders "p. N" as a link to the reader of the **citing** paper —
+ * Citation-context page links (planning T43): in the paper page's references / cited-by context
+ * cards, a context with a page renders "Read at p. N" as a link to the reader of the **citing** paper —
  * the paper whose text contains the sentence. `edge.citing` is always the in-library citing
  * paper, so for `direction=out` (this paper's references) the link goes to this paper's reader,
  * and for `direction=in` (cited-by) to the other paper's reader — both covered here. The link
  * carries `?page=N&q=<sentence>` so the reader scrolls there and flashes the passage.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { CitationContexts } from "@/components/papers/citation-types";
+import { CitationContextCard } from "@/components/papers/citation-types";
+import { renderInRouter } from "@/components/papers/test-router";
 import { installDomStubs, makeCitationEdge, makeListItem } from "@/components/papers/test-mocks";
 import type { CitationEdge } from "@/components/papers/use-papers";
 
@@ -29,27 +23,19 @@ beforeEach(() => {
 });
 
 function renderWithRouter(edge: CitationEdge) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const rootRoute = createRootRoute({
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <CitationContexts edge={edge} />
-      </QueryClientProvider>
-    ),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  return render(<RouterProvider router={router} />);
+  return renderInRouter(
+    <CitationContextCard edge={edge}>
+      <button type="button">1 citation context</button>
+    </CitationContextCard>,
+  );
 }
 
 const SENTENCE = "Following He et al. (2016), we use residual connections in all experiments.";
 
 async function openContexts(edge: CitationEdge): Promise<HTMLElement> {
-  renderWithRouter(edge);
-  await userEvent.hover(await screen.findByRole("button", { name: /citation context/ }));
-  return screen.getByRole("link", { name: "p. 4" });
+  await renderWithRouter(edge);
+  await userEvent.click(await screen.findByRole("button", { name: /citation context/ }));
+  return screen.getByRole("link", { name: "Read at p. 4" });
 }
 
 describe("citation context page links", () => {
@@ -87,9 +73,9 @@ describe("citation context page links", () => {
     const edge = makeCitationEdge(makeListItem({ id: "paper-c" }), {
       context_details: [{ sentence: "A sentence without a page.", section_kind: null, page: null }],
     });
-    renderWithRouter(edge);
-    await userEvent.hover(await screen.findByRole("button", { name: /citation context/ }));
+    await renderWithRouter(edge);
+    await userEvent.click(await screen.findByRole("button", { name: /citation context/ }));
     expect(await screen.findByText("A sentence without a page.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /^p\. / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Read at p\. / })).not.toBeInTheDocument();
   });
 });

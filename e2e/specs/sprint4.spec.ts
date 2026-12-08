@@ -14,7 +14,7 @@
  *      the page jump works;
  *   2. select text in the text layer → pick a color → add a note → save: the highlight overlay is
  *      drawn, the sidebar lists it with the note, a reload keeps both, and the paper page shows
- *      "Annotations (1)";
+ *      "1 note" on its Annotations row;
  *   3. full-text search for the seed's unique token (one chunk): the seed is the result with a
  *      passage snippet containing a `<mark>`; clicking the passage opens the reader at that page
  *      and the passage flashes (`mark.passage-flash` in the text layer);
@@ -207,7 +207,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await expect(page.getByTestId(`sidebar-annotation-${annotation.id}`)).toBeVisible();
   // The paper page shows the annotation count.
   await page.goto(`/papers/${paperId}`);
-  await expect(page.getByTestId("annotations-section")).toContainText("Annotations (1)");
+  await expect(page.locator("[data-disclosure-row='annotations']")).toContainText("1 note");
 
   // --- 3. full-text search for the unique token: a passage with a <mark>, click → flash ---
   const fulltext = await searchApi(page, { q: token, mode: "fulltext", limit: 5 });
@@ -244,11 +244,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await page.goto(
     `/search?q=${encodeURIComponent(chunkLine)}&mode=semantic&cites=${citedRef!.id}`,
   );
-  await expect(page.getByRole("tab", { name: "Meaning" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-    { timeout: 60_000 },
-  );
+  await expect(page.getByTestId("refine-summary")).toContainText("Meaning", { timeout: 60_000 });
   const semanticCard = page.getByTestId("search-result").first();
   await expect(semanticCard).toContainText(title, { timeout: 60_000 });
   await expect(semanticCard.getByTestId("matched-by")).toContainText("meaning");
@@ -273,9 +269,9 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   // --- 6. the header search box: "/" focuses it, Enter navigates to /search?q=… -----------
   await page.goto("/library");
   await page.keyboard.press("/");
-  // R4: the library page has its own "Search" box, so the header box is found by its
-  // placeholder.
-  const headerBox = page.getByPlaceholder("Search papers, passages, annotations…");
+  // R4: the library page has its own search box, so the global field (sprint 5: in the
+  // sidebar) is found by its exact name.
+  const headerBox = page.getByRole("searchbox", { name: "Search", exact: true });
   await expect(headerBox).toBeFocused();
   await headerBox.fill("zeppelin");
   await headerBox.press("Enter");

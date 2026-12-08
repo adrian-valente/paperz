@@ -2,13 +2,14 @@
  * Data hook for `GET /api/v1/search` (T40 contract, implemented by T44; design §7): one query
  * per parameter set, cached under `queryKeys.search.results(query)` so a parameter change is a
  * new cache entry and a refetch of the same entry is shared. The query is disabled without a
- * non-empty `q` — the page shows the syntax help instead of searching.
+ * non-empty `q` — the page shows the syntax help instead of searching. While another parameter
+ * set loads, the previous results stay (`isPlaceholderData`).
  *
  * Any non-2xx response is thrown as `ApiRequestError` (with the HTTP status), which the page
  * turns into the degraded / 503 / generic error states.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import type { components, paths } from "@/api/schema";
 import { unwrap } from "@/components/papers/use-papers";
@@ -54,5 +55,8 @@ export function useSearchResults(params: SearchApiParams) {
     queryKey: queryKeys.search.results(query),
     queryFn: () => unwrap<SearchResponse>(api.GET("/api/v1/search", { params: { query } })),
     enabled: params.q.trim() !== "",
+    // A new page or filter keeps the current results on screen (dimmed) until the answer
+    // arrives, instead of flashing skeletons: no layout shift between pages.
+    placeholderData: keepPreviousData,
   });
 }

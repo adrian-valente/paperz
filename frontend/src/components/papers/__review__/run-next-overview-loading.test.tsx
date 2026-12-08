@@ -118,8 +118,9 @@ describe("PaperPage — Run next while GET /queue is still loading", () => {
 
     renderAt("/papers/queued-1");
     await screen.findByRole("heading", { name: /A Queued Stub/ });
-    const panel = screen.getByText("Queue status").closest('[data-slot="card"]') as HTMLElement;
-    const runNext = within(panel).getByRole("button", { name: "Run next" });
+    // Sprint 5: "Run next" sits in the status line under the action row.
+    const statusLine = screen.getByTestId("paper-status-line");
+    const runNext = within(statusLine).getByRole("button", { name: "Run next" });
     expect(runNext).toBeEnabled();
     const user = userEvent.setup();
     await user.click(runNext);

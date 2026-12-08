@@ -2,10 +2,16 @@
  * The library list (`GET /papers`): the 30 real sample rows, newest first, with the list filters
  * of the library page applied (seed, status, PDF, type, label, year, text). `libraryItems(n)`
  * repeats them for scale tests (virtualization).
+ *
+ * Sprint 5 (U2): `GET /papers/counts` (the header and sidebar counts of slide 02), the two live
+ * rows of slide 02 added today (`LIVE_ITEMS`, illustrative, as on the slide) with the stream
+ * event that names the running sub-step, an empty library, and "last searched" on the needs-PDF
+ * rows.
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
-import { get, NOW, uuid, type FixtureRoute } from "../lib/fixture.ts";
+import { daysAgo, get, NOW, uuid, type FixtureRoute } from "../lib/fixture.ts";
+import type { ScriptedEvent } from "../lib/sse.ts";
 import { labelByName } from "./labels.ts";
 import { LIBRARY_ROWS, PAPER_TYPES, type SampleRow } from "./sample-data.ts";
 
@@ -44,6 +50,7 @@ export function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 
     pdf_status: pdf as PdfStatus,
     primary_type: type === null ? null : { key: type, name: typeName(type) },
     citing_count: citedBy,
+    pdf_searched_at: status === "needs_pdf" ? daysAgo(2 + (index % 3) + 0.2) : null,
     labels: labels.map((name) => {
       const label = labelByName(name);
       return { label_id: label.id, name: label.name, pool_id: label.pool_id };
@@ -84,7 +91,10 @@ function matches(item: PaperListItem, query: URLSearchParams): boolean {
 /** `GET /papers` over `items` with the page's filters and cursor paging. */
 export function listRoute(items: readonly PaperListItem[]): FixtureRoute {
   return get("/api/v1/papers", ({ query }) => {
-    const filtered = items.filter((item) => matches(item, query));
+    // The API orders by `created_at` descending.
+    const filtered = items
+      .filter((item) => matches(item, query))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
     const offset = Number(query.get("cursor") ?? 0);
     const limit = Number(query.get("limit") ?? 50);
     const page = filtered.slice(offset, offset + limit);
@@ -93,4 +103,84 @@ export function listRoute(items: readonly PaperListItem[]): FixtureRoute {
   });
 }
 
-export const routes: FixtureRoute[] = [listRoute(LIBRARY_ITEMS)];
+/** Slide 02's two live rows (illustrative): added today, one analyzing, one searching its PDF. */
+export const SWE_AGENT_ID = uuid(0xb2, 1);
+export const OPENHANDS_ID = uuid(0xb2, 2);
+
+export const LIVE_ITEMS: PaperListItem[] = [
+  {
+    id: SWE_AGENT_ID,
+    title: "SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering",
+    year: 2024,
+    venue: "Neural Information Processing Systems",
+    authors: Array.from({ length: 7 }, (_, position) => ({
+      id: uuid(0xb3, position + 1),
+      name: ["John Yang", "Carlos E. Jimenez", "Alexander Wettig"][position] ?? `Author ${position + 1}`,
+    })),
+    citation_key: "yang2024",
+    created_at: `${NOW.slice(0, 10)}T10:12:00Z`,
+    is_seed: false,
+    min_depth: 1,
+    status: "analyzing",
+    pdf_status: "found",
+    primary_type: { key: "method", name: typeName("method") },
+    citing_count: 1,
+    labels: [],
+  },
+  {
+    id: OPENHANDS_ID,
+    title: "OpenHands: An Open Platform for AI Software Developers as Generalist Agents",
+    year: 2024,
+    venue: "arXiv.org",
+    authors: Array.from({ length: 24 }, (_, position) => ({
+      id: uuid(0xb4, position + 1),
+      name: ["Xingyao Wang", "Boxuan Li", "Yufan Song"][position] ?? `Author ${position + 1}`,
+    })),
+    citation_key: "wang2024",
+    created_at: `${NOW.slice(0, 10)}T10:05:00Z`,
+    is_seed: false,
+    min_depth: 1,
+    status: "pdf_search",
+    pdf_status: "searching",
+    primary_type: null,
+    citing_count: 1,
+    labels: [],
+  },
+];
+
+/** The stream event that names SWE-agent's running analysis sub-step ("Analyzing · summary"). */
+export const LIVE_EVENTS: ScriptedEvent[] = [
+  {
+    afterMs: 50,
+    type: "analysis.substep",
+    data: { type: "analysis.substep", item_id: uuid(0xb5, 1), paper_id: SWE_AGENT_ID, substep: "summarize" },
+  },
+];
+
+function labelCounts(items: readonly PaperListItem[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const item of items) {
+    for (const chip of item.labels ?? []) counts[chip.label_id] = (counts[chip.label_id] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** `GET /papers/counts`: the live library's preset counts (slide 02), the sample's label counts. */
+export const countsRoute: FixtureRoute = get("/api/v1/papers/counts", () => ({
+  all: 452,
+  seeds: 41,
+  explored: 411,
+  needs_pdf: 37,
+  labels: labelCounts(LIBRARY_ITEMS),
+}));
+
+/** The library of slide 02: today's two live rows, then the sample. */
+export const libraryWithLive: FixtureRoute[] = [listRoute([...LIVE_ITEMS, ...LIBRARY_ITEMS])];
+
+/** A library with no paper yet (first run). */
+export const emptyLibrary: FixtureRoute[] = [
+  listRoute([]),
+  get("/api/v1/papers/counts", () => ({ all: 0, seeds: 0, explored: 0, needs_pdf: 0, labels: {} })),
+];
+
+export const routes: FixtureRoute[] = [listRoute(LIBRARY_ITEMS), countsRoute];

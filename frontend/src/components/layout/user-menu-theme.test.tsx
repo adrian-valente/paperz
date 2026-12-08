@@ -1,6 +1,8 @@
 /**
- * The Appearance item of the user menu (sprint 5, U0a): Light / Dark / Auto, the current choice
- * checked, the menu kept open on a change, and the theme applied and stored.
+ * The user menu (sprint 5): the Appearance item (U0a: Light / Dark / Auto, the current choice
+ * checked, the menu kept open on a change, the theme applied and stored) and, U1, the trigger
+ * with initials, name and role, and the Account / Settings and admin / Keyboard shortcuts /
+ * Log out items.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
@@ -71,10 +73,43 @@ describe("UserMenu appearance", () => {
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
   });
 
-  it("keeps the account and log out items", async () => {
+  it("shows the name and role, and keeps Account, Settings and admin, Keyboard shortcuts and Log out", async () => {
     renderMenu();
-    await userEvent.click(screen.getByRole("button", { name: /Adrian Valente/ }));
-    expect(await screen.findByRole("menuitem", { name: "Account settings" })).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Adrian Valente, Admin: account menu" });
+    expect(within(trigger).getByText("AV")).toBeInTheDocument();
+    await userEvent.click(trigger);
+    expect(await screen.findByRole("menuitem", { name: "Account" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Settings and admin" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Keyboard shortcuts/ })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Log out/ })).toBeInTheDocument();
+    expect(screen.getByText("adrian@example.org")).toBeInTheDocument();
+  });
+
+  it("offers members their account without the admin entry", async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <UserMenu
+          user={{ id: "u2", name: "Bob", email: "bob@example.org", role: "member", created_at: "2026-11-26T09:00:00Z" }}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Bob, Member: account menu" }));
+    expect(await screen.findByRole("menuitem", { name: "Account" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Settings and admin" })).not.toBeInTheDocument();
+  });
+
+  it("folds to the initials in the rail", () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <UserMenu
+          compact
+          user={{ id: "u1", name: "Adrian Valente", email: "a@example.org", role: "admin", created_at: "2026-11-26T09:00:00Z" }}
+        />
+      </QueryClientProvider>,
+    );
+    const trigger = screen.getByRole("button", { name: "Adrian Valente, Admin: account menu" });
+    expect(trigger).toHaveTextContent(/^AV$/);
   });
 });

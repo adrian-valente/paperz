@@ -1,17 +1,18 @@
 /**
- * Paper page sprint-2 integration tests (planning T23, against the T19 contract shapes):
- * the type badge with override + "LLM suggests X", the analysis card, the type-directed
- * summary card, the grouped artifacts, the Reprocess menu, and the references list with
- * citation-type chips, the override popover and the context hover card. API mocked via
+ * Paper page sprint-2 integration tests (planning T23, against the T19 contract shapes), in the
+ * sprint-5 disclosure stack: the Analysis row (type, override + "LLM suggests X", outputs and
+ * their staleness), the type-directed Summary row (contributions first, fields in schema order,
+ * "Not reported"), the Links & files row (artifacts grouped by kind), reprocess from More, and
+ * the References row with citation-type chips, Change type and the context card. API mocked via
  * `@/lib/api` (the in-memory fake backend for GETs, `mockApi.PATCH/POST` for the writes).
  */
-import { ANALYSIS_SUBSTEPS } from "@/components/papers/analysis";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
+import { resetDisclosureMemoryCache } from "@/components/primitives/disclosure-memory";
 import { createAppRouter } from "@/router";
 import {
   installDomStubs,
@@ -173,10 +174,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
+  resetDisclosureMemoryCache();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({
     papers: [SEED, REFERENCE],
+    notes: {},
     citations: [
       [
         "seed-1",
@@ -204,21 +208,36 @@ beforeEach(() => {
   });
 });
 
-describe("PaperPage — sprint 2 sections", () => {
-  it("shows the type badge with the override and the LLM suggestion", async () => {
+/** Opens a disclosure row by its title and returns the row element. */
+async function openRow(title: string, id: string): Promise<HTMLElement> {
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${title}`) }));
+  const row = document.getElementById(`disclosure-${id}`);
+  if (row === null) throw new Error(`no row ${id}`);
+  return row;
+}
+
+describe("PaperPage — analysis, summary, artifacts and citations in the stack", () => {
+  it("Analysis: the type with the override and the LLM suggestion, the outputs", async () => {
     renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    expect(screen.getByTitle("Paper type: review")).toHaveTextContent("Review / survey");
-    expect(screen.getByTestId("llm-suggestion")).toHaveTextContent(
+    await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
+    // The eyebrow shows the effective type; the row previews it.
+    expect(screen.getByRole("button", { name: /^Analysis/ })).toHaveAccessibleDescription(
+      "Review · confidence 100% · set by you",
+    );
+    const analysis = await openRow("Analysis", "analysis");
+    expect(within(analysis).getByTitle("Paper type: review")).toHaveTextContent("Review / survey");
+    expect(within(analysis).getByTestId("llm-suggestion")).toHaveTextContent(
       "LLM suggests Method / tool / algorithm + Observation / new data",
     );
+    expect(within(analysis).getByText("Chosen by the user.")).toBeInTheDocument();
   });
 
   it("sends the type override through PATCH /papers/{id}", async () => {
     mockApi.PATCH.mockResolvedValue(ok(SEED));
     renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    await userEvent.click(screen.getByRole("combobox", { name: "Override paper type" }));
+    await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
+    const analysis = await openRow("Analysis", "analysis");
+    await userEvent.click(within(analysis).getByRole("combobox", { name: "Override paper type" }));
     await userEvent.click(await screen.findByRole("option", { name: "Method / tool / algorithm" }));
     await waitFor(() =>
       expect(mockApi.PATCH).toHaveBeenCalledWith("/api/v1/papers/{paper_id}", {
@@ -228,53 +247,50 @@ describe("PaperPage — sprint 2 sections", () => {
     );
   });
 
-  it("renders the analysis card with its status", async () => {
+  it("Summary: contributions first, then the fields in schema order with Not reported", async () => {
     renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    const analysis = screen.getByText("Analysis").closest('[data-slot="card"]') as HTMLElement;
-    expect(within(analysis).getByText("Analysis done")).toBeInTheDocument();
-    expect(within(analysis).getAllByRole("listitem")).toHaveLength(ANALYSIS_SUBSTEPS.length);
-  });
-
-  it("renders the type-directed summary: tldr, contributions, fields in order, Not reported", async () => {
-    renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    const summary = screen.getByText("Summary").closest('[data-slot="card"]') as HTMLElement;
-    expect(within(summary).getByTestId("summary-tldr")).toHaveTextContent(
+    await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
+    expect(screen.getByTestId("summary-tldr")).toHaveTextContent(
       "The Transformer replaces recurrence with self-attention.",
     );
-    expect(within(summary).getAllByRole("listitem")).toHaveLength(2); // contributions
+    const summary = within(await openRow("Summary", "summary")).getByTestId("summary-panel");
+    const contributions = within(summary).getByRole("region", { name: "Contributions" });
+    expect(within(contributions).getAllByRole("listitem")).toHaveLength(2);
     const labels = within(summary)
       .getAllByText((_, el) => el?.tagName === "DT")
       .map((el) => el.textContent ?? "");
-    expect(labels.map((l) => l.replace(/ — .*$/, ""))).toEqual(["Problem", "Key idea", "Limitations"]);
+    expect(labels).toEqual(["Problem", "Key idea", "Limitations"]);
     expect(within(summary).getByText("Recurrence limits parallelization.")).toBeInTheDocument();
     expect(within(summary).getByText("Self-attention only.")).toBeInTheDocument();
     expect(within(summary).getByText("Not reported")).toBeInTheDocument();
+    // Contributions come before the fields.
+    const problem = within(summary).getByText("Problem");
+    expect(contributions.compareDocumentPosition(problem) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("renders the artifacts grouped by kind", async () => {
+  it("Links & files: the artifacts grouped by kind", async () => {
     renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    const artifacts = screen.getByText("Artifacts").closest('[data-slot="card"]') as HTMLElement;
-    for (const heading of ["PDF", "Landing page", "Datasets", "Code"]) {
-      expect(within(artifacts).getByRole("heading", { name: heading })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
+    const links = await openRow("Links & files", "links");
+    for (const heading of ["PDF", "Landing page", "Datasets", "Code", "External pages"]) {
+      expect(within(links).getByRole("heading", { name: heading })).toBeInTheDocument();
     }
-    expect(within(artifacts).getByRole("link", { name: /Publisher PDF/ })).toHaveAttribute(
+    expect(within(links).getByRole("link", { name: /Publisher PDF/ })).toHaveAttribute("href", "/api/v1/files/art-pdf");
+    expect(within(links).getByRole("link", { name: /WikiText-103 preprocessed \(Zenodo\)/ })).toHaveAttribute(
       "href",
-      "/api/v1/files/art-pdf",
+      "https://doi.org/10.5281/zenodo.1234567",
     );
-    expect(
-      within(artifacts).getByRole("link", { name: /WikiText-103 preprocessed \(Zenodo\)/ }),
-    ).toHaveAttribute("href", "https://doi.org/10.5281/zenodo.1234567");
   });
 
-  it("offers the Reprocess menu and posts to the reprocess endpoint", async () => {
+  it("reprocesses one step from More and posts to the reprocess endpoint", async () => {
     mockApi.POST.mockResolvedValue(ok(SEED));
     renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    await userEvent.click(screen.getByRole("button", { name: /Reprocess/ }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Analyze (LLM)" }));
+    await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reprocess one step" }));
+    // Radix submenu items select on click; user-event's pointer sequence does not reach them in jsdom.
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Analyze (LLM)" }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/reprocess", {
         params: { path: { paper_id: "seed-1" } },
@@ -283,28 +299,27 @@ describe("PaperPage — sprint 2 sections", () => {
     );
   });
 
-  it("shows citation-type chips, the override popover and the context hover card in the references", async () => {
+  it("References: the type chip, the context card with Read at p. N, and Change type", async () => {
     renderAt("/papers/seed-1");
-    await screen.findByRole("heading", { name: /Attention Is All You Need/ });
-    const references = (await screen.findByText("References")).closest('[data-slot="card"]') as HTMLElement;
-    await waitFor(() =>
-      expect(within(references).getByRole("link", { name: "Deep Residual Learning" })).toBeInTheDocument(),
+    await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
+    const references = await openRow("References", "references");
+    await within(references).findByRole("link", { name: /Deep Residual Learning/ });
+    expect(within(references).getByTitle(/Uses method/)).toHaveAttribute("data-citation-type", "uses_method");
+
+    // The quote mark opens the context card (portaled to document.body).
+    await userEvent.click(within(references).getByRole("button", { name: "1 citation context" }));
+    const card = await screen.findByTestId("citation-context-card");
+    expect(within(card).getByText("Following He et al. (2016), we use residual connections.")).toBeInTheDocument();
+    expect(within(card).getByText("Cited in Methods")).toBeInTheDocument();
+    // The reader of the citing paper, at the page, with the sentence to flash.
+    expect(within(card).getByRole("link", { name: /Read at p. 4/ })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/papers\/seed-1\/read\?page=4&q=Following/),
     );
-    // chips: effective human type + muted LLM suggestion
-    expect(within(references).getByTitle(/Uses method/)).toHaveAttribute(
-      "data-citation-type",
-      "uses_method",
-    );
-    expect(within(references).getByText("LLM suggests")).toBeInTheDocument();
-    // context hover card trigger (content is portaled to document.body)
-    await userEvent.hover(within(references).getByRole("button", { name: "1 citation context" }));
-    expect(
-      await screen.findByText("Following He et al. (2016), we use residual connections."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Methods · p. 4"),
-    ).toBeInTheDocument();
-    // override popover saves through PATCH /citations/{id}
+    expect(within(card).getByText("LLM suggests")).toBeInTheDocument();
+    expect(within(card).getByText("by you")).toBeInTheDocument();
+
+    // Change type saves the human override through PATCH /citations/{id}.
     mockApi.PATCH.mockResolvedValue(
       ok(
         makeCitationEdge(makeListItem({ id: "seed-1" }), {
@@ -313,7 +328,7 @@ describe("PaperPage — sprint 2 sections", () => {
         }),
       ),
     );
-    await userEvent.click(within(references).getByRole("button", { name: /Edit citation types/ }));
+    await userEvent.click(within(card).getByRole("button", { name: "Change type" }));
     await userEvent.click(await screen.findByLabelText(/Builds on/i));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>

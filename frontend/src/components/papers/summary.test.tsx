@@ -1,16 +1,25 @@
 /**
- * Summary card tests (design §6.5(b), planning T23): every default paper type's summary layout
- * — fields rendered in the order the API sends them, with the schema's label and description,
- * `null` values as "Not reported", list-typed values as lists, the tldr prominent and
- * contributions as a list. The six type keys and their fields are the defaults of design
- * §6.5(a) (`DEFAULT_PAPER_TYPES`).
+ * Summary row tests (design §6.5(b), planning T23, sprint 5 slide 05): every default paper type's
+ * summary layout — contributions first (three, then "N more"), then the fields in the order the
+ * API sends them with the schema's label (its description as the tooltip), `null` values as "Not
+ * reported", list-typed values as lists, objects as labelled lines; the footer with the model,
+ * prompt and versions, Expand all and Collapse; the stale note. The six type keys and their
+ * fields are the defaults of design §6.5(a) (`DEFAULT_PAPER_TYPES`). (The TL;DR is in the
+ * header.)
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 
 import { DEFAULT_PAPER_TYPES } from "@/components/papers/paper-type-colors";
-import { SummaryCard } from "@/components/papers/summary";
+import { SHOWN_CONTRIBUTIONS, SummaryPanel } from "@/components/papers/summary";
 import { humanizeKey, parseSummaryValue, summaryFieldItems } from "@/components/papers/summary-fields";
 import type { SummaryFieldOut, SummaryOut } from "@/components/papers/use-papers";
+
+function renderPanel(ui: ReactElement) {
+  return render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
 
 /** Humanized label for a field key, as a taxonomy's schema title would read. */
 function labelOf(key: string): string {
@@ -74,26 +83,24 @@ describe("summaryFieldItems", () => {
   });
 });
 
-describe("SummaryCard — every default type's layout", () => {
+describe("SummaryPanel — every default type's layout", () => {
   for (const paperType of DEFAULT_PAPER_TYPES) {
-    it(`renders the ${paperType.key} summary: schema fields in order, tldr, contributions`, () => {
+    it(`renders the ${paperType.key} summary: contributions first, then the schema fields in order`, () => {
       const summary = makeSummary(paperType.key, paperType.fields);
-      render(<SummaryCard summary={summary} typeName={paperType.name} />);
+      renderPanel(<SummaryPanel paperId="p1" summary={summary} typeName={paperType.name} />);
 
-      // tldr prominent, contributions as a list.
-      expect(screen.getByTestId("summary-tldr")).toHaveTextContent(`Tldr of the ${paperType.key} paper.`);
-      const contributions = screen.getByText("Contributions").closest("div") as HTMLElement;
+      const contributions = screen.getByRole("region", { name: "Contributions" });
       expect(within(contributions).getAllByRole("listitem")).toHaveLength(2);
 
-      // every field of the type's schema, in order, with label and description.
-      const fieldLabels = screen
-        .getAllByText((_, element) => element?.tagName === "DT" && element.textContent != null && element.textContent.includes("—"))
-        .map((element) => element.textContent ?? "");
-      expect(fieldLabels).toHaveLength(paperType.fields.length);
+      // every field of the type's schema, in order, with its label (description as the tooltip).
+      const fieldLabels = screen.getAllByText((_, element) => element?.tagName === "DT");
+      expect(fieldLabels.map((element) => element.textContent)).toEqual(paperType.fields.map(labelOf));
       paperType.fields.forEach((key, index) => {
-        expect(fieldLabels[index]).toContain(labelOf(key));
-        expect(fieldLabels[index]).toContain(`What ${labelOf(key).toLowerCase()} means here.`);
+        expect(fieldLabels[index]).toHaveAttribute("title", `What ${labelOf(key).toLowerCase()} means here.`);
       });
+      const firstLabel = fieldLabels[0];
+      expect(firstLabel).toBeDefined();
+      expect(contributions.compareDocumentPosition(firstLabel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       // the first field was null → "Not reported"; the last is a list → two list items.
       expect(screen.getByText("Not reported")).toBeInTheDocument();
@@ -101,25 +108,51 @@ describe("SummaryCard — every default type's layout", () => {
       expect(screen.getByText(`${labelOf(lastFieldKey)} item one`).closest("ul")).not.toBeNull();
       expect(screen.getByText(`${labelOf(lastFieldKey)} item two`)).toBeInTheDocument();
 
-      // the type badge carries the type key and name.
-      const badge = screen.getByTitle(`Primary type: ${paperType.key}`);
-      expect(badge).toHaveTextContent(paperType.name);
+      // the footer names the type's fields.
+      expect(screen.getByText(new RegExp(`^${paperType.name.split(" / ")[0]} paper fields`))).toBeInTheDocument();
     });
   }
 
-  it("shows the model/prompt/summary versions and a stale badge when stale", () => {
+  it("shows the model, prompt and versions in the footer, and the stale note with a re-run", () => {
     const methodType = DEFAULT_PAPER_TYPES.find((t) => t.key === "method");
     expect(methodType).toBeDefined();
     const summary = { ...makeSummary("method", methodType?.fields ?? []), stale: true };
-    render(<SummaryCard summary={summary} typeName="Method / tool / algorithm" />);
-    expect(screen.getByText(/model mistral\/mistral-large-4/)).toBeInTheDocument();
-    expect(screen.getByText(/prompt v3/)).toBeInTheDocument();
-    expect(screen.getByText(/summary v2/)).toBeInTheDocument();
-    expect(screen.getByText("stale")).toBeInTheDocument();
+    renderPanel(<SummaryPanel paperId="p1" summary={summary} typeName="Method / tool / algorithm" />);
+    expect(screen.getByText(/model mistral\/mistral-large-4/)).toHaveTextContent(/prompt v3/);
+    expect(screen.getByText(/model mistral\/mistral-large-4/)).toHaveTextContent(/summary v2/);
+    expect(screen.getByText("Summary out of date")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Re-run summary" })).toBeInTheDocument();
+  });
+
+  it("shows three contributions, then N more", async () => {
+    const summary = {
+      ...makeSummary("method", ["problem"]),
+      contributions: ["One", "Two", "Three", "Four", "Five"],
+    };
+    renderPanel(<SummaryPanel paperId="p1" summary={summary} />);
+    const contributions = screen.getByRole("region", { name: "Contributions" });
+    expect(within(contributions).getAllByRole("listitem")).toHaveLength(SHOWN_CONTRIBUTIONS);
+    await userEvent.click(within(contributions).getByRole("button", { name: "2 more contributions" }));
+    expect(within(contributions).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(contributions).getByRole("button", { name: "Fewer contributions" })).toBeInTheDocument();
+  });
+
+  it("Expand all opens every clamped field; Collapse closes the row", async () => {
+    const onCollapse = vi.fn();
+    const summary = { ...makeSummary("method", ["problem", "key_idea"]), contributions: ["1", "2", "3", "4"] };
+    renderPanel(<SummaryPanel paperId="p1" summary={summary} onCollapse={onCollapse} />);
+    const expand = screen.getByRole("button", { name: "Expand all" });
+    await userEvent.click(expand);
+    expect(screen.getByRole("button", { name: "Clamp long fields" })).toHaveAttribute("aria-pressed", "true");
+    // Every contribution is shown and nothing is clamped.
+    expect(within(screen.getByRole("region", { name: "Contributions" })).getAllByRole("listitem")).toHaveLength(4);
+    expect(document.querySelector(".line-clamp-3")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    expect(onCollapse).toHaveBeenCalled();
   });
 
   it("renders an empty state when there is no summary", () => {
-    render(<SummaryCard summary={null} typeName={null} />);
+    renderPanel(<SummaryPanel paperId="p1" summary={null} typeName={null} />);
     expect(screen.getByText(/No summary yet/)).toBeInTheDocument();
   });
 });
@@ -153,7 +186,7 @@ describe("structured summary values (lists and objects serialized as JSON by the
     expect(humanizeKey("prior_limitations")).toBe("Prior limitations");
   });
 
-  it("renders a method paper's evaluation object as labelled lists, not raw JSON", () => {
+  it("renders a method paper's evaluation object as labelled lines, not raw JSON", () => {
     const summary: SummaryOut = {
       ...makeSummary("method", ["problem"]),
       fields: [
@@ -176,10 +209,11 @@ describe("structured summary values (lists and objects serialized as JSON by the
         },
       ],
     };
-    render(<SummaryCard summary={summary} typeName="Method / tool / algorithm" />);
+    renderPanel(<SummaryPanel paperId="p1" summary={summary} typeName="Method / tool / algorithm" />);
     expect(screen.queryByText(/\{"metrics"/)).not.toBeInTheDocument();
+    // One labelled line per entry (slide 05: "Metrics …", "Datasets …", "Baselines …").
     expect(screen.getByText("Metrics")).toBeInTheDocument();
-    expect(screen.getByText("SQuAD F1").closest("ul")).not.toBeNull();
+    expect(screen.getByText("GLUE score; SQuAD F1")).toBeInTheDocument();
     expect(screen.getByText("Baselines")).toBeInTheDocument();
     // a list of objects renders each object's entries
     expect(screen.getByText("Finding")).toBeInTheDocument();

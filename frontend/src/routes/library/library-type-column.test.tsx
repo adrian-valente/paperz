@@ -1,18 +1,14 @@
 /**
- * Library type column / type filter / stale indicator tests (planning T23; sprint 3 / T36 moves
- * the type filter server-side): the table has a Type column (badge from the shared palette +
- * the "analysis stale" indicator when the cached paper detail is stale) and a Labels column;
- * the Type filter in the filter bar sends the `type` query parameter to `GET /api/v1/papers`
- * (T30 contract) — only "Not classified" is filtered client-side.
+ * Library type tag / type filter / stale dot tests (planning T23; sprint 3 / T36; sprint 5 / U2):
+ * each row ends with its type tag ("Method", or "Not classified"), with the amber stale dot when
+ * the paper's cached detail marks an analysis output out of date (list rows carry no staleness,
+ * and no detail is fetched per row); the Type pill sends the type key server-side, while "Not
+ * classified" is filtered client-side (the API's `type` takes a key). The API client is mocked.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
-import { createAppRouter } from "@/router";
-import { queryKeys } from "@/lib/query-keys";
 import {
   installDomStubs,
   installFakeBackend,
@@ -20,6 +16,15 @@ import {
   mockApi,
   TEST_USER,
 } from "@/components/papers/test-mocks";
+import { queryKeys } from "@/lib/query-keys";
+import {
+  currentSearch,
+  findList,
+  findRow,
+  lastListQuery,
+  renderAt,
+  serveCounts,
+} from "@/routes/library/library-test-helpers";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/papers/test-mocks");
@@ -53,23 +58,6 @@ const UNCLASSIFIED = makeDetail({
   primary_type: null,
 });
 
-function renderLibrary(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: ["/library"] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  return { router, queryClient };
-}
-
-/** Last `GET /api/v1/papers` call's query parameters. */
-function lastListQuery(): Record<string, unknown> {
-  const calls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/papers");
-  const last = calls[calls.length - 1];
-  return (last?.[1] as { params: { query: Record<string, unknown> } }).params.query;
-}
-
 beforeAll(() => {
   installDomStubs();
 });
@@ -79,88 +67,89 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({ papers: [METHOD, REVIEW, UNCLASSIFIED] });
+  serveCounts({ all: 3, seeds: 0, explored: 3, needs_pdf: 0, labels: {} });
 });
 
-describe("LibraryPage — type column", () => {
-  it("renders a Type column with the type badge per row and — for unclassified papers", async () => {
-    renderLibrary();
-    await screen.findByRole("link", { name: "Attention Is All You Need" });
-    expect(screen.getByRole("columnheader", { name: "Type" })).toBeInTheDocument();
-    const methodRow = screen.getByRole("row", { name: /Attention Is All You Need/ });
-    const badge = within(methodRow).getByTitle("Paper type: method");
-    expect(badge).toHaveTextContent("Method / tool / algorithm");
-    const reviewRow = screen.getByRole("row", { name: /A Survey of Graph Neural Networks/ });
-    expect(within(reviewRow).getByTitle("Paper type: review")).toHaveTextContent("Review / survey");
-    const plainRow = screen.getByRole("row", { name: /Some Unprocessed Stub/ });
-    // No type badge and no label chips: both columns render the em-dash placeholder.
-    expect(within(plainRow).getAllByText("—").length).toBe(2);
-    expect(within(plainRow).queryByTitle(/Paper type:/)).not.toBeInTheDocument();
+async function pickType(name: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /^Type/ }));
+  const listbox = await screen.findByRole("listbox", { name: "Type" });
+  await user.click(within(listbox).getByRole("option", { name }));
+}
+
+describe("LibraryPage — type tag", () => {
+  it("ends each row with its type word, or Not classified", async () => {
+    renderAt("/library");
+    expect(within(await findRow("Attention Is All You Need")).getByText("Method")).toBeInTheDocument();
+    expect(within(await findRow("A Survey of Graph Neural Networks")).getByText("Review")).toBeInTheDocument();
+    expect(within(await findRow("Some Unprocessed Stub")).getByText("Not classified")).toBeInTheDocument();
   });
 
-  it("shows the stale indicator on rows whose cached detail is stale", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const staleDetail = makeDetail({
-      id: "method-1",
-      analysis_status: "stale",
-      primary_type: { key: "method", name: "Method / tool / algorithm" },
+  it("adds the amber stale dot when the cached detail marks an output out of date", async () => {
+    const { queryClient } = renderAt("/library");
+    const methodRow = await findRow("Attention Is All You Need");
+    expect(within(methodRow).queryByRole("img", { name: /out of date/ })).not.toBeInTheDocument();
+    act(() => {
+      queryClient.setQueryData(
+        queryKeys.papers.detail("method-1"),
+        makeDetail({
+          id: "method-1",
+          analysis_status: "stale",
+          primary_type: { key: "method", name: "Method / tool / algorithm" },
+        }),
+      );
     });
-    queryClient.setQueryData(queryKeys.papers.detail("method-1"), staleDetail);
-    renderLibrary(queryClient);
-    await screen.findByRole("link", { name: "Attention Is All You Need" });
-    const methodRow = screen.getByRole("row", { name: /Attention Is All You Need/ });
-    expect(within(methodRow).getByText("stale")).toBeInTheDocument();
-    const reviewRow = screen.getByRole("row", { name: /A Survey of Graph Neural Networks/ });
-    expect(within(reviewRow).queryByText("stale")).not.toBeInTheDocument();
+    expect(await within(methodRow).findByRole("img", { name: "An analysis output is out of date" })).toBeInTheDocument();
+    const reviewRow = await findRow("A Survey of Graph Neural Networks");
+    expect(within(reviewRow).queryByRole("img", { name: /out of date/ })).not.toBeInTheDocument();
+    // The stale dot never costs a request per row.
+    expect(mockApi.GET.mock.calls.some(([path]) => path === "/api/v1/papers/{paper_id}")).toBe(false);
   });
 });
 
-describe("LibraryPage — type filter", () => {
-  it("sends the type server-side (type=review) and the API filters the rows", async () => {
-    renderLibrary();
-    await screen.findByRole("link", { name: "Attention Is All You Need" });
-    await userEvent.click(screen.getByRole("combobox", { name: "Type" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Review / survey" }));
+describe("LibraryPage — Type pill", () => {
+  it("sends the type server-side (type=review), in the URL, and the API filters the rows", async () => {
+    const { router } = renderAt("/library");
+    await findList();
+    await pickType("Review / survey");
     await waitFor(() => expect(lastListQuery().type).toBe("review"));
+    expect(currentSearch(router)).toMatchObject({ type: "review" });
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "Attention Is All You Need" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("listitem", { name: "Attention Is All You Need" })).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("link", { name: "A Survey of Graph Neural Networks" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Some Unprocessed Stub" })).not.toBeInTheDocument();
+    expect(await findRow("A Survey of Graph Neural Networks")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Type: Review" })).toBeInTheDocument();
   });
 
-  it('"Not classified" shows only papers without a type', async () => {
-    renderLibrary();
-    await screen.findByRole("link", { name: "Attention Is All You Need" });
-    await userEvent.click(screen.getByRole("combobox", { name: "Type" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Not classified" }));
+  it('"Not classified" shows only papers without a type (client-side, no type sent)', async () => {
+    renderAt("/library");
+    await findList();
+    await pickType("Not classified");
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "Some Unprocessed Stub" })).toBeInTheDocument(),
+      expect(screen.queryByRole("listitem", { name: "Attention Is All You Need" })).not.toBeInTheDocument(),
     );
-    expect(screen.queryByRole("link", { name: "Attention Is All You Need" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "A Survey of Graph Neural Networks" })).not.toBeInTheDocument();
+    expect(await findRow("Some Unprocessed Stub")).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "A Survey of Graph Neural Networks" })).not.toBeInTheDocument();
+    expect(lastListQuery().type).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Type: Not classified" })).toBeInTheDocument();
   });
 
-  it('"All types" shows every row again', async () => {
-    renderLibrary();
-    await screen.findByRole("link", { name: "Attention Is All You Need" });
-    await userEvent.click(screen.getByRole("combobox", { name: "Type" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Review / survey" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "Attention Is All You Need" })).not.toBeInTheDocument(),
-    );
-    await userEvent.click(screen.getByRole("combobox", { name: "Type" }));
-    await userEvent.click(await screen.findByRole("option", { name: "All types" }));
-    await waitFor(() =>
-      expect(screen.getByRole("link", { name: "Attention Is All You Need" })).toBeInTheDocument(),
-    );
-    expect(screen.getByRole("link", { name: "A Survey of Graph Neural Networks" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Some Unprocessed Stub" })).toBeInTheDocument();
+  it("removing the Type pill shows every row again", async () => {
+    const user = userEvent.setup();
+    renderAt("/library?type=review");
+    await findRow("A Survey of Graph Neural Networks");
+    await user.click(screen.getByRole("button", { name: "Remove Type filter" }));
+    expect(await findRow("Attention Is All You Need")).toBeInTheDocument();
+    expect(await findRow("Some Unprocessed Stub")).toBeInTheDocument();
+    expect(lastListQuery().type).toBeUndefined();
   });
 
-  it("offers the six default types in the filter", async () => {
-    renderLibrary();
-    await screen.findByRole("link", { name: "Attention Is All You Need" });
-    await userEvent.click(screen.getByRole("combobox", { name: "Type" }));
+  it("offers the default types and Not classified", async () => {
+    const user = userEvent.setup();
+    renderAt("/library");
+    await findList();
+    await user.click(screen.getByRole("button", { name: "Type" }));
+    const listbox = await screen.findByRole("listbox", { name: "Type" });
     for (const name of [
       "Observation / new data",
       "Method / tool / algorithm",
@@ -168,8 +157,22 @@ describe("LibraryPage — type filter", () => {
       "Proof / formal result",
       "Review / survey",
       "Opinion / perspective",
+      "Not classified",
     ]) {
-      expect(await screen.findByRole("option", { name })).toBeInTheDocument();
+      expect(within(listbox).getByRole("option", { name })).toBeInTheDocument();
     }
+  });
+
+  it("the type list moves with the arrows and picks with Enter", async () => {
+    const user = userEvent.setup();
+    renderAt("/library");
+    await findList();
+    await user.click(screen.getByRole("button", { name: "Type" }));
+    const listbox = await screen.findByRole("listbox", { name: "Type" });
+    await waitFor(() => expect(listbox).toHaveFocus());
+    await user.keyboard("{ArrowDown}{Enter}");
+    // The second option of the default taxonomy.
+    await waitFor(() => expect(lastListQuery().type).toBeDefined());
+    expect(screen.queryByRole("listbox", { name: "Type" })).not.toBeInTheDocument();
   });
 });

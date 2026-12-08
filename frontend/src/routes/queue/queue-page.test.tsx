@@ -1,6 +1,6 @@
 /**
- * Queue page tests (T11). The generated client (`@/lib/api`) and the auth module
- * (`@/api/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
+ * Activity page tests (`/queue`; T11, sprint 5 A10). The generated client (`@/lib/api`) and the
+ * auth module (`@/api/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
  * `ExplorationRunView` fixtures, as T8a's stub routes would return them.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -135,6 +135,14 @@ function mockApi(overview: QueueOverview, runs: ExplorationRunView[] = [RUN]) {
     if (path === "/api/v1/exploration-runs") {
       return Promise.resolve({ data: { items: runs, next_cursor: null }, error: undefined });
     }
+    // The shell's sidebar.
+    if (path === "/api/v1/papers/counts") {
+      const counts = { all: 3, seeds: 1, explored: 2, needs_pdf: 0, labels: {} };
+      return Promise.resolve({ data: counts, error: undefined, response: new Response("{}") });
+    }
+    if (path === "/api/v1/label-pools") {
+      return Promise.resolve({ data: { items: [] }, error: undefined, response: new Response("{}") });
+    }
     return Promise.reject(new Error(`unexpected GET ${path}`));
   });
   mockPOST.mockResolvedValue({ data: overview, error: undefined });
@@ -193,6 +201,8 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(MEMBER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   mockApi(OVERVIEW);
+  window.HTMLElement.prototype.hasPointerCapture = () => false;
+  window.HTMLElement.prototype.scrollIntoView = () => {};
 });
 
 afterEach(() => {
@@ -200,47 +210,96 @@ afterEach(() => {
 });
 
 function rowOf(title: string): HTMLElement {
-  const cell = screen.getByText(title);
-  const row = cell.closest("tr");
-  if (row === null) throw new Error(`no table row for ${title}`);
-  return row;
+  return screen.getByRole("listitem", { name: title });
 }
 
-describe("QueuePage — rendering", () => {
-  it("shows the running item, counts, ETA, next items, paused sources and runs", async () => {
+async function findActivity(): Promise<void> {
+  expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeInTheDocument();
+}
+
+describe("Activity — rendering", () => {
+  it("shows the running item with its step track, elapsed time and origin", async () => {
     renderAt("/queue");
+    await findActivity();
 
-    expect(await screen.findByRole("heading", { name: "Queue" })).toBeInTheDocument();
-    // Running item with its current step.
-    expect(await screen.findByText("Running Paper")).toBeInTheDocument();
-    expect(screen.getByText("step: pdf_search")).toBeInTheDocument();
-    expect(screen.getByText(/Elapsed/)).toBeInTheDocument();
-    expect(screen.getByText("priority 40")).toBeInTheDocument();
+    const now = await screen.findByRole("region", { name: "Running now" });
+    expect(within(now).getByRole("link", { name: "Running Paper" })).toHaveAttribute("href", "/papers/paper-running");
+    expect(within(now).getByTestId("running-step")).toHaveTextContent("Find PDF");
+    expect(within(now).getByText(/Elapsed/)).toBeInTheDocument();
+    expect(within(now).getByText(/Explored from Seed Paper · depth 2 · priority 40/)).toBeInTheDocument();
 
-    // Counts by state and depth, ETA.
-    expect(screen.getByText("queued: 1")).toBeInTheDocument();
-    expect(screen.getByText("running: 1")).toBeInTheDocument();
-    expect(screen.getByText("failed: 1")).toBeInTheDocument();
-    expect(screen.getByText("depth 1: 1")).toBeInTheDocument();
-    expect(screen.getByText("depth 2: 2")).toBeInTheDocument();
-    expect(screen.getByText("3m 08s")).toBeInTheDocument(); // eta_seconds 187.5
+    const steps = within(within(now).getByRole("list", { name: "Pipeline steps" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Resolve, done",
+      "Find PDF, in progress",
+      "Parse, to do",
+      "Analyze, to do",
+      "Explore, to do",
+    ]);
+    expect(steps[1]).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent("Running · 1 now, 1 up next");
+  });
 
-    // Next items, including the failed one with its error.
-    expect(screen.getByText("Queued Paper")).toBeInTheDocument();
-    expect(screen.getByText("Failed Paper")).toBeInTheDocument();
-    expect(screen.getByText("HTTP 500 from arXiv")).toBeInTheDocument();
-    expect(screen.getAllByText("exploration")).toHaveLength(2); // enqueued-by audit trail
+  it("shows four numbers, with the counts by state and depth one click away", async () => {
+    renderAt("/queue");
+    await findActivity();
+    const stats = await screen.findByTestId("queue-stats");
+    expect(within(stats).getByText("≈ 3 min")).toBeInTheDocument(); // eta_seconds 187.5
+    expect(within(stats).getByText("until the queue is empty")).toBeInTheDocument();
+    expect(within(stats).getByText("LLM cost not estimated yet")).toBeInTheDocument();
+    expect(within(stats).getByText("running at once")).toBeInTheDocument();
 
-    // Paused source (circuit breaker).
-    expect(await screen.findByText("unpaywall")).toBeInTheDocument();
-    expect(screen.getByText(/circuit\s+breaker/)).toBeInTheDocument();
+    await userEvent.click(within(stats).getByRole("button", { name: "1 up next: counts by state and depth" }));
+    const popover = await screen.findByRole("dialog");
+    for (const [name, count] of [
+      ["running", "1"],
+      ["queued", "1"],
+      ["failed", "1"],
+      ["depth 1", "1"],
+      ["depth 2", "2"],
+    ] as const) {
+      expect(within(popover).getByText(name).nextElementSibling).toHaveTextContent(count);
+    }
+  });
 
-    // Exploration run with counts and progress.
-    expect(await screen.findByText("Seed Paper")).toBeInTheDocument();
-    expect(screen.getByText("10 of 12 processed")).toBeInTheDocument();
+  it("lists the next items with kind, state, depth and who enqueued them; failures inline", async () => {
+    renderAt("/queue");
+    await findActivity();
+    const list = await screen.findByRole("list", { name: "Up next" });
+    const queued = within(list).getByRole("listitem", { name: "Queued Paper" });
+    expect(queued).toHaveTextContent("Process · queued");
+    expect(within(queued).getByTestId("queue-item-depth")).toHaveTextContent("depth 1");
+    expect(queued).toHaveTextContent(/Seed Paper · .*\d{1,2}:\d{2}/);
+    expect(queued).toHaveAccessibleDescription(/#1 in claim order · priority 40 · depth 1 · enqueued by Seed Paper/);
+
+    const failed = within(list).getByRole("listitem", { name: "Failed Paper" });
+    expect(failed).toHaveTextContent("HTTP 500 from arXiv · attempt 3");
+    expect(within(failed).queryByRole("button", { name: "Run next" })).not.toBeInTheDocument();
+  });
+
+  it("shows paused sources as one amber line each", async () => {
+    renderAt("/queue");
+    await findActivity();
+    const sources = await screen.findByRole("list", { name: "Paused sources" });
+    expect(within(sources).getByText("Unpaywall")).toBeInTheDocument();
+    expect(sources).toHaveTextContent(/Paused source: Unpaywall · retries/);
+    expect(sources).toHaveTextContent(/circuit\s+breaker/);
+  });
+
+  it("shows each exploration run with its progress, and its counts behind Details", async () => {
+    renderAt("/queue");
+    await findActivity();
+    expect(await screen.findByRole("link", { name: "Seed Paper" })).toHaveAttribute("href", "/papers/paper-seed");
+    expect(screen.getByText("10 of 12 references")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: /Seed Paper/ })).toHaveAttribute("aria-valuenow", "83");
+    expect(screen.queryByText("8 ready")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("8 ready")).toBeInTheDocument();
+    expect(screen.getByText("16 discovered")).toBeInTheDocument();
     expect(screen.getByText("4 unexplored (beyond max depth)")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "83");
+    expect(screen.getByText("max depth 2")).toBeInTheDocument();
   });
 
   it("shows an empty running card and empty queue when nothing is pending", async () => {
@@ -259,22 +318,40 @@ describe("QueuePage — rendering", () => {
     expect(
       screen.getByText("Nothing is waiting. Only waiting items can be moved to the front."),
     ).toBeInTheDocument();
-    expect(screen.getByText("unknown")).toBeInTheDocument(); // ETA
-    expect(screen.queryByText("unpaywall")).not.toBeInTheDocument();
+    expect(screen.getByText("the queue is empty")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Up next" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Unpaywall")).not.toBeInTheDocument();
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent("Idle · nothing waiting");
   });
 
   it("shows the nothing-waiting line when only failed items remain (nothing is bumpable)", async () => {
     mockApi({ ...OVERVIEW, running: null, next_items: [FAILED_ITEM] });
     renderAt("/queue");
-    expect(await screen.findByText("Failed Paper")).toBeInTheDocument(); // the table still shows
+    expect(await screen.findByText("Failed Paper")).toBeInTheDocument(); // the list still shows
     expect(
       screen.getByText("Nothing is waiting. Only waiting items can be moved to the front."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Run next" })).not.toBeInTheDocument();
   });
+
+  it("keeps the list windowed at fixed 52 px rows", async () => {
+    const many = Array.from({ length: 50 }, (_, index) => ({
+      ...QUEUED_ITEM,
+      id: `item-${index}`,
+      position: index + 1,
+      paper: paper(`paper-${index}`, `Paper ${index}`),
+    }));
+    mockApi({ ...OVERVIEW, next_items: many });
+    renderAt("/queue");
+    const list = await screen.findByRole("list", { name: "Up next" });
+    expect(list.style.height).toBe(`${50 * 52}px`);
+    const rendered = within(list).getAllByRole("listitem");
+    expect(rendered.length).toBeLessThan(50);
+    expect(rendered[0]).toHaveStyle({ height: "52px" });
+  });
 });
 
-describe("QueuePage — global pause/resume controls", () => {
+describe("Activity — global pause/resume controls", () => {
   it("pauses with a reason via POST /queue/pause", async () => {
     renderAt("/queue");
     const user = userEvent.setup();
@@ -309,13 +386,18 @@ describe("QueuePage — global pause/resume controls", () => {
 
     expect(await screen.findByText("Queue paused")).toBeInTheDocument();
     expect(screen.getByText(/Reason: maintenance/)).toBeInTheDocument();
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent("Paused · 1 up next");
+    // The numbers say what happens once resumed, not that work is running now.
+    const stats = screen.getByTestId("queue-stats");
+    expect(within(stats).getByText("at once, when resumed")).toBeInTheDocument();
+    expect(within(stats).queryByText("running at once")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Resume queue" }));
     await waitFor(() => expect(mockPOST).toHaveBeenCalledWith("/api/v1/queue/resume"));
   });
 });
 
-describe("QueuePage — item actions", () => {
+describe("Activity — item actions", () => {
   it('moves a queued item to the front via "Run next" (PATCH {priority})', async () => {
     renderAt("/queue");
     const user = userEvent.setup();
@@ -363,13 +445,33 @@ describe("QueuePage — item actions", () => {
       }),
     );
   });
+
+  it("shows a failed action above the list", async () => {
+    mockPATCH.mockResolvedValue({ data: undefined, error: { detail: "item is not waiting" } });
+    renderAt("/queue");
+    const user = userEvent.setup();
+    await screen.findByText("Queued Paper");
+    await user.click(within(rowOf("Queued Paper")).getByRole("button", { name: "Drop" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("item is not waiting");
+  });
+
+  it("moves between rows with the arrow keys and opens the paper with Enter", async () => {
+    const router = renderAt("/queue");
+    await screen.findByText("Queued Paper");
+    const first = rowOf("Queued Paper");
+    first.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(rowOf("Failed Paper")).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/paper-failed"));
+  });
 });
 
-describe("QueuePage — exploration run actions", () => {
+describe("Activity — exploration run actions", () => {
   it("pauses an active run", async () => {
     renderAt("/queue");
     const user = userEvent.setup();
-    await screen.findByText("Seed Paper");
+    await screen.findByRole("link", { name: "Seed Paper" });
 
     await user.click(screen.getByRole("button", { name: "Pause" }));
 
@@ -384,7 +486,8 @@ describe("QueuePage — exploration run actions", () => {
     mockApi(OVERVIEW, [{ ...RUN, state: "paused" }]);
     renderAt("/queue");
     const user = userEvent.setup();
-    await screen.findByText("Seed Paper");
+    await screen.findByRole("link", { name: "Seed Paper" });
+    expect(screen.getByText("paused")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() =>
@@ -404,15 +507,21 @@ describe("QueuePage — exploration run actions", () => {
   it("offers no actions for a finished run", async () => {
     mockApi(OVERVIEW, [{ ...RUN, state: "done" }]);
     renderAt("/queue");
-    await screen.findByText("Seed Paper");
+    await screen.findByRole("link", { name: "Seed Paper" });
     expect(screen.getByText("done")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
+
+  it("says so when there is no exploration run yet", async () => {
+    mockApi(OVERVIEW, []);
+    renderAt("/queue");
+    expect(await screen.findByText(/No exploration runs yet/)).toBeInTheDocument();
+  });
 });
 
-describe("QueuePage — live updates", () => {
+describe("Activity — live updates", () => {
   it("refetches the queue on queue SSE events and paused sources on source.paused, without polling", async () => {
     vi.stubGlobal("EventSource", MockEventSource);
     renderAt("/queue");
@@ -420,7 +529,8 @@ describe("QueuePage — live updates", () => {
 
     const queueGetCalls = () =>
       mockGET.mock.calls.filter(([path]) => path === "/api/v1/queue").length;
-    // The overview query and the paused-sources query both fetch GET /queue.
+    // The overview query (shared with the sidebar's Activity ring) and the paused-sources query
+    // both fetch GET /queue.
     await waitFor(() => expect(queueGetCalls()).toBe(2));
 
     const source = MockEventSource.instances.at(-1);
@@ -443,6 +553,40 @@ describe("QueuePage — live updates", () => {
 
     // No polling: nothing refetches on its own afterwards.
     expect(mockGET.mock.calls.filter(([path]) => path === "/api/v1/queue")).toHaveLength(4);
+    // One stream for the whole app.
+    expect(MockEventSource.instances).toHaveLength(1);
+  });
+
+  it("names the analyze sub-step of the running item from the live events", async () => {
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockApi({ ...OVERVIEW, running: { ...RUNNING_ITEM, current_step: "analyze" } });
+    renderAt("/queue");
+    const step = await screen.findByTestId("running-step");
+    expect(step).toHaveTextContent("Analyze");
+
+    const source = MockEventSource.instances.at(-1);
+    if (source === undefined) throw new Error("no EventSource was created");
+    act(() => source.emitOpen());
+    act(() =>
+      source.emit("analysis.substep", {
+        type: "analysis.substep",
+        item_id: "item-running",
+        paper_id: "paper-running",
+        substep: "summarize",
+      }),
+    );
+    await waitFor(() => expect(step).toHaveTextContent("Analyze · summarize, step 2 of 7"));
+
+    // Another item's sub-step is not this one's.
+    act(() =>
+      source.emit("analysis.substep", {
+        type: "analysis.substep",
+        item_id: "item-other",
+        paper_id: "paper-other",
+        substep: "embed",
+      }),
+    );
+    await waitFor(() => expect(step).toHaveTextContent(/^Analyze$/));
   });
 
   it("ticks the running item's elapsed time client-side from started_at", async () => {
@@ -464,12 +608,12 @@ describe("QueuePage — live updates", () => {
           vi.advanceTimersByTime(1);
         });
       }
-      expect(screen.getByText("1m 05s")).toBeInTheDocument();
+      expect(screen.getByText("1:05")).toBeInTheDocument();
 
       act(() => {
         vi.advanceTimersByTime(5000);
       });
-      expect(screen.getByText("1m 10s")).toBeInTheDocument();
+      expect(screen.getByText("1:10")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

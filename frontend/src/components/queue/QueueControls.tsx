@@ -1,9 +1,10 @@
 /**
  * Global queue controls: pause (with an optional reason, in a dialog) and resume
- * (`POST /queue/pause` / `/queue/resume`). The paused state itself is shown prominently by
- * the banner in `QueuePage`.
+ * (`POST /queue/pause` / `/queue/resume`), at the top right of Activity. The paused state itself
+ * is the notice under the page title in `QueuePage`.
  */
 
+import { Pause, Play } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -51,13 +52,15 @@ export function QueueControls({ overview }: { overview: QueueOverview | null }) 
       )}
       <div className="flex items-center gap-2">
         {paused ? (
-          <Button onClick={() => void resume.mutateAsync()} disabled={resume.isPending}>
+          <Button onClick={() => void resume.mutateAsync().catch(() => {})} disabled={resume.isPending} className="h-8 gap-1.5 px-3">
+            <Play aria-hidden className="size-3.5" />
             {resume.isPending ? "Resuming…" : "Resume queue"}
           </Button>
         ) : (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button variant="outline" disabled={overview === null}>
+              <Button variant="outline" disabled={overview === null} className="h-8 gap-1.5 bg-surface px-3">
+                <Pause aria-hidden className="size-3.5 text-ink-2" />
                 Pause queue
               </Button>
             </DialogTrigger>

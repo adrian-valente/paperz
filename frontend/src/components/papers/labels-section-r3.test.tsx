@@ -1,21 +1,15 @@
 /**
- * R3 tests for the paper page's labels section (`labels-section.tsx`): a manual pool
- * (`auto_label = false`, e.g. "My labels") shows the same "Add label" picker (pick existing or
- * create a new label) as any pool, a "manual" badge, and **no LLM markers** on its chips (no
- * "LLM"/"you" source suffix, no "from abstract" hint) — the LLM never labels a manual pool.
+ * R3 tests for the labels line of the paper header (`labels-section.tsx`): a manual pool
+ * (`auto_label = false`, e.g. "My labels") is offered by "+ Add" like any pool (pick existing or
+ * create a new label), and its chips carry **no LLM markers** (no spark, no "suggested by the
+ * LLM") — the LLM never labels a manual pool.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { components } from "@/api/schema";
-import { PaperLabelsSection } from "@/components/papers/labels-section";
+import { PaperLabelsRow } from "@/components/papers/labels-section";
+import { renderInRouter } from "@/components/papers/test-router";
 import {
   installDomStubs,
   installFakeBackend,
@@ -97,19 +91,7 @@ const PAPER: PaperDetail = {
 };
 
 function renderSection(paper: PaperDetail = PAPER) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const rootRoute = createRootRoute({
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <PaperLabelsSection paper={paper} />
-      </QueryClientProvider>
-    ),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  render(<RouterProvider router={router} />);
+  return renderInRouter(<PaperLabelsRow paper={paper} />);
 }
 
 beforeAll(() => {
@@ -127,35 +109,26 @@ beforeEach(() => {
   });
 });
 
-describe("PaperLabelsSection — manual pools (R3)", () => {
-  it("shows the picker and a 'manual' badge in the manual pool row, but no LLM markers on its chips", async () => {
-    renderSection();
+describe("PaperLabelsRow — manual pools (R3)", () => {
+  it("shows no LLM markers on a manual pool's chips", async () => {
+    await renderSection();
     const mineRow = await screen.findByTestId(`pool-row-${POOL_MINE.id}`);
-    // Same picker as any pool, including "create new label".
-    expect(
-      within(mineRow).getByRole("button", { name: `Add label in ${POOL_MINE.name}` }),
-    ).toBeInTheDocument();
-    expect(within(mineRow).getByText("manual")).toBeInTheDocument();
-    // The chip is there, but without the source suffix ("you"/"LLM") — no LLM markers.
     const chip = within(mineRow).getByText("AI Benchmark").closest("[data-label-id]") as HTMLElement;
-    expect(chip).not.toBeNull();
     expect(chip.dataset.source).toBe("human");
-    expect(within(mineRow).queryByText("you")).toBeNull();
-    expect(within(mineRow).queryByText("LLM")).toBeNull();
-    expect(within(mineRow).queryByText("from abstract")).toBeNull();
-    // The auto-labelled pool's row keeps its markers for contrast.
+    expect(within(mineRow).queryByText("(suggested by the LLM)")).toBeNull();
+    // The auto-labelled pool keeps its markers for contrast.
     const topicsRow = screen.getByTestId(`pool-row-${POOL_TOPICS.id}`);
-    expect(within(topicsRow).getByText("LLM")).toBeInTheDocument();
+    expect(within(topicsRow).getByText("(suggested by the LLM)")).toBeInTheDocument();
   });
 
-  it("offers 'create new label' in the manual pool's picker and POSTs pool_id+name", async () => {
+  it("offers 'create new label' in the manual pool and POSTs pool_id+name", async () => {
     const user = userEvent.setup();
-    renderSection();
-    const mineRow = await screen.findByTestId(`pool-row-${POOL_MINE.id}`);
-    await user.click(within(mineRow).getByRole("button", { name: `Add label in ${POOL_MINE.name}` }));
-    const input = await screen.findByLabelText(`Search labels in ${POOL_MINE.name}`);
-    await user.type(input, "New benchmark suite");
-    await user.click(await screen.findByRole("button", { name: /Create “New benchmark suite”/ }));
+    await renderSection();
+    await user.click(await screen.findByRole("button", { name: "Add label" }));
+    const popover = await screen.findByRole("dialog");
+    await user.click(within(popover).getByRole("radio", { name: POOL_MINE.name }));
+    await user.type(within(popover).getByLabelText(`Search labels in ${POOL_MINE.name}`), "New benchmark suite");
+    await user.click(await within(popover).findByRole("button", { name: /Create “New benchmark suite”/ }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/labels", {
         params: { path: { paper_id: "paper-1" } },

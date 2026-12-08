@@ -95,7 +95,7 @@ describe("LabelPage", () => {
     renderAt(`/labels/${LABEL.id}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Transformers" })).toBeInTheDocument();
-    expect(screen.getByText("Topics")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByText("Topics")).toBeInTheDocument();
     expect(screen.getByText(/aliases: Attention models/)).toBeInTheDocument();
     expect(screen.getByText("created by LLM")).toBeInTheDocument();
 

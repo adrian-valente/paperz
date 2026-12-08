@@ -1,7 +1,7 @@
 /**
- * Root layout. Owned by T9: decides between the chrome-less auth layout (/login, /setup,
- * /invite/:token) and the authenticated app shell, gates every app route on the session, and
- * starts the SSE stream once logged in.
+ * Root layout. Owned by T9 (sprint 5: U1): decides between the chrome-less auth layout (/login,
+ * /setup, /invite/:token) and the authenticated app shell, gates every app route on the session,
+ * and starts the SSE stream once logged in (its events are published to `useLiveEvent`).
  *
  * Redirect rule: an anonymous visitor (the auth API answered 401) is sent to `/login`, or to
  * `/setup` while no admin account exists yet. Network errors while checking the session are
@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthLayout } from "@/components/layout/AuthLayout";
+import { publishLiveEvent } from "@/components/layout/live-events";
 import { useSession, useSetupRequired } from "@/lib/auth";
 import { useEvents } from "@/lib/use-events";
 
@@ -40,8 +41,9 @@ function AppGate({ children }: { children: ReactNode }) {
   const session = useSession();
   const setupRequired = useSetupRequired();
 
-  // Live updates for the whole app while signed in (queue, paper status, exploration runs).
-  useEvents({ enabled: session.data != null });
+  // Live updates for the whole app while signed in (queue, paper status, exploration runs); the
+  // events themselves are shared with the views that need them (the Activity page's sub-step).
+  useEvents({ enabled: session.data != null, onEvent: publishLiveEvent });
 
   if (session.data === null) {
     const target = setupRequired.data?.setup_required ? "/setup" : "/login";

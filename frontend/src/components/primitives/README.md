@@ -167,8 +167,12 @@ pulse per skeleton, off under reduced motion; a `status` region named "Loading â
 ```
 
 `floating` (graph sheet, slide 06): content-height card at the top right, 24 px slide + fade,
-not modal (no scrim, the canvas stays interactive). `drawer` (narrow window, slide 13):
-full-height left panel over the scrim, modal.
+not modal (no scrim, the canvas stays interactive); `side="bottom"` docks it to the bottom of the
+window (the graph under 900 px). `drawer` (narrow window, slide 13): full-height left panel over
+the scrim, modal. Passthroughs to the Radix content: `onInteractOutside` (`preventDefault()` keeps
+the sheet open on outside clicks), `onOpenAutoFocus` (`preventDefault()` leaves the focus where it
+is), `onClickCapture`, `testId`; `closeLabel` names the close button. `description` is a block
+under the title (several lines allowed) and the sheet's accessible description.
 
 ## useWindowedList â€” `./use-windowed-list`
 

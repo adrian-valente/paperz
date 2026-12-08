@@ -197,6 +197,9 @@ interface FakeBackendOptions {
   pools?: LabelPoolOut[];
   /** Sprint 3: served for `GET /api/v1/label-pools/{pool_id}/labels` (filtered by pool). */
   poolLabels?: LabelOut[];
+  /** Sprint 5: when given, `GET /api/v1/papers/{paper_id}/notes` serves these notes (by paper id;
+   * no entry = no note) and `GET /api/v1/papers/{paper_id}/annotations` an empty list. */
+  notes?: Record<string, string>;
 }
 
 interface CallOptions {
@@ -216,6 +219,7 @@ export function installFakeBackend({
   queueOverview,
   pools = [],
   poolLabels = [],
+  notes,
 }: FakeBackendOptions): void {
   const listItems = new Map(papers.map((paper) => [paper.id, paper]));
   // PaperDetail has optional fields where PaperListItem has required ones, hence the cast.
@@ -294,6 +298,15 @@ export function installFakeBackend({
     if (path === "/api/v1/papers/{paper_id}") {
       const paper = papers.find((item) => item.id === options?.params?.path?.paper_id);
       return Promise.resolve(paper ? ok(paper) : fail(404, "paper not found"));
+    }
+    if (notes !== undefined && path === "/api/v1/papers/{paper_id}/notes") {
+      const note = notes[options?.params?.path?.paper_id ?? ""];
+      return Promise.resolve(
+        ok({ note_md: note ?? null, updated_at: note === undefined ? null : "2026-11-26T10:00:00Z" }),
+      );
+    }
+    if (notes !== undefined && path === "/api/v1/papers/{paper_id}/annotations") {
+      return Promise.resolve(ok({ current_artifact_id: null, current: [], other_pdfs: [] }));
     }
     if (path === "/api/v1/papers/{paper_id}/citations") {
       const paperId = options?.params?.path?.paper_id;

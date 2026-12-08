@@ -1,48 +1,47 @@
 /**
- * Citation-type chips, the human override popover and the context hover card for the paper
- * page's references / cited-by lists (design §4.3, §6.5(d), §11; planning T23).
+ * Citation types and contexts on the paper page's References and Cited-by rows (slide 05; design
+ * §4.3, §6.5(d), §11; planning T23, T43).
  *
- * - Chips: one per effective classification (`edge.types`), colored by type key through
- *   `citation-type-colors.ts` — the same palette the graph view (T24) uses for edge colors.
- * - Override: a popover with the citation-type keys (the defaults of design §6.5(d) plus any
- *   key the API carries on this edge); saving calls `PATCH /citations/{id}` with `types`.
- *   While a human override is in effect, the stored LLM answer renders as muted
- *   "LLM suggests …" chips.
- * - Contexts: the in-text sentences (`edge.context_details`, with section kind and page) in a
- *   hover card, falling back to the plain `edge.contexts` sentences. Sprint 4 (T43): a context
- *   with a page renders "p. N" as a link to the reader of the **citing** paper — the paper whose
- *   text contains the sentence (`edge.citing`: this paper for its references, the other paper for
- *   cited-by) — at `?page=N&q=<sentence>`, so the passage is flashed in the reader.
+ * - `CitationTypeChip(s)`: one quiet tag per effective classification (`edge.types`) with a short
+ *   bar in the type's colour (the theme's `--color-cite-*`, the graph's edge colours); while a
+ *   human override is in effect the stored LLM answer shows as muted "LLM suggests …" chips.
+ * - `CitationContextCard`: the context card the quote mark (or a chip) opens: the citing
+ *   sentences with their section and "Read at p. N", a link into the reader of the **citing**
+ *   paper (`edge.citing`: this paper for its references, the other paper for cited-by) at
+ *   `?page=N&q=<sentence>`, so the passage is flashed; then the types, who set them, and Change
+ *   type: the human override (`PATCH /citations/{id}` with `types`), which reprocessing never
+ *   overwrites.
  */
 
-import { useMemo, useState } from "react";
-
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { ChevronRightIcon } from "lucide-react";
 
+import { citationTypeLabel } from "@/components/papers/citation-type-colors";
 import {
-  citationTypeColor,
-  citationTypeLabel,
-} from "@/components/papers/citation-type-colors";
-import { citationTypeOptions, sectionKindLabel } from "@/components/papers/citation-type-meta";
+  citationTypeOptions,
+  citationTypeTokenColor,
+  sectionKindLabel,
+  shortCitationTypeLabel,
+} from "@/components/papers/citation-type-meta";
+import { LINK, SMALL_BUTTON } from "@/components/papers/paper-ui";
 import {
   usePatchCitation,
   type CitationEdge,
   type CitationTypeAssignment,
 } from "@/components/papers/use-papers";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { PencilIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-function Chip({
+/** One citation-type tag (`rr-cite`): a coloured bar and the short type word. */
+export function CitationTypeChip({
   assignment,
   muted = false,
 }: {
   assignment: CitationTypeAssignment;
   muted?: boolean;
 }) {
-  const color = citationTypeColor(assignment.key);
   const title = [
     `${citationTypeLabel(assignment.key)} (${assignment.key})`,
     `confidence ${Math.round(assignment.confidence * 100)}%`,
@@ -52,35 +51,40 @@ function Chip({
     .filter((part): part is string => part != null)
     .join(" — ");
   return (
-    <Badge
-      variant="outline"
-      className={muted ? "opacity-70" : undefined}
-      style={{ borderColor: color, color: muted ? undefined : color }}
+    <span
+      className={cn(
+        "inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-xs bg-surface-2 pr-2 pl-[7px] text-[0.71875rem] font-[520] whitespace-nowrap text-ink-2",
+        muted && "opacity-70",
+      )}
       title={title}
       data-citation-type={assignment.key}
     >
-      <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
-      {citationTypeLabel(assignment.key)}
-    </Badge>
+      <span
+        aria-hidden
+        className="h-[3px] w-2 rounded-[2px]"
+        style={{ backgroundColor: citationTypeTokenColor(assignment.key) }}
+      />
+      {shortCitationTypeLabel(assignment.key)}
+    </span>
   );
 }
 
-/** The edge's effective types as chips, plus the LLM suggestion while overridden. */
-export function CitationTypeChips({ edge }: { edge: CitationEdge }) {
+/** The edge's effective types, plus the LLM suggestion while a human override is in effect. */
+export function CitationTypeChips({ edge, showSuggestion = true }: { edge: CitationEdge; showSuggestion?: boolean }) {
   const types = edge.types ?? [];
   const suggestion = edge.llm_suggestion ?? [];
-  const showSuggestion = edge.human_override === true && suggestion.length > 0;
-  if (types.length === 0 && !showSuggestion) return null;
+  const suggest = showSuggestion && edge.human_override === true && suggestion.length > 0;
+  if (types.length === 0 && !suggest) return null;
   return (
-    <span className="flex flex-wrap items-center gap-1">
+    <span className="flex flex-wrap items-center gap-1.5">
       {types.map((assignment) => (
-        <Chip key={`${assignment.key}:${assignment.source}`} assignment={assignment} />
+        <CitationTypeChip key={`${assignment.key}:${assignment.source}`} assignment={assignment} />
       ))}
-      {showSuggestion && (
-        <span className="flex flex-wrap items-center gap-1" title="LLM suggestion (not overridden)">
-          <span className="text-xs text-muted-foreground">LLM suggests</span>
+      {suggest && (
+        <span className="flex flex-wrap items-center gap-1.5" title="LLM suggestion (not overridden)">
+          <span className="text-xs text-ink-2">LLM suggests</span>
           {suggestion.map((assignment) => (
-            <Chip key={`llm:${assignment.key}`} assignment={assignment} muted />
+            <CitationTypeChip key={`llm:${assignment.key}`} assignment={assignment} muted />
           ))}
         </span>
       )}
@@ -88,9 +92,9 @@ export function CitationTypeChips({ edge }: { edge: CitationEdge }) {
   );
 }
 
-export function CitationTypeOverridePopover({ edge }: { edge: CitationEdge }) {
+/** The human override of an edge's citation types: one checkbox per type, Save / Cancel. */
+export function CitationTypeOverrideForm({ edge, onDone }: { edge: CitationEdge; onDone: () => void }) {
   const patch = usePatchCitation();
-  const [open, setOpen] = useState(false);
   const options = useMemo(() => citationTypeOptions(edge), [edge]);
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set((edge.types ?? []).map((assignment) => assignment.key)),
@@ -107,139 +111,157 @@ export function CitationTypeOverridePopover({ edge }: { edge: CitationEdge }) {
 
   const save = async (): Promise<void> => {
     try {
-      await patch.mutateAsync({
-        citationId: edge.id,
-        body: { types: [...selected].sort() },
-      });
-      setOpen(false);
+      await patch.mutateAsync({ citationId: edge.id, body: { types: [...selected].sort() } });
+      onDone();
     } catch {
       // the error is rendered below
     }
   };
 
   return (
+    <div className="flex flex-col gap-3" data-testid="citation-type-override">
+      <div>
+        <p className="caps">Citation types</p>
+        <p className="mt-1 text-xs text-ink-2">
+          Your choice overrides the LLM; reprocessing never overwrites it.
+          {edge.human_override === true && (edge.llm_suggestion ?? []).length > 0
+            ? ` LLM suggested: ${(edge.llm_suggestion ?? []).map((a) => citationTypeLabel(a.key)).join(", ")}.`
+            : null}
+        </p>
+      </div>
+      <ul className="flex flex-col gap-1.5">
+        {options.map((key) => (
+          <li key={key} className="flex items-center gap-2">
+            <input
+              id={`citation-type-${edge.id}-${key}`}
+              type="checkbox"
+              checked={selected.has(key)}
+              onChange={() => toggle(key)}
+              className="size-4 accent-primary"
+            />
+            <label htmlFor={`citation-type-${edge.id}-${key}`} className="flex cursor-pointer items-center gap-2 text-[0.84375rem]">
+              <span
+                aria-hidden
+                className="h-[3px] w-2 rounded-[2px]"
+                style={{ backgroundColor: citationTypeTokenColor(key) }}
+              />
+              {citationTypeLabel(key)}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          className="h-7 rounded-sm px-3 text-[0.78125rem]"
+          disabled={patch.isPending || selected.size === 0}
+          onClick={() => void save()}
+        >
+          Save
+        </Button>
+        <Button type="button" variant="outline" className={SMALL_BUTTON} onClick={onDone}>
+          Cancel
+        </Button>
+        {patch.isError && (
+          <span className="text-xs text-danger" role="alert">
+            {patch.error.message}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ContextList({ edge }: { edge: CitationEdge }) {
+  const details = edge.context_details ?? [];
+  const plain = edge.contexts ?? [];
+  if (details.length === 0 && plain.length === 0) {
+    return <p className="text-[0.8125rem] text-ink-2">No citing sentence was recorded for this reference.</p>;
+  }
+  const quote = "font-serif text-[0.90625rem] leading-[22px] text-ink before:content-['\\201C'] after:content-['\\201D']";
+  return (
+    <ul className="flex max-h-72 flex-col gap-3 overflow-y-auto">
+      {details.map((context, index) => (
+        <li key={index} className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="caps">Cited in {sectionKindLabel(context.section_kind)}</span>
+            <span className="flex-1" />
+            {context.page != null && (
+              <Link
+                to="/papers/$paperId/read"
+                params={{ paperId: edge.citing.id }}
+                search={{ page: context.page, q: context.sentence }}
+                className={cn(LINK, "inline-flex items-center gap-0.5 text-[0.78125rem]")}
+                title={`Read the passage on page ${context.page} in ${edge.citing.title ?? "the citing paper"}`}
+              >
+                Read at p. {context.page}
+                <ChevronRightIcon aria-hidden className="size-3" />
+              </Link>
+            )}
+          </div>
+          <blockquote className={quote}>{context.sentence}</blockquote>
+        </li>
+      ))}
+      {details.length === 0 &&
+        plain.map((sentence, index) => (
+          <li key={index}>
+            <blockquote className={quote}>{sentence}</blockquote>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
+/**
+ * The context card of one edge, opened by `children` (the quote mark or the type chips).
+ * `startWith="type"` opens straight on Change type.
+ */
+export function CitationContextCard({
+  edge,
+  children,
+  startWith = "context",
+  align = "end",
+}: {
+  edge: CitationEdge;
+  children: ReactNode;
+  startWith?: "context" | "type";
+  /** Where the card lines up with its trigger. */
+  align?: "start" | "end";
+}) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const types = edge.types ?? [];
+  const human = edge.human_override === true || types.some((type) => type.source === "human");
+  return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setSelected(new Set((edge.types ?? []).map((a) => a.key)));
+        if (next) setEditing(startWith === "type");
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 px-1.5 text-xs"
-          title={edge.human_override === true ? "Edit the human citation-type override" : "Set citation types (human override)"}
-          aria-label={`Edit citation types for this reference`}
-        >
-          <PencilIcon className="size-3.5" aria-hidden />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72">
-        <div className="flex flex-col gap-3">
-          <p className="text-sm font-medium">Citation types</p>
-          <p className="text-xs text-muted-foreground">
-            Human override — reprocessing never overwrites it.
-            {edge.human_override === true && (edge.llm_suggestion ?? []).length > 0
-              ? ` LLM suggested: ${(edge.llm_suggestion ?? []).map((a) => citationTypeLabel(a.key)).join(", ")}`
-              : null}
-          </p>
-          <ul className="flex flex-col gap-2">
-            {options.map((key) => (
-              <li key={key} className="flex items-center gap-2">
-                <input
-                  id={`citation-type-${edge.id}-${key}`}
-                  type="checkbox"
-                  checked={selected.has(key)}
-                  onChange={() => toggle(key)}
-                  className="size-4 accent-primary"
-                />
-                <label
-                  htmlFor={`citation-type-${edge.id}-${key}`}
-                  className="flex cursor-pointer items-center gap-1.5 text-sm"
-                >
-                  <span
-                    className="size-2 rounded-full"
-                    style={{ backgroundColor: citationTypeColor(key) }}
-                    aria-hidden
-                  />
-                  {citationTypeLabel(key)}
-                </label>
-              </li>
-            ))}
-          </ul>
-          <div className="flex items-center gap-2">
-            <Button size="sm" disabled={patch.isPending || selected.size === 0} onClick={() => void save()}>
-              Save
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            {patch.isError && (
-              <span className="text-xs text-destructive" role="alert">
-                {patch.error.message}
-              </span>
-            )}
-          </div>
-        </div>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent
+        align={align}
+        className="w-[min(23.25rem,calc(100vw-2rem))] rounded-lg border-0 px-4 py-3.5 text-[0.8125rem] shadow-md"
+        data-testid="citation-context-card"
+      >
+        {editing ? (
+          <CitationTypeOverrideForm edge={edge} onDone={() => setEditing(false)} />
+        ) : (
+          <>
+            <ContextList edge={edge} />
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+              <CitationTypeChips edge={edge} />
+              {types.length > 0 && <span className="text-xs text-ink-2">{human ? "by you" : "by LLM"}</span>}
+              <span className="flex-1" />
+              <button type="button" className={cn(LINK, "text-[0.78125rem]")} onClick={() => setEditing(true)}>
+                {types.length === 0 ? "Set type" : "Change type"}
+              </button>
+            </div>
+          </>
+        )}
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** The edge's in-text citation contexts in a hover card (sentence, section, page). */
-export function CitationContexts({ edge }: { edge: CitationEdge }) {
-  const details = edge.context_details ?? [];
-  const plain = edge.contexts ?? [];
-  const count = Math.max(details.length, plain.length);
-  if (count === 0) return null;
-  return (
-    <HoverCard openDelay={0} closeDelay={0}>
-      <HoverCardTrigger asChild>
-        <button
-          type="button"
-          className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-        >
-          {count} citation context{count === 1 ? "" : "s"}
-        </button>
-      </HoverCardTrigger>
-      <HoverCardContent className="w-96">
-        <ul className="flex flex-col gap-3">
-          {details.map((context, index) => (
-            <li key={index} className="flex flex-col gap-1">
-              <blockquote className="border-l-2 pl-2 text-xs leading-relaxed italic">
-                {context.sentence}
-              </blockquote>
-              <span className="pl-2 text-[11px] text-muted-foreground">
-                {sectionKindLabel(context.section_kind)}
-                {context.page != null && (
-                  <>
-                    {" · "}
-                    <Link
-                      to="/papers/$paperId/read"
-                      params={{ paperId: edge.citing.id }}
-                      search={{ page: context.page, q: context.sentence }}
-                      className="underline-offset-2 hover:underline"
-                      title={`Read the passage on page ${context.page} in ${edge.citing.title ?? "the citing paper"}`}
-                    >
-                      p. {context.page}
-                    </Link>
-                  </>
-                )}
-              </span>
-            </li>
-          ))}
-          {details.length === 0 &&
-            plain.map((sentence, index) => (
-              <li key={index}>
-                <blockquote className="border-l-2 pl-2 text-xs leading-relaxed italic">
-                  {sentence}
-                </blockquote>
-              </li>
-            ))}
-        </ul>
-      </HoverCardContent>
-    </HoverCard>
   );
 }

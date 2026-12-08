@@ -1,30 +1,41 @@
 /**
- * The "Read" button of the paper page header (planning T43, objective 1 entry point): shown when
- * the paper has a stored PDF, it links to the reader `/papers/$paperId/read`. The PDF is picked
- * the same way the reader picks it (`readerArtifact`), so the button and the reader always agree.
+ * The paper page's Read button (A2, slide 04): the only filled button of the action row. With a
+ * stored PDF it links to the reader `/papers/$paperId/read` (the PDF picked the way the reader
+ * picks it, `readerArtifact`, so the button and the reader always agree); without one it stays in
+ * place, disabled, and says why (tooltip and accessible description).
  */
 
+import { useId } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpenTextIcon } from "lucide-react";
 
-import { hasStoredPdf } from "@/components/reader/pdf-source";
+import { readUnavailableReason } from "@/components/papers/paper-previews";
+import { PRIMARY_BUTTON } from "@/components/papers/paper-ui";
 import type { PaperDetail } from "@/components/papers/use-papers";
 import { Button } from "@/components/ui/button";
 
 export function ReadButton({ paper }: { paper: PaperDetail }) {
-  if (!hasStoredPdf(paper)) return null;
+  const reasonId = useId();
+  const reason = readUnavailableReason(paper);
+  if (reason === null) {
+    return (
+      <Button asChild className={PRIMARY_BUTTON} title="Read the stored PDF in the reader" data-testid="read-button">
+        <Link to="/papers/$paperId/read" params={{ paperId: paper.id }}>
+          <BookOpenTextIcon aria-hidden />
+          Read
+        </Link>
+      </Button>
+    );
+  }
   return (
-    <Button
-      asChild
-      variant="outline"
-      size="sm"
-      title="Read the stored PDF in the reader"
-      data-testid="read-button"
-    >
-      <Link to="/papers/$paperId/read" params={{ paperId: paper.id }}>
-        <BookOpenTextIcon className="size-4" aria-hidden />
+    <span title={reason} className="inline-flex">
+      <Button disabled className={PRIMARY_BUTTON} aria-describedby={reasonId}>
+        <BookOpenTextIcon aria-hidden />
         Read
-      </Link>
-    </Button>
+      </Button>
+      <span id={reasonId} className="sr-only">
+        {reason}
+      </span>
+    </span>
   );
 }

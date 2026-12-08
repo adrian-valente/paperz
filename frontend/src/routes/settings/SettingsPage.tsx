@@ -1,8 +1,10 @@
 /**
  * Settings page (`/settings`): account overview, personal API tokens (create / show-once /
- * revoke), and — for admins — invite management and the user list.
+ * revoke), and — for admins — invite management, the user list and the Administration list
+ * (sprint 5 A10: the way into the admin pages, which left the sidebar).
  */
 
+import { AdministrationList } from "@/components/layout/AdministrationList";
 import { useSession } from "@/lib/auth";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AccountSection } from "@/routes/settings/AccountSection";
@@ -46,6 +48,7 @@ export function SettingsPage() {
           </TabsContent>
         )}
       </Tabs>
+      {isAdmin && <AdministrationList />}
     </section>
   );
 }

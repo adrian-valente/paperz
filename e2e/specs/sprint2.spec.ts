@@ -128,10 +128,9 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // The type badge carries the effective primary type key in a data attribute.
   await expect(page.locator("[data-type-key]")).toHaveAttribute("data-type-key", llmTypeKey);
 
-  // Summary card: tldr, contributions, and the type-schema fields rendered in order.
-  const summaryCard = page
-    .locator("[data-testid='summary-tldr']")
-    .locator("xpath=ancestor::div[@data-slot='card'][1]");
+  // Summary: the tldr in the header; contributions and the type-schema fields in the Summary row.
+  await page.getByRole("button", { name: /^Summary/ }).click();
+  const summaryCard = page.locator("[data-testid='summary-panel']");
   await expect(page.locator("[data-testid='summary-tldr']")).toBeVisible();
   const tldr = await page.locator("[data-testid='summary-tldr']").textContent();
   expect(tldr?.trim().length).toBeGreaterThan(10);
@@ -157,7 +156,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(outEdges.length, "the seed has outgoing citations").toBeGreaterThanOrEqual(1);
   const typedEdges = outEdges.filter((edge) => edge.types.length > 0);
   expect(typedEdges.length, "some references carry citation-type chips").toBeGreaterThanOrEqual(1);
-  const referencesCard = cardByTitle(page, "References");
+  await page.getByRole("button", { name: /^References/ }).click();
+  const referencesCard = page.locator("[data-testid='references-panel']");
   await expect(referencesCard.locator("[data-citation-type]").first()).toBeVisible();
   const edgeWithContexts = outEdges.find(
     (edge) => edge.context_details.length > 0 || edge.contexts.length > 0,
@@ -166,8 +166,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   const contextButton = referencesCard
     .getByRole("button", { name: /citation context/ })
     .first();
-  await contextButton.hover();
-  const hoverCard = page.locator("[data-slot='hover-card-content']");
+  await contextButton.click();
+  const hoverCard = page.locator("[data-testid='citation-context-card']");
   await expect(hoverCard.locator("blockquote").first()).toBeVisible({ timeout: 15_000 });
   const hoverText = await hoverCard.locator("blockquote").first().textContent();
   expect(hoverText?.trim().length).toBeGreaterThan(10);
@@ -178,17 +178,19 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     (kind) => (analyzed.artifacts_by_kind[kind]?.length ?? 0) > 0,
   );
   expect(artifactKinds.length).toBeGreaterThan(0);
-  const artifactsCard = cardByTitle(page, "Artifacts");
+  await page.getByRole("button", { name: /^Links & files/ }).click();
+  const artifactsCard = page.locator("[data-testid='links-panel']");
   await expect(artifactsCard.getByText("No artifacts yet.")).toBeHidden();
   for (const kind of artifactKinds) {
     await expect(
-      artifactsCard.locator("h3", { hasText: ARTIFACT_GROUP_LABELS[kind] ?? kind }),
+      artifactsCard.getByRole("heading", { level: 4, name: ARTIFACT_GROUP_LABELS[kind] ?? kind, exact: true }),
     ).toBeVisible();
   }
 
   // 4. Override the paper type through the UI select: pick a default type different from the
   //    LLM's classification, so "LLM suggests ..." has something to show.
   const overrideKey = Object.keys(PAPER_TYPE_LABELS).find((key) => key !== llmTypeKey)!;
+  await page.getByRole("button", { name: /^Analysis/ }).click();
   await page.getByLabel("Override paper type").click();
   await page.getByRole("option", { name: PAPER_TYPE_LABELS[overrideKey] }).click();
   await waitFor(
@@ -200,7 +202,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     },
     { description: "the type override persists (source=human, primary=override)", timeoutMs: 30_000 },
   );
-  await expect(page.locator(`[data-type-key="${overrideKey}"]`)).toBeVisible();
+  await expect(page.locator(`[data-type-key="${overrideKey}"]`).first()).toBeVisible();
   const suggestion = page.locator("[data-testid='llm-suggestion']");
   await expect(suggestion).toBeVisible();
   await expect(suggestion).toContainText("LLM suggests");
@@ -208,7 +210,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // 5. Reprocess the analyze step through the UI menu, and wait for that exact queue item's
   //    terminal SSE event (the POST response carries the new reprocess item id).
   await startItemEventLog(page);
-  await page.getByRole("button", { name: "Reprocess" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Reprocess one step" }).click();
   const [reprocessResponse] = await Promise.all([
     page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${seedId}/reprocess`),
@@ -239,17 +242,17 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(reprocessed.classification?.primary.key).toBe(overrideKey);
   expect(reprocessed.classification?.llm_suggestion?.primary.key).toBe(llmTypeKey);
   // The page still shows the human type with the LLM suggestion next to it.
-  await expect(page.locator(`[data-type-key="${overrideKey}"]`)).toBeVisible();
+  await expect(page.locator(`[data-type-key="${overrideKey}"]`).first()).toBeVisible();
   await expect(page.locator("[data-testid='llm-suggestion']")).toContainText("LLM suggests");
 
-  // 6. The graph view, centered on the seed paper (the "Open graph" link uses hops=1).
-  await page.getByRole("link", { name: "Open graph" }).click();
+  // 6. The graph view, centered on the seed paper (the paper's Graph link uses hops=1).
+  await page.getByRole("link", { name: "Graph of this paper" }).click();
   await expect(page).toHaveURL(/\/graph\?center=/);
   await expect(page.getByRole("heading", { name: "Graph" })).toBeVisible();
   const graph = await getLocalGraph(page, `scope=ego&center=${seedId}&hops=1`);
   expect(graph.nodes.length, "the ego graph has the seed and its references").toBeGreaterThanOrEqual(2);
-  // The header's "N nodes, M edges" is DOM, not canvas pixels: it must match the API response.
-  const countText = page.locator("header span", { hasText: "nodes," });
+  // The counts line's "N nodes, M edges" is DOM, not canvas pixels: it must match the API response.
+  const countText = page.getByTestId("graph-stats");
   await expect(countText).toContainText(`${graph.nodes.length} nodes, ${graph.edges.length} edges`, {
     timeout: 30_000,
   });
@@ -259,20 +262,22 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   const canvasBox = await canvas.boundingBox();
   expect(canvasBox?.width).toBeGreaterThan(200);
   expect(canvasBox?.height).toBeGreaterThan(200);
-  // Controls are DOM: scope links, both layouts, and the edge-type filter toggles.
-  await expect(page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "By year" })).toBeVisible();
-  await expect(page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Force (fcose)" })).toBeVisible();
+  // Controls are DOM: scope links, both layouts, and the edge-type filter switches (in Legend).
+  await expect(page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "By year" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "Force" })).toBeVisible();
+  await page.getByRole("button", { name: "Legend" }).click();
   const edgeFilters = page.getByRole("group", { name: "Edge type filters" });
   const edgeTypeKeys = [...new Set(graph.edges.flatMap((edge) => edge.types))];
   for (const key of edgeTypeKeys) {
-    await expect(edgeFilters.getByRole("button", { name: citationTypeLabel(key) })).toBeVisible();
+    await expect(edgeFilters.getByRole("switch", { name: citationTypeLabel(key) })).toBeVisible();
   }
   // Switching the layout and toggling one edge type off are DOM-observable: the edge count
   // drops to the number of edges that still pass the filter (nodes are always kept).
-  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "By year" }).click();
+  await page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "By year" }).click();
   if (edgeTypeKeys.length > 0) {
     const hidden = edgeTypeKeys[0];
-    await edgeFilters.getByRole("button", { name: citationTypeLabel(hidden) }).click();
+    await page.getByRole("button", { name: "Legend" }).click();
+    await edgeFilters.getByRole("switch", { name: citationTypeLabel(hidden) }).click();
     const remaining = graph.edges.filter(
       (edge) => edge.types.length === 0 || edge.types.some((type) => type !== hidden),
     ).length;
@@ -286,7 +291,9 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(usage.totals.calls, "the mock LLM was called during the run").toBeGreaterThan(0);
   const classifyTypeBucket = usage.buckets.find((bucket) => bucket.key === "classify_type");
   expect(classifyTypeBucket?.calls).toBeGreaterThan(0);
-  await page.getByRole("link", { name: "Usage" }).click();
+  // Sprint 5: the admin pages are listed in Settings (Administration), not in the sidebar.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Usage", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
   // The totals cards are the first grid; the first card is "Calls". The worker may still be
   // processing neighbours in the background, so the page's counts are bounded by the snapshot
@@ -309,7 +316,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 
   // Admin models page: one row per LLM task with its model id.
   const models = await getModels(page);
-  await page.getByRole("link", { name: "Models" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Models", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Models" })).toBeVisible();
   const modelRows = page.locator("table tbody tr");
   await expect(modelRows).toHaveCount(LLM_TASKS.length, { timeout: 30_000 });
@@ -324,15 +332,6 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(watch.violations).toEqual([]);
   expect(watch.maxRunning).toBeLessThanOrEqual(1);
   expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
-}
-
-/** The page card whose title is exactly `title` (hasText is a case-insensitive substring match,
- * so the Analysis card's "Extract artifacts" would also match "Artifacts" — match the title
- * exactly instead). */
-function cardByTitle(page: Page, title: string): ReturnType<Page["locator"]> {
-  return page
-    .locator("div[data-slot='card-title']", { hasText: new RegExp(`^${title}$`, "i") })
-    .locator("xpath=ancestor::div[@data-slot='card'][1]");
 }
 
 /** "background" -> "Background" (the chip/filter label, `citationTypeLabel`). */

@@ -1,5 +1,5 @@
 /**
- * Tests for the paper page's "Human notes" card (`components/papers/notes-section.tsx`,
+ * Tests for the paper page's Notes row (`components/papers/notes-section.tsx`,
  * follow-up round R5; design §4.6 `user_paper_state.note_md`): the empty state, view mode
  * rendering Markdown (no raw HTML, via the annotations' renderer), edit with Write/Preview tabs,
  * Save (button and Cmd/Ctrl+Enter) sending `PUT /api/v1/papers/{paper_id}/notes`, the character
@@ -77,10 +77,10 @@ describe("PaperNotesSection", () => {
   it("shows the privacy hint and the empty state when there is no note", async () => {
     renderSection();
     expect(await screen.findByTestId("notes-section")).toBeInTheDocument();
-    expect(screen.getByText("Only you can see these notes.")).toBeInTheDocument();
-    expect(await screen.findByText(/No notes yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No note yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Only you can see this note/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add notes" })).toBeInTheDocument();
-    expect(screen.queryByText(/Saved/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/· saved/)).not.toBeInTheDocument();
   });
 
   it("view mode renders the note as Markdown, never raw HTML, and shows 'Saved <relative>'", async () => {
@@ -94,7 +94,7 @@ describe("PaperNotesSection", () => {
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByText(/^Saved /)).toBeInTheDocument();
+    expect(screen.getByText(/· saved /)).toBeInTheDocument();
   });
 
   it("edits with Write/Preview tabs and saves via the Save button (PUT body carries the draft)", async () => {
@@ -122,7 +122,7 @@ describe("PaperNotesSection", () => {
 
     // Back in view mode: the saved note is rendered and "Saved …" shows.
     expect(await screen.findByText("hello")).toBeInTheDocument();
-    expect(screen.getByText(/^Saved /)).toBeInTheDocument();
+    expect(screen.getByText(/· saved /)).toBeInTheDocument();
     expect(screen.queryByTestId("note-textarea")).not.toBeInTheDocument();
   });
 
@@ -142,7 +142,7 @@ describe("PaperNotesSection", () => {
     const textarea = await startEditing();
     fireEvent.change(textarea, { target: { value: "   \n " } });
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/No notes yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No note yet/)).toBeInTheDocument();
     const [, options] = mockApiWithPut.PUT.mock.calls[0] as [string, { body: { note_md: string } }];
     expect(options.body.note_md).toBe("   \n ");
   });
@@ -198,7 +198,7 @@ describe("PaperNotesSection", () => {
     fireEvent.change(textarea, { target: { value: "x".repeat(MAX_NOTE_MD_CHARS + 1) } });
     const counter = screen.getByTestId("note-char-counter");
     expect(counter).toHaveTextContent(`${MAX_NOTE_MD_CHARS + 1} / ${MAX_NOTE_MD_CHARS}`);
-    expect(counter.className).toContain("text-destructive");
+    expect(counter.className).toContain("text-danger");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     // Exactly at the limit is still saveable.
     fireEvent.change(textarea, { target: { value: "x".repeat(MAX_NOTE_MD_CHARS) } });

@@ -2,13 +2,16 @@
  * The real {@link GraphAdapter}: one Cytoscape instance on a container element, with the fcose
  * layout registered and the "by year" layout computed by the pure lane layout in
  * `lane-layout.ts` (fed to Cytoscape's `preset` layout). All styling is data-driven —
- * `toElements` puts `color`, `diameter`, `borderStyle`, `label` and `isCenter` in each element's
- * `data`, and the stylesheet below maps them — so the mapping stays unit-testable without a
- * canvas.
+ * `toElements` puts `typeKey`, `citeKey`, `diameter`, `needsPdf`, `shortLabel`, `isCenter`, … in
+ * each element's `data`, and the stylesheet of `graph-style.ts` maps them with the theme's
+ * colours — so the mapping stays unit-testable without a canvas. `setPalette` restyles the
+ * canvas when the theme changes without touching positions.
+ *
+ * This module (and Cytoscape with it) is loaded lazily by `load-adapter.ts`.
  *
  * Performance (design §9.2, usable up to ~2k nodes): element updates go through `cy.batch`, the
- * caller disables layout animation above `ANIMATE_NODE_THRESHOLD` nodes, and the lane layout is
- * O(iterations · (n + m)).
+ * caller disables layout animation above `ANIMATE_NODE_THRESHOLD` nodes, large graphs pan and
+ * zoom over a static texture, and the lane layout is O(iterations · (n + m)).
  */
 
 import cytoscape from "cytoscape";
@@ -16,111 +19,47 @@ import fcose from "cytoscape-fcose";
 import type { FcoseLayoutOptions } from "cytoscape-fcose";
 
 import type { GraphAdapterFactory, GraphLayoutName } from "@/graph/adapter";
+import type { GraphPalette } from "@/graph/graph-palette";
+import { buildGraphStylesheet } from "@/graph/graph-style";
 import { laneHeaderElement, planLaneLayout } from "@/graph/lane-layout";
+import { egoViewport } from "@/graph/viewport";
 import type { GraphElement } from "@/graph/mapping";
 
 cytoscape.use(fcose);
 
-/** Static stylesheet: node/edge appearance comes entirely from element `data`. (Cytoscape's
- * style typings are stricter than the runtime JSON, hence the cast.) */
-const STYLESHEET = [
-  {
-    selector: "node",
-    style: {
-      "background-color": "data(color)",
-      "border-color": "data(color)",
-      "border-width": 2,
-      "border-style": "data(borderStyle)",
-      width: "data(diameter)",
-      height: "data(diameter)",
-      label: "data(label)",
-      "font-size": 10,
-      color: "#374151",
-      "text-wrap": "wrap",
-      "text-max-width": 140,
-      "text-valign": "bottom",
-      "text-margin-y": 4,
-    },
-  },
-  {
-    selector: "node:selected",
-    style: {
-      "border-width": 4,
-      "border-color": "#111827",
-      "background-blacken": -0.15,
-    },
-  },
-  {
-    // Sprint 3 (T36) label highlight: nodes outside the highlighted label are dimmed (the
-    // highlighted ones keep full opacity). Data-driven, so it applies in both layouts.
-    selector: "node[?dimmed]",
-    style: {
-      opacity: 0.2,
-      "border-opacity": 0.2,
-      "text-opacity": 0.2,
-    },
-  },
-  {
-    // The ego center: thick dark outline (halo) and an always-visible bold label with a light
-    // text background so it reads on top of edges.
-    selector: "node[?isCenter]",
-    style: {
-      "border-width": 6,
-      "border-color": "#111827",
-      "font-size": 12,
-      "font-weight": "bold",
-      color: "#111827",
-      "text-background-color": "#ffffff",
-      "text-background-opacity": 0.75,
-      "text-background-padding": 2,
-      "text-background-shape": "roundrectangle",
-      "z-index": 10,
-    },
-  },
-  {
-    // Year column headers of the by-year lane layout: plain axis labels, not interactive.
-    selector: "node.year-header",
-    style: {
-      "background-opacity": 0,
-      "border-width": 0,
-      width: 12,
-      height: 12,
-      label: "data(label)",
-      "font-size": 13,
-      "font-weight": "bold",
-      color: "#6b7280",
-      "text-valign": "bottom",
-      "text-margin-y": 8,
-      events: "no",
-    },
-  },
-  {
-    selector: "edge",
-    style: {
-      width: 2,
-      "line-color": "data(color)",
-      "target-arrow-color": "data(color)",
-      "target-arrow-shape": "triangle",
-      "arrow-scale": 1.2,
-      "curve-style": "bezier",
-      opacity: 0.85,
-    },
-  },
-  {
-    selector: "edge:selected",
-    style: { width: 4, opacity: 1 },
-  },
-] as unknown as cytoscape.StylesheetJson;
+/** Cytoscape's style typings are stricter than the runtime JSON, hence the cast. */
+function stylesheet(palette: GraphPalette): cytoscape.StylesheetJson {
+  return buildGraphStylesheet(palette) as unknown as cytoscape.StylesheetJson;
+}
+
+/** Duration of the zoom buttons' animation and of panning a focused node into view, in ms. */
+const VIEWPORT_ANIMATION_MS = 180;
+
+/** Zoom bounds of the user; fitting (layouts, the Fit button) never zooms past 1.25 so a small
+ * graph keeps the nodes and labels near their designed size instead of filling the window. */
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 4;
+const MAX_FIT_ZOOM = 1.25;
+/** The by-year ego view opens at least this close around the centre. */
+const BY_YEAR_EGO_MIN_ZOOM = 0.6;
+/** Model-space margin around the lanes when fitting them (largest node radius + padding). */
+const LANE_MARGIN = 66;
+/** The ego centre counts as centred within this many pixels of the middle. */
+const CENTERED_PX = 24;
 
 /** Create the adapter on `container`. */
-export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
+export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) => {
+  const large = options.large ?? false;
   const cy = cytoscape({
     container,
     elements: [],
-    style: STYLESHEET,
+    style: stylesheet(options.palette),
     wheelSensitivity: 0.2,
-    minZoom: 0.05,
-    maxZoom: 4,
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    // Large graphs: pan and zoom over a cached texture, without edges, then redraw.
+    textureOnViewport: large,
+    hideEdgesOnViewport: large,
   });
 
   let tapHandler: ((nodeId: string | null) => void) | null = null;
@@ -131,15 +70,38 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
   cy.on("tap", (event) => {
     if (event.target === cy) tapHandler?.(null);
   });
+  // Every node names itself on hover (quiet labels otherwise).
+  cy.on("mouseover", "node", (event) => {
+    if (event.target.data("kind") !== "node") return;
+    event.target.addClass("hover");
+    container.style.cursor = "pointer";
+  });
+  cy.on("mouseout", "node", (event) => {
+    event.target.removeClass("hover");
+    container.style.cursor = "";
+  });
 
   let currentElements: readonly GraphElement[] = [];
 
-  /** Center the viewport on `nodeId` (the ego center), animated when layouts animate. */
+  /** Runs a layout whose `fit` is capped at {@link MAX_FIT_ZOOM}, then `onStop`. */
+  const runCapped = (layout: cytoscape.Layouts, onStop?: () => void) => {
+    cy.maxZoom(MAX_FIT_ZOOM);
+    layout.one("layoutstop", () => {
+      cy.maxZoom(MAX_ZOOM);
+      onStop?.();
+    });
+    layout.run();
+  };
+
+  /** Center the viewport on `nodeId` (the ego center) after a force layout: a short pan when
+   * layouts animate, nothing when it is already within a few pixels of the middle. */
   const focusNode = (nodeId: string, animate: boolean) => {
     const node = cy.$id(nodeId);
     if (node.empty()) return;
+    const at = node.renderedPosition();
+    if (Math.abs(at.x - cy.width() / 2) < CENTERED_PX && Math.abs(at.y - cy.height() / 2) < CENTERED_PX) return;
     if (animate) {
-      cy.animate({ center: { eles: node } }, { duration: 400 });
+      cy.animate({ center: { eles: node } }, { duration: VIEWPORT_ANIMATION_MS });
     } else {
       cy.center(node);
     }
@@ -169,12 +131,12 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
           fit: true,
           padding: 40,
           nodeSeparation: 90,
+          // Room between a paper and its neighbours, for the small nodes and quiet labels.
+          idealEdgeLength: 110,
           // Fewer iterations on big graphs; fcose still produces a usable layout.
           numIter: cy.nodes().length > 500 ? 800 : 2500,
         };
-        const run = cy.layout(fcoseOptions);
-        if (centerId != null) run.one("layoutstop", () => focusNode(centerId, animate));
-        run.run();
+        runCapped(cy.layout(fcoseOptions), centerId != null ? () => focusNode(centerId, animate) : undefined);
         return;
       }
       // "By year": the pure lane layout (lane-layout.ts) computes one column per year (unknown
@@ -186,18 +148,30 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
         cy.elements(".year-header").remove();
         for (const header of plan.headers) cy.add(laneHeaderElement(header));
       });
+      // Ego scope: open on the centre, close enough to read even when the years span decades
+      // (the rest of the timeline is a pan or the Fit button away); computed up front so the
+      // viewport moves with the nodes, in one animation.
+      const center = centerId != null ? plan.positions[centerId] : undefined;
+      const viewport =
+        center != null
+          ? egoViewport([...Object.values(plan.positions), ...plan.headers.map((header) => header.position)], center, cy.width(), cy.height(), {
+              maxFitZoom: MAX_FIT_ZOOM,
+              minZoom: BY_YEAR_EGO_MIN_ZOOM,
+              margin: LANE_MARGIN,
+            })
+          : null;
       const presetOptions: cytoscape.PresetLayoutOptions = {
         name: "preset",
-        // NodePositionFunction receives the node id.
-        positions: (nodeId) => plan.positions[nodeId] ?? { x: 0, y: 0 },
-        fit: true,
+        // A map by node id. (A function would receive the node element, not its id, despite the
+        // typings: every node landed at the origin.) Nodes without an entry keep their position:
+        // the year headers, added above at theirs.
+        positions: plan.positions,
+        ...(viewport != null ? { fit: false, zoom: viewport.zoom, pan: viewport.pan } : { fit: true }),
         padding: 48,
         animate,
         animationDuration: animate ? 400 : 0,
       };
-      const run = cy.layout(presetOptions);
-      if (centerId != null) run.one("layoutstop", () => focusNode(centerId, animate));
-      run.run();
+      runCapped(cy.layout(presetOptions));
     },
 
     onTapNode(handler) {
@@ -210,12 +184,50 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container) => {
     selectNode(nodeId: string | null) {
       cy.batch(() => {
         cy.elements().unselect();
-        if (nodeId != null) cy.$id(nodeId).select();
+        cy.edges(".incident").removeClass("incident");
+        if (nodeId != null) {
+          const node = cy.$id(nodeId);
+          node.select();
+          // The selected paper's citations come forward.
+          node.connectedEdges().addClass("incident");
+        }
       });
     },
 
+    focusNode(nodeId: string | null) {
+      cy.nodes(".focused").removeClass("focused");
+      if (nodeId == null) return;
+      const node = cy.$id(nodeId);
+      if (node.empty()) return;
+      node.addClass("focused");
+      // Pan the node into view when it is outside the viewport (keyboard walk).
+      const box = node.boundingBox({});
+      const view = cy.extent();
+      if (box.x1 < view.x1 || box.x2 > view.x2 || box.y1 < view.y1 || box.y2 > view.y2) {
+        cy.animate({ center: { eles: node } }, { duration: VIEWPORT_ANIMATION_MS });
+      }
+    },
+
+    setPalette(palette: GraphPalette) {
+      // A restyle only: positions, zoom and selection are untouched.
+      cy.style(stylesheet(palette));
+    },
+
+    zoomBy(factor: number, zoomOptions?: { animate?: boolean }) {
+      const level = Math.min(cy.maxZoom(), Math.max(cy.minZoom(), cy.zoom() * factor));
+      const renderedPosition = { x: cy.width() / 2, y: cy.height() / 2 };
+      if (zoomOptions?.animate ?? true) {
+        cy.stop(true);
+        cy.animate({ zoom: { level, renderedPosition } }, { duration: VIEWPORT_ANIMATION_MS });
+      } else {
+        cy.zoom({ level, renderedPosition });
+      }
+    },
+
     fit() {
+      cy.maxZoom(MAX_FIT_ZOOM);
       cy.fit(undefined, 40);
+      cy.maxZoom(MAX_ZOOM);
     },
 
     destroy() {

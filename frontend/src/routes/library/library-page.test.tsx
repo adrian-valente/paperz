@@ -1,27 +1,39 @@
 /**
- * Library page tests (objective 8 + the add-paper dialog, R4): the table renders rows and links,
- * every filter maps to the right `GET /api/v1/papers` query parameter, the debounced free-form
- * search, cursor pagination ("Load more"), and adding a paper shows "added" vs. "already in
- * library" with a link. The removed controls (Status select, "Needs PDF only", "Show unexplored
- * references", Pool select) are gone. The API client is mocked (`@/lib/api`), the session comes
+ * Library page tests (sprint 5 / U2, the A5 reading list of slides 02 and 03): the rows (serif
+ * title link, three authors + "+N", venue, year, the seed sprout), exceptions only, day headings,
+ * the header's view title and count, the pills and the free-form filter in the URL and the API
+ * query, infinite loading, the keyboard (↑/↓ skip headings, Enter / R / G), the empty and error
+ * states, and the add-paper dialog. The API client is mocked (`@/lib/api`), the session comes
  * from a mocked `@/api/auth-api`.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
-import { createAppRouter } from "@/router";
 import {
+  fail,
   installDomStubs,
   installFakeBackend,
+  makeAuthor,
   makeDetail,
-  makeListItem,
   mockApi,
   ok,
   TEST_USER,
 } from "@/components/papers/test-mocks";
+import { readPaperListContext } from "@/components/papers/paper-list-context";
+import {
+  currentSearch,
+  findList,
+  findRow,
+  findViewTitle,
+  headerCount,
+  lastListQuery,
+  listQueries,
+  metaText,
+  renderAt,
+  serveCounts,
+} from "@/routes/library/library-test-helpers";
+import { resetLiveSubsteps } from "@/routes/library/use-live-substeps";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/papers/test-mocks");
@@ -36,54 +48,57 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
+/** "Now" for the day headings: Monday 7 December 2026, 10:30 local time. */
+const NOW = new Date(2026, 11, 7, 10, 30);
+const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
+
 const SEED = makeDetail({
   id: "seed-1",
   title: "Attention Is All You Need",
-  authors: [{ id: "a1", name: "Ashish Vaswani" }],
+  authors: ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit", "Llion Jones"].map(
+    (name) => makeAuthor(name),
+  ),
   year: 2017,
   venue: "NeurIPS",
   status: "ready",
   pdf_status: "found",
   is_seed: true,
   min_depth: 0,
+  created_at: at(7, 9),
 });
 const REFERENCE = makeDetail({
   id: "ref-1",
   title: "Deep Residual Learning",
-  authors: [{ id: "a2", name: "Kaiming He" }],
+  authors: [makeAuthor("Kaiming He")],
   year: 2016,
   venue: "CVPR",
   status: "needs_pdf",
   pdf_status: "not_found",
   is_seed: false,
   min_depth: 1,
+  created_at: at(6, 18),
 });
-const QUEUED_STUB = makeDetail({
-  id: "stub-1",
+const ANALYZING = makeDetail({
+  id: "live-1",
   title: "Graph Representation Learning with Transformers",
-  status: "queued",
-  pdf_status: "unknown",
+  year: 2012,
+  status: "analyzing",
+  pdf_status: "found",
   is_seed: false,
   min_depth: 1,
+  created_at: at(5, 12),
 });
-
-function renderAt(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  return router;
-}
-
-/** Last `GET /api/v1/papers` call's query parameters. */
-function lastListQuery(): Record<string, unknown> {
-  const calls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/papers");
-  const last = calls[calls.length - 1];
-  return (last?.[1] as { params: { query: Record<string, unknown> } }).params.query;
-}
+const FAILED = makeDetail({
+  id: "failed-1",
+  title: "A Paper That Failed",
+  year: 2008,
+  status: "failed",
+  pdf_status: "unknown",
+  is_seed: false,
+  min_depth: 2,
+  created_at: at(5, 11),
+});
+const PAPERS = [SEED, REFERENCE, ANALYZING, FAILED];
 
 beforeAll(() => {
   installDomStubs();
@@ -91,138 +106,313 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  resetLiveSubsteps();
+  window.sessionStorage.clear();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
-  installFakeBackend({ papers: [SEED, REFERENCE, QUEUED_STUB] });
+  installFakeBackend({ papers: PAPERS });
+  serveCounts({ all: 452, seeds: 41, explored: 411, needs_pdf: 37, labels: {} });
 });
 
-describe("LibraryPage — table", () => {
-  it("renders one row per paper with title link, author, year, venue, badges and origin", async () => {
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("LibraryPage — reading list", () => {
+  it("renders each paper as a serif title link and one meta line (three authors + N, venue, year)", async () => {
     renderAt("/library");
-    expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
-    expect(screen.getByText("Deep Residual Learning")).toBeInTheDocument();
-    expect(screen.getByText("Graph Representation Learning with Transformers")).toBeInTheDocument();
-    expect(screen.getByText("Ashish Vaswani")).toBeInTheDocument();
-    expect(screen.getByText("2017")).toBeInTheDocument();
-    expect(screen.getByText("NeurIPS")).toBeInTheDocument();
-    // Status + PDF badges, seed/depth origin (scoped to the table; the sidebar also has a
-    // "Needs PDF" nav link).
-    const table = screen.getByRole("table");
-    expect(within(table).getByText("Ready")).toBeInTheDocument();
-    expect(within(table).getByText("Needs PDF")).toBeInTheDocument();
-    expect(within(table).getByText("PDF found")).toBeInTheDocument();
-    expect(within(table).getByText("No PDF")).toBeInTheDocument();
-    expect(within(table).getByText("seed")).toBeInTheDocument();
-    expect(within(table).getAllByText(/depth 1/).length).toBe(2);
-    // Titles link to the paper pages.
-    const titleLink = screen.getByRole("link", { name: "Attention Is All You Need" });
-    expect(titleLink).toHaveAttribute("href", "/papers/seed-1");
+    const row = await findRow("Attention Is All You Need");
+    expect(within(row).getByRole("link", { name: "Attention Is All You Need" })).toHaveAttribute(
+      "href",
+      "/papers/seed-1",
+    );
+    const meta = metaText(row);
+    expect(meta).toContain("Ashish Vaswani, Noam Shazeer, Niki Parmar +2");
+    expect(meta).toContain("NeurIPS");
+    expect(meta).toContain("2017");
+    // A seed carries the sprout and the word; an explored paper says nothing about its origin.
+    expect(meta).toContain("Seed");
+    expect(metaText(await findRow("Deep Residual Learning"))).not.toContain("Seed");
+    expect(metaText(await findRow("Deep Residual Learning"))).not.toMatch(/depth/);
   });
 
-  it("shows an empty state when no paper matches", async () => {
-    installFakeBackend({ papers: [] });
+  it("shows status, PDF and origin only when unusual", async () => {
     renderAt("/library");
-    expect(await screen.findByText(/No papers match these filters/)).toBeInTheDocument();
+    // A ready paper with a PDF shows its type and nothing else.
+    const ready = await findRow("Attention Is All You Need");
+    expect(ready.querySelector("[data-exception]")).toBeNull();
+    expect(within(await findRow("Deep Residual Learning")).getByText("Needs PDF")).toBeInTheDocument();
+    expect(within(await findRow("A Paper That Failed")).getByText("Failed")).toBeInTheDocument();
+    expect(
+      within(await findRow("Graph Representation Learning with Transformers")).getByText("Analyzing"),
+    ).toBeInTheDocument();
+    expect(ready).toHaveAttribute("data-status", "ready");
   });
 
-  it("paginates with the opaque cursor via Load more", async () => {
+  it("groups the rows by day added, with each day's count", async () => {
+    renderAt("/library");
+    const list = await findList();
+    const headings = within(list).getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["Today", "Yesterday", "Saturday 5 December"]);
+    expect(within(list).getByText("2 papers")).toBeInTheDocument();
+    expect(within(list).getAllByText("1 paper")).toHaveLength(2);
+  });
+
+  it("offers Read (with a PDF) and Graph on each row", async () => {
+    renderAt("/library");
+    const row = await findRow("Attention Is All You Need");
+    expect(within(row).getByRole("link", { name: "Read Attention Is All You Need" })).toHaveAttribute(
+      "href",
+      "/papers/seed-1/read",
+    );
+    expect(
+      within(row).getByRole("link", { name: "Graph of Attention Is All You Need" }).getAttribute("href"),
+    ).toMatch(/^\/graph\?center=seed-1&hops=1$/);
+    // No PDF, no Read.
+    const noPdf = await findRow("Deep Residual Learning");
+    expect(within(noPdf).queryByRole("link", { name: /^Read / })).not.toBeInTheDocument();
+    expect(within(noPdf).getByRole("link", { name: /^Graph of / })).toBeInTheDocument();
+  });
+
+  it("fetches the next page as the window nears the end", async () => {
     const many = Array.from({ length: 60 }, (_, index) =>
-      makeListItem({ id: `p-${index}`, title: `Paper ${index}` }),
+      makeDetail({ id: `p-${index}`, title: `Paper number ${index}`, created_at: at(7, 9) }),
     );
-    const details = many.map((item) => makeDetail({ ...item }));
-    installFakeBackend({ papers: details });
+    installFakeBackend({ papers: many });
+    serveCounts({ all: 60, seeds: 0, explored: 60, needs_pdf: 0, labels: {} });
+    const height = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 4000 });
+    try {
+      renderAt("/library");
+      await findRow("Paper number 0");
+      await waitFor(() => expect(lastListQuery().cursor).toBe("50"));
+      expect(await findRow("Paper number 59")).toBeInTheDocument();
+      // The whole day is known once the last page is in.
+      expect(within(await findList()).getByText("60 papers")).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    }
+  });
+});
+
+describe("LibraryPage — keyboard", () => {
+  it("moves with the arrows across day headings and opens the paper with Enter", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library");
+    const first = await findRow("Attention Is All You Need");
+    expect(first).toHaveAttribute("tabindex", "0");
+    first.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(await findRow("Deep Residual Learning")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(await findRow("Graph Representation Learning with Transformers")).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(first).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(await findRow("A Paper That Failed")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/failed-1"));
+  });
+
+  it("R reads the focused paper, G opens its graph", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library");
+    (await findRow("Attention Is All You Need")).focus();
+    await user.keyboard("r");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/seed-1/read"));
+
+    await act(() => router.navigate({ to: "/library" }));
+    (await findRow("Deep Residual Learning")).focus();
+    // No PDF: R does nothing.
+    await user.keyboard("r");
+    expect(router.state.location.pathname).toBe("/library");
+    await user.keyboard("g");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/graph"));
+    expect(currentSearch(router)).toMatchObject({ center: "ref-1", hops: 1 });
+  });
+});
+
+describe("LibraryPage — the list the paper page steps through (J / K, back link)", () => {
+  it("opening a row records the loaded rows in display order, the view's title and URL", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library");
+    const row = await findRow("Deep Residual Learning");
+    await user.click(within(row).getByRole("link", { name: "Deep Residual Learning" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/ref-1"));
+    expect(readPaperListContext()).toEqual({
+      ids: ["seed-1", "ref-1", "live-1", "failed-1"],
+      label: "All papers",
+      href: "/library",
+    });
+
+    // J steps to the next row of the list; the back link returns to it.
+    await screen.findByRole("heading", { level: 1, name: "Deep Residual Learning" });
+    await user.keyboard("j");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/live-1"));
+    const back = await within(screen.getByRole("main")).findByRole("link", { name: "All papers" });
+    expect(back).toHaveAttribute("href", "/library");
+  });
+
+  it("Enter in a filtered view records that view (Seeds, with its query)", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library?seed=seed");
+    (await findRow("Attention Is All You Need")).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/seed-1"));
+    expect(readPaperListContext()).toEqual({ ids: ["seed-1"], label: "Seeds", href: "/library?seed=seed" });
+  });
+
+  it("clicks that do not open a paper record nothing", async () => {
+    const user = userEvent.setup();
     renderAt("/library");
-    await screen.findByText("Paper 0");
-    expect(mockApi.GET).toHaveBeenCalledWith(
-      "/api/v1/papers",
-      expect.objectContaining({
-        params: expect.objectContaining({ query: expect.objectContaining({ limit: 50 }) }),
-      }),
-    );
-    const loadMore = screen.getByRole("button", { name: "Load more" });
-    await userEvent.click(loadMore);
-    await waitFor(() => expect(lastListQuery().cursor).toBe("50"));
-    expect(await screen.findByText("Paper 59")).toBeInTheDocument();
+    const row = await findRow("Deep Residual Learning");
+    await user.click(within(row).getByRole("link", { name: /^Graph of / }));
+    expect(readPaperListContext()).toBeNull();
+  });
+});
+
+describe("LibraryPage — header", () => {
+  it("names the view and shows its count from the counts API", async () => {
+    renderAt("/library");
+    expect(await findViewTitle("All papers")).toBeInTheDocument();
+    // The page's own heading names the place, for assistive technology.
+    expect(screen.getByRole("heading", { level: 1, name: "Library" })).toBeInTheDocument();
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("452 papers"));
+  });
+
+  it("the Seeds preset: title, count and note", async () => {
+    renderAt("/library?seed=seed");
+    expect(await findViewTitle("Seeds")).toBeInTheDocument();
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("41 papers · added by you"));
+    expect(lastListQuery().is_seed).toBe(true);
+  });
+
+  it("shows the filtered total once every page is loaded when no preset count applies", async () => {
+    renderAt("/library?seed=explored&year_from=2016");
+    expect(await findViewTitle("Explored")).toBeInTheDocument();
+    await findRow("Deep Residual Learning");
+    // Explored papers from 2016 on: only Deep Residual Learning has a year in range.
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 paper · found in references"));
   });
 });
 
 describe("LibraryPage — filters", () => {
   it("the removed controls are gone (no Status select, Needs-PDF / unexplored checkboxes, Pool select)", async () => {
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    expect(screen.queryByRole("combobox", { name: /status/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Pool" })).not.toBeInTheDocument();
+    await findList();
+    expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Needs PDF only")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Show unexplored references")).not.toBeInTheDocument();
-    // …and no scope/status parameter is ever sent.
-    expect(lastListQuery().status).toBeUndefined();
-    expect(lastListQuery().show_unexplored).toBeUndefined();
-    expect(lastListQuery().pool_id).toBeUndefined();
+    expect(screen.queryByLabelText("Pool")).not.toBeInTheDocument();
+    const filters = screen.getByRole("group", { name: "Filters" });
+    for (const pill of ["Type", "Label", "Origin", "Year"]) {
+      expect(within(filters).getByRole("button", { name: pill })).toBeInTheDocument();
+    }
   });
 
-  it("filters seeds vs. explored references", async () => {
-    renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    await userEvent.click(screen.getByRole("combobox", { name: /origin/i }));
-    await userEvent.click(screen.getByRole("option", { name: "Seeds (added by you)" }));
-    await waitFor(() => expect(lastListQuery().is_seed).toBe(true));
-    await waitFor(() =>
-      expect(screen.queryByText("Deep Residual Learning")).not.toBeInTheDocument(),
-    );
-    expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("combobox", { name: /origin/i }));
-    await userEvent.click(screen.getByRole("option", { name: "Explored references" }));
+  it("the Origin pill filters seeds vs. explored, in the URL, and its × removes it", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library");
+    await findList();
+    await user.click(screen.getByRole("button", { name: "Origin" }));
+    await user.click(within(await screen.findByRole("listbox", { name: "Origin" })).getByRole("option", { name: /Explored/ }));
     await waitFor(() => expect(lastListQuery().is_seed).toBe(false));
+    expect(currentSearch(router)).toMatchObject({ seed: "explored" });
+    const pill = screen.getByRole("group", { name: "Origin filter" });
+    expect(within(pill).getByRole("button", { name: "Origin: Explored" })).toBeInTheDocument();
+    await user.click(within(pill).getByRole("button", { name: "Remove Origin filter" }));
+    await waitFor(() => expect(lastListQuery().is_seed).toBeUndefined());
+    expect(currentSearch(router).seed).toBeUndefined();
   });
 
-  it("filters by year range", async () => {
+  it("the Year pill applies a range (numbers in the URL) and refuses a partial year", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library");
+    await findList();
+    await user.click(screen.getByRole("button", { name: "Year" }));
+    const form = await screen.findByRole("form", { name: "Year range" });
+    const from = within(form).getByLabelText("From");
+    await user.type(from, "20");
+    expect(within(form).getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.type(from, "16");
+    await user.type(within(form).getByLabelText("To"), "2017");
+    await user.click(within(form).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ year_from: 2016, year_to: 2017 }));
+    expect(currentSearch(router)).toMatchObject({ year_from: 2016, year_to: 2017 });
+    expect(screen.getByRole("button", { name: "Year: 2016–2017" })).toBeInTheDocument();
+  });
+
+  it("debounces the free-form filter into q and keeps it in the URL", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library");
+    await findList();
+    const before = listQueries().length;
+    await user.type(screen.getByRole("searchbox", { name: "Library search" }), "attention");
+    // One request for the whole word, after the pause — not one per keystroke.
+    await waitFor(() => expect(lastListQuery().q).toBe("attention"));
+    expect(listQueries().length).toBe(before + 1);
+    expect(currentSearch(router)).toMatchObject({ q: "attention" });
+    expect(await findRow("Attention Is All You Need")).toBeInTheDocument();
+  });
+
+  it("reads the filters from the URL and follows a URL change made elsewhere", async () => {
+    const { router } = renderAt("/library?q=residual&status=failed&pool_id=x");
+    await waitFor(() => expect(lastListQuery().q).toBe("residual"));
+    expect(lastListQuery().status).toBeUndefined();
+    expect(lastListQuery().pool_id).toBeUndefined();
+    const field = screen.getByRole("searchbox", { name: "Library search" });
+    expect(field).toHaveValue("residual");
+    await act(() => router.navigate({ to: "/library", search: { seed: "seed" } }));
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(lastListQuery()).toMatchObject({ is_seed: true });
+  });
+
+  it("the sort menu lists the orders the API supports", async () => {
+    const user = userEvent.setup();
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    await userEvent.type(screen.getByLabelText("Year from"), "2017");
-    await waitFor(() => expect(lastListQuery().year_from).toBe(2017));
-    await userEvent.type(screen.getByLabelText("Year to"), "2017");
-    await waitFor(() => expect(lastListQuery().year_to).toBe(2017));
-    await waitFor(() =>
-      expect(screen.queryByText("Deep Residual Learning")).not.toBeInTheDocument(),
+    await findList();
+    await user.click(screen.getByRole("button", { name: "Sort: Recently added" }));
+    expect(await screen.findByRole("menuitemradio", { name: /Recently added/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
     );
-    expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
+  });
+});
+
+describe("LibraryPage — empty and error states", () => {
+  it("no match: says so and clears the filters", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt("/library?q=zeppelin&seed=seed");
+    expect(await screen.findByText("No papers match these filters.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await findRow("Attention Is All You Need");
+    expect(currentSearch(router)).toEqual({});
+    expect(screen.getByRole("searchbox", { name: "Library search" })).toHaveValue("");
   });
 
-  it("debounces the free-form search into q", async () => {
+  it("an empty library invites the first paper with the one Add paper dialog", async () => {
+    installFakeBackend({ papers: [] });
+    serveCounts({ all: 0, seeds: 0, explored: 0, needs_pdf: 0, labels: {} });
+    const user = userEvent.setup();
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    const search = screen.getByPlaceholderText("Title, author, year, label…");
-    await userEvent.type(search, "attention");
-    await waitFor(() => expect(lastListQuery().q).toBe("attention"), { timeout: 3000 });
-    await waitFor(() =>
-      expect(screen.queryByText("Deep Residual Learning")).not.toBeInTheDocument(),
-    );
-    expect(await screen.findByText("Attention Is All You Need")).toBeInTheDocument();
+    expect(await screen.findByText("No papers yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add paper" })).toHaveLength(1);
+    // Nothing to filter yet: no filter row.
+    expect(screen.queryByLabelText("Library search")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add your first paper" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("keeps the search in the URL", async () => {
-    const router = renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    await userEvent.type(screen.getByPlaceholderText("Title, author, year, label…"), "vaswani");
-    await waitFor(() => expect(lastListQuery().q).toBe("vaswani"), { timeout: 3000 });
-    await waitFor(() =>
-      expect(router.state.location.search).toMatchObject({ q: "vaswani" }),
+  it("a failed load offers to try again", async () => {
+    mockApi.GET.mockImplementation((path: string) =>
+      Promise.resolve(path === "/api/v1/papers" ? fail(500, "database unavailable") : ok({})),
     );
-    // And the URL initializes the box on load.
-    cleanup();
-    renderAt("/library?q=attention");
-    expect(await screen.findByPlaceholderText("Title, author, year, label…")).toHaveValue("attention");
-  });
-
-  it("reset clears all filters", async () => {
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
-    await userEvent.type(screen.getByLabelText("Year from"), "2017");
-    await waitFor(() => expect(lastListQuery().year_from).toBe(2017));
-    await userEvent.click(screen.getByRole("button", { name: "Reset filters" }));
-    await waitFor(() => expect(lastListQuery().year_from).toBeUndefined());
-    expect(screen.getByLabelText("Year from")).toHaveValue(null);
+    expect(await screen.findByText("The library could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByText("database unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });
 
@@ -233,11 +423,11 @@ describe("LibraryPage — add paper dialog", () => {
       return Promise.resolve(ok({}));
     });
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
+    await findRow("Attention Is All You Need");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Add paper" }));
     await user.type(await screen.findByLabelText("Identifier or URL"), "10.48550/arXiv.1706.03762");
-    await user.click(screen.getByRole("button", { name: "Add paper" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add paper" }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers", {
         body: { identifier: "10.48550/arXiv.1706.03762" },
@@ -254,11 +444,11 @@ describe("LibraryPage — add paper dialog", () => {
       return Promise.resolve(ok({}));
     });
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
+    await findRow("Attention Is All You Need");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Add paper" }));
     await user.type(await screen.findByLabelText("Identifier or URL"), "10.1109/cvpr.2016.90");
-    await user.click(screen.getByRole("button", { name: "Add paper" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add paper" }));
     expect(await screen.findByText("Already in your library")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Deep Residual Learning/ })).toHaveAttribute(
       "href",
@@ -275,17 +465,17 @@ describe("LibraryPage — add paper dialog", () => {
       }),
     });
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
+    await findRow("Attention Is All You Need");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Add paper" }));
     await user.type(await screen.findByLabelText("Identifier or URL"), "not-an-id");
-    await user.click(screen.getByRole("button", { name: "Add paper" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add paper" }));
     expect(await screen.findByText(/could not resolve identifier/)).toBeInTheDocument();
   });
 
   it("keeps the submit button disabled while the identifier is empty", async () => {
     renderAt("/library");
-    await screen.findByText("Attention Is All You Need");
+    await findRow("Attention Is All You Need");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Add paper" }));
     const dialog = await screen.findByRole("dialog");

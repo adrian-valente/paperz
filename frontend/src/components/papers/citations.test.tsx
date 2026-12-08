@@ -1,24 +1,18 @@
 /**
- * R1 tests for the References list on the paper page (`citations.tsx`): an unresolved edge with
- * a title (`raw_title`) renders the title in place of the paper title (not a link), a muted
- * "unresolved" badge with its tooltip, the authors · year · venue line, and a link button — the
- * reference's `raw_url` when present (new tab, noopener), otherwise a Google Scholar title
- * search; the full raw string stays behind a "show raw" toggle. Without a usable title the edge
- * keeps the old rendering ("Unresolved reference" + raw text). Resolved edges are unchanged
- * (link to the paper page). The API client is mocked with the in-memory fake backend.
+ * The References / Cited-by panel (`CitationsPanel`, slide 05; R1, R6): unresolved references
+ * shown as written (italic title, "unresolved" tag, Open link or Search Scholar, Show raw), linked
+ * references (in library / not in library, linked to their page), the citation-type segments with
+ * Unresolved, the first ten rows then "Show all N" (windowed), sorting, the list recorded for
+ * J / K when a paper is opened, and the loading / empty states.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { CitationList } from "@/components/papers/citations";
-import { installDomStubs, installFakeBackend, makeDetail } from "@/components/papers/test-mocks";
+import { CitationsPanel, INITIAL_CITATION_ROWS } from "@/components/papers/citations";
+import { readPaperListContext } from "@/components/papers/paper-list-context";
+import { installDomStubs, installFakeBackend, makeDetail, mockApi } from "@/components/papers/test-mocks";
+import { renderInRouter } from "@/components/papers/test-router";
+import type { CitationEdge, PaperDetail } from "@/components/papers/use-papers";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/papers/test-mocks");
@@ -31,13 +25,23 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.sessionStorage.clear();
 });
 
 const UNRESOLVED_TOOLTIP =
   "Not found in Semantic Scholar or Crossref; shown as written in this paper's reference list";
 
 const CITING = makeDetail({ id: "paper-1", title: "The citing paper" });
-const CITED = makeDetail({ id: "cited-1", title: "Deep Residual Learning" });
+const CITED = makeDetail({
+  id: "cited-1",
+  title: "Deep Residual Learning",
+  year: 2016,
+  authors: [
+    { id: "h1", name: "Kaiming He" },
+    { id: "h2", name: "Xiangyu Zhang" },
+  ],
+});
+const STUB = makeDetail({ id: "stub-1", title: "A Stub Paper", year: 2020, status: "queued" });
 
 const CLIP_RAW =
   "Alec Radford, Jong Wook Kim, Ilya Sutskever. " +
@@ -45,28 +49,19 @@ const CLIP_RAW =
   "International Conference on Machine Learning (ICML)";
 const CLIP_TITLE = "Learning transferable visual models from natural language supervision";
 
-function renderList(direction: "out" | "in" = "out") {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const rootRoute = createRootRoute({
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <CitationList paperId="paper-1" direction={direction} />
-      </QueryClientProvider>
-    ),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  render(<RouterProvider router={router} />);
+const BACKGROUND = { key: "background", confidence: 0.8, source: "llm" as const };
+const USES_DATA = { key: "uses_data", confidence: 0.8, source: "llm" as const };
+
+function renderPanel(paper: PaperDetail = CITING, direction: "out" | "in" = "out") {
+  return renderInRouter(<CitationsPanel paper={paper} direction={direction} />);
 }
 
-async function waitForList() {
+async function waitForRows() {
   await waitFor(() => expect(screen.getAllByRole("listitem").length).toBeGreaterThan(0));
 }
 
-describe("CitationList — unresolved references by title (R1)", () => {
-  it("renders an unresolved edge by its title with badge, raw_url link, meta line and collapsed raw", async () => {
+describe("CitationsPanel — unresolved references as written (R1, R6)", () => {
+  it("shows the title in italics with the unresolved tag, Open link, the meta line and Show raw", async () => {
     installFakeBackend({
       papers: [CITING],
       citations: [
@@ -84,108 +79,189 @@ describe("CitationList — unresolved references by title (R1)", () => {
         ],
       ],
     });
-    renderList();
-    await waitForList();
+    await renderPanel();
+    await waitForRows();
 
-    // The title is shown in place of the paper title, and is NOT a link to a paper page.
     const title = screen.getByText(CLIP_TITLE);
     expect(title.closest("a")).toBeNull();
+    expect(title.className).toContain("italic");
+    expect(screen.getByText("unresolved")).toHaveAttribute("title", UNRESOLVED_TOOLTIP);
 
-    // The muted "unresolved" badge with its tooltip.
-    const badge = screen.getByText("unresolved");
-    expect(badge).toHaveAttribute("title", UNRESOLVED_TOOLTIP);
-
-    // The link button opens the reference's own URL in a new tab, with noopener.
-    const link = screen.getByRole("link", { name: /open the reference's link/i });
+    const link = screen.getByRole("link", { name: "Open link" });
     expect(link).toHaveAttribute("href", "https://openreview.net/forum?id=abc123");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
 
-    // Second line: authors · year · venue.
     expect(
       screen.getByText("A. Radford, J. W. Kim et al. · 2021 · International Conference on Machine Learning (ICML)"),
     ).toBeInTheDocument();
 
-    // The full raw string is collapsed behind a toggle.
     expect(screen.queryByText(CLIP_RAW)).not.toBeInTheDocument();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "show raw" }));
-    expect(screen.getByText(CLIP_RAW)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "hide raw" }));
-    expect(screen.queryByText(CLIP_RAW)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show raw" }));
+    expect(await screen.findByTestId("raw-reference")).toHaveTextContent(CLIP_RAW);
   });
 
   it("falls back to a Google Scholar title search when the reference has no URL", async () => {
     installFakeBackend({
       papers: [CITING],
-      citations: [
-        [
-          "paper-1",
-          null,
-          {
-            raw_reference: CLIP_RAW,
-            raw_title: CLIP_TITLE,
-            raw_year: 2021,
-            raw_authors: "A. Radford, J. W. Kim et al.",
-          },
-        ],
-      ],
+      citations: [["paper-1", null, { raw_reference: CLIP_RAW, raw_title: CLIP_TITLE, raw_url: null }]],
     });
-    renderList();
-    await waitForList();
-
-    const link = screen.getByRole("link", { name: /search/i });
-    expect(link).toHaveAttribute(
+    await renderPanel();
+    await waitForRows();
+    expect(screen.getByRole("link", { name: "Search Scholar" })).toHaveAttribute(
       "href",
       `https://scholar.google.com/scholar?q=${encodeURIComponent(CLIP_TITLE)}`,
     );
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link.getAttribute("rel")).toContain("noopener");
-    expect(screen.getByText(CLIP_TITLE).closest("a")).toBeNull();
-    expect(screen.getByText("unresolved")).toBeInTheDocument();
   });
 
-  it("R6: shows the raw text as the title when the unresolved edge has nothing better", async () => {
-    const junk = "We provide examples of the pre-training tasks in the following";
+  it("R6: shows the raw text as the title when the edge has nothing better, never 'Unresolved reference'", async () => {
     installFakeBackend({
       papers: [CITING],
-      citations: [["paper-1", null, { raw_reference: junk, raw_title: null }]],
+      citations: [["paper-1", null, { raw_reference: "Doe J. Journal of Examples 42, 2019.", raw_title: null }]],
     });
-    renderList();
-    await waitForList();
-
-    // R6: never "Unresolved reference" when anything is known — the raw string is shown as the
-    // title (bold), with the unresolved badge and the scholar search link.
+    await renderPanel();
+    await waitForRows();
+    expect(screen.getByText("Doe J. Journal of Examples 42, 2019.")).toBeInTheDocument();
     expect(screen.queryByText("Unresolved reference")).not.toBeInTheDocument();
-    expect(screen.getByText(junk).className).toContain("font-medium");
-    expect(screen.getByText("unresolved")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /search/i })).toBeInTheDocument();
   });
 
-  it("R6: prefers the server-side display_title for an unresolved edge", async () => {
+  it("R6: prefers the server-side display_title", async () => {
     installFakeBackend({
       papers: [CITING],
+      citations: [["paper-1", null, { display_title: "Attention Is All You Need", raw_title: null, raw_reference: "[12] Vaswani et al." }]],
+    });
+    await renderPanel();
+    await waitForRows();
+    expect(screen.getByText("Attention Is All You Need")).toBeInTheDocument();
+  });
+});
+
+describe("CitationsPanel — linked references", () => {
+  it("links papers to their page, with In library or Not in library", async () => {
+    installFakeBackend({
+      papers: [CITING, CITED, STUB],
       citations: [
-        ["paper-1", null, { raw_reference: "raw…", raw_title: null, display_title: "Shown title" }],
+        ["paper-1", "cited-1", { kind: "library", raw_reference: null, types: [BACKGROUND] }],
+        ["paper-1", "stub-1", { kind: "stub", raw_reference: null }],
       ],
     });
-    renderList();
-    await waitForList();
-
-    expect(screen.getByText("Shown title").className).toContain("font-medium");
-    expect(screen.getByText("unresolved")).toBeInTheDocument();
+    await renderPanel();
+    await waitForRows();
+    const [first, second] = screen.getAllByRole("listitem");
+    expect(within(first!).getByRole("link", { name: "Deep Residual Learning" })).toHaveAttribute("href", "/papers/cited-1");
+    expect(first).toHaveTextContent("Kaiming He et al.·2016·In library");
+    expect(within(first!).getByRole("button", { name: /Citation type: Background/ })).toBeInTheDocument();
+    expect(within(second!).getByRole("link", { name: "A Stub Paper" })).toHaveAttribute("href", "/papers/stub-1");
+    expect(second).toHaveTextContent("Not in library");
   });
 
-  it("still links resolved edges to the paper page", async () => {
+  it("records the list for J / K when a paper is opened from it", async () => {
+    installFakeBackend({
+      papers: [CITING, CITED, STUB],
+      citations: [
+        ["paper-1", "cited-1", { kind: "library", raw_reference: null }],
+        ["paper-1", null, { raw_title: "Unlinked", raw_reference: "Unlinked." }],
+        ["paper-1", "stub-1", { kind: "stub", raw_reference: null }],
+      ],
+    });
+    await renderPanel();
+    await waitForRows();
+    await userEvent.click(screen.getByRole("link", { name: "Deep Residual Learning" }));
+    expect(readPaperListContext()).toEqual({
+      ids: ["cited-1", "stub-1"],
+      label: "The citing paper",
+      href: "/papers/paper-1",
+    });
+  });
+});
+
+describe("CitationsPanel — segments, Show all, sort", () => {
+  function manyEdges(count: number): Array<[string, string | null, Partial<CitationEdge>?]> {
+    return Array.from({ length: count }, (_, index) => [
+      "paper-1",
+      null,
+      {
+        raw_title: `Reference ${String(index + 1).padStart(2, "0")}`,
+        raw_reference: `Reference ${index + 1}.`,
+        raw_year: 2000 + index,
+        types: [index % 3 === 0 ? USES_DATA : BACKGROUND],
+      },
+    ]);
+  }
+
+  it("filters by citation type and Unresolved, with the counts of reference_counts", async () => {
     installFakeBackend({
       papers: [CITING, CITED],
-      citations: [["paper-1", "cited-1", {}]],
+      citations: [
+        ["paper-1", "cited-1", { kind: "library", raw_reference: null, types: [USES_DATA] }],
+        ["paper-1", null, { raw_title: "Unlinked A", raw_reference: "A.", types: [BACKGROUND] }],
+        ["paper-1", null, { raw_title: "Unlinked B", raw_reference: "B.", types: [BACKGROUND] }],
+      ],
     });
-    renderList();
-    await waitForList();
+    const paper: PaperDetail = {
+      ...CITING,
+      reference_counts: { total: 3, linked: 1, in_library: 1, unresolved: 2, by_type: { background: 2, uses_data: 1 } },
+    };
+    await renderPanel(paper);
+    await waitForRows();
+    const segments = screen.getByRole("radiogroup", { name: "Citation type" });
+    // Default types first in design order (uses data before background), Unresolved last.
+    expect(within(segments).getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
+      "All 3",
+      "Uses data 1",
+      "Background 2",
+      "Unresolved 2",
+    ]);
+    await userEvent.click(within(segments).getByRole("radio", { name: /Uses data/ }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Deep Residual Learning" })).toBeInTheDocument();
+    await userEvent.click(within(segments).getByRole("radio", { name: /Unresolved/ }));
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Unlinked A"),
+      expect.stringContaining("Unlinked B"),
+    ]);
+  });
 
-    const link = screen.getByRole("link", { name: "Deep Residual Learning" });
-    expect(link).toHaveAttribute("href", "/papers/cited-1");
-    expect(screen.queryByText("unresolved")).not.toBeInTheDocument();
+  it("shows the first rows, then Show all N as a windowed list", async () => {
+    installFakeBackend({ papers: [CITING], citations: manyEdges(14) });
+    await renderPanel();
+    await waitForRows();
+    expect(screen.getAllByRole("listitem")).toHaveLength(INITIAL_CITATION_ROWS);
+    await userEvent.click(screen.getByRole("button", { name: "Show all 14" }));
+    const list = screen.getByRole("list", { name: "References" });
+    // Fixed 56 px rows, absolutely placed: the list reserves the height of all of them.
+    expect(list.style.height).toBe(`${14 * 56}px`);
+    expect(within(list).getAllByRole("listitem").length).toBeGreaterThan(INITIAL_CITATION_ROWS);
+    expect(screen.queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+  });
+
+  it("sorts by year, newest first", async () => {
+    installFakeBackend({ papers: [CITING], citations: manyEdges(3) });
+    await renderPanel();
+    await waitForRows();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sort the list" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Year, newest first" }));
+    await waitFor(() =>
+      expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Reference 03"),
+    );
+  });
+});
+
+describe("CitationsPanel — states", () => {
+  it("reserves the rows while loading, from the counts", async () => {
+    mockApi.GET.mockImplementation(() => new Promise(() => {}));
+    const paper: PaperDetail = { ...CITING, reference_counts: { total: 4, linked: 4, in_library: 4, unresolved: 0, by_type: {} } };
+    await renderPanel(paper);
+    expect(screen.getByRole("status", { name: "Loading the list" }).children).toHaveLength(4);
+  });
+
+  it("says when there is nothing to list", async () => {
+    installFakeBackend({ papers: [CITING], citations: [] });
+    const out = await renderPanel();
+    expect(await screen.findByText("No references recorded yet.")).toBeInTheDocument();
+    out.unmount();
+    await renderPanel(CITING, "in");
+    expect(await screen.findByText("No paper in this library cites it yet.")).toBeInTheDocument();
   });
 });

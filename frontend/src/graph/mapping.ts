@@ -89,6 +89,41 @@ export function isNodeHighlighted(node: GraphNode, highlightLabelId: string | nu
   return highlightLabelId != null && (node.label_ids ?? []).includes(highlightLabelId);
 }
 
+/** How many of the most-cited nodes keep a visible label (sprint 5 quiet labels, slide 06). */
+export const PROMINENT_LABEL_COUNT = 6;
+
+/** The short name of a paper for canvas labels: the part before ": " when it is a short
+ * acronym-like head ("BERT", "GLUE", "SWAG: …" → "SWAG"), else the whole title. */
+export function shortTitle(title: string | null | undefined): string {
+  if (title == null || title === "") return "(untitled)";
+  const colon = title.indexOf(": ");
+  return colon > 0 && colon <= 24 ? title.slice(0, colon) : title;
+}
+
+/** Ids of the nodes whose label stays visible: the `count` most cited in the library (at least
+ * one citation), ties broken by title for a stable choice. */
+export function prominentNodeIds(nodes: readonly GraphNode[], count = PROMINENT_LABEL_COUNT): Set<string> {
+  const ranked = nodes
+    .filter((node) => node.in_library_citations > 0)
+    .sort(
+      (a, b) =>
+        b.in_library_citations - a.in_library_citations || (a.title ?? "").localeCompare(b.title ?? ""),
+    );
+  return new Set(ranked.slice(0, count).map((node) => node.id));
+}
+
+/** Role of an edge for its weight on the canvas: in ego scope `reference` (the centre cites it),
+ * `citing` (it cites the centre) or `neighbour` (between two neighbours); `library` without a
+ * centre. */
+export type EdgeRole = "reference" | "citing" | "neighbour" | "library";
+
+export function edgeRole(edge: Pick<GraphEdge, "source" | "target">, centerId: string | null): EdgeRole {
+  if (centerId == null) return "library";
+  if (edge.source === centerId) return "reference";
+  if (edge.target === centerId) return "citing";
+  return "neighbour";
+}
+
 /** Map graph nodes/edges to Cytoscape element definitions. Style values are carried in `data`
  * (`color`, `diameter`, `borderStyle`, `label`, `isCenter`, `dimmed`) so the adapter's
  * stylesheet stays static. `centerId` (ego scope) marks the center paper: larger node,
@@ -103,6 +138,7 @@ export function toElements(
   const showLabels = options.showLabels && nodes.length <= LABEL_NODE_THRESHOLD;
   const centerId = options.centerId ?? null;
   const highlightLabelId = options.highlightLabelId ?? null;
+  const prominent = showLabels ? prominentNodeIds(nodes.filter((node) => node.id !== centerId)) : new Set<string>();
   const nodeElements: GraphElement[] = nodes.map((node) => {
     const isCenter = node.id === centerId;
     const highlighted = isNodeHighlighted(node, highlightLabelId);
@@ -111,9 +147,15 @@ export function toElements(
         id: node.id,
         kind: "node",
         label: showLabels || isCenter ? (node.title ?? "(untitled)") : "",
+        // Sprint 5: the canvas shows `shortLabel` for the centre, the most-cited (`prominent`),
+        // the selected, hovered and keyboard-focused nodes only (the stylesheet decides).
+        shortLabel: shortTitle(node.title),
+        prominent: prominent.has(node.id),
         title: node.title ?? "(untitled)",
         year: node.year ?? null,
         color: paperTypeColor(node.primary_type?.key),
+        // The token key the stylesheet colours by (`null`: not classified).
+        typeKey: node.primary_type?.key ?? null,
         typeLabel: node.primary_type?.name ?? node.primary_type?.key ?? null,
         diameter: isCenter ? Math.max(nodeDiameter(node.in_library_citations), CENTER_NODE_DIAMETER) : nodeDiameter(node.in_library_citations),
         borderStyle: node.status === "needs_pdf" ? "dashed" : "solid",
@@ -139,6 +181,9 @@ export function toElements(
           source: edge.source,
           target: edge.target,
           color: edgeColor(types),
+          // The token key the stylesheet colours by: the first type (`null`: unclassified).
+          citeKey: types[0] ?? null,
+          role: edgeRole(edge, centerId),
           types: [...types],
           unclassified: types.length === 0,
         },

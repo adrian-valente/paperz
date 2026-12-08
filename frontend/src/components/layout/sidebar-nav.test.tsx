@@ -1,12 +1,30 @@
 /**
- * SidebarNav tests (T25): the main links are always rendered; the admin-only "Admin" section
- * (Taxonomy, Prompts, Models, Usage) renders only for signed-in admins.
+ * The source list (sprint 5 A1, slide 02): library presets with counts (skeletons while they
+ * load, never zeros), links following the URL contract, the active entry from the URL, label
+ * pools as remembered disclosure groups with per-label counts, All labels, Graph, Activity with
+ * the live ring, Settings, the user menu and the attribution; the admin pages left the sidebar.
  */
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
-import { ADMIN_USER, MEMBER_USER, installDomStubs } from "@/components/admin/admin-test-mocks";
-import { renderAt } from "@/components/admin/admin-test-render";
+import {
+  IDLE_QUEUE,
+  installShellBackend,
+  installShellDomStubs,
+  label,
+  pool,
+  resetShellState,
+  SHELL_ADMIN,
+  SHELL_MEMBER,
+} from "@/components/layout/shell-test-api";
+import { renderApp } from "@/components/layout/shell-test-render";
+import { POOLS_STORAGE_KEY } from "@/components/layout/sidebar-state";
+
+vi.mock("@/lib/api", async () => {
+  const { shellApi } = await import("@/components/layout/shell-test-api");
+  return { api: shellApi };
+});
 
 vi.mock("@/api/auth-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/auth-api")>();
@@ -16,58 +34,215 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  installDomStubs();
-  mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
+const TOPICS = pool("pool-topics", "Topics", { label_count: 7 });
+const METHODS = pool("pool-methods", "Methods", { label_count: 2 });
+const MINE = pool("pool-mine", "My labels", { auto_label: false, label_count: 1 });
+const ARCHIVED = pool("pool-old", "Old pool", { archived_at: "2026-11-01T00:00:00Z", label_count: 4 });
+
+const TOPIC_LABELS = [
+  label("l-agent", TOPICS.id, "Agent Harness"),
+  label("l-crash", TOPICS.id, "Crashworthiness"),
+  label("l-dyn", TOPICS.id, "Explicit Dynamics"),
+  label("l-emb", TOPICS.id, "Multimodal Embedding"),
+  label("l-op", TOPICS.id, "Neural Operator"),
+  label("l-scale", TOPICS.id, "Scaling Laws"),
+  label("l-merged", TOPICS.id, "Merged away", { merged_into: "l-agent" }),
+  label("l-zero", TOPICS.id, "Zero-Shot"),
+];
+const METHOD_LABELS = [label("l-ct", METHODS.id, "Contrastive Learning"), label("l-vit", METHODS.id, "Vision Transformer")];
+
+const COUNTS = {
+  all: 452,
+  seeds: 41,
+  explored: 411,
+  needs_pdf: 37,
+  labels: { "l-agent": 6, "l-dyn": 5, "l-op": 4, "l-emb": 7, "l-crash": 2, "l-scale": 1, "l-ct": 8 },
+};
+
+beforeAll(() => {
+  installShellDomStubs();
 });
 
-function sidebarNav(): HTMLElement {
-  const sidebar = document.querySelector("aside");
-  if (!sidebar) throw new Error("no sidebar rendered");
-  return within(sidebar).getByRole("navigation", { name: "Main" }) as unknown as HTMLElement;
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetShellState();
+  mockFetchMe.mockResolvedValue(SHELL_ADMIN);
+  mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
+  installShellBackend({
+    counts: COUNTS,
+    pools: [TOPICS, METHODS, MINE, ARCHIVED],
+    labels: [...TOPIC_LABELS, ...METHOD_LABELS],
+  });
+});
+
+async function mainNav(): Promise<HTMLElement> {
+  const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+  return within(sidebar).getByRole("navigation", { name: "Main" });
 }
 
-describe("SidebarNav admin section", () => {
-  it("shows the Admin section with its links to admins", async () => {
-    mockFetchMe.mockResolvedValue(ADMIN_USER);
-    renderAt("/library");
+function hrefOf(link: HTMLElement): string {
+  return link.getAttribute("href") ?? "";
+}
 
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    // Existing links are untouched.
-    for (const label of ["Library", "Search", "Queue", "Needs PDF", "Graph", "Labels", "Settings"]) {
-      expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
-    }
-    // Admin section with links to the admin routes (appears once the session resolves).
-    expect(await within(nav).findByText("Admin")).toBeInTheDocument();
-    for (const [label, href] of [
-      ["Taxonomy", "/admin/taxonomy"],
-      ["Prompts", "/admin/prompts"],
-      ["Models", "/admin/models"],
-      ["Usage", "/admin/usage"],
-      ["Label pools", "/admin/labels"],
-    ] as const) {
-      expect(within(nav).getByRole("link", { name: label })).toHaveAttribute("href", href);
+describe("Sidebar: library presets", () => {
+  it("links each preset to its URL and shows the counts", async () => {
+    renderApp("/settings");
+    const nav = within(await mainNav());
+
+    const all = nav.getByRole("link", { name: "All papers" });
+    expect(hrefOf(all)).toBe("/library");
+    expect(hrefOf(nav.getByRole("link", { name: "Seeds" }))).toBe("/library?seed=seed");
+    expect(hrefOf(nav.getByRole("link", { name: "Explored" }))).toBe("/library?seed=explored");
+    expect(hrefOf(nav.getByRole("link", { name: "Needs PDF" }))).toBe("/needs-pdf");
+
+    await waitFor(() => expect(all).toHaveAccessibleDescription("452 papers"));
+    expect(nav.getByRole("link", { name: "Seeds" })).toHaveAccessibleDescription("41 papers");
+    expect(nav.getByRole("link", { name: "Explored" })).toHaveAccessibleDescription("411 papers");
+    expect(nav.getByRole("link", { name: "Needs PDF" })).toHaveAccessibleDescription("37 papers");
+    expect(within(all).getByText("452")).toBeInTheDocument();
+  });
+
+  it("shows skeleton counts while the counts load, never zeros", async () => {
+    installShellBackend({ counts: new Promise<never>(() => {}), pools: [] });
+    renderApp("/settings");
+    const nav = within(await mainNav());
+    const all = nav.getByRole("link", { name: "All papers" });
+    expect(all).not.toHaveAccessibleDescription();
+    expect(all.textContent).toBe("All papers");
+    expect(nav.getByRole("link", { name: "Needs PDF" }).textContent).not.toMatch(/\d/);
+  });
+
+  it.each([
+    ["/library", "All papers"],
+    ["/library?seed=seed", "Seeds"],
+    ["/library?seed=explored", "Explored"],
+    ["/needs-pdf", "Needs PDF"],
+    ["/queue", "Activity"],
+    ["/labels", "All labels"],
+    ["/settings", "Settings"],
+    ["/admin/usage", "Settings"],
+  ])("marks the place of %s as current", async (path, name) => {
+    renderApp(path);
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    const current = await waitFor(() => {
+      const links = within(sidebar).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+      expect(links).toHaveLength(1);
+      return links[0]!;
+    });
+    expect(current).toHaveAccessibleName(name);
+  });
+});
+
+describe("Sidebar: labels", () => {
+  it("lists the active pools; the first is open with its busiest labels first", async () => {
+    renderApp("/settings");
+    const nav = within(await mainNav());
+
+    expect(await nav.findByRole("button", { name: "Topics" })).toHaveAttribute("aria-expanded", "true");
+    expect(nav.getByRole("button", { name: "Methods" })).toHaveAttribute("aria-expanded", "false");
+    expect(nav.getByRole("button", { name: "My labels" })).toBeInTheDocument();
+    expect(nav.queryByRole("button", { name: "Old pool" })).not.toBeInTheDocument();
+
+    const list = await nav.findByRole("list", { name: "Topics labels" });
+    await waitFor(() => expect(within(list).getAllByRole("link")).toHaveLength(5));
+    const names = within(list)
+      .getAllByRole("link")
+      .map((link) => link.textContent?.replace(/,.*$/, "").replace(/\d+$/, ""));
+    expect(names).toEqual(["Multimodal Embedding", "Agent Harness", "Explicit Dynamics", "Neural Operator", "Crashworthiness"]);
+
+    const agent = within(list).getByRole("link", { name: /Agent Harness/ });
+    expect(hrefOf(agent)).toBe("/library?label_id=l-agent");
+    expect(agent).toHaveAccessibleName("Agent Harness, 6 papers");
+    expect(within(list).queryByText("Merged away")).not.toBeInTheDocument();
+
+    // The rest is one click away.
+    await userEvent.click(within(list).getByRole("button", { name: "Show 2 more" }));
+    expect(within(list).getByRole("link", { name: /Scaling Laws/ })).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: /Zero-Shot/ })).toHaveAccessibleName("Zero-Shot, 0 papers");
+    expect(within(list).getByRole("button", { name: "Show fewer" })).toBeInTheDocument();
+  });
+
+  it("opens and closes a pool, and remembers it", async () => {
+    renderApp("/settings");
+    const nav = within(await mainNav());
+    const methods = await nav.findByRole("button", { name: "Methods" });
+    await userEvent.click(methods);
+    expect(methods).toHaveAttribute("aria-expanded", "true");
+    const list = await nav.findByRole("list", { name: "Methods labels" });
+    expect(await within(list).findByRole("link", { name: /Contrastive Learning/ })).toHaveAttribute(
+      "href",
+      "/library?label_id=l-ct",
+    );
+    await userEvent.click(nav.getByRole("button", { name: "Topics" }));
+    expect(nav.getByRole("button", { name: "Topics" })).toHaveAttribute("aria-expanded", "false");
+    expect(nav.queryByRole("list", { name: "Topics labels" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(POOLS_STORAGE_KEY) ?? "{}")).toEqual({
+      "pool-methods": true,
+      "pool-topics": false,
+    });
+  });
+
+  it("highlights the label filtered on in the URL and opens its pool", async () => {
+    renderApp("/library?label_id=l-vit");
+    const nav = within(await mainNav());
+    const vit = await nav.findByRole("link", { name: /Vision Transformer/ });
+    expect(vit).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("button", { name: "Methods" })).toHaveAttribute("aria-expanded", "true");
+    expect(nav.getByRole("link", { name: "All papers" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("links All labels to /labels with the number of labels in the active pools", async () => {
+    renderApp("/settings");
+    const nav = within(await mainNav());
+    const all = nav.getByRole("link", { name: "All labels" });
+    expect(hrefOf(all)).toBe("/labels");
+    await waitFor(() => expect(all).toHaveAccessibleDescription("10 labels"));
+  });
+});
+
+describe("Sidebar: explore, foot and admin", () => {
+  it("shows Graph and Activity, Settings, the user menu and the attribution; no admin links", async () => {
+    renderApp("/settings");
+    const sidebar = within(await screen.findByRole("complementary", { name: "Sidebar" }));
+    expect(hrefOf(sidebar.getByRole("link", { name: "Graph" }))).toBe("/graph");
+    expect(hrefOf(sidebar.getByRole("link", { name: "Activity" }))).toBe("/queue");
+    expect(hrefOf(sidebar.getByRole("link", { name: "Settings" }))).toBe("/settings");
+    expect(await sidebar.findByRole("button", { name: /Ada Lovelace, Admin/ })).toBeInTheDocument();
+    expect(sidebar.getByText(/Paper data from/)).toHaveTextContent(
+      "Paper data from Semantic Scholar, Crossref, arXiv. Thank you to arXiv for use of its open access interoperability.",
+    );
+    expect(sidebar.getByRole("link", { name: "Semantic Scholar" })).toHaveAttribute("href", "https://www.semanticscholar.org/");
+    for (const name of ["Taxonomy", "Prompts", "Models", "Usage", "Label pools", "Queue", "Search"]) {
+      expect(sidebar.queryByRole("link", { name })).not.toBeInTheDocument();
     }
   });
 
-  it("hides the Admin section from members", async () => {
-    mockFetchMe.mockResolvedValue(MEMBER_USER);
-    renderAt("/library");
-
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Library" })).toBeInTheDocument();
-    await screen.findByRole("link", { name: "Settings" });
-    expect(within(nav).queryByText("Admin")).not.toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: "Taxonomy" })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: "Usage" })).not.toBeInTheDocument();
+  it("turns the live ring on Activity while the queue works", async () => {
+    installShellBackend({
+      counts: COUNTS,
+      queue: { ...IDLE_QUEUE, counts: { by_state: { running: 1 }, by_depth: {} } },
+    });
+    renderApp("/settings");
+    const sidebar = within(await screen.findByRole("complementary", { name: "Sidebar" }));
+    const activity = sidebar.getByRole("link", { name: "Activity" });
+    await waitFor(() => expect(activity).toHaveAccessibleDescription("The queue is processing"));
+    expect(activity.querySelector("[data-live-ring]")).not.toBeNull();
   });
 
-  it("hides the Admin section while the session is still loading", async () => {
-    mockFetchMe.mockReturnValue(new Promise(() => {}));
-    renderAt("/library");
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).queryByText("Admin")).not.toBeInTheDocument();
-    expect(sidebarNav()).toBeInTheDocument();
+  it("has no ring while the queue is idle", async () => {
+    renderApp("/settings");
+    const sidebar = within(await screen.findByRole("complementary", { name: "Sidebar" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(sidebar.getByRole("link", { name: "Activity" }).querySelector("[data-live-ring]")).toBeNull();
+  });
+
+  it("shows members the same places", async () => {
+    mockFetchMe.mockResolvedValue(SHELL_MEMBER);
+    renderApp("/settings");
+    const sidebar = within(await screen.findByRole("complementary", { name: "Sidebar" }));
+    expect(await sidebar.findByRole("button", { name: /Bob, Member/ })).toBeInTheDocument();
+    expect(sidebar.getByRole("link", { name: "Settings" })).toBeInTheDocument();
   });
 });

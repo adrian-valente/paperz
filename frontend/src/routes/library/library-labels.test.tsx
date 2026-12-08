@@ -1,28 +1,34 @@
 /**
- * Library labels tests (sprint 3 / T36, R4): the label filter is ONE combobox over the labels
- * of every active pool (no pool select) — each option shows the pool name next to the label,
- * searching matches names and aliases — and the selection is sent server-side as `label_id` to
- * `GET /api/v1/papers`. The table's Labels column renders the rows' chips truncated with "+N";
- * the filter state round-trips through the URL search params (`/library?label_id=…&type=…`),
- * and the removed controls' params (`status`, `pool_id`, …) are ignored. The API client is
- * mocked.
+ * Library labels tests (sprint 3 / T36, R4, sprint 5 / U2): a row's meta line names its labels
+ * (two, then "+N"; the filtered label first and bold); the Label pill opens ONE combobox over the
+ * labels of every active pool, grouped by pool, each with its library count — searching matches
+ * names and aliases — and the choice is sent as `label_id` to `GET /api/v1/papers` (no pool),
+ * written to the URL, and shown as a green removable pill; filtered by a label, the page is
+ * titled after it. The removed controls' params (`status`, `pool_id`, …) are ignored. The API
+ * client is mocked.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
-import { createAppRouter } from "@/router";
 import {
   installDomStubs,
   installFakeBackend,
   makeDetail,
   makeLabel,
   makePool,
-  mockApi,
   TEST_USER,
 } from "@/components/papers/test-mocks";
+import {
+  currentSearch,
+  findList,
+  findRow,
+  findViewTitle,
+  headerCount,
+  lastListQuery,
+  renderAt,
+  serveCounts,
+} from "@/routes/library/library-test-helpers";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/papers/test-mocks");
@@ -39,13 +45,16 @@ const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
 const POOL_TOPICS = makePool({ id: "pool-topics", name: "Topics" });
 const POOL_ORGANISMS = makePool({ id: "pool-organisms", name: "Organisms" });
+const POOL_MINE = makePool({ id: "pool-mine", name: "My labels", auto_label: false });
 const POOL_ARCHIVED = makePool({ id: "pool-archived", name: "Old pool", archived_at: "2026-01-01T00:00:00Z" });
-const POOLS = [POOL_TOPICS, POOL_ORGANISMS, POOL_ARCHIVED];
+const POOLS = [POOL_TOPICS, POOL_ORGANISMS, POOL_MINE, POOL_ARCHIVED];
+
 const L_GNN = makeLabel({ id: "label-gnn", pool_id: POOL_TOPICS.id, name: "GNNs", aliases: ["graph neural networks"] });
 const L_TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL_TOPICS.id, name: "Transformers" });
 const L_ECOLI = makeLabel({ id: "label-ecoli", pool_id: POOL_ORGANISMS.id, name: "E. coli" });
+const L_MINE = makeLabel({ id: "label-mine", pool_id: POOL_MINE.id, name: "To read" });
 const L_ARCHIVED = makeLabel({ id: "label-archived", pool_id: POOL_ARCHIVED.id, name: "Archived label" });
-const POOL_LABELS = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_ARCHIVED];
+const POOL_LABELS = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_MINE, L_ARCHIVED];
 
 function labelledPaper(id: string, title: string, poolId: string, labels: Array<[string, string]>) {
   return {
@@ -79,29 +88,6 @@ const MULTI_PAPER = labelledPaper("p-multi", "Many Labels Paper", POOL_TOPICS.id
 const ECOLI_PAPER = labelledPaper("p-ecoli", "E. coli Gene Regulation", POOL_ORGANISMS.id, [[L_ECOLI.id, L_ECOLI.name]]);
 const PLAIN_PAPER = makeDetail({ id: "p-plain", title: "An Unlabelled Paper", status: "ready" });
 
-function renderAt(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  return router;
-}
-
-/** Last `GET /api/v1/papers` call's query parameters. */
-function lastListQuery(): Record<string, unknown> {
-  const calls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/papers");
-  const last = calls[calls.length - 1];
-  return (last?.[1] as { params: { query: Record<string, unknown> } }).params.query;
-}
-
-/** The router's current URL search params. */
-function currentSearch(router: ReturnType<typeof renderAt>): Record<string, unknown> {
-  return router.state.location.search as Record<string, unknown>;
-}
-
 beforeAll(() => {
   installDomStubs();
 });
@@ -115,132 +101,126 @@ beforeEach(() => {
     pools: POOLS,
     poolLabels: POOL_LABELS,
   });
-});
-
-describe("LibraryPage — labels column", () => {
-  it("renders the rows' label chips, truncated with +N", async () => {
-    renderAt("/library");
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-    expect(screen.getByRole("columnheader", { name: "Labels" })).toBeInTheDocument();
-    const gnnRow = screen.getByRole("row", { name: /Graph Neural Networks for Cities/ });
-    const chips = within(gnnRow).getByTestId("label-chips");
-    expect(within(chips).getByText("GNNs")).toBeInTheDocument();
-    expect(within(chips).getByText("Transformers")).toBeInTheDocument();
-    expect(within(chips).queryByText("+1")).not.toBeInTheDocument();
-
-    const multiRow = screen.getByRole("row", { name: /Many Labels Paper/ });
-    const multiChips = within(multiRow).getByTestId("label-chips");
-    // 4 labels, 3 shown, "+1" for the rest.
-    expect(within(multiChips).getByText("+1")).toBeInTheDocument();
-    expect(within(multiChips).getByText("Extra two")).toBeInTheDocument();
-    expect(within(multiChips).queryByText("Extra three")).not.toBeInTheDocument();
-
-    // A paper without labels gets the placeholder (the Type column renders one too).
-    const plainRow = screen.getByRole("row", { name: /An Unlabelled Paper/ });
-    expect(within(plainRow).getAllByText("—").length).toBe(2);
-    expect(within(plainRow).queryByTestId("label-chips")).not.toBeInTheDocument();
+  serveCounts({
+    all: 4,
+    seeds: 0,
+    explored: 4,
+    needs_pdf: 0,
+    labels: { [L_GNN.id]: 1, [L_TRANSFORMERS.id]: 2, [L_ECOLI.id]: 1 },
   });
 });
 
-describe("LibraryPage — label combobox across all pools", () => {
-  it("lists the labels of every active pool with the pool name, archived pools excluded", async () => {
+async function openLabelPicker(user: ReturnType<typeof userEvent.setup>) {
+  await findList();
+  await user.click(screen.getByRole("button", { name: "Label" }));
+  return screen.findByRole("listbox", { name: "Labels" });
+}
+
+describe("LibraryPage — labels on the meta line", () => {
+  it("names two labels, then +N", async () => {
+    renderAt("/library");
+    const gnn = within(await findRow("Graph Neural Networks for Cities")).getByTestId("label-chips");
+    expect(within(gnn).getByText("GNNs")).toBeInTheDocument();
+    expect(within(gnn).getByText("Transformers")).toBeInTheDocument();
+    expect(gnn).not.toHaveTextContent("+");
+
+    const multi = within(await findRow("Many Labels Paper")).getByTestId("label-chips");
+    // 4 labels, 2 shown, "+2" for the rest (all four in the tooltip).
+    expect(within(multi).getByText("+2")).toBeInTheDocument();
+    expect(within(multi).getByText("Extra one")).toBeInTheDocument();
+    expect(within(multi).queryByText("Extra three")).not.toBeInTheDocument();
+    expect(multi).toHaveAttribute("title", "Transformers, Extra one, Extra two, Extra three");
+
+    // No labels, no label segment.
+    expect(within(await findRow("An Unlabelled Paper")).queryByTestId("label-chips")).not.toBeInTheDocument();
+  });
+
+  it("puts the filtered label first, in bold", async () => {
+    renderAt(`/library?label_id=${L_TRANSFORMERS.id}`);
+    const chips = within(await findRow("Graph Neural Networks for Cities")).getByTestId("label-chips");
+    const names = within(chips).getAllByText(/GNNs|Transformers/);
+    expect(names.map((name) => name.textContent)).toEqual(["Transformers", "GNNs"]);
+    expect(names[0]).toHaveClass("font-semibold");
+  });
+});
+
+describe("LibraryPage — Label pill across all pools", () => {
+  it("lists the labels of every active pool grouped by pool, with counts; archived pools excluded; manual pools last", async () => {
     const user = userEvent.setup();
     renderAt("/library");
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-    await user.click(screen.getByRole("button", { name: "Filter by label" }));
-    // Labels of both active pools are offered, each with its pool name; the archived pool's
-    // label is not.
-    expect(await screen.findByRole("button", { name: /GNNs/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: /Transformers/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: /E\. coli/ })).toBeVisible();
-    expect(screen.getAllByText("Topics").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Organisms").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /Archived label/ })).not.toBeInTheDocument();
+    const listbox = await openLabelPicker(user);
+    await within(listbox).findByRole("option", { name: /GNNs/ });
+    const groups = within(listbox).getAllByRole("group");
+    expect(groups.map((group) => within(group).getAllByRole("option").length)).toEqual([1, 2, 1]);
+    expect(within(listbox).getByRole("group", { name: "Organisms" })).toBeInTheDocument();
+    expect(within(listbox).getByRole("group", { name: "Topics" })).toBeInTheDocument();
+    const mine = within(listbox).getByRole("group", { name: "My labels" });
+    expect(within(mine).getByText("manual")).toBeInTheDocument();
+    expect(within(listbox).getByRole("option", { name: /Transformers/ })).toHaveTextContent("2");
+    expect(within(listbox).queryByText("Archived label")).not.toBeInTheDocument();
   });
 
   it("searches by name and by alias, and picking a label sends label_id (no pool_id)", async () => {
     const user = userEvent.setup();
-    renderAt("/library");
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-
-    await user.click(screen.getByRole("button", { name: "Filter by label" }));
-    const search = await screen.findByLabelText("Filter by label search");
-    // "graph neural networks" is an alias of GNNs (pool Topics).
+    const { router } = renderAt("/library");
+    const listbox = await openLabelPicker(user);
+    await within(listbox).findByRole("option", { name: /GNNs/ });
+    const search = screen.getByRole("combobox", { name: "Search labels" });
     await user.type(search, "graph neural");
-    await user.click(await screen.findByRole("button", { name: /GNNs/ }));
+    expect(within(listbox).getAllByRole("option")).toHaveLength(1);
+    expect(within(listbox).getByRole("option", { name: /GNNs/ })).toHaveTextContent("aka graph neural networks");
+    await user.click(within(listbox).getByRole("option", { name: /GNNs/ }));
+
     await waitFor(() => expect(lastListQuery().label_id).toBe(L_GNN.id));
     expect(lastListQuery().pool_id).toBeUndefined();
-    await waitFor(() =>
-      expect(screen.queryByRole("link", { name: /Many Labels Paper/ })).not.toBeInTheDocument(),
-    );
-    expect(await screen.findByRole("link", { name: "Graph Neural Networks for Cities" })).toBeInTheDocument();
-    // The button shows the selected label and stays pressed.
-    const button = screen.getByRole("button", { name: "Filter by label" });
-    expect(button).toHaveTextContent("GNNs");
-    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(currentSearch(router)).toMatchObject({ label_id: L_GNN.id });
+    expect(currentSearch(router).pool_id).toBeUndefined();
+    expect(await screen.findByRole("button", { name: "Label: GNNs" })).toBeInTheDocument();
+    expect(await findViewTitle("GNNs")).toBeInTheDocument();
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 paper"));
   });
 
-  it("a label of another pool is selectable directly (no pool select needed)", async () => {
+  it("moves with the arrows and filters with Enter", async () => {
     const user = userEvent.setup();
     renderAt("/library");
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-    await user.click(screen.getByRole("button", { name: "Filter by label" }));
-    await user.click(await screen.findByRole("button", { name: /E\. coli/ }));
+    const listbox = await openLabelPicker(user);
+    await within(listbox).findByRole("option", { name: /GNNs/ });
+    await user.click(screen.getByRole("combobox", { name: "Search labels" }));
+    // Organisms: E. coli; Topics: GNNs, Transformers; My labels: To read.
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await waitFor(() => expect(lastListQuery().label_id).toBe(L_TRANSFORMERS.id));
+  });
+
+  it("the pill's × removes the label filter", async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt(`/library?label_id=${L_ECOLI.id}`);
     await waitFor(() => expect(lastListQuery().label_id).toBe(L_ECOLI.id));
-    expect(lastListQuery().pool_id).toBeUndefined();
-    await waitFor(() =>
-      expect(screen.queryByRole("link", { name: /Graph Neural Networks for Cities/ })).not.toBeInTheDocument(),
-    );
-    expect(await screen.findByRole("link", { name: "E. coli Gene Regulation" })).toBeInTheDocument();
-  });
-
-  it("clearing back to all labels removes label_id", async () => {
-    const user = userEvent.setup();
-    renderAt("/library");
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-    await user.click(screen.getByRole("button", { name: "Filter by label" }));
-    await user.click(await screen.findByRole("button", { name: /GNNs/ }));
-    await waitFor(() => expect(lastListQuery().label_id).toBe(L_GNN.id));
-    await user.click(screen.getByRole("button", { name: "Filter by label" }));
-    await user.click(await screen.findByRole("button", { name: "All labels" }));
+    const pill = await screen.findByRole("group", { name: "Label filter" });
+    expect(await within(pill).findByRole("button", { name: "Label: E. coli" })).toBeInTheDocument();
+    await user.click(within(pill).getByRole("button", { name: "Remove Label filter" }));
     await waitFor(() => expect(lastListQuery().label_id).toBeUndefined());
-    expect(screen.getByRole("button", { name: "Filter by label" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    expect(currentSearch(router).label_id).toBeUndefined();
   });
 });
 
 describe("LibraryPage — filter state in the URL", () => {
   it("initializes the filters from the search params and sends them to the API; the removed params are ignored", async () => {
-    renderAt(`/library?status=ready&pool_id=${POOL_TOPICS.id}&needs_pdf=true&show_unexplored=true&type=method&label_id=${L_GNN.id}`);
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-    await waitFor(() => {
-      const query = lastListQuery();
-      expect(query.type).toBe("method");
-      expect(query.label_id).toBe(L_GNN.id);
-      // R4: the removed controls' params are ignored, not sent on.
-      expect(query.status).toBeUndefined();
-      expect(query.pool_id).toBeUndefined();
-      expect(query.show_unexplored).toBeUndefined();
-    });
-    // The controls reflect the URL state.
-    expect(screen.getByRole("button", { name: "Filter by label" })).toHaveTextContent("GNNs");
-    expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent("Method / tool / algorithm");
-    expect(screen.queryByRole("combobox", { name: "Pool" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Status" })).not.toBeInTheDocument();
+    renderAt(`/library?label_id=${L_ECOLI.id}&type=method&status=failed&pool_id=${POOL_TOPICS.id}&needs_pdf=true`);
+    await waitFor(() => expect(lastListQuery().label_id).toBe(L_ECOLI.id));
+    const query = lastListQuery();
+    expect(query.type).toBe("method");
+    expect(query.status).toBeUndefined();
+    expect(query.pool_id).toBeUndefined();
+    expect(query.pdf_status).toBeUndefined();
+    expect(await findRow("E. coli Gene Regulation")).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Graph Neural Networks for Cities" })).not.toBeInTheDocument();
+    // Titled after the label (a label view with another filter shows no preset count).
+    expect(await findViewTitle("E. coli")).toBeInTheDocument();
   });
 
-  it("writes filter changes back to the URL (label_id only, no pool_id)", async () => {
-    const user = userEvent.setup();
-    const router = renderAt("/library");
-    await screen.findByRole("link", { name: "Graph Neural Networks for Cities" });
-    expect(currentSearch(router)).toEqual({});
-    await user.click(screen.getByRole("button", { name: "Filter by label" }));
-    await user.click(await screen.findByRole("button", { name: /GNNs/ }));
-    await waitFor(() => expect(currentSearch(router).label_id).toBe(L_GNN.id));
-    expect(currentSearch(router).pool_id).toBeUndefined();
-    // And the API saw it.
-    await waitFor(() => expect(lastListQuery().label_id).toBe(L_GNN.id));
+  it("titles a label view from the label's count", async () => {
+    renderAt(`/library?label_id=${L_TRANSFORMERS.id}`);
+    expect(await findViewTitle("Transformers")).toBeInTheDocument();
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("2 papers"));
   });
 });

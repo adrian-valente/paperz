@@ -1,266 +1,147 @@
 /**
- * Paper page (`/papers/$paperId`, objective 8 + sprint 2 / T23): metadata with per-field source
- * hints (design §13.1), external ID links (incl. the Semantic Scholar page when `ids.s2_id` is
- * set), the type badge with its human override, the live queue status strip (SSE `queue.item` /
- * `queue.step` / `analysis.substep` / `paper.status`), live analysis progress (SSE
- * `analysis.substep`), the type-directed summary, the sprint-3 labels section (T36), grouped
- * artifacts, per-output stale markers
- * (`analysis_outputs`), the queue status panel, and references / in-library cited-by with
- * citation-type chips, the override popover and context hover cards. `paper.status` and queue
- * SSE events invalidate these queries, so the page updates live while the paper is processed.
+ * Paper page (`/papers/$paperId`; sprint 5 "Reading Room", slides 04, 05, 13): one column that
+ * unfolds only where you ask.
+ *
+ * - The essentials header (A2, `PaperHeader`): type, title, authors, year · venue, the action row
+ *   (Read, Graph, Note, More), the quiet status line (A4), the TL;DR and the labels.
+ * - The disclosure stack (A3, `PaperStack`): Reading, Yours and Record rows with live previews,
+ *   remembered open per paper.
+ * - J / K step through the list the user came from (`paper-list-context.ts`); there is no
+ *   on-screen previous / next control. The back link returns to that list (default: the library).
+ * - Live: one SSE subscription (`usePaperLive`) refreshes the detail on queue events and gives the
+ *   running analyze sub-step; refetches update the rows in place, never collapsing an open row.
+ *
+ * The page is a container (`@container/paper`): from 860 px of content width the column is the
+ * deck's 700 px with the TL;DR label in the margin and the 31 px title; below, the column fills
+ * the window (32 px sides in the narrow window, the shell's padding) and a 28 px title (slide 13). In the narrow window the back link
+ * sits in the shell's top bar, next to the sidebar button (`useShell().topBarSlot`).
  */
 
-import { useMemo, type ReactNode } from "react";
-import { Link, useParams } from "@tanstack/react-router";
+import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Link, useParams, useRouter } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
 
-import { outputByName } from "@/components/papers/analysis";
-import { GroupedArtifacts } from "@/components/papers/artifacts-grouped";
-import { AnalysisProgress } from "@/components/papers/analysis-progress";
-import { PaperAnnotationsSection } from "@/components/papers/annotations-section";
-import { PaperStatusBadge, PdfStatusBadge } from "@/components/papers/badges";
-import { CitationList } from "@/components/papers/citations";
-import { CitingSearchLink } from "@/components/papers/citing-search-link";
-import { ExternalIdLinks } from "@/components/papers/external-ids";
-import { FieldSourceHint } from "@/components/papers/field-source";
-import { PaperLabelsSection } from "@/components/papers/labels-section";
-import { PaperNotesSection } from "@/components/papers/notes-section";
-import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
-import { QueueStatusPanel, QueueStatusStrip } from "@/components/papers/queue-status";
-import { ReadButton } from "@/components/papers/read-button";
-import { ReprocessMenu } from "@/components/papers/reprocess-menu";
-import { SummaryCard } from "@/components/papers/summary";
-import { PaperTypeOverride } from "@/components/papers/type-badge";
-import { ApiRequestError, usePaper, type SourceName } from "@/components/papers/use-papers";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
-import { OpenGraphLink } from "@/graph/OpenGraphLink";
-import { formatDateTime } from "@/lib/format";
+import { useShell } from "@/components/layout/shell-context";
+import { PaperHeader } from "@/components/papers/paper-header";
+import { readPaperListContext, usePaperListKeys } from "@/components/papers/paper-list-context";
+import { LINK, setDisclosureRowOpen } from "@/components/papers/paper-ui";
+import { PaperStack } from "@/components/papers/paper-stack";
+import { usePaperLive } from "@/components/papers/use-paper-live";
+import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
+import { SkeletonDisclosureGroup, SkeletonPaperHeader } from "@/components/primitives/skeletons";
 
-function MetaItem({
-  label,
-  value,
-  source,
-}: {
-  label: string;
-  value: ReactNode;
-  source?: SourceName | null;
-}) {
+/** "‹ All papers": back to the list the paper was opened from. */
+function BackLink({ paperId }: { paperId: string }) {
+  const router = useRouter();
+  const context = readPaperListContext();
+  // The recorded list, unless it is this paper's own references (opened from here).
+  const fromList =
+    context !== null && context.ids.includes(paperId) && context.href !== `/papers/${paperId}` ? context : null;
+  const className =
+    "inline-flex h-[30px] max-w-80 items-center gap-1 rounded-sm pr-2 pl-1 text-[0.84375rem] text-ink-2 outline-none hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/60";
+  if (fromList === null) {
+    return (
+      <Link to="/library" className={className}>
+        <ChevronLeftIcon aria-hidden className="size-4 shrink-0" />
+        All papers
+      </Link>
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {label}
-        <FieldSourceHint source={source} />
-      </span>
-      <span className="truncate text-sm" title={typeof value === "string" ? value : undefined}>
-        {value}
-      </span>
-    </div>
+    <a
+      href={fromList.href}
+      className={className}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault();
+        void router.navigate({ href: fromList.href });
+      }}
+    >
+      <ChevronLeftIcon aria-hidden className="size-4 shrink-0" />
+      <span className="truncate">{fromList.label}</span>
+    </a>
+  );
+}
+
+function PaperContent({ paper }: { paper: PaperDetail }) {
+  const live = usePaperLive(paper.id, paper.queue ?? null);
+  const [noteRequest, setNoteRequest] = useState(0);
+  return (
+    <>
+      <PaperHeader
+        paper={paper}
+        substep={live.substep}
+        onNote={() => {
+          setDisclosureRowOpen("notes", true, { scroll: true });
+          setNoteRequest((value) => value + 1);
+        }}
+      />
+      <PaperStack paper={paper} substep={live.substep} noteRequest={noteRequest} />
+    </>
+  );
+}
+
+function Column({ paperId, children }: { paperId: string; children: ReactNode }) {
+  const { topBarSlot } = useShell();
+  return (
+    <section className="@container/paper flex flex-col" aria-label="Paper">
+      {topBarSlot !== null ? (
+        createPortal(<BackLink paperId={paperId} />, topBarSlot)
+      ) : (
+        <div className="flex h-13 items-center px-5">
+          <BackLink paperId={paperId} />
+        </div>
+      )}
+      <div data-flip-scope className="mx-auto w-full max-w-(--width-column) pt-3 pb-16">
+        {children}
+      </div>
+    </section>
   );
 }
 
 export function PaperPage() {
   const { paperId } = useParams({ from: "/papers/$paperId" });
   const query = usePaper(paperId);
-
-  const authors = useMemo(
-    () => (query.data?.authors ?? []).map((author) => author.name).join(", "),
-    [query.data?.authors],
-  );
+  usePaperListKeys(paperId);
 
   if (query.isPending) {
     return (
-      <section className="flex flex-col gap-4">
-        <h1 className="text-2xl font-semibold">Paper</h1>
-        <Skeleton className="h-6 w-2/3" />
-        <Skeleton className="h-5 w-1/3" />
-        <Skeleton className="h-40 w-full" />
-      </section>
+      <Column paperId={paperId}>
+        <h1 className="sr-only">Paper</h1>
+        <SkeletonPaperHeader />
+        <div className="mt-7">
+          <SkeletonDisclosureGroup rows={4} />
+        </div>
+      </Column>
     );
   }
   if (query.isError) {
-    if (query.error instanceof ApiRequestError && query.error.status === 404) {
-      return (
-        <section className="flex flex-col gap-3">
-          <h1 className="text-2xl font-semibold">Paper</h1>
-          <Alert variant="destructive">
-            <AlertTitle>Paper not found</AlertTitle>
-            <AlertDescription>
-              No paper with id <code>{paperId}</code> exists in this library.
-            </AlertDescription>
-          </Alert>
-          <div>
-            <Link to="/library" className="underline underline-offset-2">
-              Back to the library
-            </Link>
-          </div>
-        </section>
-      );
-    }
+    const notFound = query.error instanceof ApiRequestError && query.error.status === 404;
     return (
-      <section className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold">Paper</h1>
-        <Alert variant="destructive">
-          <AlertDescription>Could not load the paper: {query.error.message}</AlertDescription>
-        </Alert>
-      </section>
+      <Column paperId={paperId}>
+        <h1 className="font-serif text-page font-semibold text-ink">{notFound ? "Paper not found" : "Could not load the paper"}</h1>
+        <p role="alert" className="mt-3 text-[0.90625rem] text-ink-2">
+          {notFound ? (
+            <>
+              No paper with id <code className="font-mono text-[0.8125rem]">{paperId}</code> exists in this library.
+            </>
+          ) : (
+            query.error.message
+          )}
+        </p>
+        <p className="mt-4 text-[0.90625rem]">
+          <Link to="/library" className={LINK}>
+            Back to the library
+          </Link>
+        </p>
+      </Column>
     );
   }
 
-  const paper = query.data;
-  const fieldSources = paper.field_sources ?? {};
-  const analysisOutputs = paper.analysis_outputs ?? [];
-
   return (
-    <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="max-w-3xl text-2xl font-semibold">
-            {paper.title ?? "(untitled)"}{" "}
-            <span className="align-middle">
-              <FieldSourceHint source={fieldSources.title} />
-            </span>
-          </h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <PaperStatusBadge status={paper.status} />
-            <PdfStatusBadge status={paper.pdf_status} />
-            <ReprocessMenu paperId={paper.id} />
-            <ReadButton paper={paper} />
-            <OpenGraphLink paperId={paper.id} />
-          </div>
-        </div>
-        <PaperTypeOverride
-          paper={paper}
-          staleOutput={outputByName(analysisOutputs, "type")}
-        />
-        <p className="text-muted-foreground">{authors || "No authors recorded"}</p>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <MetaItem label="Year" value={paper.year ?? "—"} source={fieldSources.year} />
-          <MetaItem label="Venue" value={paper.venue ?? "—"} source={fieldSources.venue} />
-          <MetaItem
-            label="Published"
-            value={paper.publication_date ?? "—"}
-            source={fieldSources.publication_date}
-          />
-          <MetaItem label="Citation key" value={paper.citation_key ?? "—"} />
-          <MetaItem
-            label="Origin"
-            value={
-              paper.is_seed ? (
-                <Badge variant="secondary">seed</Badge>
-              ) : (
-                <span>explored · depth {paper.min_depth}</span>
-              )
-            }
-          />
-          {paper.discovered_from != null && (
-            <MetaItem
-              label="Discovered from"
-              value={
-                <Link
-                  to="/papers/$paperId"
-                  params={{ paperId: paper.discovered_from }}
-                  className="underline underline-offset-2"
-                >
-                  the citing paper
-                </Link>
-              }
-            />
-          )}
-          <MetaItem label="Added" value={formatDateTime(paper.created_at)} />
-        </div>
-      </header>
-
-      <QueueStatusStrip paperId={paper.id} queue={paper.queue ?? null} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>External identifiers</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ExternalIdLinks ids={paper.ids} />
-        </CardContent>
-      </Card>
-
-      <AnalysisProgress
-        paperId={paper.id}
-        status={paper.analysis_status}
-        outputs={analysisOutputs}
-      />
-
-      <SummaryCard
-        summary={paper.summary ?? null}
-        typeName={paper.classification?.primary?.name ?? null}
-        staleOutput={outputByName(analysisOutputs, "summary")}
-      />
-
-      <PaperLabelsSection paper={paper} staleOutput={outputByName(analysisOutputs, "labels")} />
-
-      <PaperNotesSection paperId={paper.id} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            Artifacts
-            <AnalysisOutputBadge output={outputByName(analysisOutputs, "artifacts")} />
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <GroupedArtifacts artifacts={paper.artifacts} artifactsByKind={paper.artifacts_by_kind} />
-        </CardContent>
-      </Card>
-
-      <PaperAnnotationsSection paper={paper} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Abstract</CardTitle>
-          <FieldSourceHint source={fieldSources.abstract} />
-        </CardHeader>
-        <CardContent>
-          {paper.abstract != null && paper.abstract !== "" ? (
-            <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line">
-              {paper.abstract}
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">No abstract recorded yet.</p>
-          )}
-        </CardContent>
-      </Card>
-
-      <QueueStatusPanel queue={paper.queue ?? null} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            References
-            <AnalysisOutputBadge output={outputByName(analysisOutputs, "citation_types")} />
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <CitationList paperId={paper.id} direction="out" />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>Cited by (in this library)</span>
-            <CitingSearchLink paperId={paper.id} />
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <CitationList paperId={paper.id} direction="in" />
-        </CardContent>
-      </Card>
-
-      <Separator />
-      <p className="text-xs text-muted-foreground">
-        Updated {formatDateTime(paper.updated_at)} · paper data from Semantic Scholar and other
-        sources, see the footer.
-      </p>
-    </section>
+    <Column paperId={paperId}>
+      <PaperContent key={query.data.id} paper={query.data} />
+    </Column>
   );
 }

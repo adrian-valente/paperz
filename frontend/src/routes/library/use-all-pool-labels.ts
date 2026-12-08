@@ -34,8 +34,10 @@ async function fetchPoolLabels(poolId: string): Promise<LabelOut[]> {
   return body.items;
 }
 
-/** The labels of every non-archived pool, each with its pool, ordered by pool then label name. */
-export function useAllPoolLabels() {
+/** The labels of every non-archived pool, each with its pool, ordered by pool then label name.
+ * `enabled: false` skips the per-pool requests (the library names a filtered label with it, and
+ * only needs it then). */
+export function useAllPoolLabels({ enabled = true }: { enabled?: boolean } = {}) {
   const poolsQuery = useLabelPools();
   const activePools = useMemo(
     () =>
@@ -63,6 +65,6 @@ export function useAllPoolLabels() {
             a.pool.name.localeCompare(b.pool.name) || a.label.name.localeCompare(b.label.name),
         );
     },
-    enabled: poolsQuery.data !== undefined,
+    enabled: enabled && poolsQuery.data !== undefined,
   });
 }

@@ -11,14 +11,22 @@
  * queue priority — the worker runs it one paper at a time through the normal queue.
  *
  * The list refreshes live on `paper.status` events.
+ *
+ * Sprint 5 (U2): the list is the library's A5 reading list (slide 13): each row is the serif
+ * title and one meta line (authors, year, in-library citations, last searched, added), with its
+ * Upload PDF and Search again actions at the right; the upload's progress and result take the
+ * meta line, so the row keeps its fixed height.
+ *
+ * Sprint 5 (W1): the page sits in the library's frame (the same 848 px column, the serif title
+ * with its count, the note under it, "Search all again" at the right of the title), so the
+ * sidebar's four library places read as one place.
  */
 
-import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { RotateCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
-import { PaperStatusBadge } from "@/components/papers/badges";
-import { PdfUpload } from "@/components/papers/pdf-upload";
 import { usePaperList } from "@/components/papers/use-papers";
+import { SkeletonList } from "@/components/primitives/skeletons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,141 +38,92 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
-import { formatRelativeTime } from "@/routes/needs-pdf/format-relative";
+import { ReadingList } from "@/routes/library/reading-list";
+import { papersCountLabel } from "@/routes/library/reading-list-entries";
+import { NeedsPdfRow } from "@/routes/needs-pdf/needs-pdf-row";
 import {
   useEstimatePdfResearchAll,
   usePdfResearchAll,
-  usePdfResearchOne,
 } from "@/routes/needs-pdf/use-pdf-research";
 
+/** Rows per request: the whole list is loaded, so "most cited first" covers every paper. */
+const NEEDS_PDF_PAGE_SIZE = 200;
+
 export function NeedsPdfPage() {
-  const query = usePaperList({ status: "needs_pdf" });
-  const papers = [...(query.data?.pages ?? []).flatMap((page) => page.items)];
+  const query = usePaperList({ status: "needs_pdf" }, { pageSize: NEEDS_PDF_PAGE_SIZE });
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
+
+  // Load every page before sorting: a partial list sorted by citations would reorder as pages
+  // arrive. The list is a work queue, short in practice.
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   // Sort by the server-computed in-library citing count (no per-row citation queries).
-  const rows = [...papers].sort(
-    (a, b) =>
-      (b.citing_count ?? 0) - (a.citing_count ?? 0) ||
-      (a.title ?? "").localeCompare(b.title ?? ""),
+  const rows = useMemo(
+    () =>
+      (query.data?.pages ?? [])
+        .flatMap((page) => page.items)
+        .sort(
+          (a, b) =>
+            (b.citing_count ?? 0) - (a.citing_count ?? 0) ||
+            (a.title ?? "").localeCompare(b.title ?? ""),
+        ),
+    [query.data],
   );
+  const loading = query.isPending || (hasNextPage && !isFetchNextPageError);
 
   return (
-    <section className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold">Needs PDF</h1>
-          <p className="text-sm text-muted-foreground">
-            Papers parked because no open-access PDF was found, sorted by how many in-library
-            papers cite them. Upload a PDF to resume processing, or search again for an
-            open-access copy.
-          </p>
+    <section className="mx-auto flex w-full max-w-[848px] flex-col pb-10">
+      <header className="flex items-end gap-3 pt-5 pb-1.5">
+        <h1 className="min-w-0 truncate font-serif text-page font-semibold tracking-[-0.01em] text-ink">Needs PDF</h1>
+        <span className="shrink-0 pb-1 text-sm whitespace-nowrap text-ink-2">
+          {loading ? (
+            <span aria-hidden className="inline-block h-3 w-16 rounded-[6px] bg-surface-sunk align-middle" />
+          ) : query.isError && query.data === undefined ? null : (
+            <>{papersCountLabel(rows.length)} · most cited first</>
+          )}
+        </span>
+        <span className="flex-1" />
+        <div className="shrink-0">
+          <SearchAllAgainButton disabled={rows.length === 0} />
         </div>
-        <SearchAllAgainButton disabled={rows.length === 0} />
       </header>
-      {query.isPending ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-      ) : query.isError ? (
-        <Alert variant="destructive">
-          <AlertDescription>Could not load the list: {query.error.message}</AlertDescription>
-        </Alert>
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Nothing waiting for a PDF right now.
-        </p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Title</TableHead>
-              <TableHead>First author</TableHead>
-              <TableHead className="w-16">Year</TableHead>
-              <TableHead className="w-28">Cited by</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Last searched</TableHead>
-              <TableHead>Added</TableHead>
-              <TableHead className="w-72">Upload PDF</TableHead>
-              <TableHead className="w-36">Re-search</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((paper) => {
-              const citingCount = paper.citing_count ?? 0;
-              return (
-                <TableRow key={paper.id}>
-                  <TableCell className="max-w-md">
-                    <Link
-                      to="/papers/$paperId"
-                      params={{ paperId: paper.id }}
-                      className="line-clamp-1 font-medium hover:underline"
-                    >
-                      {paper.title ?? "(untitled)"}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {paper.authors[0]?.name ?? "—"}
-                  </TableCell>
-                  <TableCell>{paper.year ?? "—"}</TableCell>
-                  <TableCell>
-                    <span title="In-library papers citing this one">
-                      {citingCount} {citingCount === 1 ? "paper" : "papers"}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <PaperStatusBadge status={paper.status} />
-                  </TableCell>
-                  <TableCell
-                    className="whitespace-nowrap text-muted-foreground"
-                    title={paper.pdf_searched_at ? formatDateTime(paper.pdf_searched_at) : "never"}
-                  >
-                    {formatRelativeTime(paper.pdf_searched_at)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {formatDateTime(paper.created_at)}
-                  </TableCell>
-                  <TableCell>
-                    <PdfUpload paperId={paper.id} />
-                  </TableCell>
-                  <TableCell>
-                    <SearchAgainButton paperId={paper.id} />
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
+      <p className="max-w-[70ch] pb-4 text-sm text-ink-2">
+        Papers parked because no open-access PDF was found, sorted by how many in-library papers
+        cite them. Upload a PDF to resume processing, or search again for an open-access copy.
+      </p>
+      <div>
+        {loading ? (
+          <SkeletonList rows={6} label="Loading papers without a PDF" />
+        ) : query.isError && query.data === undefined ? (
+          <div className="flex flex-col items-start gap-3 py-6 text-sm text-ink-2">
+            <p>Could not load the list: {query.error.message}</p>
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="flex max-w-[60ch] flex-col items-start gap-3 pt-10 pb-10 text-sm text-ink-2">
+            <h2 className="font-serif text-lead text-ink">Nothing is waiting for a PDF.</h2>
+            <p>Papers whose PDF cannot be found are parked here.</p>
+          </div>
+        ) : (
+          <ReadingList
+            items={rows}
+            label="Papers without a PDF"
+            backLabel="Needs PDF"
+            groupByDay={false}
+            hasNextPage={false}
+            isFetchingNextPage={false}
+            fetchNextPage={() => void fetchNextPage({ cancelRefetch: false })}
+            renderRow={(item, { tabbable }) => <NeedsPdfRow item={item} tabbable={tabbable} />}
+          />
+        )}
+      </div>
     </section>
-  );
-}
-
-/** The per-row "Search again" action: `POST /api/v1/papers/{id}/pdf-research` (any user). */
-function SearchAgainButton({ paperId }: { paperId: string }) {
-  const research = usePdfResearchOne(paperId);
-  const done = research.data?.enqueued === true;
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => research.mutate()}
-      disabled={research.isPending || done}
-      title="Re-run the open-access PDF search for this paper (queued at the lowest priority)"
-    >
-      {research.isPending ? "Queuing…" : done ? "Queued" : "Search again"}
-    </Button>
   );
 }
 
@@ -191,6 +150,7 @@ function SearchAllAgainButton({ disabled }: { disabled: boolean }) {
     <Dialog open={open} onOpenChange={openDialog}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" disabled={disabled}>
+          <RotateCw aria-hidden />
           Search all again
         </Button>
       </DialogTrigger>

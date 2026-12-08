@@ -73,13 +73,10 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   // 3. Watch the seed reach `ready` in the library UI (live updates, no reloads).
   // R4: the Library lists resolved papers only, so the row appears once the seed's resolve
   // step has completed (hence the generous timeout), then flips to Ready via SSE.
-  const seedRow = page.locator("tbody tr", { hasText: SEED_TITLE });
+  // Sprint 5 (U2): the reading list shows status only when unusual; each row carries it.
+  const seedRow = page.getByRole("listitem", { name: SEED_TITLE });
   await expect(seedRow).toBeVisible({ timeout: 180_000 });
-  // Find the Status column by its header (sprint 2 added a Type column before it).
-  const headers = (await page.locator("thead th").allTextContents()).map((h) => h.trim());
-  const statusColumn = headers.indexOf("Status");
-  expect(statusColumn, "the library table has a Status column").toBeGreaterThanOrEqual(0);
-  await expect(seedRow.locator("td").nth(statusColumn)).toContainText("Ready", { timeout: 180_000 });
+  await expect(seedRow).toHaveAttribute("data-status", "ready", { timeout: 180_000 });
   // Objective 4: the OA seed got its PDF downloaded and stored.
   await expect
     .poll(async () => (await getPaper(page, seedId)).pdf_status, { timeout: 30_000 })
@@ -99,16 +96,16 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
     )
     .toBeGreaterThanOrEqual(3);
 
-  // 4. Depth-1 items appear in the queue view (Up next table, Depth column = 5th cell).
-  await page.getByRole("link", { name: "Queue" }).click();
-  await expect(page.getByRole("heading", { name: "Queue" })).toBeVisible();
+  // 4. Depth-1 items appear in the queue view (Activity, the Up next list's depth cells).
+  await page.getByRole("link", { name: "Activity", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await waitFor(
     async () => (await getQueue(page)).next_items.some((i) => i.depth === 1 && i.state === "queued"),
     { description: "depth-1 items queued after the seed", timeoutMs: 120_000 },
   );
   await expect(async () => {
-    const depthCells = await page.locator("table tbody tr td:nth-child(5)").allTextContents();
-    expect(depthCells).toContain("1");
+    const depthCells = await page.getByTestId("queue-item-depth").allTextContents();
+    expect(depthCells).toContain("depth 1");
   }).toPass({ timeout: 60_000 });
 
   // 5. Pause: the running item finishes its step, then nothing new starts while items remain.
@@ -176,10 +173,10 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   let targetItem: QueueItemView | undefined;
   let bumpBaseline = -1;
   for (let attempt = 0; attempt < 20; attempt++) {
-    const firstRow = page.locator("table tbody tr").first();
-    // Poll for the table to offer a row with a paper link instead of sleeping a fixed time.
+    const firstRow = page.locator("[data-queue-item]").first();
+    // Poll for the Up next list to offer a row with a paper link instead of sleeping a fixed time.
     await page
-      .waitForSelector("table tbody tr a[href*='/papers/']", { timeout: 5_000 })
+      .waitForSelector("[data-queue-item] a[href*='/papers/']", { timeout: 5_000 })
       .catch(() => null);
     const href = await firstRow.locator("a[href*='/papers/']").first().getAttribute("href").catch(() => null);
     const paperId = href?.split("/papers/")[1];
@@ -238,9 +235,9 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
     timeoutMs: 240_000,
   });
   const needsPdf = (await listPapers(page, "&status=needs_pdf"))[0];
-  await page.getByRole("link", { name: "Needs PDF" }).click();
+  await page.getByRole("link", { name: "Needs PDF", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Needs PDF" })).toBeVisible();
-  const needsRow = page.locator(`tbody tr:has(a[href*="${needsPdf.id}"])`);
+  const needsRow = page.locator(`[role="listitem"]:has(a[href*="${needsPdf.id}"])`);
   await expect(needsRow).toBeVisible({ timeout: 60_000 });
   await needsRow.locator('input[type="file"]').setInputFiles({
     name: "uploaded.pdf",

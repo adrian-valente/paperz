@@ -19,7 +19,7 @@ function renderAt(path: string) {
 describe("route tree", () => {
   it.each([
     ["/library", "Library"],
-    ["/queue", "Queue"],
+    ["/queue", "Activity"],
     ["/needs-pdf", "Needs PDF"],
     ["/papers/123", "Paper"],
     ["/settings", "Settings"],

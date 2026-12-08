@@ -4,7 +4,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
@@ -165,5 +165,34 @@ describe("SettingsPage — admin sections", () => {
     expect((await screen.findAllByText("Ada")).length).toBeGreaterThan(0);
     expect(screen.getByText("ada@example.org")).toBeInTheDocument();
     expect(screen.getByText("admin")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsPage — administration list", () => {
+  it("lists every admin page for admins, each a link with its description", async () => {
+    renderAt("/settings");
+    const list = await screen.findByRole("region", { name: "Administration" });
+    for (const [name, href] of [
+      ["Taxonomy", "/admin/taxonomy"],
+      ["Prompts", "/admin/prompts"],
+      ["Models", "/admin/models"],
+      ["Usage", "/admin/usage"],
+      ["Label pools", "/admin/labels"],
+    ] as const) {
+      const link = within(list).getByRole("link", { name });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAccessibleDescription(/\w+/);
+    }
+    expect(within(list).getByRole("link", { name: "Models" })).toHaveAccessibleDescription(/bulk reprocess/);
+    expect(within(list).getByText("admins only")).toBeInTheDocument();
+  });
+
+  it("is not shown to members", async () => {
+    mockFetchMe.mockResolvedValue(MEMBER);
+    renderAt("/settings");
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "API tokens" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Administration" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Usage" })).not.toBeInTheDocument();
   });
 });

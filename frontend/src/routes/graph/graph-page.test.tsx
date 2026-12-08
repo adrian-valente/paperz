@@ -2,20 +2,23 @@
  * Graph page tests (`/graph`, design §9.2): the page fetches `GET /api/v1/graph/local`
  * (ego scope from `?center=&hops=`, library scope without a center), maps the response to
  * elements through the (faked) Cytoscape adapter — marking the ego center node — applies the
- * per-type edge filters, switches layouts (fcose / by-year lane layout, passing the center id)
- * and hops, and opens the side panel with the authors and tldr from `GET /papers/{id}` when a
- * node is tapped. The API is mocked via `@/lib/api`; the canvas adapter is faked via
- * `@/graph/cytoscape-adapter`, so no real canvas is rendered.
+ * per-type edge filters (the switches of the capsule's Legend), switches layouts (fcose / by-year
+ * lane layout, passing the center id) and hops, and opens the selected-paper sheet with the
+ * authors and tldr from `GET /papers/{id}` when a node is tapped. The API is mocked via
+ * `@/lib/api`; the canvas adapter is faked via `@/graph/cytoscape-adapter` (lazily imported by
+ * the canvas), so no real canvas is rendered.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { components } from "@/api/schema";
 import * as authApi from "@/api/auth-api";
-import type { GraphLayoutName } from "@/graph/adapter";
+import type { GraphAdapterOptions, GraphLayoutName } from "@/graph/adapter";
+import type { GraphPalette } from "@/graph/graph-palette";
 import { CENTER_NODE_DIAMETER, type GraphElement } from "@/graph/mapping";
+import { getThemeStore } from "@/lib/theme";
 import { createAppRouter } from "@/router";
 import {
   installDomStubs,
@@ -28,6 +31,7 @@ import {
   fail,
   TEST_USER,
 } from "@/components/papers/test-mocks";
+import { readPaperListContext } from "@/components/papers/paper-list-context";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/papers/test-mocks");
@@ -46,9 +50,16 @@ const hoisted = vi.hoisted(() => {
     elements: GraphElement[] = [];
     layouts: { layout: GraphLayoutName; animate: boolean; centerId: string | null }[] = [];
     selections: (string | null)[] = [];
+    focused: (string | null)[] = [];
+    palettes: GraphPalette[] = [];
+    zooms: number[] = [];
+    fits = 0;
     destroyed = false;
     private handler: ((nodeId: string | null) => void) | null = null;
-    constructor(public container: HTMLElement) {
+    constructor(
+      public container: HTMLElement,
+      public options: GraphAdapterOptions,
+    ) {
       FakeAdapter.instances.push(this);
     }
     setElements(elements: readonly GraphElement[]): void {
@@ -66,7 +77,18 @@ const hoisted = vi.hoisted(() => {
     selectNode(nodeId: string | null): void {
       this.selections.push(nodeId);
     }
-    fit(): void {}
+    focusNode(nodeId: string | null): void {
+      this.focused.push(nodeId);
+    }
+    setPalette(palette: GraphPalette): void {
+      this.palettes.push(palette);
+    }
+    zoomBy(factor: number): void {
+      this.zooms.push(factor);
+    }
+    fit(): void {
+      this.fits += 1;
+    }
     destroy(): void {
       this.destroyed = true;
     }
@@ -79,7 +101,8 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("@/graph/cytoscape-adapter", () => ({
-  createCytoscapeAdapter: (container: HTMLElement) => new hoisted.FakeAdapter(container),
+  createCytoscapeAdapter: (container: HTMLElement, options: GraphAdapterOptions) =>
+    new hoisted.FakeAdapter(container, options),
 }));
 
 const mockFetchMe = vi.mocked(authApi.fetchMe);
@@ -261,38 +284,61 @@ describe("GraphPage — data loading and mapping", () => {
   });
 });
 
+/** Opens the capsule's Legend popover (the edge switches). */
+async function openLegend(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: /^Legend/ }));
+  return screen.findByRole("group", { name: "Edge type filters" });
+}
+
 describe("GraphPage — controls", () => {
   it("filters edges per citation type, keeping multi-type edges while one type is on", async () => {
     const user = userEvent.setup();
     renderAt(`/graph?center=${CENTER}`);
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
 
-    await user.click(screen.getByRole("button", { name: /Uses method/ }));
+    await openLegend(user);
+    await user.click(screen.getByRole("switch", { name: /Uses method/ }));
     let edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
     expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
 
     // Toggling "Builds on" off keeps the multi-type edge via "compares_against"; toggling that
     // off too removes it, leaving only the unclassified edge.
-    await user.click(screen.getByRole("button", { name: /Builds on/ }));
+    await user.click(screen.getByRole("switch", { name: /Builds on/ }));
     edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
     expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
-    await user.click(screen.getByRole("button", { name: /Compares against/ }));
+    await user.click(screen.getByRole("switch", { name: /Compares against/ }));
     edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
     expect(edgeIds).toEqual([`${CENTER}->${DEPTH2}`]);
 
     // The unclassified toggle removes the last edge.
-    await user.click(screen.getByRole("button", { name: /Unclassified/ }));
+    await user.click(screen.getByRole("switch", { name: /Unclassified/ }));
     edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
     expect(edgeIds).toEqual([]);
     // Nodes are never filtered out.
     expect(adapter().elements.filter((el) => el.data.kind === "node")).toHaveLength(3);
+    // The trigger says how many edge types are hidden.
+    expect(screen.getByRole("button", { name: /Legend, 4 edge types hidden/ })).toBeInTheDocument();
+  });
+
+  it("shows each citation type's count in the graph and the node legend", async () => {
+    const user = userEvent.setup();
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    const edges = await openLegend(user);
+    expect(within(edges).getByRole("switch", { name: "Builds on" })).toBeChecked();
+    expect(within(edges).getByText("Builds on").parentElement).toHaveTextContent("Builds on1");
+    expect(within(edges).getByText("Supports").parentElement).toHaveTextContent("Supports0");
+    const nodes = screen.getByRole("group", { name: "Node legend" });
+    expect(nodes).toHaveTextContent("Method");
+    expect(nodes).toHaveTextContent("size = cited in library");
+    expect(nodes).toHaveTextContent("needs PDF");
   });
 
   it("switches the layout to by-year", async () => {
     const user = userEvent.setup();
     renderAt(`/graph?center=${CENTER}`);
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
-    await user.click(screen.getByRole("button", { name: /By year/ }));
+    await user.click(screen.getByRole("radio", { name: /By year/ }));
     expect(adapter().layouts.at(-1)?.layout).toBe("by-year");
   });
 
@@ -301,7 +347,7 @@ describe("GraphPage — controls", () => {
     renderAt(`/graph?center=${CENTER}`);
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     expect(adapter().layouts.at(-1)).toEqual({ layout: "fcose", animate: true, centerId: CENTER });
-    await user.click(screen.getByRole("button", { name: /By year/ }));
+    await user.click(screen.getByRole("radio", { name: /By year/ }));
     expect(adapter().layouts.at(-1)).toEqual({ layout: "by-year", animate: true, centerId: CENTER });
   });
 
@@ -334,28 +380,47 @@ describe("GraphPage — controls", () => {
 });
 
 describe("GraphPage — side panel", () => {
-  it("opens on node tap with title, type, tldr and links to the paper", async () => {
+  it("opens on node tap with type, title, year, in-library citations, tldr and links", async () => {
     renderAt(`/graph?center=${CENTER}`);
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
 
     act(() => adapter().tap(CENTER));
-    const panel = await screen.findByRole("complementary", { name: /Selected paper/ });
-    expect(panel).toHaveTextContent("Attention Is All You Need");
-    expect(panel).toHaveTextContent("2017");
+    const panel = await screen.findByRole("dialog", { name: /Attention Is All You Need/ });
     expect(panel).toHaveTextContent("Method / tool / algorithm");
-    expect(panel).toHaveTextContent("3 in-library citations");
+    expect(panel).toHaveTextContent("2017");
+    expect(panel).toHaveTextContent("cited by 3 in library");
     // tldr arrives from GET /papers/{id}.
-    expect(await screen.findByText(/The Transformer dispenses with recurrence/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open paper/ })).toHaveAttribute(
-      "href",
-      `/papers/${CENTER}`,
-    );
-    expect(screen.getByRole("link", { name: /Center graph here/ })).toHaveAttribute(
-      "href",
-      `/graph?center=${CENTER}&hops=1`,
-    );
+    expect(await within(panel).findByText(/The Transformer dispenses with recurrence/)).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: /Open paper/ })).toHaveAttribute("href", `/papers/${CENTER}`);
+    // The centre is already the centre: no "Center here".
+    expect(within(panel).queryByRole("link", { name: /Center here/ })).not.toBeInTheDocument();
     // The adapter was told to select the node.
     expect(adapter().selections).toContain(CENTER);
+    // Not modal: the capsule stays usable.
+    expect(screen.getByRole("radio", { name: "By year" })).toBeEnabled();
+  });
+
+  it("offers Center here and how the centre cites the paper for a reference", async () => {
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+
+    act(() => adapter().tap(REFERENCE));
+    const panel = await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
+    expect(within(panel).getByRole("link", { name: /Center here/ })).toHaveAttribute(
+      "href",
+      `/graph?center=${REFERENCE}&hops=1`,
+    );
+    const citation = within(panel).getByRole("region", { name: "Citation" });
+    expect(citation).toHaveTextContent("How Attention Is All You Need cites it");
+    expect(citation).toHaveTextContent("Uses method / tool");
+  });
+
+  it("the centre chip of the capsule opens the centre", async () => {
+    const user = userEvent.setup();
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    await user.click(screen.getByRole("button", { name: /Centred on Attention Is All You Need/ }));
+    expect(await screen.findByRole("dialog", { name: /Attention Is All You Need/ })).toBeInTheDocument();
   });
 
   it("closes the panel when the close button is clicked or the background is tapped", async () => {
@@ -364,19 +429,97 @@ describe("GraphPage — side panel", () => {
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
 
     act(() => adapter().tap(REFERENCE));
-    expect(await screen.findByRole("complementary", { name: /Selected paper/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Deep Residual Learning/ })).toBeInTheDocument();
 
     act(() => adapter().tap(null));
-    await waitFor(() =>
-      expect(screen.queryByRole("complementary", { name: /Selected paper/ })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     act(() => adapter().tap(REFERENCE));
-    await screen.findByRole("complementary", { name: /Selected paper/ });
+    await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
     await user.click(screen.getByRole("button", { name: /Close panel/ }));
-    await waitFor(() =>
-      expect(screen.queryByRole("complementary", { name: /Selected paper/ })).not.toBeInTheDocument(),
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("opening the paper from the sheet records the graph's papers for J / K and the back link", async () => {
+    window.sessionStorage.clear();
+    const user = userEvent.setup();
+    const router = renderAt(`/graph?center=${CENTER}&hops=1`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    act(() => adapter().tap(REFERENCE));
+    const panel = await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
+    // Selecting a paper records nothing; opening it does.
+    expect(readPaperListContext()).toBeNull();
+    await user.click(within(panel).getByRole("link", { name: /Open paper/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/papers/${REFERENCE}`));
+    // The walk order: the centre, then the most cited.
+    expect(readPaperListContext()).toEqual({
+      ids: [CENTER, DEPTH2, REFERENCE],
+      label: "Graph",
+      href: `/graph?center=${CENTER}&hops=1`,
+    });
+  });
+
+  it("tapping another node changes the paper without closing the sheet", async () => {
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    act(() => adapter().tap(REFERENCE));
+    const panel = await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
+    act(() => adapter().tap(DEPTH2));
+    await waitFor(() => expect(panel).toHaveTextContent("ImageNet Classification"));
+    expect(panel).toHaveTextContent("Needs PDF");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+});
+
+describe("GraphPage — canvas", () => {
+  it("restyles the canvas with the theme's palette and zooms from the zoom stack", async () => {
+    const user = userEvent.setup();
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    expect(adapter().palettes.length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    await user.click(screen.getByRole("button", { name: "Fit to screen" }));
+    expect(adapter().zooms).toEqual([1.25, 0.8]);
+    expect(adapter().fits).toBe(1);
+  });
+
+  it("restyles the canvas when the theme changes, without a new layout", async () => {
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    const palettes = adapter().palettes.length;
+    const layouts = adapter().layouts.length;
+    try {
+      act(() => getThemeStore().setPreference("dark"));
+      await waitFor(() => expect(adapter().palettes.length).toBeGreaterThan(palettes));
+      expect(adapter().layouts).toHaveLength(layouts);
+    } finally {
+      act(() => getThemeStore().setPreference("light"));
+    }
+  });
+
+  it("counts nodes, edges, references and citing papers under the canvas", async () => {
+    renderAt(`/graph?center=${CENTER}&hops=2`);
+    expect(await screen.findByTestId("graph-stats")).toHaveTextContent(
+      "3 nodes, 3 edges · 2 hops · 2 references, 0 cited by",
     );
+  });
+
+  it("walks the papers with the arrow keys by citations and opens one with Enter", async () => {
+    const user = userEvent.setup();
+    renderAt(`/graph?center=${CENTER}`);
+    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+    const canvas = screen.getByRole("application", { name: /Citation graph, 3 papers/ });
+    act(() => canvas.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(adapter().focused.at(-1)).toBe(CENTER);
+    await user.keyboard("{ArrowDown}");
+    // Then the most cited: ImageNet (40) before Deep Residual Learning (12).
+    expect(adapter().focused.at(-1)).toBe(DEPTH2);
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog", { name: /ImageNet Classification/ })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(adapter().focused.at(-1)).toBeNull();
   });
 });
 
@@ -409,7 +552,7 @@ describe("GraphPage — side panel authors", () => {
       await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
 
       act(() => adapter().tap(CENTER));
-      const panel = await screen.findByRole("complementary", { name: /Selected paper/ });
+      const panel = await screen.findByRole("dialog", { name: /Attention Is All You Need/ });
       expect(await screen.findByText(expected)).toBeInTheDocument();
       // the authors block sits above the tldr block in the panel
       const text = panel.textContent ?? "";
@@ -432,7 +575,8 @@ describe("GraphPage — highlight label (T36)", () => {
   }
 
   async function pickHighlight(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("combobox", { name: "Highlight pool" }));
+    await user.click(screen.getByRole("button", { name: "Highlight" }));
+    await user.click(await screen.findByRole("combobox", { name: "Highlight pool" }));
     await user.click(await screen.findByRole("option", { name: "Topics" }));
     await user.click(screen.getByRole("button", { name: "Highlight label" }));
     await user.click(await screen.findByRole("button", { name: /GNNs/ }));
@@ -450,12 +594,12 @@ describe("GraphPage — highlight label (T36)", () => {
     expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
 
     // Switching to the by-year layout keeps the highlight (it is element data, not layout state).
-    await user.click(screen.getByRole("button", { name: /By year/ }));
+    await user.click(screen.getByRole("radio", { name: /By year/ }));
     await waitFor(() => expect(adapter().layouts.at(-1)?.layout).toBe("by-year"));
     expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
 
     // And back to fcose.
-    await user.click(screen.getByRole("button", { name: /Force/ }));
+    await user.click(screen.getByRole("radio", { name: /Force/ }));
     await waitFor(() => expect(adapter().layouts.at(-1)?.layout).toBe("fcose"));
     expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
   });
@@ -466,6 +610,8 @@ describe("GraphPage — highlight label (T36)", () => {
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     await pickHighlight(user);
     await waitFor(() => expect(dimmedByNode()[REFERENCE]).toBe(true));
+    // The capsule names the highlighted label.
+    expect(screen.getByRole("button", { name: "Highlight: GNNs" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(Object.values(dimmedByNode())).toEqual([false, false, false]));
   });
@@ -476,7 +622,9 @@ describe("GraphPage — highlight label (T36)", () => {
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     await pickHighlight(user);
     await waitFor(() => expect(dimmedByNode()[REFERENCE]).toBe(true));
-    await user.click(screen.getByRole("button", { name: /Uses method/ }));
+    await user.keyboard("{Escape}");
+    await openLegend(user);
+    await user.click(screen.getByRole("switch", { name: /Uses method/ }));
     const edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
     expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
     // Node dimming is untouched by the edge filter.

@@ -24,6 +24,26 @@ export const PAPER_STATUSES = [
   "failed",
 ] as const;
 
+/** The words of the modes in the interface (slide 07: Match Hybrid / Text / Meaning). */
+export const SEARCH_MODE_LABELS: Record<(typeof SEARCH_MODES)[number], string> = {
+  hybrid: "Hybrid",
+  fulltext: "Text",
+  semantic: "Meaning",
+};
+
+/** The words of the statuses in the Status filter. */
+export const SEARCH_STATUS_LABELS: Record<(typeof PAPER_STATUSES)[number], string> = {
+  queued: "Queued",
+  resolving: "Resolving",
+  pdf_search: "PDF search",
+  needs_pdf: "Needs PDF",
+  parsing: "Parsing",
+  analyzing: "Analyzing",
+  exploring: "Exploring",
+  ready: "Ready",
+  failed: "Failed",
+};
+
 export type SearchMode = (typeof SEARCH_MODES)[number];
 export type SearchScope = (typeof SEARCH_SCOPES)[number];
 export type PaperStatusParam = (typeof PAPER_STATUSES)[number];

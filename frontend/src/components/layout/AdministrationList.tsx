@@ -1,0 +1,89 @@
+/**
+ * The way into the admin pages (A10, slide 10 right): a short list inside Settings, admins
+ * only, one row per admin page with what it holds. The admin routes keep their URLs; the
+ * sidebar no longer lists them. Each row is a link named by the page, described by its line.
+ */
+
+import { Link } from "@tanstack/react-router";
+import { ChartNoAxesColumn, ChevronRight, Cpu, LayoutGrid, ListTree, ScrollText, type LucideIcon } from "lucide-react";
+import { useId } from "react";
+
+type AdminRoute = "/admin/taxonomy" | "/admin/prompts" | "/admin/models" | "/admin/usage" | "/admin/labels";
+
+const ADMIN_PAGES: ReadonlyArray<{ to: AdminRoute; title: string; description: string; icon: LucideIcon }> = [
+  {
+    to: "/admin/taxonomy",
+    title: "Taxonomy",
+    description: "Paper types and citation types, their versions and history",
+    icon: ListTree,
+  },
+  {
+    to: "/admin/prompts",
+    title: "Prompts",
+    description: "The template of every LLM task, versions and diffs",
+    icon: ScrollText,
+  },
+  {
+    to: "/admin/models",
+    title: "Models",
+    description: "The LiteLLM model of every task · bulk reprocess",
+    icon: Cpu,
+  },
+  {
+    to: "/admin/usage",
+    title: "Usage",
+    description: "LLM calls, tokens and cost by task, model and day",
+    icon: ChartNoAxesColumn,
+  },
+  {
+    to: "/admin/labels",
+    title: "Label pools",
+    description: "Pools, auto-labelling, label existing papers, review status",
+    icon: LayoutGrid,
+  },
+];
+
+function AdminRow({ to, title, description, icon: Icon }: (typeof ADMIN_PAGES)[number]) {
+  const titleId = useId();
+  const descriptionId = useId();
+  return (
+    <li>
+      <Link
+        to={to}
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="grid h-[42px] grid-cols-[1.125rem_7.5rem_minmax(0,1fr)_0.75rem] items-center gap-x-3 px-3.5 text-[0.84375rem] text-ink outline-none transition-colors duration-(--duration-fast) hover:bg-ink/[0.035] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset max-sm:grid-cols-[1.125rem_minmax(0,1fr)_0.75rem]"
+      >
+        <Icon aria-hidden className="size-4 text-ink-2" strokeWidth={1.6} />
+        <span id={titleId} className="truncate">
+          {title}
+        </span>
+        <span id={descriptionId} className="truncate text-[0.78125rem] text-ink-2 max-sm:hidden">
+          {description}
+        </span>
+        <ChevronRight aria-hidden className="size-3 text-ink-3" />
+      </Link>
+    </li>
+  );
+}
+
+export function AdministrationList() {
+  const headingId = useId();
+  return (
+    <section id="administration" aria-labelledby={headingId} className="flex scroll-mt-6 flex-col gap-2">
+      <div className="flex items-center gap-2 px-3.5">
+        <h2 id={headingId} className="caps">
+          Administration
+        </h2>
+        <span className="rounded-xs px-1.5 text-[0.65625rem] leading-[18px] font-semibold text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
+          admins only
+        </span>
+      </div>
+      <ul className="overflow-clip rounded-lg bg-surface shadow-sm [&>li+li]:shadow-[inset_0_1px_0_var(--color-line)]">
+        {ADMIN_PAGES.map((page) => (
+          <AdminRow key={page.to} {...page} />
+        ))}
+      </ul>
+    </section>
+  );
+}

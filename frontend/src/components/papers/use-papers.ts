@@ -6,6 +6,7 @@
  */
 
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -115,15 +116,24 @@ export async function unwrap<T>(result: Promise<{
 /**
  * Cursor-paginated library list (`GET /api/v1/papers`). An infinite query: every loaded page
  * lives under `queryKeys.papers.list(filters)`, so invalidating `["papers", "list"]` refreshes
- * all of them at once.
+ * all of them at once. `keepPreviousData`: while the pages of new filters load, the previous
+ * filters' pages stand in (`isPlaceholderData`), so changing a filter never blanks the list.
+ * `pageSize`: rows per request (the API allows up to 200).
  */
-export function usePaperList(filters: LibraryFilters) {
+export function usePaperList(
+  filters: LibraryFilters,
+  {
+    keepPreviousData: keepPrevious = false,
+    pageSize = PAPERS_PAGE_SIZE,
+  }: { keepPreviousData?: boolean; pageSize?: number } = {},
+) {
   return useInfiniteQuery({
-    queryKey: queryKeys.papers.list({ ...filters, limit: PAPERS_PAGE_SIZE }),
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
+    queryKey: queryKeys.papers.list({ ...filters, limit: pageSize }),
     queryFn: ({ pageParam }) =>
       unwrap<PaperListResponse>(
         api.GET("/api/v1/papers", {
-          params: { query: { ...filters, cursor: pageParam, limit: PAPERS_PAGE_SIZE } },
+          params: { query: { ...filters, cursor: pageParam, limit: pageSize } },
         }),
       ),
     initialPageParam: null as string | null,

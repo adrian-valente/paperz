@@ -1,11 +1,12 @@
 /**
- * The paper page's "Search papers citing this" link (objective 4, T46): rendered on
- * `/papers/$paperId` (mounted once in `PaperPage`), it goes to `/search?cites=<paperId>` — the
+ * The paper page's "Search papers citing this" link (objective 4, T46): at the foot of the
+ * References and Cited-by rows of `/papers/$paperId`, it goes to `/search?cites=<paperId>` — the
  * library scope, widened by the user with the "Include references" toggle on the search page.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
 import { createAppRouter } from "@/router";
@@ -51,6 +52,7 @@ it("the paper page links to the citing-papers search with cites=<paper id>", asy
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  await userEvent.click(await screen.findByRole("button", { name: /^Cited by/ }));
   const link = await screen.findByRole("link", { name: /Search papers citing this/ });
   expect(link).toHaveAttribute("href", "/search?cites=paper-1");
 });

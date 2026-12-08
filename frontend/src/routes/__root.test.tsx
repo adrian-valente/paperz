@@ -1,6 +1,6 @@
 /**
  * Root-layout tests: the auth gate (anonymous → /login, or /setup while no admin exists),
- * network errors not treated as logged-out, and the app shell (nav + attribution footer).
+ * network errors not treated as logged-out, and the app shell (sidebar, user menu, attribution).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -62,34 +62,34 @@ describe("auth gate", () => {
   it("does not redirect when the session check fails with a network error", async () => {
     mockFetchMe.mockRejectedValue(new authApi.AuthApiError(0, "network error"));
     mockFetchSetupRequired.mockRejectedValue(new authApi.AuthApiError(0, "network error"));
-    renderAt("/library");
-    expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
+    renderAt("/settings");
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
 });
 
 describe("app shell", () => {
-  it("renders sidebar nav, user menu and the attribution footer when signed in", async () => {
+  it("renders the sidebar, the user menu and the attribution when signed in", async () => {
     mockFetchMe.mockResolvedValue(ADMIN);
     mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
-    renderAt("/library");
+    renderAt("/settings");
 
-    expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
-
-    const sidebar = document.querySelector("aside");
-    expect(sidebar).not.toBeNull();
-    const nav = within(sidebar as HTMLElement);
-    for (const label of ["Library", "Queue", "Needs PDF", "Graph", "Settings"]) {
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    const nav = within(within(sidebar).getByRole("navigation", { name: "Main" }));
+    for (const label of ["All papers", "Seeds", "Explored", "Needs PDF", "All labels", "Graph", "Activity"]) {
       expect(nav.getByRole("link", { name: label })).toBeInTheDocument();
     }
+    expect(within(sidebar).getByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("searchbox", { name: "Search" })).toBeInTheDocument();
     // User menu shows the signed-in user once the session query resolves.
-    expect(await screen.findByRole("button", { name: /Ada/ })).toBeInTheDocument();
+    expect(await within(sidebar).findByRole("button", { name: /Ada/ })).toBeInTheDocument();
+    // The page itself is the main landmark.
+    expect(within(screen.getByRole("main")).getByRole("heading", { name: "Settings" })).toBeInTheDocument();
 
-    // Attribution footer (design §13.1–13.2).
-    const footer = document.querySelector("footer");
-    expect(footer).not.toBeNull();
-    expect(footer?.textContent).toContain("Paper data from");
-    expect(footer?.textContent).toContain("Semantic Scholar");
-    expect(footer?.textContent).toContain("Thank you to arXiv for use of its open access interoperability.");
+    // Attribution (design §13.1–13.2), at the foot of the sidebar.
+    const attribution = within(sidebar).getByText(/Paper data from/);
+    expect(attribution).toHaveTextContent("Semantic Scholar");
+    expect(attribution).toHaveTextContent("Thank you to arXiv for use of its open access interoperability.");
     expect(screen.getByRole("link", { name: "Semantic Scholar" })).toHaveAttribute(
       "href",
       "https://www.semanticscholar.org/",

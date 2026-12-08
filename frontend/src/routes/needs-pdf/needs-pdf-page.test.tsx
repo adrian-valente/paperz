@@ -3,6 +3,10 @@
  * server-computed `citing_count` (in-library citers, from `GET /api/v1/papers` — no per-row
  * citation queries), and each row has a PDF upload that POSTs multipart to `/papers/{id}/pdf`
  * with progress, success and error states. API mocked via `@/lib/api`.
+ *
+ * Sprint 5 (U2): the list is the library's reading list (rows are `listitem`s named by their
+ * title); the citing count, last searched and added times are on the meta line, and the upload's
+ * progress and result replace it.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -19,6 +23,7 @@ import {
   ok,
   TEST_USER,
 } from "@/components/papers/test-mocks";
+import { readPaperListContext } from "@/components/papers/paper-list-context";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/papers/test-mocks");
@@ -77,12 +82,10 @@ function renderAt(path: string) {
   return router;
 }
 
-/** Rows of the needs-PDF table, in render order. */
+/** Rows of the needs-PDF list, in render order. */
 async function tableRows(): Promise<HTMLElement[]> {
-  const table = await screen.findByRole("table");
-  return within(table)
-    .getAllByRole("row")
-    .slice(1); // drop the header row
+  const list = await screen.findByRole("list", { name: "Papers without a PDF" });
+  return within(list).getAllByRole("listitem");
 }
 
 beforeAll(() => {
@@ -115,13 +118,32 @@ describe("NeedsPdfPage — list and sorting", () => {
     // Sorting: citing_count 2 before 1.
     const rows = await tableRows();
     expect(rows[0]).toHaveTextContent("Alpha Paywalled Paper");
-    expect(rows[0]).toHaveTextContent("2 papers");
+    expect(rows[0]).toHaveTextContent("cited by 2 in library");
     expect(rows[1]).toHaveTextContent("Beta Paywalled Paper");
-    expect(rows[1]).toHaveTextContent("1 paper");
+    expect(rows[1]).toHaveTextContent("cited by 1 in library");
+    // The status is the page itself: no "Needs PDF" tag on its rows.
+    expect(rows[0]).not.toHaveTextContent("Needs PDF");
     // Title links to the paper page.
     expect(within(rows[0]!).getByRole("link", { name: "Alpha Paywalled Paper" })).toHaveAttribute(
       "href",
       "/papers/paywall-a",
+    );
+  });
+
+  it("opening a paper records the list, most-cited first, for J / K and the back link", async () => {
+    window.sessionStorage.clear();
+    const router = renderAt("/needs-pdf");
+    const rows = await tableRows();
+    await userEvent.click(within(rows[1]!).getByRole("link", { name: "Beta Paywalled Paper" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/paywall-b"));
+    expect(readPaperListContext()).toEqual({
+      ids: ["paywall-a", "paywall-b"],
+      label: "Needs PDF",
+      href: "/needs-pdf",
+    });
+    expect(await within(screen.getByRole("main")).findByRole("link", { name: "Needs PDF" })).toHaveAttribute(
+      "href",
+      "/needs-pdf",
     );
   });
 
@@ -139,7 +161,7 @@ describe("NeedsPdfPage — list and sorting", () => {
   it("shows an empty state when nothing needs a PDF", async () => {
     installFakeBackend({ papers: [SEED] });
     renderAt("/needs-pdf");
-    expect(await screen.findByText(/Nothing waiting for a PDF/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing is waiting for a PDF/)).toBeInTheDocument();
   });
 });
 
@@ -212,7 +234,7 @@ describe("NeedsPdfPage — PDF re-search (T48)", () => {
     });
   }
 
-  it("shows the 'last searched' column as a relative time, 'never' for null", async () => {
+  it("shows when the PDF was last searched as a relative time, 'never searched' for null", async () => {
     installFakeBackend({
       papers: [
         SEED,
@@ -222,10 +244,13 @@ describe("NeedsPdfPage — PDF re-search (T48)", () => {
     });
     renderAt("/needs-pdf");
     const rows = await tableRows();
-    expect(within(rows[0]!).getByText("3 days ago")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("never")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText("searched 3 days ago")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("never searched")).toBeInTheDocument();
     // The full timestamp stays available as the tooltip.
-    expect(within(rows[0]!).getByText("3 days ago")).toHaveAttribute("title", expect.stringContaining("202"));
+    expect(within(rows[0]!).getByText("searched 3 days ago")).toHaveAttribute(
+      "title",
+      expect.stringContaining("202"),
+    );
   });
 
   it("'Search again' per row posts to /papers/{id}/pdf-research and shows the queued state", async () => {

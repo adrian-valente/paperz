@@ -53,6 +53,27 @@ export function useQueueOverview() {
   return useQuery({ queryKey: queryKeys.queue(), queryFn: fetchQueueOverview });
 }
 
+/** What the sidebar's Activity entry needs from the queue (sprint 5, A1): is it working? */
+export interface QueueActivity {
+  /** An item is running (the live ring turns). */
+  busy: boolean;
+  paused: boolean;
+}
+
+function selectActivity(overview: QueueOverview): QueueActivity {
+  const running = overview.running != null || (overview.counts?.by_state?.running ?? 0) > 0;
+  return { busy: running, paused: overview.paused };
+}
+
+/**
+ * The queue's activity from the same `GET /queue` cache entry as the Activity page (so SSE
+ * keeps it live); the selection only changes when `busy`/`paused` change, so the sidebar does
+ * not re-render on every queue event.
+ */
+export function useQueueActivity() {
+  return useQuery({ queryKey: queryKeys.queue(), queryFn: fetchQueueOverview, select: selectActivity });
+}
+
 /**
  * Paused sources (open circuit breakers) as embedded in the queue overview. Keyed under
  * `queryKeys.sources()` so `source.paused` events refetch it; it shares the `GET /queue`

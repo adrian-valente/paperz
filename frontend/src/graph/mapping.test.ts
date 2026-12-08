@@ -16,9 +16,13 @@ import {
   LABEL_NODE_THRESHOLD,
   MAX_NODE_DIAMETER,
   MIN_NODE_DIAMETER,
+  PROMINENT_LABEL_COUNT,
   citationTypesInGraph,
   defaultEdgeTypeFilter,
   edgeId,
+  edgeRole,
+  prominentNodeIds,
+  shortTitle,
   filterGraph,
   hasUnclassifiedEdges,
   isEdgeVisible,
@@ -193,5 +197,59 @@ describe("graph edge type helpers", () => {
 describe("performance thresholds", () => {
   it("disables animation above the threshold and labels below it", () => {
     expect(ANIMATE_NODE_THRESHOLD).toBeGreaterThan(LABEL_NODE_THRESHOLD);
+  });
+});
+
+describe("toElements — sprint 5 style data", () => {
+  it("carries the token keys the stylesheet colours by", () => {
+    const elements = toElements(
+      [makeNode({ id: "a", primary_type: { key: "theory" } }), makeNode({ id: "b", primary_type: null })],
+      [makeEdge({ source: "a", target: "b", types: ["supports", "background"] }), makeEdge({ source: "b", target: "a", types: [] })],
+      { showLabels: true },
+    );
+    const data = (id: string) => elements.find((el) => el.data.id === id)?.data;
+    expect(data("a")?.typeKey).toBe("theory");
+    expect(data("b")?.typeKey).toBeNull();
+    expect(data("a->b")?.citeKey).toBe("supports");
+    expect(data("b->a")?.citeKey).toBeNull();
+  });
+
+  it("gives edges their role around the ego centre", () => {
+    expect(edgeRole({ source: "c", target: "x" }, "c")).toBe("reference");
+    expect(edgeRole({ source: "x", target: "c" }, "c")).toBe("citing");
+    expect(edgeRole({ source: "x", target: "y" }, "c")).toBe("neighbour");
+    expect(edgeRole({ source: "x", target: "y" }, null)).toBe("library");
+    const elements = toElements([makeNode({ id: "c" }), makeNode({ id: "x" })], [makeEdge({ source: "c", target: "x" })], {
+      showLabels: true,
+      centerId: "c",
+    });
+    expect(elements.find((el) => el.data.id === "c->x")?.data.role).toBe("reference");
+  });
+
+  it("labels only the most-cited nodes (prominent) and shortens titles to their head", () => {
+    const nodes = Array.from({ length: PROMINENT_LABEL_COUNT + 3 }, (_, i) =>
+      makeNode({ id: `n${i}`, in_library_citations: i, title: `Paper ${i}` }),
+    );
+    const prominent = prominentNodeIds(nodes);
+    expect(prominent.size).toBe(PROMINENT_LABEL_COUNT);
+    expect(prominent.has(`n${PROMINENT_LABEL_COUNT + 2}`)).toBe(true);
+    // Uncited papers are never prominent.
+    expect(prominent.has("n0")).toBe(false);
+    const top = `n${PROMINENT_LABEL_COUNT + 2}`;
+    const elements = toElements(nodes, [], { showLabels: true, centerId: top });
+    // The centre has its own label rule and is not counted among the prominent: the next one is.
+    expect(elements.find((el) => el.data.id === top)?.data.prominent).toBe(false);
+    expect(elements.filter((el) => el.data.prominent === true)).toHaveLength(PROMINENT_LABEL_COUNT);
+    expect(shortTitle("BERT: Pre-training of Deep Bidirectional Transformers")).toBe("BERT");
+    expect(shortTitle("Attention Is All You Need")).toBe("Attention Is All You Need");
+    expect(shortTitle("A very long head that is not an acronym at all: and more")).toBe(
+      "A very long head that is not an acronym at all: and more",
+    );
+    expect(shortTitle(null)).toBe("(untitled)");
+  });
+
+  it("names nobody prominent above the label threshold", () => {
+    const many = Array.from({ length: LABEL_NODE_THRESHOLD + 1 }, (_, i) => makeNode({ id: `n${i}`, in_library_citations: i }));
+    expect(toElements(many, [], { showLabels: true }).some((el) => el.data.prominent === true)).toBe(false);
   });
 });

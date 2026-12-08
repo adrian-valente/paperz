@@ -13,7 +13,7 @@ import { citationTypeColor as sharedCitationTypeColor } from "@/components/paper
 export interface CitationTypeStyle {
   /** Taxonomy key (`citation_types.key`). */
   key: string;
-  /** Human-readable label (design §6.5). */
+  /** Human-readable label: the default taxonomy's names (design §6.5). */
   label: string;
   /** Edge color. */
   color: string;
@@ -21,8 +21,8 @@ export interface CitationTypeStyle {
 
 /** The seven default citation types (design §6.5) with their edge colors. */
 export const DEFAULT_CITATION_TYPES: readonly CitationTypeStyle[] = [
-  { key: "uses_data", label: "Uses data", color: sharedCitationTypeColor("uses_data") },
-  { key: "uses_method", label: "Uses method", color: sharedCitationTypeColor("uses_method") },
+  { key: "uses_data", label: "Uses data / resource", color: sharedCitationTypeColor("uses_data") },
+  { key: "uses_method", label: "Uses method / tool", color: sharedCitationTypeColor("uses_method") },
   { key: "builds_on", label: "Builds on", color: sharedCitationTypeColor("builds_on") },
   { key: "compares_against", label: "Compares against", color: sharedCitationTypeColor("compares_against") },
   { key: "supports", label: "Supports", color: sharedCitationTypeColor("supports") },

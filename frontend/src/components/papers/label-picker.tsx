@@ -2,9 +2,9 @@
  * Label pickers (design §4.5, §9.5; T30 contract): searchable selectors over a pool's labels,
  * matching names **and aliases** (a renamed/merged label still resolves, §9.5).
  *
- * - {@link PoolLabelPicker} is the paper page's per-pool "Add label" control: pick an existing
- *   label of the pool or create a new one (``pool_id`` + ``name``), which the parent sends as
- *   `POST /papers/{id}/labels`.
+ * - {@link PoolLabelSearch} is the body of the paper page's "+ Add" popover for one pool: pick an
+ *   existing label of the pool or create a new one (``pool_id`` + ``name``), which the parent
+ *   sends as `POST /papers/{id}/labels`.
  * - {@link LabelCombobox} is the filter/highlight control (library, graph): pick one label of
  *   the selected pool or clear back to "all".
  *
@@ -38,11 +38,12 @@ function filterLabels(
 }
 
 /**
- * The paper page's per-pool picker: lists the pool's labels (search over names + aliases,
- * excluding labels the paper already carries) and offers to create the searched name as a new
- * label. `onAdd` receives the `POST /papers/{id}/labels` body either way.
+ * The paper page's label search inside one pool (the body of the "+ Add" popover): lists the
+ * pool's labels (search over names + aliases, excluding labels the paper already carries) and
+ * offers to create the searched name as a new label. `onAdd` receives the
+ * `POST /papers/{id}/labels` body either way.
  */
-export function PoolLabelPicker({
+export function PoolLabelSearch({
   pool,
   excludeLabelIds,
   onAdd,
@@ -54,9 +55,8 @@ export function PoolLabelPicker({
   onAdd: (request: PaperLabelAddRequest) => void;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const labelsQuery = usePoolLabels(open ? pool.id : null);
+  const labelsQuery = usePoolLabels(pool.id);
   const items = labelsQuery.data?.items;
   const matches = useMemo(
     () => filterLabels(items ?? [], query, excludeLabelIds),
@@ -67,73 +67,59 @@ export function PoolLabelPicker({
 
   const choose = (request: PaperLabelAddRequest) => {
     onAdd(request);
-    setOpen(false);
     setQuery("");
   };
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-    >
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          disabled={disabled}
-          aria-label={`Add label in ${pool.name}`}
-        >
-          + Add label
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-2" align="start">
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={`Search labels in ${pool.name}…`}
-          aria-label={`Search labels in ${pool.name}`}
-          className="mb-2 h-8"
-        />
-        <div className="flex max-h-60 flex-col overflow-auto">
-          {matches.map((label) => (
-            <button
-              key={label.id}
-              type="button"
-              className="flex items-center justify-between rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
-              onClick={() => choose({ label_id: label.id })}
-            >
-              <span className="truncate">{label.name}</span>
-              {(label.aliases ?? []).length > 0 && (
-                <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                  aka {(label.aliases ?? []).join(", ")}
-                </span>
-              )}
-            </button>
-          ))}
-          {trimmed !== "" && !exact && (
-            <button
-              type="button"
-              className="rounded-sm px-2 py-1.5 text-left text-sm text-primary hover:bg-accent"
-              onClick={() => choose({ pool_id: pool.id, name: trimmed })}
-            >
-              Create “{trimmed}”
-            </button>
-          )}
-          {matches.length === 0 && trimmed === "" && (
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">
-              No labels in this pool yet — type a name to create one.
-            </p>
-          )}
-          {matches.length === 0 && trimmed !== "" && exact && (
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">Already on this paper.</p>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
+    <div className="flex flex-col">
+      <Input
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={`Search labels in ${pool.name}…`}
+        aria-label={`Search labels in ${pool.name}`}
+        className="mb-2 h-8"
+        disabled={disabled}
+      />
+      <div className="flex max-h-60 flex-col overflow-auto">
+        {matches.map((label) => (
+          <button
+            key={label.id}
+            type="button"
+            disabled={disabled}
+            className="flex items-center justify-between rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+            onClick={() => choose({ label_id: label.id })}
+          >
+            <span className="truncate">{label.name}</span>
+            {(label.aliases ?? []).length > 0 && (
+              <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                aka {(label.aliases ?? []).join(", ")}
+              </span>
+            )}
+          </button>
+        ))}
+        {trimmed !== "" && !exact && (
+          <button
+            type="button"
+            disabled={disabled}
+            className="rounded-sm px-2 py-1.5 text-left text-sm text-accent-text hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+            onClick={() => choose({ pool_id: pool.id, name: trimmed })}
+          >
+            Create “{trimmed}”
+          </button>
+        )}
+        {labelsQuery.isPending && trimmed === "" && (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">Loading labels…</p>
+        )}
+        {!labelsQuery.isPending && matches.length === 0 && trimmed === "" && (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">
+            No labels in this pool yet — type a name to create one.
+          </p>
+        )}
+        {matches.length === 0 && trimmed !== "" && exact && (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">Already on this paper.</p>
+        )}
+      </div>
+    </div>
   );
 }
 

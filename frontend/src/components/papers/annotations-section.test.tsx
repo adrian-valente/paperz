@@ -1,15 +1,14 @@
 /**
- * Tests for the paper page's annotations section (`components/papers/annotations-section.tsx`,
- * planning T47): "Annotations (N)" from `annotation_count`, the compact by-page list linking to
- * `/papers/$paperId/read?annotation=<id>`, and hidden when the paper has no PDF and no
- * annotations.
+ * Tests for the paper page's Annotations row (`components/papers/annotations-section.tsx`,
+ * planning T47, sprint 5): the preview ("1 highlight, 1 note · pages 1, 3 and 7"), the by-page
+ * list linking to `/papers/$paperId/read?annotation=<id>` (annotations on a replaced PDF too),
+ * and the empty states with and without a PDF.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 
 import type { components } from "@/api/schema";
-import { PaperAnnotationsSection } from "@/components/papers/annotations-section";
+import { AnnotationsPreview, PaperAnnotationsPanel } from "@/components/papers/annotations-section";
+import { renderInRouter } from "@/components/papers/test-router";
 import {
   ARTIFACT_CURRENT,
   ARTIFACT_OTHER,
@@ -26,7 +25,13 @@ vi.mock("@/lib/api", async () => {
 type PaperDetail = components["schemas"]["PaperDetail"];
 
 const A_PAGE1 = makeAnnotation({ id: "ann-p1", page: 1, quote: "Highlight on page one." });
-const A_PAGE3 = makeAnnotation({ id: "ann-p3", page: 3, quote: "Highlight on page three.", color: "pink" });
+const A_PAGE3 = makeAnnotation({
+  id: "ann-p3",
+  page: 3,
+  quote: "Highlight on page three.",
+  color: "pink",
+  note_md: "A note on it.",
+});
 const A_OLD = makeAnnotation({
   id: "ann-old",
   artifact_id: ARTIFACT_OTHER,
@@ -40,22 +45,6 @@ function paperWith(overrides: Partial<PaperDetail>): PaperDetail {
   return { ...makeDetail({ id: "paper-1", title: "A paper" }), ...overrides } as PaperDetail;
 }
 
-function renderSection(paper: PaperDetail) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const rootRoute = createRootRoute({
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <PaperAnnotationsSection paper={paper} />
-      </QueryClientProvider>
-    ),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  render(<RouterProvider router={router} />);
-}
-
 beforeAll(() => {
   installDomStubs();
 });
@@ -65,56 +54,47 @@ beforeEach(() => {
   installAnnotationsApi({ annotations: [A_PAGE3, A_PAGE1, A_OLD], currentArtifactId: ARTIFACT_CURRENT });
 });
 
-describe("PaperAnnotationsSection", () => {
-  it("shows 'Annotations (N)' and the by-page list with reader deep links", async () => {
+describe("PaperAnnotationsPanel", () => {
+  it("lists the annotations by page with reader deep links, replaced PDFs included", async () => {
     const paper = paperWith({
       annotation_count: 3,
       reader: { artifact_id: ARTIFACT_CURRENT, mime: "application/pdf", page_count: 9 },
     });
-    renderSection(paper);
-    expect(await screen.findByText("Annotations (3)")).toBeInTheDocument();
+    await renderInRouter(<PaperAnnotationsPanel paper={paper} />);
     const p1 = await screen.findByTestId("paper-annotation-ann-p1");
-    const link = p1.querySelector("a");
-    expect(link).toHaveAttribute("href", "/papers/paper-1/read?annotation=ann-p1");
+    expect(p1.querySelector("a")).toHaveAttribute("href", "/papers/paper-1/read?annotation=ann-p1");
     expect(p1).toHaveTextContent("Highlight on page one.");
-    expect(screen.getByTestId("paper-annotation-ann-p3").querySelector("a")).toHaveAttribute(
-      "href",
-      "/papers/paper-1/read?annotation=ann-p3",
-    );
-    // On a replaced PDF too.
+    expect(screen.getByTestId("paper-annotation-ann-p3")).toHaveTextContent("A note on it.");
     expect(screen.getByTestId("paper-annotation-ann-old").querySelector("a")).toHaveAttribute(
       "href",
       "/papers/paper-1/read?annotation=ann-old",
     );
-    // Sorted by page.
     const items = screen.getAllByTestId(/^paper-annotation-/);
     expect(items.map((el) => el.getAttribute("data-testid"))).toEqual([
       "paper-annotation-ann-p1",
       "paper-annotation-ann-p3",
       "paper-annotation-ann-old",
     ]);
+    expect(screen.getByRole("link", { name: "Open the reader" })).toHaveAttribute("href", "/papers/paper-1/read");
   });
 
-  it("is hidden when the paper has no PDF and no annotations", () => {
-    renderSection(paperWith({ annotation_count: 0, artifacts: [] }));
-    expect(screen.queryByTestId("annotations-section")).not.toBeInTheDocument();
-  });
-
-  it("is shown when there are annotations even without a current PDF", async () => {
-    const paper = paperWith({ annotation_count: 1, artifacts: [], reader: null });
-    renderSection(paper);
-    expect(await screen.findByText("Annotations (1)")).toBeInTheDocument();
-    expect(await screen.findByTestId("paper-annotation-ann-old")).toBeInTheDocument();
-  });
-
-  it("is shown when the paper has a PDF but no annotations yet", async () => {
+  it("invites highlighting in the reader when the paper has a PDF but no annotations yet", async () => {
     installAnnotationsApi({ annotations: [], currentArtifactId: ARTIFACT_CURRENT });
-    const paper = paperWith({
-      annotation_count: 0,
-      artifacts: [makePdfArtifact()],
-    });
-    renderSection(paper);
-    expect(await screen.findByText("Annotations (0)")).toBeInTheDocument();
+    await renderInRouter(<PaperAnnotationsPanel paper={paperWith({ annotation_count: 0, artifacts: [makePdfArtifact()] })} />);
     await waitFor(() => expect(screen.getByText(/No annotations yet/)).toBeInTheDocument());
+  });
+
+  it("says a PDF is needed when there is none", async () => {
+    installAnnotationsApi({ annotations: [], currentArtifactId: ARTIFACT_CURRENT });
+    await renderInRouter(<PaperAnnotationsPanel paper={paperWith({ annotation_count: 0, artifacts: [], reader: null })} />);
+    await waitFor(() => expect(screen.getByText(/Upload a PDF to read and annotate/)).toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Open the reader" })).not.toBeInTheDocument();
+  });
+});
+
+describe("AnnotationsPreview", () => {
+  it("counts highlights and notes and names the pages", async () => {
+    await renderInRouter(<AnnotationsPreview paperId="paper-1" count={3} />);
+    expect(await screen.findByText("2 highlights, 1 note · pages 1, 3 and 7")).toBeInTheDocument();
   });
 });

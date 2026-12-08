@@ -1,8 +1,9 @@
 /**
- * Header search box tests (objective 4): the `/` keyboard shortcut focuses the box from anywhere
- * but not while typing in an input/textarea/select/contenteditable (or with a modifier), Enter
- * navigates to `/search?q=…`, and on `/search` the box shows the page's current query. Rendered
- * through the real app router (the box lives in `AppShell`), with the API mocked.
+ * The global search field (G3; sprint 5: at the top of the sidebar): the `/` shortcut focuses it
+ * from anywhere but not while typing in an input/textarea/select/contenteditable (or with a
+ * modifier), Enter navigates to `/search?q=…`, and on `/search` the field shows the page's
+ * current query. Rendered through the real app router (the field lives in the shell), with the
+ * API mocked.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -46,6 +47,11 @@ function renderAt(path: string) {
   return router;
 }
 
+/** The sidebar's field (the pages may have their own search boxes, named otherwise). */
+function findSearchField(): Promise<HTMLElement> {
+  return screen.findByRole("searchbox", { name: "Search" });
+}
+
 let db: SearchDb;
 
 beforeAll(() => {
@@ -61,34 +67,47 @@ beforeEach(() => {
   installSearchApi(db);
 });
 
-describe("HeaderSearchBox", () => {
-  it("'/' focuses the box from anywhere on the page", async () => {
-    renderAt("/library");
-    await screen.findByRole("heading", { name: "Library" });
-    const box = screen.getByPlaceholderText("Search papers, passages, annotations…");
-    expect(box).not.toHaveFocus();
-    fireEvent.keyDown(document.body, { key: "/" });
-    expect(box).toHaveFocus();
+describe("SearchBox", () => {
+  it("is labelled Search, with its / hint, in the sidebar", async () => {
+    renderAt("/settings");
+    const field = await findSearchField();
+    expect(field).toHaveAttribute("placeholder", "Search");
+    expect(field).toHaveAttribute("aria-keyshortcuts", "/");
+    expect(field.closest("aside")).not.toBeNull();
   });
 
-  it("'/' does not steal focus while typing in an input, and ignores modified '/'", async () => {
-    renderAt("/library");
-    await screen.findByRole("heading", { name: "Library" });
-    const box = screen.getByPlaceholderText("Search papers, passages, annotations…");
-    const otherInput = screen.getByLabelText("Library search");
-    otherInput.focus();
-    fireEvent.keyDown(otherInput, { key: "/" });
-    expect(box).not.toHaveFocus();
-    expect(otherInput).toHaveFocus();
-    fireEvent.keyDown(document.body, { key: "/", ctrlKey: true });
-    expect(box).not.toHaveFocus();
+  it("'/' focuses the field from anywhere on the page", async () => {
+    renderAt("/settings");
+    const field = await findSearchField();
+    expect(field).not.toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect(field).toHaveFocus();
+  });
+
+  it("'/' does not steal focus while typing in a field, and ignores modified '/'", async () => {
+    renderAt("/settings");
+    const field = await findSearchField();
+    const other = document.createElement("input");
+    document.body.append(other);
+    try {
+      other.focus();
+      fireEvent.keyDown(other, { key: "/" });
+      expect(field).not.toHaveFocus();
+      expect(other).toHaveFocus();
+      other.blur();
+      fireEvent.keyDown(document.body, { key: "/", ctrlKey: true });
+      expect(field).not.toHaveFocus();
+      fireEvent.keyDown(document.body, { key: "/", metaKey: true });
+      expect(field).not.toHaveFocus();
+    } finally {
+      other.remove();
+    }
   });
 
   it("Enter navigates to /search?q=…", async () => {
-    const router = renderAt("/library");
-    await screen.findByRole("heading", { name: "Library" });
-    const box = screen.getByPlaceholderText("Search papers, passages, annotations…");
-    await userEvent.type(box, "graph neural networks");
+    const router = renderAt("/settings");
+    const field = await findSearchField();
+    await userEvent.type(field, "graph neural networks");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/search"));
     expect(router.state.location.search).toMatchObject({ q: "graph neural networks" });
@@ -96,9 +115,7 @@ describe("HeaderSearchBox", () => {
 
   it("shows the current query when on /search", async () => {
     renderAt("/search?q=transformers&mode=fulltext");
-    expect(await screen.findByLabelText("Search")).toHaveValue("transformers");
-    // The page's own query box shows the same.
-    expect(await screen.findByLabelText("Query")).toHaveValue("transformers");
+    expect(await findSearchField()).toHaveValue("transformers");
     // …and the search ran with that query.
     await waitFor(() => expect(db.calls.at(-1)?.q).toBe("transformers"));
     expect(db.calls.at(-1)?.mode).toBe("fulltext");

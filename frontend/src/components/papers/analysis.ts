@@ -7,10 +7,14 @@
 
 import type { components } from "@/api/schema";
 
-/** The analyze sub-steps in execution order. */
-export const ANALYSIS_SUBSTEPS: readonly string[] = [
+export type AnalysisSubstepName = components["schemas"]["AnalysisSubstepName"];
+export type StepName = components["schemas"]["StepName"];
+
+/** The analyze sub-steps in execution order (`ANALYSIS_ORDER`, seven sub-steps). */
+export const ANALYSIS_SUBSTEPS: readonly AnalysisSubstepName[] = [
   "classify_type",
   "summarize",
+  "label",
   "check_references",
   "classify_citations",
   "extract_artifacts",
@@ -20,15 +24,42 @@ export const ANALYSIS_SUBSTEPS: readonly string[] = [
 export const ANALYSIS_SUBSTEP_LABELS: Record<string, string> = {
   classify_type: "Classify paper type",
   summarize: "Summarize",
+  label: "Label",
   check_references: "Check references",
   classify_citations: "Classify citations",
   extract_artifacts: "Extract artifacts",
   embed: "Embed",
 };
 
+/** What a running sub-step is working on, for the status line ("Analyzing · summary, step 2 of 7"). */
+export const ANALYSIS_SUBSTEP_OBJECTS: Record<string, string> = {
+  classify_type: "paper type",
+  summarize: "summary",
+  label: "labels",
+  check_references: "reference check",
+  classify_citations: "citation types",
+  extract_artifacts: "links and files",
+  embed: "embeddings",
+};
+
 /** Index of a sub-step name in `ANALYSIS_SUBSTEPS`, or -1 when unknown. */
 export function analysisSubstepIndex(name: string): number {
-  return ANALYSIS_SUBSTEPS.indexOf(name);
+  return (ANALYSIS_SUBSTEPS as readonly string[]).indexOf(name);
+}
+
+/** The pipeline steps in order, with the reprocess menu label and the status-line verb. */
+export const PIPELINE_STEPS: readonly { step: StepName; label: string; running: string }[] = [
+  { step: "resolve", label: "Resolve metadata", running: "Resolving metadata" },
+  { step: "pdf_search", label: "Search PDF", running: "Searching for a PDF" },
+  { step: "parse", label: "Parse (GROBID)", running: "Parsing the PDF" },
+  { step: "analyze", label: "Analyze (LLM)", running: "Analyzing" },
+  { step: "explore", label: "Explore references", running: "Exploring references" },
+];
+
+/** The status-line verb of a pipeline step ("Analyzing"), or the raw name for unknown steps. */
+export function runningStepLabel(step: string | null | undefined): string {
+  if (step == null) return "Starting";
+  return PIPELINE_STEPS.find((entry) => entry.step === step)?.running ?? step;
 }
 
 // --- per-output staleness (PP polish round; `PaperDetail.analysis_outputs`) ----------------
@@ -64,15 +95,31 @@ export function staleOutputs(outputs: AnalysisOutputOut[] | null | undefined): A
   return (outputs ?? []).filter((output) => output.stale);
 }
 
+/** The analyze sub-step that writes each output: re-running it refreshes just that output. */
+export const OUTPUT_SUBSTEP: Record<AnalysisOutputName, AnalysisSubstepName> = {
+  type: "classify_type",
+  summary: "summarize",
+  labels: "label",
+  reference_checks: "check_references",
+  citation_types: "classify_citations",
+  artifacts: "extract_artifacts",
+  embeddings: "embed",
+};
+
 /**
- * The compact per-output staleness summary ("2 of 5 analysis outputs are out of date"), or null
- * when every output is current. This replaces the single global stale banner.
+ * The amber-dot label of a page row fed by `names` ("Citation types out of date: the taxonomy
+ * changed"), or `false` when all of them are current. Feeds `DisclosureRow.stale`.
  */
-export function staleSummaryText(
+export function staleRowLabel(
   outputs: AnalysisOutputOut[] | null | undefined,
-): string | null {
-  const stale = staleOutputs(outputs);
-  if (stale.length === 0) return null;
-  const total = outputs?.length ?? 0;
-  return `${stale.length} of ${total} analysis outputs are out of date`;
+  names: readonly AnalysisOutputName[],
+): string | false {
+  const stale = staleOutputs(outputs).filter((output) => names.includes(output.name));
+  if (stale.length === 0) return false;
+  return stale
+    .map((output) => {
+      const label = `${ANALYSIS_OUTPUT_LABELS[output.name]} out of date`;
+      return output.reason != null && output.reason !== "" ? `${label}: ${output.reason}` : label;
+    })
+    .join("; ");
 }

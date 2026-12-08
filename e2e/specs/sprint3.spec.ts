@@ -131,8 +131,9 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 
   // 3. Human adds a label (created new) and removes an LLM label on the paper page.
   const poolRow = page.locator(`[data-testid="pool-row-${pool.id}"]`);
-  await poolRow.getByRole("button", { name: `Add label in ${POOL_NAME}` }).click();
+  await page.getByRole("button", { name: "Add label" }).click();
   const addPop = page.locator("[data-slot='popover-content']").last();
+  await addPop.getByRole("radio", { name: POOL_NAME }).click();
   await addPop.getByLabel(`Search labels in ${POOL_NAME}`).fill(HUMAN_LABEL);
   await addPop.getByRole("button", { name: `Create “${HUMAN_LABEL}”` }).click();
   await waitFor(
@@ -163,7 +164,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // Reprocess the paper's analyze step (which re-runs the labelling sub-step): both human
   // choices must survive.
   await startItemEventLog(page);
-  await page.getByRole("button", { name: "Reprocess" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Reprocess one step" }).click();
   const [reprocessResponse] = await Promise.all([
     page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${seedId}/reprocess`),
@@ -436,12 +438,14 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await expect(page.getByLabel("Status")).toHaveCount(0);
   await expect(page.getByLabel("Needs PDF only")).toHaveCount(0);
   await expect(page.getByLabel("Show unexplored references")).toHaveCount(0);
-  const labelFilterButton = page.getByRole("button", { name: "Filter by label" });
+  const labelFilterButton = page.getByRole("button", { name: /^Label(:|$)/ });
   await labelFilterButton.click();
-  const labelPop = page.locator("[data-slot='popover-content']").last();
-  // The option shows the pool name next to the label (the combobox covers every active pool).
-  const labelOption = labelPop.getByRole("button", { name: new RegExp(escapeRegExp(RENAMED_LABEL)) });
-  await expect(labelOption).toContainText(POOL_NAME);
+  const labelPop = page.getByRole("listbox", { name: "Labels" });
+  // The option sits under its pool's name (the combobox covers every active pool).
+  const labelOption = labelPop
+    .getByRole("group", { name: POOL_NAME })
+    .getByRole("option", { name: new RegExp(escapeRegExp(RENAMED_LABEL)) });
+  await expect(labelOption).toBeVisible();
   await labelOption.click();
   await expect(page).toHaveURL(new RegExp(`[?&]label_id=${labelId}(&|$)`));
   await expect(page).not.toHaveURL(/[?&]pool_id=/);
@@ -451,7 +455,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   for (const item of filtered) {
     expect(item.labels.some((c) => c.label_id === labelId), `${item.id} carries the label`).toBe(true);
   }
-  const rows = page.locator("table tbody tr");
+  const rows = page.getByRole("list", { name: "Papers" }).locator("[role='listitem'][data-status]");
   await expect(rows.first()).toBeVisible({ timeout: 30_000 });
   const chipTexts = await rows.locator("[data-testid='label-chips']").allTextContents();
   expect(chipTexts.length).toBeGreaterThan(0);
@@ -462,7 +466,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await expect(page).toHaveURL(/[?&]label_id=/);
   await expect(page).not.toHaveURL(/[?&]pool_id=/);
   await expect(labelFilterButton).toHaveText(new RegExp(escapeRegExp(RENAMED_LABEL)));
-  await expect(labelFilterButton).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Label filter" })).toBeVisible();
 
   // The free-form search box (R4): searching the label's name finds the labelled papers —
   // every term matches the title, an author, the year or an effective label name/alias.
@@ -497,6 +501,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(highlightedIds.length, "the ego graph has nodes carrying the label").toBeGreaterThan(0);
   expect(highlightedIds).toContain(seedId);
 
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
   await page.getByLabel("Highlight pool").click();
   await page.getByRole("option", { name: POOL_NAME }).click();
   const highlightButton = page.getByRole("button", { name: "Highlight label" });
@@ -527,7 +532,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
 }
 
-/** The page card whose title is exactly `title` (see the sprint-2 spec's cardByTitle). */
+/** The page card whose title is exactly `title`. */
 function cardByTitle(page: Page, title: string): ReturnType<Page["locator"]> {
   return page
     .locator("div[data-slot='card-title']", { hasText: new RegExp(`^${title}$`, "i") })

@@ -12,6 +12,11 @@
  * the labels of every active pool. The old URL params (`status`, `needs_pdf`,
  * `show_unexplored`, `pool_id`) are ignored when present. The search box is the free-form
  * `q` (title, author, year, label) sent as-is.
+ * Sprint 5 (U2, Reading Room): the filters are pills (Type, Label, Origin, Year) over the same
+ * URL params; the view helpers below name the page ("All papers", "Seeds", a label…) and tell
+ * which preset count of `GET /papers/counts` applies. The year range only accepts the years the
+ * API validates (1000–3000), so a half-typed year never reaches it. The sort vocabulary lists
+ * the orders `GET /papers` supports: only "Recently added" (`created_at` descending) today.
  */
 
 import type { LibraryFilters, PaperListItem, PaperStatus } from "@/components/papers/use-papers";
@@ -24,6 +29,23 @@ export const TYPE_FILTER_UNANALYZED = "unanalyzed";
 
 /** The label filter's "no filter" value. */
 export const LABEL_FILTER_ALL = "all";
+
+/** The year range the API accepts (`year_from` / `year_to`, 1000–3000). */
+export const YEAR_MIN = 1000;
+export const YEAR_MAX = 3000;
+
+/**
+ * The list orders `GET /api/v1/papers` supports. The API orders by `created_at` descending only
+ * (no `sort` parameter), and sorting a cursor-paginated list client-side would be wrong, so
+ * "Recently added" is the one order until the API offers others (title, year, citations).
+ */
+export type LibrarySort = "recent";
+
+export const LIBRARY_SORTS: readonly { value: LibrarySort; label: string; description: string }[] = [
+  { value: "recent", label: "Recently added", description: "Newest first, grouped by the day added" },
+];
+
+export const DEFAULT_SORT: LibrarySort = "recent";
 
 /**
  * Human-readable status labels. R4: the Library view no longer has a Status select, but the
@@ -50,6 +72,7 @@ export interface LibraryFilterState {
   labelId: string;
   yearFrom: string;
   yearTo: string;
+  sort: LibrarySort;
 }
 
 export const INITIAL_FILTERS: LibraryFilterState = {
@@ -59,13 +82,15 @@ export const INITIAL_FILTERS: LibraryFilterState = {
   labelId: LABEL_FILTER_ALL,
   yearFrom: "",
   yearTo: "",
+  sort: DEFAULT_SORT,
 };
 
-function parseYear(value: string): number | undefined {
+/** A year the API accepts, or undefined (empty, not a whole number, out of range). */
+export function parseYear(value: string): number | undefined {
   const trimmed = value.trim();
-  if (trimmed === "") return undefined;
+  if (!/^\d{4}$/.test(trimmed)) return undefined;
   const parsed = Number.parseInt(trimmed, 10);
-  return Number.isNaN(parsed) ? undefined : parsed;
+  return parsed >= YEAR_MIN && parsed <= YEAR_MAX ? parsed : undefined;
 }
 
 /**
@@ -102,6 +127,70 @@ export function matchesTypeFilter(paper: PaperListItem, filter: string): boolean
   return paper.primary_type == null;
 }
 
+/** Whether any filter (text, pill) narrows the list. */
+export function hasActiveFilters(state: LibraryFilterState): boolean {
+  return (
+    state.q.trim() !== "" ||
+    state.seed !== "all" ||
+    state.type !== TYPE_FILTER_ALL ||
+    state.labelId !== LABEL_FILTER_ALL ||
+    parseYear(state.yearFrom) !== undefined ||
+    parseYear(state.yearTo) !== undefined
+  );
+}
+
+/** The filters cleared, keeping the sort. */
+export function clearFilters(state: LibraryFilterState): LibraryFilterState {
+  return { ...INITIAL_FILTERS, sort: state.sort };
+}
+
+/** "2016–2024", "2016 and later", "Until 2024", or null when no valid bound is set. */
+export function yearRangeLabel(yearFrom: string, yearTo: string): string | null {
+  const from = parseYear(yearFrom);
+  const to = parseYear(yearTo);
+  if (from !== undefined && to !== undefined) return from === to ? String(from) : `${from}–${to}`;
+  if (from !== undefined) return `${from} and later`;
+  if (to !== undefined) return `Until ${to}`;
+  return null;
+}
+
+// --- the view: page title and its preset count -------------------------------------------
+
+/** Which `LibraryCounts` field counts the current view, when one does. */
+export type LibraryPresetCount =
+  | { kind: "all" }
+  | { kind: "seeds" }
+  | { kind: "explored" }
+  | { kind: "label"; labelId: string };
+
+export interface LibraryView {
+  /** What the page is named after: the label when filtered by one, else the origin preset. */
+  kind: "all" | "seeds" | "explored" | "label";
+  /** The preset count that equals this view's total, or null when other filters narrow it. */
+  presetCount: LibraryPresetCount | null;
+}
+
+export function libraryView(state: LibraryFilterState): LibraryView {
+  const labelFiltered = state.labelId !== LABEL_FILTER_ALL;
+  const kind = labelFiltered
+    ? "label"
+    : state.seed === "seed"
+      ? "seeds"
+      : state.seed === "explored"
+        ? "explored"
+        : "all";
+  const narrowedOtherwise =
+    state.q.trim() !== "" ||
+    state.type !== TYPE_FILTER_ALL ||
+    parseYear(state.yearFrom) !== undefined ||
+    parseYear(state.yearTo) !== undefined ||
+    (labelFiltered && state.seed !== "all");
+  if (narrowedOtherwise) return { kind, presetCount: null };
+  const presetCount: LibraryPresetCount =
+    kind === "label" ? { kind: "label", labelId: state.labelId } : { kind };
+  return { kind, presetCount };
+}
+
 // --- URL round-trip ---------------------------------------------------------------
 //
 // The library route has no `validateSearch` in the frozen route table, so the search params
@@ -116,22 +205,34 @@ const SEARCH_KEYS = {
   labelId: "label_id",
   yearFrom: "year_from",
   yearTo: "year_to",
+  sort: "sort",
 } as const;
 
-function nonEmptyString(value: unknown): string | undefined {
+/** A non-empty string param; with `numbers`, a number the router parsed from the URL too
+ * (`?year_from=2016` and `?q=2017` arrive as numbers). */
+function nonEmptyString(value: unknown, { numbers = false } = {}): string | undefined {
+  if (numbers && typeof value === "number" && Number.isFinite(value)) return String(value);
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-/** UI filter state → URL search params (defaults omitted). */
-export function filtersToSearch(state: LibraryFilterState): Record<string, string> {
-  const search: Record<string, string> = {};
+function isLibrarySort(value: string | undefined): value is LibrarySort {
+  return LIBRARY_SORTS.some((sort) => sort.value === value);
+}
+
+/** UI filter state → URL search params (defaults omitted). Valid years are written as numbers
+ * (`?year_from=2016`, not the quoted string the router would otherwise keep). */
+export function filtersToSearch(state: LibraryFilterState): Record<string, string | number> {
+  const search: Record<string, string | number> = {};
   const q = state.q.trim();
   if (q !== "") search[SEARCH_KEYS.q] = q;
   if (state.seed !== "all") search[SEARCH_KEYS.seed] = state.seed;
   if (state.type !== TYPE_FILTER_ALL) search[SEARCH_KEYS.type] = state.type;
   if (state.labelId !== LABEL_FILTER_ALL) search[SEARCH_KEYS.labelId] = state.labelId;
-  if (state.yearFrom.trim() !== "") search[SEARCH_KEYS.yearFrom] = state.yearFrom.trim();
-  if (state.yearTo.trim() !== "") search[SEARCH_KEYS.yearTo] = state.yearTo.trim();
+  const yearFrom = parseYear(state.yearFrom);
+  if (yearFrom !== undefined) search[SEARCH_KEYS.yearFrom] = yearFrom;
+  const yearTo = parseYear(state.yearTo);
+  if (yearTo !== undefined) search[SEARCH_KEYS.yearTo] = yearTo;
+  if (state.sort !== DEFAULT_SORT) search[SEARCH_KEYS.sort] = state.sort;
   return search;
 }
 
@@ -139,7 +240,7 @@ export function filtersToSearch(state: LibraryFilterState): Record<string, strin
  * back, and the removed controls' params are ignored). */
 export function searchToFilters(search: Record<string, unknown>): LibraryFilterState {
   const state = { ...INITIAL_FILTERS };
-  const q = nonEmptyString(search[SEARCH_KEYS.q]);
+  const q = nonEmptyString(search[SEARCH_KEYS.q], { numbers: true });
   if (q !== undefined) state.q = q;
   const seed = nonEmptyString(search[SEARCH_KEYS.seed]);
   if (seed === "all" || seed === "seed" || seed === "explored") state.seed = seed;
@@ -147,9 +248,11 @@ export function searchToFilters(search: Record<string, unknown>): LibraryFilterS
   if (type !== undefined) state.type = type;
   const labelId = nonEmptyString(search[SEARCH_KEYS.labelId]);
   if (labelId !== undefined) state.labelId = labelId;
-  const yearFrom = nonEmptyString(search[SEARCH_KEYS.yearFrom]);
+  const yearFrom = nonEmptyString(search[SEARCH_KEYS.yearFrom], { numbers: true });
   if (yearFrom !== undefined) state.yearFrom = yearFrom;
-  const yearTo = nonEmptyString(search[SEARCH_KEYS.yearTo]);
+  const yearTo = nonEmptyString(search[SEARCH_KEYS.yearTo], { numbers: true });
   if (yearTo !== undefined) state.yearTo = yearTo;
+  const sort = nonEmptyString(search[SEARCH_KEYS.sort]);
+  if (isLibrarySort(sort)) state.sort = sort;
   return state;
 }

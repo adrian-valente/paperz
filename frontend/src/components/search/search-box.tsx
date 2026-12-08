@@ -1,24 +1,26 @@
 /**
- * The global search box in the app header (objective 4): a compact input that `/` focuses from
- * anywhere (unless the keypress happens inside an input/textarea/select or a contenteditable
- * element), Enter navigates to `/search?q=…`, and — while on `/search` — shows the page's current
- * query so the box and the page stay in sync.
+ * The global search field (G3; sprint 5 A1: at the top of the sidebar, in the rail's search
+ * popover, and in the narrow window's top bar). Enter navigates to `/search?q=…`; while on
+ * `/search` the field shows the page's current query so the two stay in sync. The `/` shortcut
+ * that focuses it lives in the app shell (`components/layout/use-shell-shortcuts.ts`), which
+ * knows which field is on screen.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 
-import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
-/** True when the event target is a place where "/" must keep its default meaning. */
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+export interface SearchBoxProps {
+  inputRef?: Ref<HTMLInputElement>;
+  className?: string;
+  autoFocus?: boolean;
+  /** After Enter navigated (e.g. to close the popover the field sits in). */
+  onSubmitted?: () => void;
 }
 
-export function HeaderSearchBox() {
+export function SearchBox({ inputRef, className, autoFocus = false, onSubmitted }: SearchBoxProps) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const search = useSearch({ strict: false }) as Record<string, unknown>;
@@ -26,29 +28,15 @@ export function HeaderSearchBox() {
   const urlQ = typeof search.q === "string" ? search.q : "";
 
   const [value, setValue] = useState(onSearchPage ? urlQ : "");
-  const inputRef = useRef<HTMLInputElement>(null);
-  /** The q this box last navigated to; URL changes from elsewhere (the page, back/forward)
-   * still sync the box, own navigations don't fight the user's typing. */
+  /** The q this field last navigated to; URL changes from elsewhere (the page, back/forward)
+   * still sync the field, its own navigations don't fight the user's typing. */
   const lastNavigatedQ = useRef<string | null>(null);
 
-  // On /search, follow external q changes (the page's debounced box, header Enter, history).
+  // On /search, follow external q changes (the page's debounced box, Enter here, history).
   useEffect(() => {
     if (!onSearchPage) return;
     if (urlQ !== lastNavigatedQ.current) setValue(urlQ);
   }, [onSearchPage, urlQ]);
-
-  // The "/" shortcut: focus the box from anywhere.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      event.preventDefault();
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const submit = () => {
     const q = value.trim();
@@ -59,18 +47,24 @@ export function HeaderSearchBox() {
       // Already on /search: replace, so Enter does not spam the history.
       replace: onSearchPage,
     });
+    onSubmitted?.();
   };
 
   return (
-    <div className="relative w-full max-w-md">
-      <Search
-        className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        aria-hidden
-      />
-      <Input
+    <div
+      className={cn(
+        "group/search relative flex h-(--height-control) items-center rounded-sm bg-surface shadow-xs",
+        "focus-within:ring-2 focus-within:ring-ring/45",
+        onSearchPage && "ring-2 ring-accent-text/80",
+        className,
+      )}
+    >
+      <Search className="pointer-events-none absolute left-2.5 size-3.5 text-ink-2" aria-hidden />
+      <input
         ref={inputRef}
-        type="text"
+        type="search"
         value={value}
+        autoFocus={autoFocus}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
@@ -78,11 +72,24 @@ export function HeaderSearchBox() {
             submit();
           }
         }}
-        placeholder="Search papers, passages, annotations…"
+        placeholder="Search"
         aria-label="Search"
-        className="h-9 pl-8 pr-8"
+        aria-keyshortcuts="/"
+        enterKeyHint="search"
+        autoComplete="off"
+        spellCheck={false}
+        className={cn(
+          "h-full w-full min-w-0 rounded-sm bg-transparent pr-8 pl-8 text-[0.84375rem] text-ink outline-none placeholder:text-ink-2",
+          "[&::-webkit-search-cancel-button]:appearance-none",
+        )}
       />
-      <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 text-xs text-muted-foreground">
+      <kbd
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute right-2 inline-grid h-5 min-w-5 place-items-center rounded-xs px-1 font-sans text-[0.71875rem] font-semibold text-ink-2",
+          "shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-opacity duration-(--duration-fast) group-focus-within/search:opacity-0",
+        )}
+      >
         /
       </kbd>
     </div>

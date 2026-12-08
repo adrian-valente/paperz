@@ -8,14 +8,16 @@
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 
+import { LINK } from "@/components/papers/paper-ui";
+
 export function CitingSearchLink({ paperId }: { paperId: string }) {
   return (
     <Link
       to="/search"
       search={{ cites: paperId }}
-      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-2 hover:underline"
+      className={`${LINK} inline-flex items-center gap-1.5 text-[0.8125rem]`}
     >
-      <Search className="size-3.5" aria-hidden />
+      <Search className="size-3.5 text-ink-2" aria-hidden />
       Search papers citing this
     </Link>
   );

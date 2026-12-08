@@ -4,7 +4,8 @@
  * - `floating` (slide 06, the graph's selected paper): a rounded card at the top right, as tall
  *   as its content (scrolling past the window height), sliding 24 px and fading (240 ms in,
  *   120 ms out). Not modal by default, so the canvas behind stays interactive (no scrim, no
- *   focus trap).
+ *   focus trap). `side="bottom"` docks it to the bottom of the window instead (slide 13, the
+ *   narrow window), up to 62 % of its height.
  * - `drawer` (slide 13, the sidebar under 900 px): a full-height panel from the left over the
  *   warm scrim, 200 ms in, 120 ms out.
  *
@@ -12,7 +13,7 @@
  */
 
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -35,17 +36,30 @@ export interface SideSheetProps {
   description?: ReactNode;
   children?: ReactNode;
   variant?: "floating" | "drawer";
-  side?: "left" | "right";
+  /** `bottom` is for the `floating` variant (a bottom sheet in a narrow window). */
+  side?: "left" | "right" | "bottom";
   /** Default: `false` for `floating`, `true` for `drawer`. */
   modal?: boolean;
   /** Shows the close button in the corner (default true for `floating`). */
   showClose?: boolean;
+  /** The close button's accessible name (default "Close"). */
+  closeLabel?: string;
+  /** Radix: a click or focus outside the sheet; `preventDefault()` keeps it open (the graph lets
+   * the canvas decide). */
+  onInteractOutside?: ComponentProps<typeof SheetContent>["onInteractOutside"];
+  /** Radix: the sheet is about to focus its content; `preventDefault()` leaves the focus where it
+   * is. */
+  onOpenAutoFocus?: ComponentProps<typeof SheetContent>["onOpenAutoFocus"];
+  /** On the sheet's content, in the capture phase (e.g. to note which link was clicked). */
+  onClickCapture?: MouseEventHandler<HTMLDivElement>;
+  /** `data-testid` of the sheet's content. */
+  testId?: string;
   className?: string;
 }
 
 const VARIANT_CLASS = {
   floating: cn(
-    "inset-y-auto top-3 h-auto max-h-[calc(100dvh-1.5rem)] w-[min(380px,calc(100vw-1.5rem))] gap-0 overflow-y-auto rounded-xl border-0 bg-surface p-0 shadow-lg sm:max-w-none",
+    "h-auto gap-0 overflow-y-auto rounded-xl border-0 bg-surface p-0 shadow-lg sm:max-w-none",
     "data-[state=open]:duration-(--duration-unfold) data-[state=closed]:duration-(--duration-exit) ease-out",
   ),
   drawer: cn(
@@ -54,11 +68,26 @@ const VARIANT_CLASS = {
   ),
 } as const;
 
-/** The floating sheet slides 24 px instead of its full width (important: beats shadcn's 100%). */
-const FLOATING_SLIDE = {
-  right:
-    "right-3 data-[state=open]:slide-in-from-right-6! data-[state=closed]:slide-out-to-right-6! data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-  left: "left-3 data-[state=open]:slide-in-from-left-6! data-[state=closed]:slide-out-to-left-6! data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+/** Where the floating sheet sits; it slides 24 px instead of its full width (important: beats
+ * shadcn's 100%) and fades. */
+const FLOATING_FADE = "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0";
+const FLOATING_SIDE_CARD = "inset-y-auto top-3 max-h-[calc(100dvh-1.5rem)] w-[min(380px,calc(100vw-1.5rem))]";
+const FLOATING_PLACEMENT = {
+  right: cn(
+    FLOATING_SIDE_CARD,
+    "right-3 data-[state=open]:slide-in-from-right-6! data-[state=closed]:slide-out-to-right-6!",
+    FLOATING_FADE,
+  ),
+  left: cn(
+    FLOATING_SIDE_CARD,
+    "left-3 data-[state=open]:slide-in-from-left-6! data-[state=closed]:slide-out-to-left-6!",
+    FLOATING_FADE,
+  ),
+  bottom: cn(
+    "inset-x-3 top-auto bottom-3 max-h-[min(62dvh,560px)] w-auto",
+    "data-[state=open]:slide-in-from-bottom-6! data-[state=closed]:slide-out-to-bottom-6!",
+    FLOATING_FADE,
+  ),
 } as const;
 
 export function SideSheet({
@@ -73,6 +102,11 @@ export function SideSheet({
   side = variant === "drawer" ? "left" : "right",
   modal = variant === "drawer",
   showClose = variant === "floating",
+  closeLabel = "Close",
+  onInteractOutside,
+  onOpenAutoFocus,
+  onClickCapture,
+  testId,
   className,
 }: SideSheetProps) {
   return (
@@ -82,7 +116,11 @@ export function SideSheet({
         showCloseButton={false}
         // No description: drop Radix's default aria-describedby (and its console warning).
         {...(description === undefined ? { "aria-describedby": undefined } : {})}
-        className={cn(VARIANT_CLASS[variant], variant === "floating" && FLOATING_SLIDE[side], className)}
+        onInteractOutside={onInteractOutside}
+        onOpenAutoFocus={onOpenAutoFocus}
+        onClickCapture={onClickCapture}
+        data-testid={testId}
+        className={cn(VARIANT_CLASS[variant], variant === "floating" && FLOATING_PLACEMENT[side], className)}
       >
         <div className={cn("flex flex-col gap-1.5", hideTitle ? "sr-only" : "px-[22px] pt-5 pr-12")}>
           {eyebrow !== undefined && <div className="text-sm text-ink-2">{eyebrow}</div>}
@@ -91,11 +129,15 @@ export function SideSheet({
           </SheetTitle>
         </div>
         {description !== undefined && (
-          <SheetDescription className="px-[22px] pt-1 text-sm text-ink-2">{description}</SheetDescription>
+          // A block, so the description may hold several lines (the graph sheet's authors, then
+          // year · venue), 6 px under the title like the title's own lines.
+          <SheetDescription asChild>
+            <div className="px-[22px] pt-1.5 pr-12 text-sm text-ink-2">{description}</div>
+          </SheetDescription>
         )}
         {showClose && (
           <SheetClose asChild>
-            <Button variant="ghost" size="icon-sm" className="absolute top-3 right-3 text-ink-2" aria-label="Close">
+            <Button variant="ghost" size="icon-sm" className="absolute top-3 right-3 text-ink-2" aria-label={closeLabel}>
               <X aria-hidden />
             </Button>
           </SheetClose>
