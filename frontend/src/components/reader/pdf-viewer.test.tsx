@@ -9,14 +9,15 @@
  */
 
 import { createRef, type RefObject } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import PdfViewer, { GAP_BASE, type PdfViewerProps } from "@/components/reader/PdfViewer";
 import { pdfjsFake } from "@/components/reader/pdfjs-fake";
 import { installReaderDomStubs } from "@/components/reader/reader-test-utils";
 import type { PdfViewerHandle } from "@/components/reader/reader-types";
-import { computePageLayout, fitScale, zoomAnchoredScrollTop } from "@/components/reader/zoom";
+import { computePageLayout, zoomAnchoredScrollTop } from "@/components/reader/zoom";
+import { readerGeometry } from "@/components/reader/reader-geometry";
 
 vi.mock("@/lib/pdfjs", async () => await import("@/components/reader/pdfjs-fake"));
 
@@ -48,7 +49,7 @@ async function waitForViewer(): Promise<void> {
 /** The expected layout of the fake document (default: `numPages` pages of 612x792). */
 function expectedLayout(numPages = pdfjsFake.numPages) {
   const sizes = Array.from({ length: numPages }, () => ({ width: 612, height: 792 }));
-  const scale = fitScale(pdfjsFake.containerWidth, sizes);
+  const scale = readerGeometry(pdfjsFake.containerWidth, sizes).fit;
   const gap = GAP_BASE * scale;
   return { scale, gap, ...computePageLayout(sizes, scale, gap) };
 }
@@ -92,7 +93,10 @@ describe("rendering", () => {
   it("shows the error and a download link when the PDF fails to load", async () => {
     pdfjsFake.failLoad = true;
     renderViewer();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the PDF.");
+    const alert = await screen.findByRole("alert");
+    // The reader's empty-state frame, as for a paper without a PDF: a serif heading and the why.
+    expect(within(alert).getByRole("heading", { name: "Could not load the PDF" })).toBeInTheDocument();
+    expect(alert).toHaveTextContent("It may be damaged or not a PDF");
     const download = screen.getByRole("link", { name: /Download the PDF/ });
     expect(download).toHaveAttribute("href", FILE);
   });
@@ -151,23 +155,23 @@ describe("zoom and scroll", () => {
     const factor = 1.25;
     const expected = zoomAnchoredScrollTop(scrollTop, layout.entries, layout.totalHeight, factor, 0);
     await waitFor(() => expect(scrollEl().scrollTop).toBeCloseTo(expected, 4));
-    expect(screen.getByTitle("Fit width")).toHaveTextContent("125%");
+    expect(screen.getByTestId("zoom-readout")).toHaveTextContent("125%");
   });
 
   it("zooms out with the keyboard '-' and back in with '+'", async () => {
     renderViewer();
     await waitForViewer();
     fireEvent.keyDown(window, { key: "-" });
-    expect(await screen.findByTitle("Fit width")).toHaveTextContent("80%");
+    expect(await screen.findByTestId("zoom-readout")).toHaveTextContent("80%");
     fireEvent.keyDown(window, { key: "+" });
-    expect(await screen.findByTitle("Fit width")).toHaveTextContent("100%");
+    expect(await screen.findByTestId("zoom-readout")).toHaveTextContent("100%");
   });
 
   it("does not zoom from a text field", async () => {
     renderViewer();
     await waitForViewer();
     fireEvent.keyDown(screen.getByTestId("page-jump-input"), { key: "+" });
-    expect(screen.getByTitle("Fit width")).toHaveTextContent("100%");
+    expect(screen.getByTestId("zoom-readout")).toHaveTextContent("100%");
   });
 
   it("jump input scrolls to the entered page", async () => {
@@ -219,6 +223,9 @@ describe("zoom and scroll", () => {
     // at the page top it switches
     scrollTo(layout.entries.at(1)!.top);
     expect(ref.current?.getCurrentPage()).toBe(2);
+    // the browser snaps scrollTop to whole pixels: just short of the page top is that page
+    scrollTo(layout.entries.at(2)!.top - 0.6);
+    expect(ref.current?.getCurrentPage()).toBe(3);
   });
 });
 
@@ -302,9 +309,125 @@ describe("extension points for T47", () => {
     spy.mockRestore();
   });
 
-  it("renders the sidebar slot in the right-side panel", async () => {
-    renderViewer({ sidebar: <div data-testid="annotation-sidebar">annotations here</div> });
+  it("ignores a selection outside the pages' text (a note in the margin, the toolbar)", async () => {
+    const onTextSelection = vi.fn();
+    renderViewer({
+      onTextSelection,
+      renderPageOverlay: (page) => <p data-testid={`note-${page.pageNumber}`}>A note on the page</p>,
+    });
     await waitForViewer();
-    expect(screen.getByTestId("reader-sidebar")).toHaveTextContent("annotations here");
+    const note = screen.getByTestId("note-1").firstChild as Text;
+    const range = document.createRange();
+    range.setStart(note, 0);
+    range.setEnd(note, 6);
+    (range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () => [] as unknown as DOMRectList;
+    const spy = vi.spyOn(window, "getSelection").mockReturnValue({
+      isCollapsed: false,
+      rangeCount: 1,
+      toString: () => "A note",
+      getRangeAt: () => range,
+    } as unknown as Selection);
+    fireEvent.mouseUp(scrollEl());
+    expect(onTextSelection).toHaveBeenLastCalledWith(null);
+    spy.mockRestore();
+  });
+});
+
+describe("margin and page pointer (sprint 5)", () => {
+  it("has no margin below 1100 px of viewer: the page takes the full width", async () => {
+    const renderPageMargin = vi.fn(() => <div>margin</div>);
+    renderViewer({ renderPageMargin });
+    await waitForViewer();
+    expect(screen.getByTestId("pdf-viewer")).toHaveAttribute("data-layout", "list");
+    expect(screen.queryByTestId("page-margin-1")).not.toBeInTheDocument();
+    expect(renderPageMargin).not.toHaveBeenCalled();
+  });
+
+  it("renders the margin slot beside each rendered page from 1100 px, level with the page", async () => {
+    pdfjsFake.containerWidth = 1300;
+    pdfjsFake.numPages = 8;
+    pdfjsFake.visiblePages = new Set([1]);
+    const onLayoutChange = vi.fn();
+    renderViewer({
+      renderPageMargin: (page) => <div data-testid={`margin-content-${page.pageNumber}`}>{`gap ${Math.round(page.pageGap)}`}</div>,
+      onLayoutChange,
+    });
+    await waitForViewer();
+    expect(screen.getByTestId("pdf-viewer")).toHaveAttribute("data-layout", "margin");
+    expect(onLayoutChange).toHaveBeenLastCalledWith({ wide: true });
+    const sizes = Array.from({ length: 8 }, () => ({ width: 612, height: 792 }));
+    const scale = readerGeometry(1300, sizes).fit;
+    const layout = computePageLayout(sizes, scale, GAP_BASE * scale);
+    const margin = screen.getByTestId("page-margin-2");
+    expect(Number.parseFloat(margin.style.top)).toBeCloseTo(layout.entries.at(1)!.top, 1);
+    expect(screen.getByTestId("margin-content-2")).toHaveTextContent("gap 32");
+    // Virtualized like the pages: only pages ±2 around the view have a margin.
+    expect(screen.queryByTestId("page-margin-5")).not.toBeInTheDocument();
+  });
+
+  it("reports the pointer over a page in normalized coordinates, and plain clicks only", async () => {
+    const onPagePointer = vi.fn();
+    renderViewer({ onPagePointer });
+    await waitForViewer();
+    const page1 = document.querySelector('[data-reader-page="1"]') as HTMLElement;
+    page1.getBoundingClientRect = () => new DOMRect(100, 50, 400, 500);
+    const span = page1.querySelector(".textLayer span") as HTMLElement;
+    fireEvent.click(span, { clientX: 300, clientY: 175 });
+    expect(onPagePointer).toHaveBeenLastCalledWith({ type: "click", pageNumber: 1, x: 0.5, y: 0.25 });
+    onPagePointer.mockClear();
+    const button = document.createElement("button");
+    page1.appendChild(button);
+    fireEvent.click(button, { clientX: 300, clientY: 175 });
+    expect(onPagePointer).not.toHaveBeenCalled();
+  });
+});
+
+describe("toolbar (sprint 5)", () => {
+  it("shows the way back, the page, zoom and More in one line", async () => {
+    renderViewer({ backLink: <a href="/papers/p">Back to the paper</a> });
+    await waitForViewer();
+    const toolbar = screen.getByTestId("reader-toolbar");
+    expect(toolbar).toHaveTextContent("Back to the paper");
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fit width" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Search in the PDF" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+  });
+
+  it("slides away when the user scrolls the document, not when the reader jumps", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    renderViewer({}, ref);
+    await waitForViewer();
+    const toolbar = screen.getByTestId("reader-toolbar");
+    act(() => ref.current?.scrollToPage(3));
+    fireEvent.scroll(scrollEl());
+    expect(toolbar).not.toHaveAttribute("data-hidden");
+    fireEvent.wheel(scrollEl(), { deltaY: 200 });
+    scrollTo(expectedLayout().entries.at(1)!.top + 300);
+    expect(toolbar).toHaveAttribute("data-hidden", "true");
+    // A reader key brings it back.
+    fireEvent.keyDown(window, { key: "+" });
+    expect(toolbar).not.toHaveAttribute("data-hidden");
+  });
+
+  it("opens the search in the PDF with / and lists the hits with their page", async () => {
+    pdfjsFake.pages = [
+      { width: 612, height: 792, spans: ["A shell and a meter."] },
+      { width: 612, height: 792, spans: ["No hit here."] },
+      { width: 612, height: 792, spans: ["Another shell."] },
+    ];
+    renderViewer();
+    await waitForViewer();
+    fireEvent.keyDown(window, { key: "/" });
+    const input = await screen.findByTestId("pdf-search-input");
+    await userEvent.type(input, "shell");
+    await waitFor(() => expect(screen.getByTestId("pdf-search-status")).toHaveTextContent("2 matches"));
+    const hits = screen.getAllByTestId("pdf-search-hit");
+    expect(hits.map((hit) => hit.textContent)).toEqual(["p. 1A shell and a meter.", "p. 3Another shell."]);
+    await userEvent.type(input, "{Enter}{Enter}");
+    // The second hit is on page 3: the reader goes there and flashes that match.
+    await waitFor(() => expect(screen.getByTestId("page-jump-input")).toHaveValue("3"));
+    const page3 = document.querySelector('[data-reader-page="3"]') as HTMLElement;
+    await waitFor(() => expect(page3.querySelector("mark.passage-flash")).toHaveTextContent("shell"));
   });
 });

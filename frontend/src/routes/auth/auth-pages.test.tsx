@@ -91,7 +91,16 @@ describe("LoginPage", () => {
     await user.click(screen.getByRole("button", { name: "Log in" }));
 
     expect(await screen.findByText("Wrong email or password.")).toBeInTheDocument();
+    // Inline under the password field: its description, the field marked invalid.
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription("Wrong email or password.");
+    expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
     expect(router.state.location.pathname).toBe("/login");
+  });
+
+  it("shows a title and the source attribution", async () => {
+    renderAt("/login");
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Semantic Scholar" })).toBeInTheDocument();
   });
 
   it("forwards to /setup while no admin exists", async () => {
@@ -142,7 +151,24 @@ describe("SetupPage", () => {
     await user.click(screen.getByRole("button", { name: "Create admin account" }));
 
     expect(await screen.findByText("Passwords do not match.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Repeat password")).toHaveAccessibleDescription("Passwords do not match.");
     expect(mockSetupAccount).not.toHaveBeenCalled();
+  });
+
+  it("offers Log in when an admin already exists (403 on submit)", async () => {
+    mockFetchSetupRequired.mockResolvedValue({ setup_required: true });
+    mockSetupAccount.mockRejectedValue(new authApi.AuthApiError(403, "setup already done"));
+    renderAt("/setup");
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("Name"), "Ada");
+    await user.type(screen.getByLabelText("Email"), "ada@example.org");
+    await user.type(screen.getByLabelText("Password"), "long-enough-password");
+    await user.type(screen.getByLabelText("Repeat password"), "long-enough-password");
+    await user.click(screen.getByRole("button", { name: "Create admin account" }));
+
+    expect(await screen.findByText(/An admin account already exists/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Log in instead" })).toHaveAttribute("href", "/login");
   });
 
   it("redirects to /login once an admin exists", async () => {
@@ -168,7 +194,8 @@ describe("InvitePage", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByRole("heading", { name: "Accept invite" })).toBeInTheDocument();
-    expect(await screen.findByText(/Invitation for bob@example\.org/)).toBeInTheDocument();
+    expect(await screen.findByText("bob@example.org")).toBeInTheDocument();
+    expect(screen.getByText(/Invitation for/)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Name"), "Bob");
     await user.type(screen.getByLabelText("Password"), "long-enough-password");
@@ -186,13 +213,22 @@ describe("InvitePage", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/library"));
   });
 
-  it("shows an error and no form for an invalid or expired invite", async () => {
+  it("says when an invite has expired, with no form", async () => {
     mockFetchInvite.mockResolvedValue({ ...invite, valid: false });
     renderAt("/invite/tok-1");
 
-    expect(
-      await screen.findByText(/This invite link is invalid, already used, or has expired/),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "This invite has expired" })).toBeInTheDocument();
+    expect(screen.getByText(/Ask an admin for a new link/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("says when an invite link is unknown, used or revoked (404), with no form", async () => {
+    mockFetchInvite.mockRejectedValue(new authApi.AuthApiError(404, "invite not found"));
+    renderAt("/invite/tok-1");
+
+    expect(await screen.findByRole("heading", { name: "This invite link does not work" })).toBeInTheDocument();
+    expect(screen.getByText(/already used, revoked, or never existed/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
   });
 });

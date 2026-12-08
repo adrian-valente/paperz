@@ -240,7 +240,10 @@ export function GraphControls({
   onHighlightLabelChange: (labelId: string | null) => void;
   className?: string;
 }) {
-  const hiddenCount = filter.hiddenTypes.size + (filter.showUnclassified ? 0 : 1);
+  // Types switched off by the user; a type without edges here is off without hiding anything.
+  const typesInGraph = new Set(edges.flatMap((edge) => edge.types ?? []));
+  const hiddenCount =
+    [...filter.hiddenTypes].filter((type) => typesInGraph.has(type)).length + (filter.showUnclassified ? 0 : 1);
   const poolLabels = usePoolLabels(highlightPoolId === "all" ? null : highlightPoolId);
   const highlightName = poolLabels.data?.items.find((label) => label.id === highlightLabelId)?.name ?? null;
 

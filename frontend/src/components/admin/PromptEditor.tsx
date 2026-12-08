@@ -9,10 +9,9 @@
 import { useState } from "react";
 import { Save } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, TextArea } from "@/components/admin/fields";
+import { EditorCard, EditorField, EditorGroup, SaveBar, Tag } from "@/components/admin/editor-ui";
+import { TextArea } from "@/components/admin/fields";
 import { extractTemplateVariables } from "@/components/admin/template-vars";
 import { VersionHistory, type VersionEntry } from "@/components/admin/VersionHistory";
 import { promptVersionText } from "@/components/admin/version-text";
@@ -55,80 +54,93 @@ export function PromptEditor({
     text: promptVersionText(v),
   }));
 
+  const systemError = system.trim() === "" ? "The system template cannot be empty." : null;
+  const userError = user.trim() === "" ? "The user template cannot be empty." : null;
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          <span className="font-mono">{task}</span>
-          {active && <Badge variant="secondary">v{active.version}</Badge>}
-          {active?.active && <Badge>active</Badge>}
-        </CardTitle>
-        <CardDescription>
-          Prompt template for this task (`system` and `user` are Jinja2 templates). Saving creates a
-          new version (activated immediately) and marks outputs produced with older versions stale.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        {variables.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="text-xs font-medium text-muted-foreground">Template variables:</span>
-            {variables.map((v) => (
-              <Badge key={v} variant="outline" className="font-mono">
-                {v}
-              </Badge>
-            ))}
-          </div>
-        )}
-        <Field label="System prompt" htmlFor="prompt-system">
-          <TextArea
-            id="prompt-system"
-            rows={6}
-            className="font-mono text-xs"
-            value={system}
-            onChange={(e) => setSystem(e.target.value)}
-          />
-        </Field>
-        <Field label="User prompt" htmlFor="prompt-user">
-          <TextArea
-            id="prompt-user"
-            rows={14}
-            className="font-mono text-xs"
-            value={user}
-            onChange={(e) => setUser(e.target.value)}
-          />
-        </Field>
-        {save.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {save.error instanceof Error ? save.error.message : "Save failed."}
-          </p>
-        )}
-        {savedVersion != null && (
-          <p className="text-sm text-green-700 dark:text-green-400">
-            Saved as version {savedVersion} (now active); older outputs are marked stale.
-          </p>
-        )}
-        <div>
+    <>
+      <EditorCard
+        title={<span className="font-mono text-[0.96875rem]">{task}</span>}
+        tags={
+          <>
+            {active && <Tag>v{active.version}</Tag>}
+            {active?.active && <Tag tone="accent">active</Tag>}
+          </>
+        }
+        description="System and user are Jinja2 templates. Saving creates a new version (activated immediately) and marks outputs produced with older versions stale."
+      >
+        <EditorGroup label="Template">
+          <EditorField
+            label="System prompt"
+            htmlFor="prompt-system"
+            error={systemError}
+            errorId="prompt-system-error"
+          >
+            <TextArea
+              id="prompt-system"
+              rows={6}
+              className="font-mono text-xs leading-[18px]"
+              aria-invalid={systemError !== null ? true : undefined}
+              aria-describedby={systemError !== null ? "prompt-system-error" : undefined}
+              value={system}
+              onChange={(e) => setSystem(e.target.value)}
+            />
+          </EditorField>
+          <EditorField label="User prompt" htmlFor="prompt-user" error={userError} errorId="prompt-user-error">
+            <TextArea
+              id="prompt-user"
+              rows={14}
+              className="font-mono text-xs leading-[18px]"
+              aria-invalid={userError !== null ? true : undefined}
+              aria-describedby={userError !== null ? "prompt-user-error" : undefined}
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+            />
+          </EditorField>
+        </EditorGroup>
+        <EditorGroup label="Template variables">
+          {variables.length > 0 ? (
+            <div className="-mt-1 flex flex-wrap items-center gap-1.5">
+              {variables.map((v) => (
+                <code
+                  key={v}
+                  className="inline-flex h-6 items-center rounded-xs bg-surface-2 px-2 font-mono text-[0.71875rem] text-ink"
+                >
+                  {v}
+                </code>
+              ))}
+            </div>
+          ) : (
+            <p className="-mt-1 text-[0.8125rem] text-ink-2">The templates use no variables.</p>
+          )}
+        </EditorGroup>
+        <SaveBar
+          error={save.isError ? (save.error instanceof Error ? save.error.message : "Save failed.") : null}
+          saved={
+            savedVersion != null ? `Saved as version ${savedVersion} (now active); older outputs are marked stale.` : null
+          }
+        >
           <Button
             type="button"
             onClick={onSave}
-            disabled={save.isPending || system.trim() === "" || user.trim() === ""}
+            disabled={save.isPending || systemError !== null || userError !== null}
           >
             <Save aria-hidden />
             {save.isPending ? "Saving…" : "Save (creates a new version)"}
           </Button>
-        </div>
-        {versionsQuery.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {versionsQuery.error instanceof Error ? versionsQuery.error.message : "Could not load versions."}
-          </p>
-        ) : (
-          <VersionHistory
-            versions={versions}
-            onActivate={(version) => activate.mutate(version)}
-            activatePending={activate.isPending}
-          />
-        )}
-      </CardContent>
-    </Card>
+        </SaveBar>
+      </EditorCard>
+      {versionsQuery.isError ? (
+        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-[0.8125rem] text-danger">
+          {versionsQuery.error instanceof Error ? versionsQuery.error.message : "Could not load versions."}
+        </p>
+      ) : (
+        <VersionHistory
+          versions={versions}
+          onActivate={(version) => activate.mutate(version)}
+          activatePending={activate.isPending}
+        />
+      )}
+    </>
   );
 }

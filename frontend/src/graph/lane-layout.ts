@@ -2,7 +2,10 @@
  * The "by year" **lane layout** (design §9.2, user feedback: the old dagre-snapped layout
  * superposed nodes within a year). One column per publication year, chronological left to right,
  * papers without a year in a trailing "unknown" column; nodes inside a column occupy separate
- * lanes (rows) so node boxes never overlap; edges run between columns.
+ * lanes (rows) so node boxes never overlap; edges run between columns. Columns are centred
+ * vertically (so edges from a lone paper to a busy year fan out instead of running along one
+ * line) under one row of year headers above the tallest column, the timeline's axis. The grid is
+ * as tight as the drawn nodes allow, so a whole ego timeline fits the window at a readable zoom.
  *
  * Like git-graph/commit-graph tools: within each column the lane order is chosen by a few barycenter
  * sweeps over the neighboring columns (minimizing edge crossings), with the ego center pinned to
@@ -10,23 +13,23 @@
  * element list — no canvas — so vitest can assert the no-overlap, ordering and determinism
  * properties directly; `cytoscape-adapter.ts` feeds the result to Cytoscape's `preset` layout.
  *
- * Sizing invariant: `LANE_COLUMN_WIDTH` and `LANE_ROW_HEIGHT` both exceed the largest node
- * diameter (including the ego center, see `CENTER_NODE_DIAMETER` in `mapping.ts`), which is what
- * guarantees that no two node boxes intersect.
+ * Sizing invariant: `LANE_COLUMN_WIDTH` and `LANE_ROW_HEIGHT` both exceed the largest node as
+ * drawn, ring included (the ego center: `drawnDiameter(CENTER_NODE_DIAMETER)` in `mapping.ts`),
+ * which is what guarantees that no two node boxes intersect.
  */
 
-import type { GraphElement } from "@/graph/mapping";
+import { drawnDiameter, type GraphElement } from "@/graph/mapping";
 
-/** Width of one year column in px (> any node diameter). */
-export const LANE_COLUMN_WIDTH = 200;
-/** Vertical distance between two lanes of one column in px (> any node diameter). */
-export const LANE_ROW_HEIGHT = 90;
+/** Width of one year column in px (> any drawn node). */
+export const LANE_COLUMN_WIDTH = 120;
+/** Vertical distance between two lanes of one column in px (> any drawn node). */
+export const LANE_ROW_HEIGHT = 52;
 /** Label of the trailing column for papers without a publication year. */
 export const UNKNOWN_YEAR_LABEL = "unknown";
 /** Number of down+up barycenter sweeps over the columns (edge-crossing reduction). */
 export const LANE_CROSSING_ITERATIONS = 4;
 
-/** A node as the layout sees it: identity, year column and rendered diameter. */
+/** A node as the layout sees it: identity, year column and drawn diameter (ring included). */
 export interface LaneNode {
   id: string;
   year: number | null;
@@ -57,7 +60,7 @@ export interface LaneColumn {
   nodeIds: string[];
 }
 
-/** A column-header element (year axis), positioned one lane above the column's top node. */
+/** A column-header element (year axis): one row for all, a lane above the tallest column. */
 export interface LaneHeader {
   id: string;
   label: string;
@@ -165,11 +168,14 @@ export function computeLaneLayout(
     for (let c = columns.length - 2; c >= 0; c--) reorder(c, c + 1);
   }
 
-  // Positions: x = column, y = lane, each column vertically centered on y = 0.
+  // Positions: x = column, y = lane, each column vertically centered on y = 0; the headers in one
+  // row, a lane above the top of the tallest column.
   const positions = new Map<string, LanePosition>();
   const columnOut: LaneColumn[] = [];
   const headers: LaneHeader[] = [];
   let height = 0;
+  const tallest = Math.max(0, ...columns.map((column) => column.length));
+  const headerY = (-(tallest - 1) / 2) * rowHeight - rowHeight;
   columns.forEach((column, columnIndex) => {
     const x = columnIndex * columnWidth;
     const top = (-(column.length - 1) / 2) * rowHeight;
@@ -182,7 +188,7 @@ export function computeLaneLayout(
     headers.push({
       id: `year-header-${String(key)}`,
       label: key === "unknown" ? UNKNOWN_YEAR_LABEL : String(key),
-      position: { x, y: top - rowHeight },
+      position: { x, y: headerY },
     });
   });
 
@@ -216,7 +222,7 @@ export function planLaneLayout(
   for (const element of elements) {
     const data = element.data as { kind?: string; id?: string; year?: number | null; diameter?: number; source?: string; target?: string };
     if (data.kind === "node" && typeof data.id === "string") {
-      nodes.push({ id: data.id, year: data.year ?? null, diameter: data.diameter ?? 0 });
+      nodes.push({ id: data.id, year: data.year ?? null, diameter: drawnDiameter(data.diameter ?? 0) });
     } else if (data.kind === "edge" && typeof data.source === "string" && typeof data.target === "string") {
       edges.push({ source: data.source, target: data.target });
     }

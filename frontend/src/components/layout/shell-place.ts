@@ -2,7 +2,8 @@
  * Which sidebar entry is "here" (A1: the active entry is highlighted from the current URL).
  * Library presets follow the URL contract: `/library` (All papers), `/library?seed=seed`
  * (Seeds), `/library?seed=explored` (Explored), `/library?label_id=<id>` (that label), and
- * `/needs-pdf`. On a paper (and in its reader) the entry is the list the paper was opened from
+ * `/needs-pdf`. A label's page highlights that label in its pool (slide 09), All labels the
+ * overview. On a paper (and in its reader) the entry is the list the paper was opened from
  * (slide 04 keeps "All papers" raised), recorded by `rememberPaperList`; All papers without one.
  */
 
@@ -26,9 +27,11 @@ export type ShellPlace =
 
 export interface ShellLocation {
   place: ShellPlace;
-  /** The label filtered on, when `place` is `label`. */
+  /** The label filtered on (`label`), or whose page is open (`labels`). */
   labelId: string | null;
 }
+
+const LABEL_PATH = /^\/labels\/([^/]+)\/?$/;
 
 export function shellLocation(pathname: string, search: Record<string, unknown>): ShellLocation {
   if (pathname === "/library") {
@@ -39,7 +42,10 @@ export function shellLocation(pathname: string, search: Record<string, unknown>)
     return { place: "all", labelId: null };
   }
   if (pathname === "/needs-pdf") return { place: "needs-pdf", labelId: null };
-  if (pathname === "/labels" || pathname.startsWith("/labels/")) return { place: "labels", labelId: null };
+  if (pathname === "/labels") return { place: "labels", labelId: null };
+  // A label's page (slide 09): the label itself is here in the sidebar, in its pool.
+  const labelPage = LABEL_PATH.exec(pathname);
+  if (labelPage !== null) return { place: "labels", labelId: decodeURIComponent(labelPage[1] ?? "") };
   if (pathname === "/graph") return { place: "graph", labelId: null };
   if (pathname === "/queue") return { place: "activity", labelId: null };
   if (pathname === "/settings" || pathname.startsWith("/admin/")) return { place: "settings", labelId: null };

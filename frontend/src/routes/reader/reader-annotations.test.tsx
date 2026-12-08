@@ -1,10 +1,11 @@
 /**
- * Reader-level tests for the annotations wiring (planning T47): through the real router with the
- * pdf.js fake, the reader mounts the annotation overlay on the pages, the sidebar in the
- * viewer's `sidebar` slot, shows the selection popover on a text selection (mouseup with a
- * selection inside a page's text layer), and applies the `?annotation=<id>` deep link once
- * (imperative `scrollToPage` + selection). Also: an `annotation.changed` invalidation refetches
- * the annotations while the reader is open.
+ * Reader-level tests for the annotations wiring (planning T47; sprint 5 U5): through the real
+ * router with the pdf.js fake, the reader mounts the annotation overlay on the pages, the
+ * per-page list one click away (the toolbar's Annotations toggle) below 1100 px and the margin
+ * notes from 1100 px, shows the selection popover on a text selection (mouseup with a selection
+ * inside a page's text layer), and applies the `?annotation=<id>` deep link once (imperative
+ * `scrollToPage` + selection). Also: an `annotation.changed` invalidation refetches the
+ * annotations while the reader is open; selecting from a note, the page or the list.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -20,7 +21,8 @@ import {
 } from "@/components/annotations/annotations-test-utils";
 import { pdfjsFake } from "@/components/reader/pdfjs-fake";
 import { installReaderDomStubs } from "@/components/reader/reader-test-utils";
-import { computePageLayout, fitScale } from "@/components/reader/zoom";
+import { computePageLayout } from "@/components/reader/zoom";
+import { readerGeometry } from "@/components/reader/reader-geometry";
 import { GAP_BASE } from "@/components/reader/PdfViewer";
 import { queryKeysForEvent } from "@/lib/events";
 import { queryKeys } from "@/lib/query-keys";
@@ -81,8 +83,19 @@ function renderAt(path: string) {
 
 function expectedLayout() {
   const sizes = Array.from({ length: pdfjsFake.numPages }, () => ({ width: 612, height: 792 }));
-  const scale = fitScale(pdfjsFake.containerWidth, sizes);
+  const scale = readerGeometry(pdfjsFake.containerWidth, sizes).fit;
   return computePageLayout(sizes, scale, GAP_BASE * scale);
+}
+
+/** Wait until the annotations are drawn on the pages (the overlay's highlight of page 1). */
+async function waitForHighlights(): Promise<void> {
+  await waitFor(() => expect(screen.getByTestId("annotation-rect-ann-p1-0")).toBeInTheDocument(), { timeout: 5000 });
+}
+
+/** Open the per-page list from the toolbar and return it. */
+async function openList(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByTestId("annotations-toggle", undefined, { timeout: 5000 }));
+  return screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
 }
 
 function annotationGetCalls(): number {
@@ -122,11 +135,14 @@ beforeEach(() => {
 });
 
 describe("ReaderPage annotations (T47)", () => {
-  it("draws the annotations of each page in the overlay and lists them in the sidebar", { timeout: 20000 }, async () => {
+  it("draws the annotations of each page in the overlay and lists them one click away", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
-    // Sidebar (the viewer's sidebar slot).
-    const sidebar = await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
+    // Below 1100 px there is no margin: the list is in a sheet opened from the toolbar.
+    expect(screen.getByTestId("pdf-viewer")).toHaveAttribute("data-layout", "list");
+    expect(screen.queryByTestId("annotation-sidebar")).not.toBeInTheDocument();
+    expect(screen.getByTestId("annotations-toggle")).toHaveTextContent("2");
+    const sidebar = await openList();
     expect(sidebar).toHaveTextContent("Page 1");
     expect(sidebar).toHaveTextContent("Page two highlight.");
     expect(sidebar).toHaveTextContent("Grace");
@@ -147,15 +163,16 @@ describe("ReaderPage annotations (T47)", () => {
   it("applies the ?annotation=<id> deep link once: scrolls to the page + y0 and selects it", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read?annotation=ann-p2");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
-    const item = await screen.findByTestId("sidebar-annotation-ann-p2", undefined, { timeout: 5000 });
-    await waitFor(() => expect(item).toHaveAttribute("data-selected", "true"), { timeout: 5000 });
+    // Below 1100 px the selected annotation's note opens under its highlight.
+    const peek = await screen.findByTestId("annotation-peek-ann-p2", undefined, { timeout: 5000 });
+    expect(peek).toHaveTextContent("see this");
     // Scrolled to page 2 at the annotation's y0 (imperative handle, once per document).
     const layout = expectedLayout();
     const expectedTop = layout.entries[1]!.top + 0.5 * layout.entries[1]!.height;
     await waitFor(() => expect(screen.getByTestId("reader-scroll").scrollTop).toBeCloseTo(expectedTop, 4), {
       timeout: 5000,
     });
-    // The overlay rect of the deep-linked annotation is selected too.
+    // The overlay rect of the deep-linked annotation is selected too, and so is its list entry.
     await waitFor(
       () =>
         expect(
@@ -163,12 +180,18 @@ describe("ReaderPage annotations (T47)", () => {
         ).toHaveAttribute("data-selected", "true"),
       { timeout: 5000 },
     );
+    await openList();
+    expect(screen.getByTestId("sidebar-annotation-ann-p2")).toHaveAttribute("data-selected", "true");
+    // Esc clears the selection.
+    fireEvent.click(screen.getByRole("button", { name: "Close the annotations" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("annotation-peek-ann-p2")).not.toBeInTheDocument());
   });
 
   it("shows the popover on a text selection and creates the annotation on highlight", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
-    await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
+    await waitForHighlights();
     selectAcrossPages(1, 1);
     fireEvent.mouseUp(screen.getByTestId("reader-scroll"));
     const popover = await screen.findByTestId("annotation-popover", undefined, { timeout: 5000 });
@@ -201,7 +224,7 @@ describe("ReaderPage annotations (T47)", () => {
   it("reports a multi-page selection for its start page only, and says so in the popover", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
-    await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
+    await waitForHighlights();
     selectAcrossPages(1, 2);
     fireEvent.mouseUp(screen.getByTestId("reader-scroll"));
     expect(await screen.findByTestId("popover-multipage-note", undefined, { timeout: 5000 })).toHaveTextContent(
@@ -211,7 +234,8 @@ describe("ReaderPage annotations (T47)", () => {
 
   it("refetches the annotations when an `annotation.changed` event invalidates the query", { timeout: 20000 }, async () => {
     const { queryClient } = renderAt("/papers/seed-1/read");
-    await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
+    await openList();
     await waitFor(() => expect(screen.getByTestId("sidebar-annotation-ann-p2")).toBeInTheDocument(), {
       timeout: 5000,
     });
@@ -226,5 +250,65 @@ describe("ReaderPage annotations (T47)", () => {
     }
     await waitFor(() => expect(annotationGetCalls()).toBeGreaterThan(before), { timeout: 5000 });
     expect(queryKeys.annotations.paper("seed-1")).toEqual(["annotations", "paper", "seed-1"]);
+  });
+});
+
+describe("ReaderPage margin notes (sprint 5, A6)", () => {
+  beforeEach(() => {
+    pdfjsFake.containerWidth = 1300;
+  });
+
+  it("puts each note in the margin beside its page and selects it with its highlight", { timeout: 20000 }, async () => {
+    renderAt("/papers/seed-1/read");
+    await waitFor(() => expect(screen.getByTestId("page-canvas-2")).toBeInTheDocument(), { timeout: 5000 });
+    expect(screen.getByTestId("pdf-viewer")).toHaveAttribute("data-layout", "margin");
+    // A note gets a card in page 2's margin; a bare highlight only its colour tick.
+    const card = await screen.findByTestId("margin-note-ann-p2", undefined, { timeout: 5000 });
+    expect(screen.getByTestId("page-margin-2").contains(card)).toBe(true);
+    expect(card).toHaveTextContent("see this");
+    expect(card).toHaveTextContent("Grace");
+    expect(screen.queryByTestId("margin-note-ann-p1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("margin-tick-ann-p1")).toBeInTheDocument();
+    // The toolbar: margin notes on, the whole list one click away.
+    expect(screen.getByTestId("margin-notes-toggle")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("annotations-toggle")).toHaveTextContent("All 2");
+    // Clicking the note selects both.
+    fireEvent.click(card);
+    expect(card).toHaveAttribute("data-selected", "true");
+    expect(screen.getByTestId("annotation-rect-ann-p2-0")).toHaveAttribute("data-selected", "true");
+    // Selecting a bare highlight shows its card, with "Add note" for its author.
+    fireEvent.click(screen.getByTestId("annotation-handle-ann-p1"));
+    const bare = await screen.findByTestId("margin-note-ann-p1");
+    expect(bare).toHaveAttribute("data-selected", "true");
+    expect(screen.getByTestId("margin-edit-ann-p1")).toHaveTextContent("Add note");
+  });
+
+  it("selects the highlight under a click on the page, and clears it on a click elsewhere", { timeout: 20000 }, async () => {
+    renderAt("/papers/seed-1/read");
+    await waitFor(() => expect(screen.getByTestId("page-canvas-2")).toBeInTheDocument(), { timeout: 5000 });
+    await screen.findByTestId("margin-note-ann-p2", undefined, { timeout: 5000 });
+    const page2 = document.querySelector('[data-reader-page="2"]') as HTMLElement;
+    page2.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 1000);
+    const span = page2.querySelector(".textLayer span") as HTMLElement;
+    // ann-p2 covers x 0.2–0.8, y 0.5–0.52.
+    fireEvent.click(span, { clientX: 500, clientY: 510 });
+    await waitFor(() => expect(screen.getByTestId("margin-note-ann-p2")).toHaveAttribute("data-selected", "true"));
+    fireEvent.click(span, { clientX: 500, clientY: 900 });
+    await waitFor(() => expect(screen.getByTestId("margin-note-ann-p2")).not.toHaveAttribute("data-selected"));
+  });
+
+  it("the list replaces the margin while it is open, and the switch hides the notes", { timeout: 20000 }, async () => {
+    renderAt("/papers/seed-1/read");
+    await waitFor(() => expect(screen.getByTestId("page-canvas-2")).toBeInTheDocument(), { timeout: 5000 });
+    await screen.findByTestId("margin-note-ann-p2", undefined, { timeout: 5000 });
+    await openList();
+    expect(screen.queryByTestId("margin-note-ann-p2")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("margin-notes-toggle"));
+    expect(await screen.findByTestId("margin-note-ann-p2")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("margin-notes-toggle"));
+    expect(screen.queryByTestId("margin-note-ann-p2")).not.toBeInTheDocument();
+    expect(screen.getByTestId("margin-notes-toggle")).toHaveAttribute("aria-pressed", "false");
+    expect(window.localStorage.getItem("paperz.reader.margin-notes")).toBe("off");
+    window.localStorage.removeItem("paperz.reader.margin-notes");
   });
 });

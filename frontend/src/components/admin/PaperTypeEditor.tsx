@@ -9,9 +9,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -20,12 +18,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Field, TextArea } from "@/components/admin/fields";
+import { EditorCard, EditorField, EditorGroup, SaveBar, Tag } from "@/components/admin/editor-ui";
+import { TextArea } from "@/components/admin/fields";
 import {
   SUMMARY_FIELD_TYPES,
+  fieldProblems,
   fieldsToSchema,
   schemaToFields,
-  validateFields,
   type SummaryFieldDef,
   type SummaryFieldType,
 } from "@/components/admin/summary-schema";
@@ -49,7 +48,8 @@ export function PaperTypeEditor({ paperType }: { paperType: PaperTypeOut }) {
   const [instructions, setInstructions] = useState(paperType.summary_instructions ?? "");
   const [fields, setFields] = useState<SummaryFieldDef[]>(() => schemaToFields(paperType.summary_schema));
   const [secondary, setSecondary] = useState<string[]>(paperType.secondary_fields ?? []);
-  const [errors, setErrors] = useState<string[]>([]);
+  /** Per-field problems of the last save attempt (shown under the field). */
+  const [problems, setProblems] = useState<Map<number, string>>(() => new Map());
   const [savedVersion, setSavedVersion] = useState<number | null>(null);
 
   // The selected version can change under us (e.g. right after a save refetches the list):
@@ -67,7 +67,9 @@ export function PaperTypeEditor({ paperType }: { paperType: PaperTypeOut }) {
   const updateField = (index: number, patch: Partial<SummaryFieldDef>) =>
     setFields((prev) => prev.map((f, i) => (i === index ? { ...f, ...patch } : f)));
 
-  const moveField = (index: number, delta: -1 | 1) =>
+  // A move or a removal renumbers the fields: the last save's problems no longer point at them.
+  const moveField = (index: number, delta: -1 | 1) => {
+    setProblems(new Map());
     setFields((prev) => {
       const j = index + delta;
       if (j < 0 || j >= prev.length) return prev;
@@ -79,8 +81,10 @@ export function PaperTypeEditor({ paperType }: { paperType: PaperTypeOut }) {
       next[j] = a;
       return next;
     });
+  };
 
   const removeField = (index: number) => {
+    setProblems(new Map());
     const removed = fields[index]?.name;
     setFields((prev) => prev.filter((_, i) => i !== index));
     if (removed) setSecondary((prev) => prev.filter((n) => n !== removed));
@@ -92,8 +96,8 @@ export function PaperTypeEditor({ paperType }: { paperType: PaperTypeOut }) {
     );
 
   const onSave = () => {
-    const validation = validateFields(fields);
-    setErrors(validation);
+    const validation = fieldProblems(fields);
+    setProblems(new Map(validation.map((problem) => [problem.index, problem.message])));
     if (validation.length > 0) return;
     const body: PaperTypeUpdate = {
       name,
@@ -105,7 +109,7 @@ export function PaperTypeEditor({ paperType }: { paperType: PaperTypeOut }) {
     save.mutate(body, {
       onSuccess: (saved) => {
         setSavedVersion(saved.version);
-        setErrors([]);
+        setProblems(new Map());
       },
     });
   };
@@ -119,180 +123,215 @@ export function PaperTypeEditor({ paperType }: { paperType: PaperTypeOut }) {
   }));
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          <span className="font-mono">{paperType.key}</span>
-          <Badge variant="secondary">v{paperType.version}</Badge>
-          {paperType.active && <Badge>active</Badge>}
-        </CardTitle>
-        <CardDescription>
-          Paper type. Saving creates a new version (activated immediately) and marks dependent
-          analysis outputs stale.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <Field label="Name" htmlFor="pt-name">
-          <Input id="pt-name" value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Description" htmlFor="pt-description">
-          <TextArea
-            id="pt-description"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Summary instructions"
-          htmlFor="pt-instructions"
-          hint="How the summarizer should write this type's summary (rendered into the summarize prompt)."
-        >
-          <TextArea
-            id="pt-instructions"
-            rows={4}
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-          />
-        </Field>
+    <>
+      <EditorCard
+        title={paperType.name}
+        tags={
+          <>
+            <span className="font-mono text-xs text-ink-2">{paperType.key}</span>
+            <Tag>v{paperType.version}</Tag>
+            {paperType.active && <Tag tone="accent">active</Tag>}
+          </>
+        }
+        description="Saving creates a new version (activated immediately) and marks dependent analysis outputs stale."
+      >
+        <EditorGroup label="Identity">
+          <EditorField label="Name" htmlFor="pt-name">
+            <Input id="pt-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </EditorField>
+          <EditorField label="Description" htmlFor="pt-description">
+            <TextArea
+              id="pt-description"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </EditorField>
+        </EditorGroup>
 
-        <section aria-label="Summary schema fields" className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Summary schema fields</h3>
-            <Button type="button" variant="outline" size="sm" onClick={() => setFields((p) => [...p, { name: "", description: "", type: "text" }])}>
+        <EditorGroup label="Summary">
+          <EditorField
+            label="Summary instructions"
+            htmlFor="pt-instructions"
+            hint="How the summarizer should write this type's summary (rendered into the summarize prompt)."
+          >
+            <TextArea
+              id="pt-instructions"
+              rows={4}
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+            />
+          </EditorField>
+        </EditorGroup>
+
+        <EditorGroup
+          label="Summary schema fields"
+          aside={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7"
+              onClick={() => setFields((p) => [...p, { name: "", description: "", type: "text" }])}
+            >
               <Plus aria-hidden />
               Add field
             </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
+          }
+        >
+          <p className="-mt-2 text-xs text-ink-2">
             The ordered fields of the type-directed summary. Every field is nullable.
           </p>
-          <ul className="flex flex-col gap-2">
-            {fields.map((field, index) => (
-              <li key={index} className="flex items-start gap-2 rounded-md border p-2">
-                <div className="flex flex-col gap-1 pt-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Move field ${index + 1} up`}
-                    disabled={index === 0}
-                    onClick={() => moveField(index, -1)}
-                  >
-                    <ArrowUp aria-hidden />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Move field ${index + 1} down`}
-                    disabled={index === fields.length - 1}
-                    onClick={() => moveField(index, 1)}
-                  >
-                    <ArrowDown aria-hidden />
-                  </Button>
-                </div>
-                <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9rem]">
-                  <Input
-                    aria-label={`Field ${index + 1} name`}
-                    placeholder="key_idea"
-                    value={field.name}
-                    onChange={(e) => updateField(index, { name: e.target.value })}
-                  />
-                  <Input
-                    aria-label={`Field ${index + 1} description`}
-                    placeholder="What this field captures"
-                    value={field.description}
-                    onChange={(e) => updateField(index, { description: e.target.value })}
-                  />
-                  <Select
-                    value={field.type}
-                    onValueChange={(v) => updateField(index, { type: v as SummaryFieldType })}
-                  >
-                    <SelectTrigger aria-label={`Field ${index + 1} type`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {SUMMARY_FIELD_TYPES.map((t) => (
-                        <SelectItem key={t.value} value={t.value}>
-                          {t.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remove field ${index + 1}`}
-                  onClick={() => removeField(index)}
-                >
-                  <Trash2 aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+          <ol className="flex flex-col gap-1.5">
+            {fields.map((field, index) => {
+              const problem = problems.get(index) ?? null;
+              const problemId = `pt-field-${index}-problem`;
+              return (
+                <li key={index} className="flex flex-col gap-1 rounded-sm bg-surface-2/60 p-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span aria-hidden className="w-5 shrink-0 text-center text-[0.71875rem] text-ink-2 tabular-nums">
+                      {index + 1}
+                    </span>
+                    <div className="flex shrink-0 flex-col">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className="h-4 rounded-[4px]"
+                        aria-label={`Move field ${index + 1} up`}
+                        disabled={index === 0}
+                        onClick={() => moveField(index, -1)}
+                      >
+                        <ArrowUp aria-hidden />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className="h-4 rounded-[4px]"
+                        aria-label={`Move field ${index + 1} down`}
+                        disabled={index === fields.length - 1}
+                        onClick={() => moveField(index, 1)}
+                      >
+                        <ArrowDown aria-hidden />
+                      </Button>
+                    </div>
+                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_8rem]">
+                      <Input
+                        aria-label={`Field ${index + 1} name`}
+                        aria-invalid={problem !== null ? true : undefined}
+                        aria-describedby={problem !== null ? problemId : undefined}
+                        placeholder="key_idea"
+                        value={field.name}
+                        className="h-8 bg-surface font-mono text-xs md:text-xs dark:bg-surface"
+                        onChange={(e) => updateField(index, { name: e.target.value })}
+                      />
+                      <Input
+                        aria-label={`Field ${index + 1} description`}
+                        placeholder="What this field captures"
+                        value={field.description}
+                        className="h-8 bg-surface dark:bg-surface"
+                        onChange={(e) => updateField(index, { description: e.target.value })}
+                      />
+                      <Select
+                        value={field.type}
+                        onValueChange={(v) => updateField(index, { type: v as SummaryFieldType })}
+                      >
+                        <SelectTrigger
+                          aria-label={`Field ${index + 1} type`}
+                          size="sm"
+                          className="w-full bg-surface dark:bg-surface"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SUMMARY_FIELD_TYPES.map((t) => (
+                            <SelectItem key={t.value} value={t.value}>
+                              {t.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="shrink-0 text-ink-2 hover:text-danger"
+                      aria-label={`Remove field ${index + 1}`}
+                      onClick={() => removeField(index)}
+                    >
+                      <Trash2 aria-hidden />
+                    </Button>
+                  </div>
+                  {problem !== null && (
+                    <p id={problemId} role="alert" className="pl-12 text-[0.8125rem] leading-[18px] text-danger">
+                      Field {index + 1}: {problem}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {fields.length === 0 && <p className="text-[0.8125rem] text-ink-2">No fields yet: add one.</p>}
+        </EditorGroup>
 
-        <section aria-label="Secondary fields" className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">Secondary fields</h3>
-          <p className="text-xs text-muted-foreground">
+        <EditorGroup label="Secondary fields">
+          <p className="-mt-2 text-xs text-ink-2">
             Extra fields included in the summary when this type is a secondary type of a paper.
           </p>
           {fields.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No fields yet — add one above.</p>
+            <p className="text-[0.8125rem] text-ink-2">No fields yet: add one above.</p>
           ) : (
-            <ul className="flex flex-wrap gap-x-4 gap-y-2">
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">
               {fields.map((field, index) => (
                 <li key={index}>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2 text-[0.8125rem] text-ink">
                     <input
                       type="checkbox"
+                      className="size-3.5 accent-primary"
                       checked={field.name !== "" && secondary.includes(field.name)}
                       disabled={field.name === ""}
                       onChange={() => toggleSecondary(field.name)}
                     />
-                    {field.name === "" ? "(unnamed field)" : field.name}
+                    <span className={field.name === "" ? "text-ink-2" : "font-mono text-xs"}>
+                      {field.name === "" ? "(unnamed field)" : field.name}
+                    </span>
                   </label>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+        </EditorGroup>
 
-        {errors.length > 0 && (
-          <ul role="alert" className="flex flex-col gap-1">
-            {errors.map((e) => (
-              <li key={e} className="text-sm text-destructive">
-                {e}
-              </li>
-            ))}
-          </ul>
-        )}
-        {save.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {save.error instanceof Error ? save.error.message : "Save failed."}
-          </p>
-        )}
-        {savedVersion != null && (
-          <p className="text-sm text-green-700 dark:text-green-400">
-            Saved as version {savedVersion} (now active); dependent outputs are marked stale.
-          </p>
-        )}
-        <div>
+        <SaveBar
+          error={
+            problems.size > 0
+              ? `Fix ${problems.size === 1 ? "the field" : `the ${problems.size} fields`} marked above.`
+              : save.isError
+                ? save.error instanceof Error
+                  ? save.error.message
+                  : "Save failed."
+                : null
+          }
+          saved={
+            savedVersion != null
+              ? `Saved as version ${savedVersion} (now active); dependent outputs are marked stale.`
+              : null
+          }
+        >
           <Button type="button" onClick={onSave} disabled={save.isPending}>
             <Save aria-hidden />
             {save.isPending ? "Saving…" : "Save (creates a new version)"}
           </Button>
-        </div>
+        </SaveBar>
+      </EditorCard>
 
-        <VersionHistory
-          versions={history}
-          onActivate={(version) => activate.mutate(version)}
-          activatePending={activate.isPending}
-        />
-      </CardContent>
-    </Card>
+      <VersionHistory
+        versions={history}
+        onActivate={(version) => activate.mutate(version)}
+        activatePending={activate.isPending}
+      />
+    </>
   );
 }

@@ -18,7 +18,17 @@ import {
   type LaneEdge,
   type LaneNode,
 } from "@/graph/lane-layout";
-import { CENTER_NODE_DIAMETER, MAX_NODE_DIAMETER, MIN_NODE_DIAMETER, toElements, type GraphNode } from "@/graph/mapping";
+import {
+  CENTER_NODE_DIAMETER,
+  drawnDiameter,
+  MAX_NODE_DIAMETER,
+  MIN_NODE_DIAMETER,
+  toElements,
+  type GraphNode,
+} from "@/graph/mapping";
+
+/** The largest node as drawn (the ego centre, ring included). */
+const DRAWN_CENTER = drawnDiameter(CENTER_NODE_DIAMETER);
 
 /** Deterministic PRNG (LCG) so generated graphs are reproducible. */
 function lcg(seed: number): () => number {
@@ -41,7 +51,7 @@ function boxesIntersect(a: Box, b: Box): boolean {
 }
 
 /**
- * All overlapping pairs, via an x-sorted sweep (boxes are at most `CENTER_NODE_DIAMETER` wide, so
+ * All overlapping pairs, via an x-sorted sweep (boxes are at most `DRAWN_CENTER` wide, so
  * the inner loop can stop once the x distance exceeds that) — near-linear instead of O(n²)
  * expects, which keeps the ~2k-node test fast.
  */
@@ -52,7 +62,7 @@ function findOverlaps(boxes: readonly Box[]): [number, number][] {
     const a = sorted[i]!;
     for (let j = i + 1; j < sorted.length; j++) {
       const b = sorted[j]!;
-      if (b.x - a.x >= CENTER_NODE_DIAMETER) break; // no later box can reach a in x
+      if (b.x - a.x >= DRAWN_CENTER) break; // no later box can reach a in x
       if (boxesIntersect(a, b)) overlaps.push([a.index, b.index]);
     }
   }
@@ -64,7 +74,7 @@ function generatedGraph(nodeCount: number, seed = 42): { nodes: LaneNode[]; edge
   const nodes: LaneNode[] = Array.from({ length: nodeCount }, (_, i) => ({
     id: `n${i}`,
     year: rand() < 0.15 ? null : 1990 + Math.floor(rand() * 30),
-    diameter: MIN_NODE_DIAMETER + Math.floor(rand() * (MAX_NODE_DIAMETER + 1)),
+    diameter: drawnDiameter(MIN_NODE_DIAMETER + Math.floor(rand() * (MAX_NODE_DIAMETER + 1))),
   }));
   const edges: LaneEdge[] = [];
   // A chain plus scattered extra edges (deterministic).
@@ -98,7 +108,7 @@ describe("computeLaneLayout — no overlaps", () => {
 
   it("never intersects node boxes on a ~2k-node graph (design §9.2 scale), including max-size nodes", () => {
     const { nodes, edges } = generatedGraph(2000, 7);
-    const maxed = nodes.map((node) => ({ ...node, diameter: CENTER_NODE_DIAMETER }));
+    const maxed = nodes.map((node) => ({ ...node, diameter: DRAWN_CENTER }));
     const layout = computeLaneLayout(maxed, edges, { centerId: "n0" });
     expect(layout.positions.size).toBe(2000);
     expectNoOverlaps(layoutBoxes(maxed, layout));
@@ -173,17 +183,31 @@ describe("computeLaneLayout — year columns", () => {
     expect(undated.positions.get("a")!.x).toBe(0);
   });
 
-  it("draws one header per column, one lane above the column's top node, at the column x", () => {
+  it("draws one header per column at the column x, all in one row a lane above the tallest column", () => {
     const { nodes, edges } = generatedGraph(120, 5);
     const layout = computeLaneLayout(nodes, edges);
     expect(layout.headers).toHaveLength(layout.columns.length);
+    const top = Math.min(...[...layout.positions.values()].map((position) => position.y));
     for (const column of layout.columns) {
       const header = layout.headers.find((h) => h.id === `year-header-${String(column.key)}`)!;
       expect(header.label).toBe(column.label);
       expect(header.position.x).toBe(column.x);
-      const topNodeY = Math.min(...column.nodeIds.map((id) => layout.positions.get(id)!.y));
-      expect(header.position.y).toBe(topNodeY - LANE_ROW_HEIGHT);
+      expect(header.position.y).toBe(top - LANE_ROW_HEIGHT);
     }
+  });
+
+  it("centres every column on y = 0", () => {
+    const { nodes, edges } = generatedGraph(120, 5);
+    const layout = computeLaneLayout(nodes, edges);
+    for (const column of layout.columns) {
+      const ys = column.nodeIds.map((id) => layout.positions.get(id)!.y);
+      expect(Math.min(...ys) + Math.max(...ys)).toBeCloseTo(0, 9);
+    }
+  });
+
+  it("keeps the lanes wider and taller than any drawn node, ring included", () => {
+    expect(LANE_ROW_HEIGHT).toBeGreaterThan(DRAWN_CENTER);
+    expect(LANE_COLUMN_WIDTH).toBeGreaterThan(DRAWN_CENTER);
   });
 });
 

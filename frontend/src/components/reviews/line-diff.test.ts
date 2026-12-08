@@ -3,7 +3,7 @@
  * case never builds a big table), the exact LCS result on middles, and the capped fallback
  * (`simplified`) for oversized middles — a full-rebuild page must not freeze the tab.
  */
-import { MAX_LCS_CELLS, reviewDiff } from "@/components/reviews/line-diff";
+import { foldUnchanged, MAX_LCS_CELLS, reviewDiff } from "@/components/reviews/line-diff";
 
 describe("reviewDiff", () => {
   it("empty vs empty is no lines", () => {
@@ -84,5 +84,46 @@ describe("reviewDiff", () => {
       { kind: "remove", text: "x" },
       { kind: "remove", text: "y" },
     ]);
+  });
+});
+
+describe("foldUnchanged", () => {
+  const same = (text: string) => ({ kind: "same" as const, text });
+  it("keeps every line of identical texts (nothing to fold around)", () => {
+    const lines = [same("a"), same("b"), same("c"), same("d"), same("e")];
+    expect(foldUnchanged(lines).every((row) => row.kind === "line")).toBe(true);
+  });
+
+  it("keeps two lines of context around a change and folds the longer unchanged runs", () => {
+    const lines = [
+      ...Array.from({ length: 8 }, (_, i) => same(`top ${i}`)),
+      { kind: "remove" as const, text: "old" },
+      { kind: "add" as const, text: "new" },
+      ...Array.from({ length: 3 }, (_, i) => same(`bottom ${i}`)),
+    ];
+    const rows = foldUnchanged(lines);
+    expect(rows[0]).toEqual({ kind: "fold", start: 0, lines: lines.slice(0, 6) });
+    expect(rows.slice(1).map((row) => (row.kind === "line" ? row.line.text : "fold"))).toEqual([
+      "top 6",
+      "top 7",
+      "old",
+      "new",
+      "bottom 0",
+      "bottom 1",
+      "bottom 2",
+    ]);
+  });
+
+  it("leaves short unchanged runs between changes unfolded", () => {
+    const lines = [
+      { kind: "add" as const, text: "x" },
+      same("1"),
+      same("2"),
+      same("3"),
+      same("4"),
+      same("5"),
+      { kind: "add" as const, text: "y" },
+    ];
+    expect(foldUnchanged(lines).every((row) => row.kind === "line")).toBe(true);
   });
 });

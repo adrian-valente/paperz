@@ -5,7 +5,8 @@
  * `["labels"]`) refreshes these views live.
  */
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 
 import type { components } from "@/api/schema";
 import { api } from "@/lib/api";
@@ -29,9 +30,11 @@ export type PaperLabelSource = components["schemas"]["PaperLabelSource"];
 export type ClassificationBasis = components["schemas"]["ClassificationBasis"];
 export type PaperListItem = components["schemas"]["PaperListItem"];
 
-/** Page size for the label detail's papers and the recent feed (matches the API's default). */
-export const LABEL_PAPERS_PAGE_SIZE = 100;
+/** Page size for the label detail's papers (the API's maximum) and the recent feed. */
+export const LABEL_PAPERS_PAGE_SIZE = 200;
 export const RECENT_LABELS_PAGE_SIZE = 20;
+/** The label page loads at most this many pages of papers on its own (2,000 papers). */
+export const LABEL_PAPERS_MAX_PAGES = 10;
 
 async function unwrap<T>(result: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await result;
@@ -54,15 +57,40 @@ export function useLabelPools(includeArchived = false) {
   });
 }
 
-/** `GET /api/v1/label-pools/{pool_id}/labels` — one pool's labels (counts, creator, aliases). */
-export function usePoolLabels(poolId: string) {
-  return useQuery({
-    queryKey: queryKeys.labels.list(poolId),
+/**
+ * The query of one pool's labels, shared by `usePoolLabels` and `usePoolsLabels`. Its own key
+ * under `["labels"]` (so `label.created` refreshes it): it caches the `items` array, while the
+ * paper page's pickers cache the whole response under `labels.list(poolId)`.
+ */
+function poolLabelsQuery(poolId: string, includeMerged: boolean) {
+  return {
+    queryKey: [...queryKeys.labels.all, "pool-labels", poolId, { includeMerged }] as const,
     queryFn: () =>
       unwrap<LabelListResponse>(
-        api.GET("/api/v1/label-pools/{pool_id}/labels", { params: { path: { pool_id: poolId } } }),
+        api.GET("/api/v1/label-pools/{pool_id}/labels", {
+          params: { path: { pool_id: poolId }, query: includeMerged ? { include_merged: true } : {} },
+        }),
       ).then((r) => r.items),
-  });
+  };
+}
+
+/**
+ * `GET /api/v1/label-pools/{pool_id}/labels` — one pool's labels (counts, creator, aliases).
+ * `includeMerged` also returns the labels merged into another one (the overview's "Show archived").
+ */
+export function usePoolLabels(
+  poolId: string,
+  { includeMerged = false, enabled = true }: { includeMerged?: boolean; enabled?: boolean } = {},
+) {
+  return useQuery({ ...poolLabelsQuery(poolId, includeMerged), enabled });
+}
+
+/**
+ * The labels of several pools at once (the labels overview): one `usePoolLabels` query per pool,
+ * sharing its cache entries, in the order of `poolIds`.
+ */
+export function usePoolsLabels(poolIds: readonly string[], { includeMerged = false }: { includeMerged?: boolean } = {}) {
+  return useQueries({ queries: poolIds.map((poolId) => poolLabelsQuery(poolId, includeMerged)) });
 }
 
 /** `GET /api/v1/labels/recent` — the "recently created labels" feed, newest first (cursor). */
@@ -102,9 +130,52 @@ export function useLabelDetail(labelId: string) {
   });
 }
 
-/** All papers of every loaded page of `useLabelDetail`, flattened. */
-export function labelDetailPapers(query: ReturnType<typeof useLabelDetail>): LabeledPaperOut[] {
-  return (query.data?.pages ?? []).flatMap((page) => page.papers ?? []);
+/** All papers of every loaded page of `useLabelDetail`, flattened, memoized on the loaded pages. */
+export function useLabelDetailPapers(query: ReturnType<typeof useLabelDetail>): LabeledPaperOut[] {
+  const pages = query.data?.pages;
+  return useMemo(() => (pages ?? []).flatMap((page) => page.papers ?? []), [pages]);
+}
+
+/**
+ * Loads the label's remaining pages of papers in the background (up to
+ * `LABEL_PAPERS_MAX_PAGES`), so the papers list and the review's citation lookup are complete.
+ */
+export function useLoadAllLabelPapers(query: ReturnType<typeof useLabelDetail>): void {
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
+  const pages = query.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage || isFetchNextPageError || pages >= LABEL_PAPERS_MAX_PAGES) return;
+    void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, pages, fetchNextPage]);
+}
+
+/**
+ * One entry per paper of the label (`GET /labels/{id}` lists a paper once per source: an `llm`
+ * and a `human` row can coexist, design §3): the LLM's confidence, rationale and basis, and what
+ * the user did — added it by hand, or removed the LLM's label ("removed by you").
+ */
+export interface LabelPaperEntry {
+  paper: PaperListItem;
+  /** The LLM's labelling, when there is one. */
+  llm: LabeledPaperOut | null;
+  /** The user's row: an addition (`rejected = false`) or a removal (`rejected = true`). */
+  human: LabeledPaperOut | null;
+}
+
+export function labelPaperEntries(rows: readonly LabeledPaperOut[]): LabelPaperEntry[] {
+  const byPaper = new Map<string, LabelPaperEntry>();
+  for (const row of rows) {
+    const entry = byPaper.get(row.paper.id) ?? { paper: row.paper, llm: null, human: null };
+    if (row.source === "human") entry.human = row;
+    else entry.llm = row;
+    byPaper.set(row.paper.id, entry);
+  }
+  return [...byPaper.values()];
+}
+
+/** Whether the user removed the label from the paper (it stays listed, last, as "removed by you"). */
+export function isRemoved(entry: LabelPaperEntry): boolean {
+  return entry.human?.rejected === true;
 }
 
 /** `POST /api/v1/labels` — create a label by hand in a pool (`created_by = user`). */

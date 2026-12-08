@@ -4,7 +4,9 @@
  * (`primitives/use-windowed-list.ts`; Enter / R / G in `routes/library/reading-list.tsx`), the
  * disclosure rows and sheets (Esc), the paper page (J/K, sprint 5 U3), the graph's canvas walk and
  * sheet (`routes/graph/graph-canvas.tsx`, `graph-side-panel.tsx`), the note editor (⌘Enter) and
- * the reader (`components/reader/PdfViewer.tsx`: + / −).
+ * the reader (`components/reader/PdfViewer.tsx`: + / −, / and ⌘F; `pdf-search-panel.tsx`: Enter;
+ * `components/annotations/annotation-card.tsx` and `annotation-popover.tsx`: ⌘Enter;
+ * `reader-annotations.tsx`: Esc).
  */
 
 /** One key or chord; `mod` renders as ⌘ on Apple platforms and Ctrl elsewhere. */
@@ -59,7 +61,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
   {
     title: "Reader",
-    shortcuts: [{ keys: [["+"], ["−"]], label: "Zoom in or out" }],
+    shortcuts: [
+      { keys: [["+"], ["−"]], label: "Zoom in or out" },
+      { keys: [["/"], ["mod", "F"]], label: "Search in the PDF" },
+      { keys: [["Enter"], ["⇧", "Enter"]], label: "Next or previous match (search in the PDF)" },
+      { keys: [["mod", "Enter"]], label: "Save the note of a highlight" },
+      { keys: [["Esc"]], label: "Close the search, outline or menu; clear the selected highlight" },
+    ],
   },
 ];
 

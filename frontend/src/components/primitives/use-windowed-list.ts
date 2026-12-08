@@ -30,7 +30,7 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { scrollByInstant, scrollContainerOf, viewportRect } from "@/components/primitives/dom";
+import { scrollByInstant, scrollContainerOf, scrollPaddingTopOf, viewportRect } from "@/components/primitives/dom";
 
 export interface WindowedListOptions {
   count: number;
@@ -40,7 +40,8 @@ export interface WindowedListOptions {
   overscan?: number;
   /** The scroll container; default: the list's nearest scrollable ancestor, else the window. */
   scrollElement?: HTMLElement | null;
-  /** Space covered by sticky headers at the top of the scroll container, in px. */
+  /** Space covered by sticky headers at the top of the scroll container, in px; the container's
+   * own `scroll-padding-top` (the narrow window's sticky top bar) is added to it. */
   scrollPaddingTop?: number;
   /** Rows rendered before the first measurement; default 20. */
   initialRowCount?: number;
@@ -207,7 +208,9 @@ export function useWindowedList({
       const container = scroller(listElement);
       const viewport = viewportRect(container);
       const rowTop = listElement.getBoundingClientRect().top - viewport.top + clamped * rowHeight;
-      const delta = scrollDeltaForRow(rowTop, rowHeight, viewport.height, scrollPaddingTop, options.align ?? "auto");
+      // The list's own sticky headers, plus what covers the container's top (the sticky top bar).
+      const paddingTop = scrollPaddingTop + scrollPaddingTopOf(container);
+      const delta = scrollDeltaForRow(rowTop, rowHeight, viewport.height, paddingTop, options.align ?? "auto");
       scrollByInstant(container, delta);
       if (delta !== 0) measure();
     },

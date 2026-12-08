@@ -56,7 +56,8 @@ function RunRow({ run, action }: { run: ExplorationRunView; action: ReturnType<t
 
   return (
     <li className="border-t border-line" data-run={run.id} data-state={run.state}>
-      <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_minmax(5rem,14rem)_auto_auto] items-center gap-x-4 py-1.5">
+      {/* Fixed columns for the count and the actions, so every run's bar starts at the same x. */}
+      <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_minmax(5rem,14rem)_11.5rem_5.25rem] items-center gap-x-4 py-1.5">
         <Link
           to="/papers/$paperId"
           params={{ paperId: run.seed_paper.id }}
@@ -79,7 +80,7 @@ function RunRow({ run, action }: { run: ExplorationRunView; action: ReturnType<t
             </span>
           )}
         </span>
-        <span className="flex items-center gap-0.5">
+        <span className="flex items-center justify-end gap-0.5">
           {run.state === "active" && (
             <button type="button" aria-label="Pause" title="Pause this exploration" className={ICON_BUTTON} disabled={action.isPending} onClick={() => act("pause")}>
               <Pause aria-hidden className="size-3.5" />

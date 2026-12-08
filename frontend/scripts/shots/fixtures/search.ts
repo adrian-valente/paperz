@@ -132,7 +132,11 @@ export const routes: FixtureRoute[] = [
       return respond(results, results.length, query);
     }
     const results = [0, 1, 2, 3, 4, 5].map((index) => libraryResult(index, q));
-    if (q === "degraded") return respond(results, results.length, query, "the query embedding timed out after 2 s");
+    if (q === "degraded") {
+      // The meaning part was unavailable: every result matched by text only.
+      const textOnly = results.map((result) => ({ ...result, matched_by: ["fulltext" as const] }));
+      return respond(textOnly, textOnly.length, query, "the query embedding timed out after 2 s");
+    }
     return respond(results, results.length, query);
   }),
 ];

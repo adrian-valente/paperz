@@ -4,7 +4,8 @@
  * the "Label existing papers…" action (the backfill refuses manual pools with 409 — the LLM
  * never labels them); auto-labelled pools keep the action.
  */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
 import {
@@ -69,15 +70,20 @@ describe("AdminLabelsPage pools table — manual pools (R3)", () => {
     const autoRow = rows.find((row) => within(row).queryByText("Topics") != null) as HTMLElement;
     const manualRow = rows.find((row) => within(row).queryByText("My labels") != null) as HTMLElement;
 
+    const user = userEvent.setup();
     expect(within(autoRow).getByText("active")).toBeInTheDocument();
-    expect(
-      within(autoRow).getByRole("button", { name: /Label existing papers/ }),
-    ).toBeEnabled();
+    await user.click(within(autoRow).getByRole("button", { name: "More actions for Topics" }));
+    const autoMenu = await screen.findByRole("menu");
+    expect(within(autoMenu).getByRole("menuitem", { name: /Label existing papers/ })).not.toHaveAttribute("aria-disabled");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     expect(within(manualRow).getByText("manual")).toBeInTheDocument();
-    expect(within(manualRow).queryByRole("button", { name: /Label existing papers/ })).toBeNull();
-    // Edit and archive are still offered.
+    // Edit is offered; the More menu has Archive but no backfill.
     expect(within(manualRow).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(within(manualRow).getByRole("button", { name: "Archive" })).toBeInTheDocument();
+    await user.click(within(manualRow).getByRole("button", { name: "More actions for My labels" }));
+    const manualMenu = await screen.findByRole("menu");
+    expect(within(manualMenu).queryByRole("menuitem", { name: /Label existing papers/ })).toBeNull();
+    expect(within(manualMenu).getByRole("menuitem", { name: "Archive…" })).toBeInTheDocument();
   });
 });

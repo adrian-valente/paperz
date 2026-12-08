@@ -88,6 +88,23 @@ describe("AdminUsagePage", () => {
     );
   });
 
+  it("shows the totals as numbers (calls first) and the back link to Administration", async () => {
+    installUsageApi(makeUsage());
+    renderAt("/admin/usage");
+    await waitFor(() => expect(screen.getByTestId("usage-total-calls")).toHaveTextContent("1,234"));
+    expect(screen.getByRole("link", { name: "Administration" })).toHaveAttribute("href", "/settings#administration");
+  });
+
+  it("shows an empty state instead of charts and table when no call is recorded", async () => {
+    installUsageApi(
+      makeUsage({ buckets: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0 } }),
+    );
+    renderAt("/admin/usage");
+    expect(await screen.findByText("No LLM calls yet")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByTestId("usage-total-calls")).toHaveTextContent("0");
+  });
+
   it("switches grouping to day and sends the date range", async () => {
     installUsageApi(
       makeUsage({
@@ -101,10 +118,9 @@ describe("AdminUsagePage", () => {
     renderAt("/admin/usage");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("combobox", { name: /Group by/ }));
-    await user.click(await screen.findByRole("option", { name: "By day" }));
+    await user.click(await screen.findByRole("radio", { name: "By day" }));
     await user.type(screen.getByLabelText("From (inclusive)"), "2026-11-01");
-    await user.type(screen.getByLabelText("To (exclusive)"), "2026-12-01");
+    await user.type(screen.getByLabelText(/^to \(exclusive\)$/i), "2026-12-01");
 
     await waitFor(() =>
       expect(mockApi.GET).toHaveBeenCalledWith(

@@ -41,10 +41,15 @@ items, skeletons of `components/ui`, which must stay unedited), so `bg-accent` i
 `surface-2`. The deck's green fill is `primary`. Text in `text-primary` turns into the AA link
 green (`accent-text`) in dark; prefer `text-accent-text` for links in new code.
 
-shadcn variables map onto the tokens (`--background` = bg, `--card`/`--popover` = surface,
-`--muted` = surface-sunk, `--muted-foreground` = ink-2, `--secondary`/`--accent` = surface-2,
-`--border` = line, `--input` = line-strong, `--ring` = accent-text, `--destructive` = danger), so
-every `components/ui` component follows the theme. Where a shadcn component draws a border, its
+shadcn variables map onto the tokens (`--background` = bg, `--card` = surface, `--popover` =
+surface in light and a raised surface one step above the cards in dark, `--muted` = surface-sunk,
+`--muted-foreground` = ink-2, `--secondary`/`--accent` = surface-2, `--border` = line, `--input` =
+line-strong, `--ring` = accent-text, `--destructive` = danger), so every `components/ui` component
+follows the theme. In dark, inside anything filled with `bg-popover` (menus, popovers, selects,
+hover cards), `surface`, `surface-2`/`accent` and the hairlines (`line`/`border`) step up with the
+raised fill, so hovered items, raised segments and separators stay visible; and the destructive
+fill of shadcn buttons and badges is a deeper red than `danger` (white text at 4.5:1 or more),
+while `text-destructive` keeps `danger`. Where a shadcn component draws a border, its
 shadow drops the hairline ring (no double edge); cards use the 14 px radius; the sheet and dialog
 scrims use `--color-scrim`.
 
@@ -99,7 +104,8 @@ panel renders on first open, then stays mounted (hidden while closed).
   recently changed scopes (papers) kept. Rows re-read it when `rememberScope` changes (J/K to the
   next paper in the same component).
 - Controlled: `open` + `onOpenChange`. `panelVariant="wide"` drops the icon indent (lists).
-- Sticky offset: set `--disclosure-sticky-top` on an ancestor when a sticky bar sits above.
+- Sticky offset: set `--disclosure-sticky-top` on an ancestor when a sticky bar sits above. The
+  shell sets it to 52 px under the narrow window's sticky top bar (`AppShell`).
 - Inner widgets that use Esc themselves should `preventDefault()` (Radix does).
 - FLIP moves the following siblings up to the nearest `[data-flip-scope]` or scroll container;
   put `data-flip-scope` on the paper column if the page scrolls the window.
@@ -172,7 +178,10 @@ window (the graph under 900 px). `drawer` (narrow window, slide 13): full-height
 the scrim, modal. Passthroughs to the Radix content: `onInteractOutside` (`preventDefault()` keeps
 the sheet open on outside clicks), `onOpenAutoFocus` (`preventDefault()` leaves the focus where it
 is), `onClickCapture`, `testId`; `closeLabel` names the close button. `description` is a block
-under the title (several lines allowed) and the sheet's accessible description.
+under the title (several lines allowed) and the sheet's accessible description. The floating
+sheet sits on the popover surface (one step above the cards in dark) and always ends above the
+attribution line the shell draws under a full-bleed page (`--shell-bottom-inset`, 28 px in the
+rail and drawer layouts, else 0).
 
 ## useWindowedList — `./use-windowed-list`
 
@@ -188,7 +197,8 @@ const list = useWindowedList({ count: items.length, rowHeight: 60, scrollPadding
 Fixed row height, overscan (default 6), inside any scroll container (auto-detected, or
 `scrollElement`), even below other content. Keyboard: rows are a roving tab stop; ↑/↓, Home/End,
 PageUp/PageDown move focus and scroll the row into view (`scrollPaddingTop` keeps it clear of a
-sticky header). `scrollToIndex(i, { align })`, `focusIndex(i)`. Rows must keep the given `style`
+sticky header; the scroll container's own `scroll-padding-top` is added, which is how the narrow
+window's sticky top bar is cleared). `scrollToIndex(i, { align })`, `focusIndex(i)`. Rows must keep the given `style`
 (absolute top/height). Pure helpers `computeRange` and `scrollDeltaForRow` are exported.
 
 ## useFlip — `./use-flip` (and `./dom`)

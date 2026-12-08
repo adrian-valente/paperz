@@ -8,8 +8,11 @@
  * - `rehypeCitationKeys` rewrites citation text nodes into `<a class="citation-ref">[@…]</a>`
  *   elements, so citations work inside headings, list items and table cells too (code spans are
  *   left alone). `review-markdown.tsx` maps the `citation-ref` class back to the `CitationLinks`
- *   component (in `citation-links.tsx`), which resolves keys through the label's papers; unknown
- *   keys render as plain text, never a broken link.
+ *   component (in `citation-links.tsx`), which resolves keys through the label's papers and
+ *   renders them author–year ("Devlin et al., 2019"); unknown keys render as plain text, never a
+ *   broken link.
+ * - `rehypeHeadingIds` gives every heading a stable, unique `id` (the article's table of
+ *   contents and deep links).
  */
 
 import { createContext } from "react";
@@ -149,10 +152,74 @@ export function rehypeCitationKeys(): RehypePlugin {
   return attacher as unknown as RehypePlugin;
 }
 
+const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4"]);
+
+/** The plain text of a hast node (headings, for their ids). */
+function hastText(node: HastNode): string {
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(hastText).join("");
+}
+
+/** "What the label covers" → "what-the-label-covers"; citation markup and accents dropped. */
+export function headingSlug(text: string): string {
+  const slug = text
+    .replace(/\[@[^\]]*\]/g, "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+  return slug === "" ? "section" : slug;
+}
+
+/**
+ * rehype plugin: a unique `id` on every heading (`review-<slug>`, then `-2`, `-3` for repeats),
+ * stable across renders of the same text, so the table of contents and the scroll anchor of a
+ * live swap can find a heading again.
+ */
+export function rehypeHeadingIds(): RehypePlugin {
+  const attacher = () => {
+    return (tree: HastNode) => {
+      const seen = new Map<string, number>();
+      const visit = (node: HastNode): void => {
+        if (node.type === "element" && node.tagName != null && HEADING_TAGS.has(node.tagName)) {
+          const base = `review-${headingSlug(hastText(node))}`;
+          const count = (seen.get(base) ?? 0) + 1;
+          seen.set(base, count);
+          node.properties = { ...(node.properties ?? {}), id: count === 1 ? base : `${base}-${count}` };
+          return;
+        }
+        for (const child of node.children ?? []) visit(child);
+      };
+      visit(tree);
+    };
+  };
+  return attacher as unknown as RehypePlugin;
+}
+
+/** Every distinct citation key of a Markdown text, in order of first appearance. */
+export function citationKeysIn(markdown: string): string[] {
+  const keys = new Set<string>();
+  for (const segment of splitCitationKeys(markdown)) {
+    if (segment.type === "citation") for (const key of segment.keys) keys.add(key);
+  }
+  return [...keys];
+}
+
 // --------------------------------------------------------------------------- lookup
 
-/** citation key -> paper, built from the label's papers; provided by `ReviewMarkdown`. */
-export const CitationPapersContext = createContext<ReadonlyMap<string, PaperListItem>>(new Map());
+/**
+ * What a rendered citation resolves against, provided by `ReviewMarkdown`: citation key -> paper
+ * (the label's papers, plus papers found for keys outside the label) and key -> its author–year
+ * label ("Devlin et al., 2019a", see `author-year.ts`).
+ */
+export interface CitationLookup {
+  papers: ReadonlyMap<string, PaperListItem>;
+  labels: ReadonlyMap<string, string>;
+}
+
+export const CitationPapersContext = createContext<CitationLookup>({ papers: new Map(), labels: new Map() });
 
 /** Build the lookup map from a list of papers (e.g. every loaded page of the label detail). */
 export function papersByCitationKey(papers: readonly PaperListItem[]): Map<string, PaperListItem> {

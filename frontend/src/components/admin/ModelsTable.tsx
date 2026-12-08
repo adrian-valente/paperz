@@ -7,7 +7,6 @@
 import { useState } from "react";
 import { Pencil, Save, TriangleAlert, X } from "lucide-react";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ADMIN_ROW, ADMIN_TD, ADMIN_TH } from "@/components/admin/admin-styles";
 import { modelWarnings, useModels, useSaveModel, type LlmTask } from "@/components/admin/use-admin";
 
 /** Display order of the tasks (the `LlmTask` enum); unknown keys from the API are appended. */
@@ -59,50 +59,57 @@ export function ModelsTable() {
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col">
+      <p className="px-5 pt-4 pb-3 text-[0.8125rem] leading-[19px] text-ink-2">
+        LiteLLM ids (e.g. <span className="font-mono text-xs text-ink">mistral/mistral-large-4</span>); a change applies
+        to new calls without a restart.
+      </p>
       {warnings.length > 0 && (
-        <Alert>
-          <TriangleAlert aria-hidden />
-          <AlertTitle>Warnings from the API</AlertTitle>
-          <AlertDescription>
-            <ul className="list-disc pl-4">
+        <div role="status" className="mx-5 mb-3 flex gap-2.5 rounded-sm bg-amber-soft px-3.5 py-2.5 text-[0.8125rem] text-amber-ink">
+          <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <div className="flex flex-col gap-0.5">
+            <p className="font-[560]">Warnings from the API</p>
+            <ul className="flex flex-col gap-0.5">
               {warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
             </ul>
-          </AlertDescription>
-        </Alert>
+          </div>
+        </div>
       )}
-      <Table>
+      <Table className="min-w-[34rem]">
         <TableHeader>
-          <TableRow>
-            <TableHead>Task</TableHead>
-            <TableHead>Model (LiteLLM id)</TableHead>
-            <TableHead className="w-40">Actions</TableHead>
+          <TableRow className="border-line hover:bg-transparent">
+            <TableHead className={ADMIN_TH}>Task</TableHead>
+            <TableHead className={ADMIN_TH}>Model (LiteLLM id)</TableHead>
+            <TableHead className={`${ADMIN_TH} w-40 text-right`}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {entries.map(([task, model]) => (
-            <TableRow key={task}>
-              <TableCell className="font-mono text-sm">{task}</TableCell>
-              <TableCell>
+            <TableRow key={task} className={ADMIN_ROW}>
+              <TableCell className={`${ADMIN_TD} font-mono text-xs`}>{task}</TableCell>
+              <TableCell className={ADMIN_TD}>
                 {editing === task ? (
                   <Input
                     aria-label={`Model for ${task}`}
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
-                    className="font-mono"
+                    className="h-8 font-mono text-xs md:text-xs"
                   />
                 ) : (
-                  <span className="font-mono text-sm">{model}</span>
+                  <span className="font-mono text-xs">{model}</span>
                 )}
               </TableCell>
-              <TableCell>
+              <TableCell className={`${ADMIN_TD} text-right`}>
                 {editing === task ? (
-                  <div className="flex gap-1">
+                  <div className="flex justify-end gap-1">
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
+                      className="h-7"
                       onClick={() => onSave(task)}
                       disabled={save.isPending || value.trim() === ""}
                     >
@@ -111,7 +118,8 @@ export function ModelsTable() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="xs"
+                      size="icon-sm"
+                      className="size-7"
                       aria-label={`Cancel editing ${task}`}
                       onClick={() => setEditing(null)}
                     >
@@ -121,8 +129,9 @@ export function ModelsTable() {
                 ) : (
                   <Button
                     type="button"
-                    variant="outline"
-                    size="xs"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-ink-2 hover:text-ink"
                     onClick={() => startEdit(task, model)}
                   >
                     <Pencil aria-hidden /> Edit
@@ -134,7 +143,7 @@ export function ModelsTable() {
         </TableBody>
       </Table>
       {save.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="border-t border-line px-5 py-3 text-[0.8125rem] text-danger">
           {save.error instanceof Error ? save.error.message : "Save failed."}
         </p>
       )}

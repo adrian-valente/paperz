@@ -9,8 +9,8 @@
  *
  * and configures the document through the exported `pdfjsFake` state (page count, per-page sizes
  * and text-layer spans, outline, load failure). The fake `Document` calls `onLoadSuccess` with a
- * fake document exposing `numPages`, `getPage().getViewport()`, `getOutline()`,
- * `getDestination()`/`getPageIndex()`; the fake `Page` renders a div with a canvas and a
+ * fake document exposing `numPages`, `getPage().getViewport()` / `.getTextContent()` (the
+ * spans), `getOutline()`, `getDestination()`/`getPageIndex()`; the fake `Page` renders a div with a canvas and a
  * controllable text layer and calls `onRenderSuccess`. Real rendering is covered by the
  * Playwright E2E suite.
  */
@@ -66,6 +66,14 @@ function makeDocument(): PdfDocumentLike {
         getViewport: ({ scale }: { scale: number }) => ({
           width: spec.width * scale,
           height: spec.height * scale,
+        }),
+        // One text item per span, top to bottom (14 pt apart from a 72 pt top margin).
+        getTextContent: async () => ({
+          items: spec.spans.map((str, index) => ({
+            str,
+            transform: [1, 0, 0, 1, 72, spec.height - 72 - 12 - index * 14],
+            height: 12,
+          })),
         }),
       };
     },

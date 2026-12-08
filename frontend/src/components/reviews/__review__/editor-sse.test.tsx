@@ -69,12 +69,12 @@ function makeDb(): LabelsDb {
 
 async function openEditor() {
   const { queryClient } = renderWithProviders(
-    <ReviewSection labelId={LABEL.id} papers={papersByCitationKey([PAPER])} />,
+    <ReviewSection labelId={LABEL.id} papers={papersByCitationKey([PAPER])} editing />,
   );
-  await screen.findByText(/Version one/); // View tab shows the page
   const user = userEvent.setup();
-  await user.click(screen.getByRole("tab", { name: "Edit" }));
+  // "Edit review" opens the editor in place of the article, on the page from the cache.
   const textarea = await screen.findByLabelText("Review page Markdown");
+  await waitFor(() => expect(textarea).toHaveValue(V1.content_md));
   return { queryClient, user, textarea };
 }
 

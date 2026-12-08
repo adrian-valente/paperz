@@ -164,7 +164,7 @@ export function SidebarNav({ variant = "sidebar", onToggle, onNavigate, searchIn
 
         <SidebarLabels
           activeLabelId={labelId}
-          labelsPageActive={place === "labels"}
+          labelsPageActive={place === "labels" && labelId === null}
           counts={{ counts: counts.data, pending: counts.isPending }}
           onNavigate={onNavigate}
         />

@@ -23,6 +23,9 @@ import { cn } from "@/lib/utils";
 /** The node legend's order: two columns as on the slide. */
 const NODE_TYPE_ORDER = ["method", "observation", "experiment", "review", "theory", "opinion", "proof"];
 
+/** One citation type: its colour, name, count and switch. A type with no edge in the graph is
+ * switched off and inert (slide 06: "Supports 0" off), so the legend says at once which types
+ * are drawn; it turns on by itself when the graph gains such an edge. */
 function LegendSwitch({
   label,
   count,
@@ -36,13 +39,15 @@ function LegendSwitch({
   checked: boolean;
   onCheckedChange: () => void;
 }) {
+  const empty = count === 0;
   return (
-    <div className="flex h-[29px] items-center gap-3 text-sm">
+    <div className="flex h-[29px] items-center gap-3 text-sm" title={empty ? `No “${label}” citation in this graph` : undefined}>
       <span aria-hidden className="h-[2.5px] w-3.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-      <span className={cn("min-w-0 flex-1 truncate", checked ? "text-ink" : "text-ink-2")}>{label}</span>
+      <span className={cn("min-w-0 flex-1 truncate", checked && !empty ? "text-ink" : "text-ink-2")}>{label}</span>
       <span className="w-6 text-right text-xs text-ink-2 tabular-nums">{count}</span>
       <Switch.Root
-        checked={checked}
+        checked={checked && !empty}
+        disabled={empty}
         onCheckedChange={onCheckedChange}
         aria-label={label}
         className={cn(

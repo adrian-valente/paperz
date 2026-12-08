@@ -145,7 +145,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   const jump = page.getByTestId("page-jump-input");
   await expect(jump).toHaveValue("1");
   // Zoom in/out keeps the current page; the zoom readout changes.
-  const zoomReadout = page.locator('button[title="Fit width"]');
+  const zoomReadout = page.getByTestId("zoom-readout");
   await expect(zoomReadout).toHaveText("100%");
   await page.getByRole("button", { name: "Zoom in" }).click();
   await expect(zoomReadout).toHaveText("125%");
@@ -196,7 +196,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await expect(page.getByTestId(`annotation-rect-${annotation.id}-0`)).toBeVisible({
     timeout: 30_000,
   });
-  const sidebarItem = page.getByTestId(`sidebar-annotation-${annotation.id}`);
+  const sidebarItem = page.getByTestId(`margin-note-${annotation.id}`);
   await expect(sidebarItem).toBeVisible();
   await expect(sidebarItem).toContainText("Zeppelin");
   // A reload keeps both (the highlight is drawn from the stored normalized rects).
@@ -204,7 +204,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await expect(page.getByTestId(`annotation-rect-${annotation.id}-0`)).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByTestId(`sidebar-annotation-${annotation.id}`)).toBeVisible();
+  await expect(page.getByTestId(`margin-note-${annotation.id}`)).toBeVisible();
   // The paper page shows the annotation count.
   await page.goto(`/papers/${paperId}`);
   await expect(page.locator("[data-disclosure-row='annotations']")).toContainText("1 note");
@@ -259,7 +259,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await expect(annotationPassage).toHaveCount(1);
   await annotationPassage.locator("a").first().click();
   await expect(page).toHaveURL(new RegExp(`/papers/${paperId}/read\\?.*annotation=${annotation.id}`));
-  await expect(page.getByTestId(`sidebar-annotation-${annotation.id}`)).toHaveAttribute(
+  await expect(page.getByTestId(`margin-note-${annotation.id}`)).toHaveAttribute(
     "data-selected",
     "true",
     { timeout: 60_000 },

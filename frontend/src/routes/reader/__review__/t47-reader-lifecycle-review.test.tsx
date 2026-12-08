@@ -111,7 +111,8 @@ describe("T47 review: popover vs scroll/zoom, deep-link edges", () => {
   it("closes the selection popover when the reader scrolls while it is open", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
-    await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
+    // The annotations are drawn (the list itself is one click away below 1100 px).
+    await waitFor(() => expect(screen.getByTestId("annotation-rect-ann-p1-0")).toBeInTheDocument(), { timeout: 5000 });
     await openPopover();
     fireEvent.scroll(screen.getByTestId("reader-scroll"));
     await waitFor(() => expect(screen.queryByTestId("annotation-popover")).not.toBeInTheDocument(), { timeout: 3000 });
@@ -120,7 +121,8 @@ describe("T47 review: popover vs scroll/zoom, deep-link edges", () => {
   it("closes the selection popover when zooming while it is open", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
-    await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
+    // The annotations are drawn (the list itself is one click away below 1100 px).
+    await waitFor(() => expect(screen.getByTestId("annotation-rect-ann-p1-0")).toBeInTheDocument(), { timeout: 5000 });
     await openPopover();
     fireEvent.click(screen.getByLabelText("Zoom in"));
     await waitFor(() => expect(screen.queryByTestId("annotation-popover")).not.toBeInTheDocument(), { timeout: 3000 });
@@ -129,6 +131,7 @@ describe("T47 review: popover vs scroll/zoom, deep-link edges", () => {
   it("treats an unknown ?annotation=<id> as a harmless one-shot (no selection, no scroll, no crash)", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read?annotation=does-not-exist");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
+    fireEvent.click(await screen.findByTestId("annotations-toggle", undefined, { timeout: 5000 }));
     const sidebar = await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
     expect(sidebar).toHaveTextContent("Page one highlight.");
     // Nothing selected, no scroll happened.
@@ -136,7 +139,7 @@ describe("T47 review: popover vs scroll/zoom, deep-link edges", () => {
     expect(screen.getByTestId("reader-scroll").scrollTop).toBe(0);
   });
 
-  it("selects an ?annotation=<id> on another PDF in the sidebar without scrolling", { timeout: 20000 }, async () => {
+  it("selects an ?annotation=<id> on another PDF in the list (opened on it) without scrolling", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read?annotation=ann-old");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     const item = await screen.findByTestId("sidebar-annotation-ann-old", undefined, { timeout: 5000 });

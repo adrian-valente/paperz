@@ -13,16 +13,15 @@
  *
  * The page is a container (`@container/paper`): from 860 px of content width the column is the
  * deck's 700 px with the TL;DR label in the margin and the 31 px title; below, the column fills
- * the window (32 px sides in the narrow window, the shell's padding) and a 28 px title (slide 13). In the narrow window the back link
- * sits in the shell's top bar, next to the sidebar button (`useShell().topBarSlot`).
+ * the window (32 px sides in the narrow window, the shell's padding) and a 28 px title (slide 13).
+ * The back link sits at the content area's top-left corner, in the narrow window in the shell's top
+ * bar next to the sidebar button (`PageBackBar`, the same place on every page that has one).
  */
 
 import { useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Link, useParams, useRouter } from "@tanstack/react-router";
-import { ChevronLeftIcon } from "lucide-react";
 
-import { useShell } from "@/components/layout/shell-context";
+import { BACK_LINK_CLASS, BackLinkLabel, PageBackBar } from "@/components/layout/back-link";
 import { PaperHeader } from "@/components/papers/paper-header";
 import { readPaperListContext, usePaperListKeys } from "@/components/papers/paper-list-context";
 import { LINK, setDisclosureRowOpen } from "@/components/papers/paper-ui";
@@ -38,28 +37,24 @@ function BackLink({ paperId }: { paperId: string }) {
   // The recorded list, unless it is this paper's own references (opened from here).
   const fromList =
     context !== null && context.ids.includes(paperId) && context.href !== `/papers/${paperId}` ? context : null;
-  const className =
-    "inline-flex h-[30px] max-w-80 items-center gap-1 rounded-sm pr-2 pl-1 text-[0.84375rem] text-ink-2 outline-none hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/60";
   if (fromList === null) {
     return (
-      <Link to="/library" className={className}>
-        <ChevronLeftIcon aria-hidden className="size-4 shrink-0" />
-        All papers
+      <Link to="/library" className={BACK_LINK_CLASS}>
+        <BackLinkLabel>All papers</BackLinkLabel>
       </Link>
     );
   }
   return (
     <a
       href={fromList.href}
-      className={className}
+      className={BACK_LINK_CLASS}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault();
         void router.navigate({ href: fromList.href });
       }}
     >
-      <ChevronLeftIcon aria-hidden className="size-4 shrink-0" />
-      <span className="truncate">{fromList.label}</span>
+      <BackLinkLabel>{fromList.label}</BackLinkLabel>
     </a>
   );
 }
@@ -83,16 +78,11 @@ function PaperContent({ paper }: { paper: PaperDetail }) {
 }
 
 function Column({ paperId, children }: { paperId: string; children: ReactNode }) {
-  const { topBarSlot } = useShell();
   return (
     <section className="@container/paper flex flex-col" aria-label="Paper">
-      {topBarSlot !== null ? (
-        createPortal(<BackLink paperId={paperId} />, topBarSlot)
-      ) : (
-        <div className="flex h-13 items-center px-5">
-          <BackLink paperId={paperId} />
-        </div>
-      )}
+      <PageBackBar>
+        <BackLink paperId={paperId} />
+      </PageBackBar>
       <div data-flip-scope className="mx-auto w-full max-w-(--width-column) pt-3 pb-16">
         {children}
       </div>

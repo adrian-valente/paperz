@@ -15,7 +15,8 @@ import userEvent from "@testing-library/user-event";
 
 import PdfViewer, { GAP_BASE } from "@/components/reader/PdfViewer";
 import { installReaderDomStubs } from "@/components/reader/reader-test-utils";
-import { computePageLayout, fitScale } from "@/components/reader/zoom";
+import { computePageLayout } from "@/components/reader/zoom";
+import { readerGeometry } from "@/components/reader/reader-geometry";
 
 interface FakeDoc {
   numPages: number;
@@ -114,7 +115,7 @@ beforeAll(() => {
 
 function expectedLayout() {
   const sizes = Array.from({ length: NUM_PAGES }, () => ({ width: 612, height: 792 }));
-  const scale = fitScale(800, sizes);
+  const scale = readerGeometry(800, sizes).fit;
   return computePageLayout(sizes, scale, GAP_BASE * scale);
 }
 

@@ -143,6 +143,12 @@ describe("AdminModelsPage — bulk reprocess dialog", () => {
     );
     expect(await within(dialog).findByText("Enqueued")).toBeInTheDocument();
     expect(within(dialog).getByText(/12 papers enqueued/)).toBeInTheDocument();
+
+    // Closed, the page keeps one line with the outcome and the way to Activity.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText(/12 papers enqueued for reprocessing/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Follow on Activity" })).toHaveAttribute("href", "/queue");
   });
 
   it("re-estimates when the filter changes", async () => {

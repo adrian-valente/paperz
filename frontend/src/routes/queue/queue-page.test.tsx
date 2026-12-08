@@ -275,6 +275,16 @@ describe("Activity — rendering", () => {
     const failed = within(list).getByRole("listitem", { name: "Failed Paper" });
     expect(failed).toHaveTextContent("HTTP 500 from arXiv · attempt 3");
     expect(within(failed).queryByRole("button", { name: "Run next" })).not.toBeInTheDocument();
+    // One ellipsized line at the fixed row height; the full error in its tooltip, the row's
+    // description and the card the line opens.
+    const errorLine = within(failed).getByRole("button", { name: /^Error: HTTP 500 from arXiv · attempt 3/ });
+    expect(errorLine).toHaveClass("truncate");
+    expect(errorLine).toHaveAttribute("title", "HTTP 500 from arXiv · attempt 3");
+    expect(failed).toHaveAccessibleDescription(/error: HTTP 500 from arXiv/);
+    await userEvent.click(errorLine);
+    const card = await screen.findByRole("dialog");
+    expect(card).toHaveTextContent("Last error · attempt 3");
+    expect(card).toHaveTextContent("HTTP 500 from arXiv");
   });
 
   it("shows paused sources as one amber line each", async () => {

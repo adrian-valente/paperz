@@ -1,0 +1,117 @@
+/*
+ * The reader's page-level styles (sprint 5, U5; slides 08 and 12), loaded with the viewer's lazy
+ * chunk. Everything else is Tailwind on the tokens. Only opacity animates here; shadows are
+ * static. The PDF page keeps its own paper colours in both themes (never inverted); in dark it is
+ * a warm, slightly dimmed paper (slide 08 #7) under a static tint, so it does not glare.
+ */
+
+/* The page on the sunk background: a hairline and a soft, static drop. */
+.reader-page {
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(38 34 29 / 0.08),
+    0 1px 3px rgb(38 34 29 / 0.06),
+    0 10px 28px -14px rgb(38 34 29 / 0.24);
+}
+.dark .reader-page {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.45),
+    0 12px 32px -10px rgb(0 0 0 / 0.6);
+}
+/* Dark: white paper becomes #ece6da and black ink stays near black; above the text layer and the
+   highlights, never in the way of the pointer or the selection. */
+.dark .reader-page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgb(128 88 8 / 0.15);
+  pointer-events: none;
+}
+
+/* Text selection in the text layer: the deck's selection blue; the (transparent) text layer must
+   stay transparent, or the selected words would be drawn twice over the canvas. */
+.reader-scroll .textLayer ::selection {
+  background: rgb(91 148 214 / 0.38);
+  color: transparent;
+}
+
+/* A highlight hovered from its margin card (or the card from its highlight) shows the pointer. */
+.reader-scroll [data-reader-page][data-hovering] .textLayer span {
+  cursor: pointer;
+}
+
+/* Annotation highlights multiply over the page, so the ink under them stays black. */
+.reader-highlight {
+  mix-blend-mode: multiply;
+  opacity: 0.82;
+  transition: opacity var(--duration-fast) linear;
+}
+.reader-highlight[data-hovered],
+.reader-highlight[data-selected] {
+  opacity: 1;
+}
+
+/* The flash (slide 12): the target pulses twice, opacity of a highlight layer, 2 × 300 ms. */
+@keyframes reader-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+@keyframes reader-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.reader-flash {
+  animation: reader-pulse 300ms ease-in-out 2;
+}
+
+/* A deep-linked passage or a search hit: a highlight layer in the text layer (the text itself
+   stays transparent), pulsing twice; it fades out over the last 400 ms before it is removed
+   (`flash-fading`, FLASH_MS in flash.ts). The text layer is its own stacking context, so the
+   mark cannot multiply over the ink like the annotations: a light tint keeps the words dark and
+   a gold outline marks the match. */
+.reader-scroll .textLayer mark.passage-flash {
+  color: transparent;
+  background: rgb(243 211 107 / 0.32);
+  box-shadow: 0 0 0 1.5px rgb(201 160 40 / 0.95);
+  border-radius: 2px;
+  animation: reader-pulse 300ms ease-in-out 2;
+}
+
+/* The passage was not found on the page: the page's edge pulses instead. */
+.reader-scroll [data-reader-page].page-flash::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 3px solid rgb(201 169 60 / 0.85);
+  border-radius: 6px;
+  pointer-events: none;
+  animation: reader-pulse 300ms ease-in-out 2;
+}
+
+.reader-scroll .textLayer mark.passage-flash.flash-fading,
+.reader-scroll [data-reader-page].page-flash.flash-fading::after {
+  opacity: 0;
+  transition: opacity 400ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-flash {
+    animation: reader-fade-in 120ms linear;
+  }
+  .reader-scroll .textLayer mark.passage-flash,
+  .reader-scroll [data-reader-page].page-flash::after {
+    animation: reader-fade-in 120ms linear;
+  }
+  .reader-scroll .textLayer mark.passage-flash.flash-fading,
+  .reader-scroll [data-reader-page].page-flash.flash-fading::after {
+    transition-duration: 120ms;
+  }
+}

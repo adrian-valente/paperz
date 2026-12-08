@@ -72,12 +72,12 @@ describe("ReviewMarkdown XSS surface", () => {
     expect(link).toHaveAttribute("href", "https://example.com");
     // No nested <a> inside the external link, and no separate paper link for the key.
     expect(link.querySelector("a")).toBeNull();
-    expect(screen.queryByRole("link", { name: "@vaswani2017attention" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Vaswani, 2017" })).not.toBeInTheDocument();
   });
 
   it("still turns a known key into an in-app paper link next to the attack payloads", async () => {
     renderMarkdown("Cite [@vaswani2017attention] <b>not bold html</b>");
-    const link = await screen.findByRole("link", { name: "@vaswani2017attention" });
+    const link = await screen.findByRole("link", { name: "Vaswani, 2017" });
     expect(link).toHaveAttribute("href", "/papers/paper-0001");
     expect(document.querySelector("b")).toBeNull();
   });

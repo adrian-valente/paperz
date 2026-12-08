@@ -60,7 +60,7 @@ export function AddPaperDialog() {
           Add paper
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Add a paper</DialogTitle>
           <DialogDescription>

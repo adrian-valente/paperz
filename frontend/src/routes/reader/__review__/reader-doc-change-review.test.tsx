@@ -13,7 +13,8 @@ import * as authApi from "@/api/auth-api";
 import { createAppRouter } from "@/router";
 import { pdfjsFake } from "@/components/reader/pdfjs-fake";
 import { installReaderDomStubs } from "@/components/reader/reader-test-utils";
-import { computePageLayout, fitScale } from "@/components/reader/zoom";
+import { computePageLayout } from "@/components/reader/zoom";
+import { readerGeometry } from "@/components/reader/reader-geometry";
 import { GAP_BASE } from "@/components/reader/PdfViewer";
 import { installDomStubs, installFakeBackend, makeDetail, TEST_USER } from "@/components/papers/test-mocks";
 
@@ -61,7 +62,7 @@ beforeEach(() => {
 
 function expectedLayout() {
   const sizes = Array.from({ length: pdfjsFake.numPages }, () => ({ width: 612, height: 792 }));
-  const scale = fitScale(pdfjsFake.containerWidth, sizes);
+  const scale = readerGeometry(pdfjsFake.containerWidth, sizes).fit;
   return computePageLayout(sizes, scale, GAP_BASE * scale);
 }
 

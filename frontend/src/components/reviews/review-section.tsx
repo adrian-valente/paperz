@@ -1,126 +1,101 @@
 /**
- * The review area of the label page (design §6.8; R2: pages are opt-in — built/updated only when
- * the user presses the button). Without a page the card offers "Create review page" (with the
- * cost estimate in the confirm dialog, then a build); with a page it offers "Update now"
- * (incremental) and "Full rebuild" plus the pending-papers count, the rendered Markdown page with
- * citation hover cards, the Markdown editor and the revision history.
+ * The review area of the label page (A7, slide 09; R2: reviews are written only when the user
+ * asks — "Write review" in the label's action row). One of:
+ *
+ * - the review as an article (`ReviewArticle`): the essay with author–year citations and their
+ *   cards, swapped in place when a new revision lands;
+ * - the Markdown editor in place of the article (`editing`, "Edit review" in the More menu);
+ * - no review yet: a short explanation (and, for a label without papers, why there is nothing to
+ *   write about);
+ * - the first build in progress: the article's shape, quietly pulsing, until it lands;
+ * - loading (the same shape) or an error with "Try again".
+ *
+ * The build buttons, the meta line and the live status line sit in the label header.
  */
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatDateTime } from "@/lib/format";
 import type { PaperListItem } from "@/components/reviews/citations";
-import { RebuildReviewButton } from "@/components/reviews/rebuild-dialog";
+import { SMALL_BUTTON } from "@/components/papers/paper-ui";
+import { isBuildActive } from "@/components/reviews/review-build-store";
+import { ReviewArticle, ReviewArticleSkeleton } from "@/components/reviews/review-article";
 import { ReviewEditor } from "@/components/reviews/review-editor";
-import { ReviewMarkdown } from "@/components/reviews/review-markdown";
-import { RevisionsPanel } from "@/components/reviews/revisions-panel";
-import { useReviewPage } from "@/components/reviews/use-reviews";
+import { useLabelReviewBuild, useReviewPage } from "@/components/reviews/use-reviews";
+import { Button } from "@/components/ui/button";
+
+function papersPhrase(count: number): string {
+  return `${count} paper${count === 1 ? "" : "s"}`;
+}
 
 export function ReviewSection({
   labelId,
   papers,
+  paperCount,
+  editing = false,
+  onEditingChange,
 }: {
   labelId: string;
   papers: ReadonlyMap<string, PaperListItem>;
+  /** The label's papers, for the empty state's sentence. */
+  paperCount?: number;
+  /** The editor in place of the article. */
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const page = useReviewPage(labelId);
+  const build = useLabelReviewBuild(labelId, page.data);
 
-  if (page.isPending) return <Skeleton className="h-64 w-full" />;
-  if (page.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Could not load the review page</AlertTitle>
-        <AlertDescription>
+  let body;
+  if (page.isPending) {
+    body = <ReviewArticleSkeleton />;
+  } else if (page.isError) {
+    body = (
+      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-4 py-3 text-[0.8125rem] text-danger">
+        <span>
+          <span className="font-semibold">Could not load the review.</span>{" "}
           {page.error instanceof Error ? page.error.message : "Unexpected error."}
-        </AlertDescription>
-      </Alert>
+        </span>
+        <Button type="button" variant="outline" className={`${SMALL_BUTTON} ml-auto`} onClick={() => void page.refetch()}>
+          Try again
+        </Button>
+      </div>
     );
+  } else if (!page.data.has_page) {
+    body = isBuildActive(build) ? (
+      <div className="flex flex-col gap-5">
+        <p className="max-w-[60ch] text-[0.84375rem] text-ink-2">
+          The first review is being written
+          {paperCount !== undefined ? ` from the ${papersPhrase(paperCount)} of this label` : ""}. It appears here
+          when it is ready; you can leave this page meanwhile.
+        </p>
+        <ReviewArticleSkeleton label="Writing the review" lines={12} />
+      </div>
+    ) : (
+      <div className="flex max-w-[60ch] flex-col gap-2 py-2">
+        <h2 className="font-serif text-lead text-ink">No review yet</h2>
+        {paperCount === 0 ? (
+          <p className="text-[0.84375rem] text-ink-2">
+            No paper carries this label yet, so there is nothing to review. Papers appear below once they are labelled;
+            then a review can be written from them.
+          </p>
+        ) : (
+          <p className="text-[0.84375rem] text-ink-2">
+            Reviews are only written when you ask. <span className="font-[560] text-ink">Write review</span> reads{" "}
+            {paperCount !== undefined ? `the ${papersPhrase(paperCount)}` : "the papers"} of this label and writes an
+            essay that cites them; the cost estimate is shown first.
+          </p>
+        )}
+      </div>
+    );
+  } else if (editing) {
+    body = (
+      <ReviewEditor labelId={labelId} page={page.data} papers={papers} onClose={() => onEditingChange?.(false)} />
+    );
+  } else {
+    body = <ReviewArticle content={page.data.content_md} papers={papers} />;
   }
 
-  const data = page.data;
-  const hasPage = data.has_page;
-
   return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <CardTitle>Review page</CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Updated by {data.updated_by === "llm" ? "LLM" : "a user"}
-            {data.updated_by_model && ` (${data.updated_by_model})`} · {formatDateTime(data.updated_at)}
-            {data.last_built_at != null && <> · last built {formatDateTime(data.last_built_at)}</>}
-            {data.built_through != null && <> · built through {formatDateTime(data.built_through)}</>}
-          </p>
-          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant={data.pending_papers > 0 ? "default" : "secondary"}>
-              {data.pending_papers} paper{data.pending_papers === 1 ? "" : "s"} pending since the last build
-            </Badge>
-            {data.needs_full_rebuild && (
-              <Badge variant="destructive">needs a full rebuild</Badge>
-            )}
-            {data.last_full_build_at != null && (
-              <span>
-                last full build {formatDateTime(data.last_full_build_at)}
-                {data.papers_at_full_build != null && ` (${data.papers_at_full_build} papers)`}
-              </span>
-            )}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {hasPage ? (
-            <>
-              <RebuildReviewButton labelId={labelId} mode="incremental">
-                Update now
-              </RebuildReviewButton>
-              <RebuildReviewButton labelId={labelId} mode="full" variant="secondary">
-                Full rebuild
-              </RebuildReviewButton>
-            </>
-          ) : (
-            <RebuildReviewButton
-              labelId={labelId}
-              mode="full"
-              variant="default"
-              title="Create review page"
-              description="Build the review page from all of the label's papers (clustered for large labels). Nothing is built automatically — pages exist only when you ask for them."
-            >
-              Create review page
-            </RebuildReviewButton>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent>
-        {!hasPage ? (
-          <Alert>
-            <AlertTitle>No review page yet</AlertTitle>
-            <AlertDescription>
-              This label has no review page — pages are only built when you ask. Press{" "}
-              <strong>Create review page</strong> to write one from the label&apos;s papers (the cost
-              estimate is shown first).
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <Tabs defaultValue="view">
-            <TabsList>
-              <TabsTrigger value="view">View</TabsTrigger>
-              <TabsTrigger value="edit">Edit</TabsTrigger>
-              <TabsTrigger value="history">History</TabsTrigger>
-            </TabsList>
-            <TabsContent value="view" className="mt-4">
-              <ReviewMarkdown content={data.content_md} papers={papers} />
-            </TabsContent>
-            <TabsContent value="edit" className="mt-4">
-              <ReviewEditor labelId={labelId} page={data} papers={papers} />
-            </TabsContent>
-            <TabsContent value="history" className="mt-4">
-              <RevisionsPanel labelId={labelId} currentPage={data} />
-            </TabsContent>
-          </Tabs>
-        )}
-      </CardContent>
-    </Card>
+    <article id="review" aria-label="Review" className="scroll-mt-6">
+      {body}
+    </article>
   );
 }

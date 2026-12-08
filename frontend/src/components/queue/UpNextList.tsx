@@ -4,7 +4,9 @@
  * enqueued it and when (position and priority in its tooltip and description). "Run next"
  * (the queue's bump: `PATCH {priority}` above everything else) and "Drop" (`PATCH {state:
  * cancelled}`) appear on hover or keyboard focus; a failed row shows its error and "Retry"
- * (`PATCH {}`, re-enqueue at the original priority) in place. ↑/↓ move between rows, Enter
+ * (`PATCH {}`, re-enqueue at the original priority) in place. The error is one ellipsized line
+ * (the row keeps its height); the full text is in its tooltip, the row's description and a small
+ * card the line opens. ↑/↓ move between rows, Enter
  * opens the paper. When nothing is waiting, a line says so: the queue usually drains in a
  * minute or two, so that is the common case, not an error.
  */
@@ -24,6 +26,7 @@ import {
 } from "@/components/queue/api";
 import { enqueuedByLabel, formatFullTime, formatQueueTime, kindLabel } from "@/components/queue/queue-labels";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useCurrentUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -42,9 +45,36 @@ function rowDetails(item: QueueItemView, by: string): string {
     `depth ${item.depth}`,
     `enqueued by ${by}, ${formatFullTime(item.enqueued_at)}`,
     item.attempts > 0 ? `attempt ${item.attempts}` : null,
+    item.state === "failed" ? `error: ${item.last_error ?? "failed"}` : null,
   ]
     .filter((part): part is string => part !== null)
     .join(" · ");
+}
+
+/** A failed row's error: one line, cut with an ellipsis at the row's fixed height; the full error
+ * in its tooltip and in a card it opens. */
+function FailedLine({ item }: { item: QueueItemView }) {
+  const error = item.last_error ?? "Failed";
+  const attempt = item.attempts > 0 ? ` · attempt ${item.attempts}` : "";
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title={`${error}${attempt}`}
+          aria-label={`Error: ${error}${attempt}. Show the full error`}
+          className="block w-full truncate rounded-xs text-left text-[0.78125rem] leading-4 text-danger outline-none hover:underline hover:decoration-danger/40 hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {error}
+          {attempt}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" sideOffset={6} className="w-[min(28rem,calc(100vw-2rem))] p-4">
+        <p className="caps">Last error{attempt}</p>
+        <p className="mt-1.5 text-[0.8125rem] leading-5 break-words whitespace-pre-wrap text-danger">{error}</p>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function UpNextRow({
@@ -104,12 +134,7 @@ function UpNextRow({
         >
           {title}
         </Link>
-        {failed && (
-          <p className="truncate text-[0.78125rem] leading-4 text-danger">
-            {item.last_error ?? "Failed"}
-            {item.attempts > 0 ? ` · attempt ${item.attempts}` : ""}
-          </p>
-        )}
+        {failed && <FailedLine item={item} />}
       </div>
       <span className="truncate text-[0.78125rem] text-ink-2">
         {kindLabel(item.kind)} · {item.state}

@@ -1,7 +1,8 @@
 /**
- * The selection popover of the reader (planning T47, objective 2): when the user selects text
- * in a page, this popover offers color swatches, "Highlight" (plain highlight) and "Add note"
- * (highlight + Markdown note with a `MAX_NOTE_CHARS` counter). Escape cancels. Creating is
+ * The selection popover of the reader (planning T47, objective 2; sprint 5 slide 08, the deck's
+ * pill): when the user selects text in a page (with the mouse, or Shift + arrows), this popover
+ * offers five colour swatches, "Highlight" (plain highlight) and "Add note" (highlight + Markdown
+ * note with a `MAX_NOTE_CHARS` counter; ⌘Enter saves). Escape cancels. Creating is
  * optimistic (`useCreateAnnotation`): on error the popover stays open with the API's error and
  * the optimistic row is rolled back by the hook.
  *
@@ -17,14 +18,13 @@
  * on that page with the rects on it, and the popover says so.
  */
 
+import { HighlighterIcon, PencilLineIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ANNOTATION_COLORS, COLOR_SWATCH_CLASS, type AnnotationColor } from "@/components/annotations/colors";
 import { clientRectsToNormalized } from "@/components/annotations/rects";
 import { MAX_NOTE_CHARS, MAX_QUOTE_CHARS, useCreateAnnotation } from "@/components/annotations/use-annotations";
 import type { TextSelectionInfo } from "@/components/reader/reader-types";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** A selection plus whether it spans several pages (reported for the start page only). */
@@ -42,6 +42,22 @@ export interface AnnotationPopoverProps {
 
 /** Zoom keys handled by the viewer (`PdfViewer`): closing the popover on them keeps it from going stale. */
 const ZOOM_KEYS = new Set(["+", "=", "-", "_"]);
+
+/** Sizes used to place the popover: the pill, the note editor, and the lowest top (under the
+ * reader's toolbar). */
+const MENU_WIDTH = 380;
+const MENU_HEIGHT = 40;
+const NOTE_WIDTH = 320;
+const NOTE_HEIGHT = 230;
+const MIN_TOP = 56;
+
+/** The pill's text buttons (`rr-btn sm quiet`, in ink). */
+const PILL_BUTTON = cn(
+  "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-[560] whitespace-nowrap text-ink",
+  "outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:text-ink-2",
+);
+const SAVE_BUTTON =
+  "inline-flex h-7 items-center rounded-sm bg-primary px-3 text-[0.8125rem] font-[560] text-primary-foreground outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40";
 
 export function AnnotationPopover({ paperId, artifactId, selection, onClose }: AnnotationPopoverProps) {
   const create = useCreateAnnotation(paperId);
@@ -114,108 +130,156 @@ export function AnnotationPopover({ paperId, artifactId, selection, onClose }: A
     );
   };
 
-  // Anchor at the bottom of the selection's last rect, kept inside the viewport.
-  const anchor = selection.clientRects.at(-1);
-  const left = Math.max(8, Math.min(anchor?.left ?? 40, window.innerWidth - 320));
-  const top = Math.max(8, (anchor?.bottom ?? 80) + 6);
+  // Anchor: the pill sits above the selection's first line (below its last one when there is no
+  // room under the toolbar); the note editor opens below the selection, above it near the bottom
+  // of the window. Kept inside the window.
+  const first = selection.clientRects.reduce<DOMRect | undefined>(
+    (top, rect) => (top == null || rect.top < top.top ? rect : top),
+    undefined,
+  );
+  const last = selection.clientRects.at(-1);
+  const width = mode === "menu" ? MENU_WIDTH : NOTE_WIDTH;
+  const left = Math.max(8, Math.min(first?.left ?? 40, window.innerWidth - width - 8));
+  const aboveTop = (first?.top ?? 80) - MENU_HEIGHT - 8;
+  const belowTop = (last?.bottom ?? 80) + 8;
+  const top =
+    mode === "menu"
+      ? aboveTop >= MIN_TOP
+        ? aboveTop
+        : belowTop
+      : belowTop + NOTE_HEIGHT <= window.innerHeight - 8
+        ? belowTop
+        : Math.max(MIN_TOP, (first?.top ?? 80) - NOTE_HEIGHT - 8);
+
+  const swatches = (
+    <div className="flex items-center gap-1" role="group" aria-label="Highlight color">
+      {ANNOTATION_COLORS.map((candidate) => (
+        <button
+          key={candidate}
+          type="button"
+          aria-label={`Color ${candidate}`}
+          aria-pressed={color === candidate}
+          data-testid={`popover-color-${candidate}`}
+          className={cn(
+            "grid size-7 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          )}
+          onClick={() => setColor(candidate)}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "size-[18px] rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]",
+              COLOR_SWATCH_CLASS[candidate],
+              color === candidate && "ring-2 ring-ink-2 ring-offset-2 ring-offset-surface",
+            )}
+          />
+        </button>
+      ))}
+    </div>
+  );
+
+  const notices = (
+    <>
+      {selection.multiPage && (
+        <p className="px-1 text-xs text-ink-2" data-testid="popover-multipage-note">
+          The selection spans several pages — only the part on page {selection.pageNumber} is highlighted.
+        </p>
+      )}
+      {!canSave && (
+        <p className="px-1 text-xs text-ink-2" data-testid="popover-no-rects">
+          This selection has no measurable area on page {selection.pageNumber}, so it cannot be
+          highlighted.
+        </p>
+      )}
+      {create.isError && (
+        <p role="alert" className="px-1 text-xs text-danger" data-testid="popover-error">
+          Could not save the annotation: {create.error.message}
+        </p>
+      )}
+    </>
+  );
 
   return (
     <div
       role="dialog"
       aria-label="Annotate selection"
       data-testid="annotation-popover"
-      className="fixed z-50 w-72 rounded-md border bg-popover p-3 text-popover-foreground shadow-md"
-      style={{ left, top }}
+      className="fixed z-50 flex flex-col gap-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-[0.97] motion-safe:duration-(--duration-base)"
+      style={{ left, top, width }}
     >
-      <div className="flex flex-col gap-2">
-        {selection.multiPage && (
-          <p className="text-xs text-muted-foreground" data-testid="popover-multipage-note">
-            The selection spans several pages — only the part on page {selection.pageNumber} is highlighted.
-          </p>
-        )}
-        {!canSave && (
-          <p className="text-xs text-muted-foreground" data-testid="popover-no-rects">
-            This selection has no measurable area on page {selection.pageNumber}, so it cannot be
-            highlighted.
-          </p>
-        )}
-        <div className="flex items-center gap-1.5" role="group" aria-label="Highlight color">
-          {ANNOTATION_COLORS.map((candidate) => (
+      {mode === "menu" ? (
+        <>
+          <div className="flex h-10 items-center gap-1 rounded-full bg-popover px-1.5 shadow-md">
+            {swatches}
+            <span aria-hidden className="mx-1 h-5 w-px bg-line" />
             <button
-              key={candidate}
               type="button"
-              aria-label={`Color ${candidate}`}
-              aria-pressed={color === candidate}
-              data-testid={`popover-color-${candidate}`}
-              className={cn(
-                "size-6 rounded-full border border-black/10",
-                COLOR_SWATCH_CLASS[candidate],
-                color === candidate && "ring-2 ring-offset-1 ring-foreground/60",
-              )}
-              onClick={() => setColor(candidate)}
-            />
-          ))}
-        </div>
-        {mode === "menu" ? (
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
+              className={PILL_BUTTON}
               data-testid="popover-highlight"
               disabled={create.isPending || !canSave}
               onClick={submit}
             >
+              <HighlighterIcon aria-hidden />
               Highlight
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
-              variant="outline"
-              size="sm"
+              className={PILL_BUTTON}
               data-testid="popover-add-note"
               disabled={create.isPending || !canSave}
               onClick={() => setMode("note")}
             >
+              <PencilLineIcon aria-hidden />
               Add note
-            </Button>
+            </button>
           </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <textarea
-              aria-label="Note (Markdown)"
-              data-testid="popover-note-input"
-              className="h-24 w-full rounded-md border bg-background p-2 text-sm"
-              maxLength={MAX_NOTE_CHARS}
-              placeholder="Markdown note…"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground" data-testid="popover-note-counter">
-                {note.length}/{MAX_NOTE_CHARS}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="ghost" size="sm" data-testid="popover-cancel" onClick={close}>
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  data-testid="popover-save-note"
-                  disabled={create.isPending || !canSave}
-                  onClick={submit}
-                >
-                  Save note
-                </Button>
-              </div>
+          {(selection.multiPage || !canSave || create.isError) && (
+            <div className="flex flex-col gap-1 rounded-lg bg-popover p-2 shadow-md">{notices}</div>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col gap-2 rounded-lg bg-popover p-3 shadow-md">
+          {swatches}
+          {notices}
+          <textarea
+            aria-label="Note (Markdown)"
+            data-testid="popover-note-input"
+            className="h-24 w-full resize-none rounded-sm bg-surface-2 p-2 text-[0.8125rem] leading-[19px] text-ink outline-none placeholder:text-ink-2 focus-visible:ring-2 focus-visible:ring-ring/50"
+            maxLength={MAX_NOTE_CHARS}
+            placeholder="Markdown note…"
+            value={note}
+            // The editor opens from "Add note"; its field takes the typing.
+            autoFocus
+            onChange={(event) => setNote(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[0.6875rem] text-ink-2 tabular-nums" data-testid="popover-note-counter">
+              {note.length}/{MAX_NOTE_CHARS}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button type="button" className={PILL_BUTTON} data-testid="popover-cancel" onClick={close}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={SAVE_BUTTON}
+                data-testid="popover-save-note"
+                disabled={create.isPending || !canSave}
+                onClick={submit}
+                title="Save note (⌘Enter)"
+              >
+                Save note
+              </button>
             </div>
           </div>
-        )}
-        {create.isError && (
-          <Alert variant="destructive" data-testid="popover-error">
-            <AlertDescription>Could not save the annotation: {create.error.message}</AlertDescription>
-          </Alert>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

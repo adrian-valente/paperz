@@ -154,7 +154,7 @@ function SearchAllAgainButton({ disabled }: { disabled: boolean }) {
           Search all again
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Re-search open-access PDFs for all needs-PDF papers?</DialogTitle>
           <DialogDescription>

@@ -78,12 +78,12 @@ export function CreateLabelDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Create label</DialogTitle>
           <DialogDescription>
-            A label created by hand is never removed by (re)labelling. 409 when the pool already
-            has a label or alias with that name.
+            A label created by hand is never removed by (re)labelling. Its name must not already be a
+            label or an alias in the pool.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
@@ -165,7 +165,7 @@ export function RenameLabelDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChangeBoth}>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Rename / describe “{label.name}”</DialogTitle>
           <DialogDescription>
@@ -241,7 +241,7 @@ export function MergeLabelDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChangeBoth}>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Merge “{label.name}” into…</DialogTitle>
           <DialogDescription>

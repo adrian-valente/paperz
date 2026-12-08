@@ -52,7 +52,7 @@ describe("AnnotationOverlay", () => {
     expect(first.style.top).toBe("200px"); // 0.2 * 1000
     expect(first.style.width).toBe("400px"); // (0.6 - 0.1) * 800
     expect(first.style.height).toBe("20px"); // (0.22 - 0.2) * 1000
-    expect(first.style.backgroundColor).toBe("rgba(74, 222, 128, 0.35)"); // green
+    expect(first.style.backgroundColor).toBe("rgb(168, 213, 177)"); // green, multiplied over the page
     expect(screen.getByTestId("annotation-rect-ann-on-page-1").style.top).toBe("240px");
   });
 

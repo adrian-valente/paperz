@@ -15,6 +15,9 @@ describe("shellLocation", () => {
     expect(shellLocation("/library", { seed: "seed" })).toEqual({ place: "seeds", labelId: null });
     expect(shellLocation("/library", { label_id: "l-1", seed: "seed" })).toEqual({ place: "label", labelId: "l-1" });
     expect(shellLocation("/needs-pdf", {})).toEqual({ place: "needs-pdf", labelId: null });
+    expect(shellLocation("/labels", {})).toEqual({ place: "labels", labelId: null });
+    // A label's page: the label itself in the sidebar (slide 09).
+    expect(shellLocation("/labels/l-2", {})).toEqual({ place: "labels", labelId: "l-2" });
     expect(shellLocation("/papers/p-1", {})).toEqual({ place: null, labelId: null });
   });
 });

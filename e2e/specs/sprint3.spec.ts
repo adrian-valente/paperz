@@ -18,7 +18,7 @@
  *   5. `/labels`: the recently-created feed lists the LLM-created labels; one label is merged
  *      into another (the merged label's papers now carry the target) and the target is renamed
  *      (the old name stays as an alias);
- *   6. the label page: "Create review page" (with the estimate; R2 — pages are opt-in, nothing
+ *   6. the label page: "Write review" (with the estimate; R2 — pages are opt-in, nothing
  *      is built automatically) builds a review page whose `[@key]`
  *      citations render as links to the paper pages (the mock's invented key is stripped by the
  *      engine and never rendered); a human edit saves a new revision; the history shows the diff
@@ -215,7 +215,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     { description: "editing the pool description bumps its version to 2 (labellings go stale)" },
   );
 
-  await adminPoolRow.getByRole("button", { name: "Label existing papers…" }).click();
+  await adminPoolRow.getByRole("button", { name: `More actions for ${POOL_NAME}` }).click();
+  await page.getByRole("menuitem", { name: "Label existing papers…" }).click();
   const backfillDialog = page.getByRole("dialog");
   await expect(
     backfillDialog.getByRole("heading", { name: `Label existing papers — “${POOL_NAME}”` }),
@@ -293,10 +294,9 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(sourcePapers.length).toBeGreaterThan(0);
 
   const poolSection = page.locator(`section[aria-label="Pool ${POOL_NAME}"]`);
-  const sourceCard = poolSection
-    .locator("li", { has: page.getByRole("link", { name: mergeSource!.name, exact: true }) })
-    .first();
-  await sourceCard.getByRole("button", { name: "Merge…" }).click();
+  await poolSection.getByRole("link", { name: mergeSource!.name, exact: true }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Merge into…" }).click();
   const mergeDialog = page.getByRole("dialog");
   await expect(
     mergeDialog.getByRole("heading", { name: `Merge “${mergeSource!.name}” into…` }),
@@ -319,10 +319,9 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     expect(targetPaperIds.has(paperId), `paper ${paperId} now carries the target label`).toBe(true);
   }
 
-  const targetCard = poolSection
-    .locator("li", { has: page.getByRole("link", { name: HUMAN_LABEL, exact: true }) })
-    .first();
-  await targetCard.getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("heading", { name: HUMAN_LABEL, level: 1, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename / describe…" }).click();
   const renameDialog = page.getByRole("dialog");
   await expect(
     renameDialog.getByRole("heading", { name: `Rename / describe “${HUMAN_LABEL}”` }),
@@ -339,21 +338,21 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   );
   expect(renamed!.aliases).toContain(mergeSource!.name); // the merge added the source's name as an alias
 
-  // 6. The label page: "Create review page" (R2: the label has no page yet, and nothing builds
+  // 6. The label page: "Write review" (R2: the label has no page yet, and nothing builds
   //    one automatically) — with the estimate — builds the review page; its citations link to
   //    the papers; the invented key is not rendered. Then edit → revision, diff, restore.
   const labelId = human!.id;
   await page.goto(`/labels/${labelId}`);
   await expect(page.getByRole("heading", { name: RENAMED_LABEL, level: 1, exact: true })).toBeVisible();
-  const reviewCard = cardByTitle(page, "Review page");
-  await expect(reviewCard.getByRole("button", { name: "Create review page" })).toBeVisible();
-  await expect(reviewCard.getByRole("button", { name: "Update now" })).toHaveCount(0);
+  const reviewCard = page.getByRole("main");
+  await expect(reviewCard.getByRole("button", { name: "Write review" })).toBeVisible();
+  await expect(reviewCard.getByRole("button", { name: /Update now/ })).toHaveCount(0);
 
-  await reviewCard.getByRole("button", { name: "Create review page" }).click();
+  await reviewCard.getByRole("button", { name: "Write review" }).click();
   const rebuildDialog = page.getByRole("dialog");
-  await expect(rebuildDialog.getByRole("heading", { name: "Create review page" })).toBeVisible();
+  await expect(rebuildDialog.getByRole("heading", { name: "Write review" })).toBeVisible();
   await expect(rebuildDialog.getByText(/LLM calls?/)).toBeVisible({ timeout: 30_000 });
-  await rebuildDialog.getByRole("button", { name: "Create review page" }).click();
+  await rebuildDialog.getByRole("button", { name: "Write review" }).click();
   await expect(rebuildDialog.getByText("Build enqueued", { exact: true })).toBeVisible({ timeout: 30_000 });
   await rebuildDialog.locator("[data-slot='dialog-footer']").getByRole("button", { name: "Close" }).click();
 
@@ -388,11 +387,12 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(linkedPaperId, `cited key ${firstKey} belongs to one of the label's papers`).toBeDefined();
   const citationLink = reviewCard.locator(`a[href="/papers/${linkedPaperId}"]`).first();
   await expect(citationLink).toBeVisible();
-  await expect(citationLink).toContainText(`@${firstKey}`);
+  await expect(citationLink).toHaveAttribute("data-citation-key", firstKey);
   await expect(page.getByText(INVENTED_KEY)).toHaveCount(0);
 
   // Edit the page: a human save creates a new revision.
-  await reviewCard.getByRole("tab", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Edit review" }).click();
   const humanEdit = `${builtContent}\n\n## Human note\n\nEdited by the sprint-3 e2e suite.\n`;
   await reviewCard.getByLabel("Review page Markdown").fill(humanEdit);
   await reviewCard.getByRole("button", { name: "Save", exact: true }).click();
@@ -406,7 +406,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 
   // History: the build (Manual) and the edit are listed; diff the build against the current page;
   // restore the build.
-  await reviewCard.getByRole("tab", { name: "History" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Revision history" }).click();
   const revisionsList = reviewCard.locator("ul[aria-label='Revisions']");
   await expect(revisionsList.locator("li").first()).toBeVisible({ timeout: 30_000 });
   const revisionsBefore = await getReviewRevisions(page, labelId);
@@ -533,12 +534,6 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 }
 
 /** The page card whose title is exactly `title`. */
-function cardByTitle(page: Page, title: string): ReturnType<Page["locator"]> {
-  return page
-    .locator("div[data-slot='card-title']", { hasText: new RegExp(`^${title}$`, "i") })
-    .locator("xpath=ancestor::div[@data-slot='card'][1]");
-}
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

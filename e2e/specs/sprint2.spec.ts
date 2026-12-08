@@ -295,12 +295,11 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Usage", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
-  // The totals cards are the first grid; the first card is "Calls". The worker may still be
+  // The totals are four numbers; the first is the calls. The worker may still be
   // processing neighbours in the background, so the page's counts are bounded by the snapshot
   // taken above and a fresh read taken after the page rendered.
   const parseCount = (text: string | null) => Number((text ?? "").replace(/[^0-9]/g, ""));
-  const totalsGrid = page.locator("div.grid.grid-cols-2").first();
-  const callsTitle = totalsGrid.locator("[data-slot='card']").first().locator("[data-slot='card-title']");
+  const callsTitle = page.getByTestId("usage-total-calls");
   await expect(callsTitle).toHaveText(/^[0-9,]+$/, { timeout: 30_000 });
   // The buckets table lists the tasks with their call counts.
   const bucketRow = page.locator("table tbody tr", { hasText: "classify_type" }).first();

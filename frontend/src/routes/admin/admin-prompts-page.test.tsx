@@ -109,9 +109,9 @@ describe("AdminPromptsPage", () => {
     expect((userEditor as HTMLTextAreaElement).value).toContain("{{ type_key }}");
     expect(screen.getByLabelText("System prompt")).toHaveClass("font-mono");
     // Variables referenced by the template are listed as badges.
-    expect(screen.getByText("Template variables:")).toBeInTheDocument();
-    expect(screen.getByText("type_key")).toBeInTheDocument();
-    expect(screen.getByText("full_text")).toBeInTheDocument();
+    const variables = screen.getByRole("region", { name: "Template variables" });
+    expect(within(variables).getByText("type_key")).toBeInTheDocument();
+    expect(within(variables).getByText("full_text")).toBeInTheDocument();
 
     // Edit the user prompt and save -> PUT creates version 3.
     await user.clear(userEditor);
@@ -160,6 +160,19 @@ describe("AdminPromptsPage", () => {
         }),
       ),
     );
+  });
+
+  it("flags an empty template under its field and disables Save", async () => {
+    installPromptsApi([makePrompt("classify_type", 2, true)]);
+    renderAt("/admin/prompts");
+    const user = userEvent.setup();
+
+    const userEditor = await screen.findByLabelText("User prompt");
+    await user.clear(userEditor);
+    expect(userEditor).toHaveAccessibleDescription("The user template cannot be empty.");
+    expect(userEditor).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: /Save \(creates a new version\)/ })).toBeDisabled();
+    expect(mockApi.PUT).not.toHaveBeenCalled();
   });
 
   it("shows 'not allowed' when the API answers 403", async () => {

@@ -74,8 +74,11 @@ describe("AdminLabelsPage", () => {
     // The archived pool cannot be backfilled or archived again.
     const rows = within(table).getAllByRole("row");
     const archivedRow = rows.find((row) => within(row).queryByText("Organisms") != null) as HTMLElement;
-    expect(within(archivedRow).getByRole("button", { name: /Label existing papers/ })).toBeDisabled();
-    expect(within(archivedRow).getByRole("button", { name: "Archive" })).toBeDisabled();
+    const user = userEvent.setup();
+    await user.click(within(archivedRow).getByRole("button", { name: "More actions for Organisms" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: /Label existing papers/ })).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByRole("menuitem", { name: "Archive…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("'Label existing papers' shows the estimate first, then enqueues and reports the count", async () => {
@@ -85,7 +88,8 @@ describe("AdminLabelsPage", () => {
     const user = userEvent.setup();
     const table = await screen.findByRole("table");
     const topicsRow = within(table).getAllByRole("row").find((row) => within(row).queryByText("Topics") != null) as HTMLElement;
-    await user.click(within(topicsRow).getByRole("button", { name: /Label existing papers/ }));
+    await user.click(within(topicsRow).getByRole("button", { name: "More actions for Topics" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Label existing papers/ }));
 
     const dialog = await screen.findByRole("dialog");
     // Estimate fetched on open with estimate_only=true.
@@ -150,7 +154,8 @@ describe("AdminLabelsPage", () => {
     const user = userEvent.setup();
     const table = await screen.findByRole("table");
     const topicsRow = within(table).getAllByRole("row").find((row) => within(row).queryByText("Topics") != null) as HTMLElement;
-    await user.click(within(topicsRow).getByRole("button", { name: "Archive" }));
+    await user.click(within(topicsRow).getByRole("button", { name: "More actions for Topics" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Archive…" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/stops receiving labellings/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Archive pool" }));

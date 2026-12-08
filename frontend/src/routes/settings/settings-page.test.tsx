@@ -1,6 +1,7 @@
 /**
- * Settings page tests: API tokens (list, create with show-once secret, revoke), admin-only
- * invites and users tabs. The auth API module is mocked.
+ * Settings page tests (sprint 5: disclosure rows with previews): API tokens (list, create with
+ * show-once secret, revoke after a confirmation), admin-only invites and users, the account, the
+ * appearance switch and the Administration list. The auth API module is mocked.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -9,6 +10,8 @@ import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
 import type { ApiTokenMeta, Invite, User } from "@/api/auth-api";
+import { resetDisclosureMemoryCache } from "@/components/primitives/disclosure-memory";
+import { getThemeStore, THEME_STORAGE_KEY } from "@/lib/theme";
 import { createAppRouter } from "@/router";
 
 vi.mock("@/api/auth-api", async (importOriginal) => {
@@ -81,6 +84,9 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The rows remember their open state (localStorage); every test starts with them closed.
+  window.localStorage.clear();
+  resetDisclosureMemoryCache();
   mockFetchMe.mockResolvedValue(ADMIN);
   mockListTokens.mockResolvedValue([TOKEN]);
   mockListInvites.mockResolvedValue([INVITE]);
@@ -90,12 +96,15 @@ beforeEach(() => {
 });
 
 describe("SettingsPage — API tokens", () => {
-  it("lists tokens and creates one, showing the secret exactly once", async () => {
+  it("previews the tokens while closed, lists them and creates one, showing the secret exactly once", async () => {
     mockCreateToken.mockResolvedValue({ ...TOKEN, id: "tok-2", name: "ci bot", token: "pz_live_secret_value" });
     renderAt("/settings");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("tab", { name: "API tokens" }));
+    const row = await screen.findByRole("button", { name: "API tokens" });
+    await waitFor(() => expect(row).toHaveAccessibleDescription("1 token · never used"));
+    await user.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByText("browser extension")).toBeInTheDocument();
     expect(screen.getByText(/pz_abc12/)).toBeInTheDocument();
 
@@ -109,23 +118,44 @@ describe("SettingsPage — API tokens", () => {
     expect(screen.getByText(/shown only once/i)).toBeInTheDocument();
   });
 
-  it("revokes a token", async () => {
+  it("revokes a token only after the confirmation", async () => {
     renderAt("/settings");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("tab", { name: "API tokens" }));
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(await screen.findByRole("button", { name: "API tokens" }));
+    const list = await screen.findByRole("list", { name: "API tokens" });
+    await user.click(within(list).getByRole("button", { name: "Revoke" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Revoke “browser extension”?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockRevokeToken).not.toHaveBeenCalled();
+
+    await user.click(within(list).getByRole("button", { name: "Revoke" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke token" }));
     await waitFor(() => expect(mockRevokeToken).toHaveBeenCalledWith("tok-1"));
+  });
+
+  it("shows the empty state when there is no token", async () => {
+    mockListTokens.mockResolvedValue([]);
+    renderAt("/settings");
+    const user = userEvent.setup();
+
+    const row = await screen.findByRole("button", { name: "API tokens" });
+    await waitFor(() => expect(row).toHaveAccessibleDescription("No tokens yet"));
+    await user.click(row);
+    expect(await screen.findByText(/No tokens yet\. Create one/)).toBeInTheDocument();
   });
 });
 
 describe("SettingsPage — admin sections", () => {
-  it("shows invites and users tabs to admins and creates an invite link", async () => {
+  it("shows invites and users to admins and creates an invite link", async () => {
     mockCreateInvite.mockResolvedValue({ ...INVITE, id: "inv-2", token: "inv-token-2", email: "dan@example.org" });
     renderAt("/settings");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("tab", { name: "Invites" }));
+    expect(await screen.findByRole("region", { name: /People/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Invites" }));
     expect(await screen.findByText("carol@example.org")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Email"), "dan@example.org");
@@ -134,37 +164,53 @@ describe("SettingsPage — admin sections", () => {
     // The full invite link is displayed once, for copying.
     expect(await screen.findByDisplayValue(/\/invite\/inv-token-2$/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Users" }));
+    const users = screen.getByRole("button", { name: "Users" });
+    expect(users).toHaveAccessibleDescription("2 people · 1 admin");
+    await user.click(users);
     expect(await screen.findByText("ada@example.org")).toBeInTheDocument();
     expect(screen.getByText("bob@example.org")).toBeInTheDocument();
   });
 
-  it("revokes an invite", async () => {
+  it("revokes an invite after the confirmation", async () => {
     renderAt("/settings");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("tab", { name: "Invites" }));
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(await screen.findByRole("button", { name: "Invites" }));
+    const list = await screen.findByRole("list", { name: "Invites" });
+    await user.click(within(list).getByRole("button", { name: "Revoke" }));
+    const dialog = await screen.findByRole("dialog", { name: "Revoke the invite for carol@example.org?" });
+    await user.click(within(dialog).getByRole("button", { name: "Revoke invite" }));
     await waitFor(() => expect(mockRevokeInvite).toHaveBeenCalledWith("inv-1"));
   });
 
-  it("hides the admin tabs from members", async () => {
+  it("hides invites and users from members", async () => {
     mockFetchMe.mockResolvedValue(MEMBER);
     renderAt("/settings");
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    expect(await screen.findByRole("tab", { name: "API tokens" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Invites" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Users" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "API tokens" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invites" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Users" })).not.toBeInTheDocument();
     expect(mockListInvites).not.toHaveBeenCalled();
     expect(mockListUsers).not.toHaveBeenCalled();
   });
 
-  it("shows the signed-in account on the account tab", async () => {
+  it("previews the signed-in account and shows it when opened", async () => {
     renderAt("/settings");
-    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    // "Ada" also appears in the sidebar user menu, so assert on the account card's unique fields.
-    expect((await screen.findAllByText("Ada")).length).toBeGreaterThan(0);
-    expect(screen.getByText("ada@example.org")).toBeInTheDocument();
-    expect(screen.getByText("admin")).toBeInTheDocument();
+    const user = userEvent.setup();
+    const row = await screen.findByRole("button", { name: "Account" });
+    await waitFor(() => expect(row).toHaveAccessibleDescription(/^Ada · admin · since /));
+    await user.click(row);
+    const details = (await screen.findByText("ada@example.org")).closest("dl") as HTMLElement;
+    expect(within(details).getByText("Admin")).toBeInTheDocument();
+    expect(within(details).getByText("Member since")).toBeInTheDocument();
+  });
+
+  it("switches the appearance from the settings, as the user menu does", async () => {
+    renderAt("/settings");
+    const user = userEvent.setup();
+    const appearance = await screen.findByRole("radiogroup", { name: "Appearance" });
+    await user.click(within(appearance).getByRole("radio", { name: "Dark" }));
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+    getThemeStore().setPreference("auto");
   });
 });
 
@@ -191,7 +237,7 @@ describe("SettingsPage — administration list", () => {
     mockFetchMe.mockResolvedValue(MEMBER);
     renderAt("/settings");
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    expect(await screen.findByRole("tab", { name: "API tokens" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "API tokens" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Administration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Usage" })).not.toBeInTheDocument();
   });

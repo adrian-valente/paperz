@@ -4,17 +4,16 @@
  * admin and starts a session. Once an admin exists this page redirects to `/login`.
  */
 
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { AuthApiError } from "@/api/auth-api";
 import { useSession, useSetup, useSetupRequired } from "@/lib/auth";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AuthCard, AuthField, FormError, SubmitButton } from "@/routes/auth/auth-card";
+import { validateNewPassword, type PasswordErrors } from "@/routes/auth/password-errors";
+
+type FormProblem = { kind: "admin-exists" } | { kind: "other"; message: string };
 
 export function SetupPage() {
   const navigate = useNavigate();
@@ -26,7 +25,8 @@ export function SetupPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [passwordErrors, setPasswordErrors] = useState<PasswordErrors>({});
+  const [problem, setProblem] = useState<FormProblem | null>(null);
 
   useEffect(() => {
     if (session.data) void navigate({ to: "/library", replace: true });
@@ -40,96 +40,79 @@ export function SetupPage() {
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError(null);
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-      return;
-    }
-    if (password !== confirm) {
-      setError("Passwords do not match.");
-      return;
-    }
+    setProblem(null);
+    const errors = validateNewPassword(password, confirm);
+    setPasswordErrors(errors);
+    if (errors.password !== undefined || errors.confirm !== undefined) return;
     try {
       await setup.mutateAsync({ name, email, password });
       await navigate({ to: "/library", replace: true });
     } catch (cause) {
-      setError(
+      setProblem(
         cause instanceof AuthApiError && cause.status === 403
-          ? "An admin account already exists. Log in instead."
-          : cause instanceof Error
-            ? cause.message
-            : "Setup failed.",
+          ? { kind: "admin-exists" }
+          : { kind: "other", message: cause instanceof Error ? cause.message : "Setup failed." },
       );
     }
   };
 
   return (
-    <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Create the admin account</h1>
-        <p className="text-sm text-muted-foreground">
-          paperz is empty so far — the first account becomes the admin.
-        </p>
-      </div>
-      <Card>
-        <CardContent className="pt-6">
-          <form onSubmit={onSubmit} className="flex flex-col gap-4">
-            {error !== null && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="name">Name</Label>
-              <Input
-                id="name"
-                autoComplete="name"
-                required
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={MIN_PASSWORD_LENGTH}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="confirm">Repeat password</Label>
-              <Input
-                id="confirm"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={MIN_PASSWORD_LENGTH}
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-              />
-            </div>
-            <Button type="submit" disabled={setup.isPending}>
-              {setup.isPending ? "Creating account…" : "Create admin account"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </section>
+    <AuthCard
+      title="Create the admin account"
+      description="paperz is empty so far: the first account becomes the admin. Everyone else joins later through an invite link."
+    >
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <AuthField
+          id="name"
+          label="Name"
+          autoComplete="name"
+          required
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <AuthField
+          id="email"
+          label="Email"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <AuthField
+          id="password"
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={MIN_PASSWORD_LENGTH}
+          value={password}
+          error={passwordErrors.password}
+          hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <AuthField
+          id="confirm"
+          label="Repeat password"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={MIN_PASSWORD_LENGTH}
+          value={confirm}
+          error={passwordErrors.confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+        />
+        {problem?.kind === "admin-exists" && (
+          <FormError>
+            An admin account already exists.{" "}
+            <Link to="/login" className="font-[560] underline underline-offset-2">
+              Log in instead
+            </Link>
+          </FormError>
+        )}
+        {problem?.kind === "other" && <FormError>{problem.message}</FormError>}
+        <SubmitButton pending={setup.isPending} label="Create admin account" pendingLabel="Creating account…" />
+      </form>
+    </AuthCard>
   );
 }

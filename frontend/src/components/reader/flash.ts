@@ -15,6 +15,10 @@ export const PAGE_FLASH_CLASS = "page-flash";
 
 /** How long a flash stays visible, in ms. */
 export const FLASH_MS = 4000;
+/** The flash fades out over its last this many ms (`FLASH_FADING_CLASS`, a transition). */
+export const FLASH_FADE_MS = 400;
+/** Class put on the marks and the page edge while the flash fades out. */
+export const FLASH_FADING_CLASS = "flash-fading";
 
 interface RawChar {
   node: Text;
@@ -51,13 +55,13 @@ function collectRawText(container: HTMLElement): { raw: string; sources: (RawCha
 }
 
 /**
- * Wrap the passage `query` in `container`'s text layer in `<mark class="passage-flash">`. Returns
- * whether the passage was found and highlighted.
+ * Wrap the passage `query` (its `occurrence`-th match on the page, 0-based) in `container`'s text
+ * layer in `<mark class="passage-flash">`. Returns whether the passage was found and highlighted.
  */
-export function highlightPassage(container: HTMLElement, query: string): boolean {
+export function highlightPassage(container: HTMLElement, query: string, occurrence = 0): boolean {
   const { raw, sources } = collectRawText(container);
   const normalized = normalizeText(raw);
-  const match = findPassage(raw, query);
+  const match = findPassage(raw, query, occurrence);
   if (match == null || normalized.map.length === 0) return false;
   const rawStart = normalized.map.at(match.start);
   const rawLast = normalized.map.at(match.end - 1);
@@ -104,12 +108,20 @@ export function clearPassageFlash(container: HTMLElement): void {
   }
 }
 
+/** Start fading the flash out: the marks under `container` and its page-edge flash. */
+export function fadeFlash(container: HTMLElement): void {
+  for (const mark of Array.from(container.querySelectorAll(`mark.${PASSAGE_FLASH_CLASS}`))) {
+    mark.classList.add(FLASH_FADING_CLASS);
+  }
+  if (container.classList.contains(PAGE_FLASH_CLASS)) container.classList.add(FLASH_FADING_CLASS);
+}
+
 /** Add `className` to `element` for `ms` milliseconds (the flash). Returns a cancel function. */
 export function flashClass(element: HTMLElement, className: string, ms: number): () => void {
   element.classList.add(className);
-  const timer = setTimeout(() => element.classList.remove(className), ms);
+  const timer = setTimeout(() => element.classList.remove(className, FLASH_FADING_CLASS), ms);
   return () => {
     clearTimeout(timer);
-    element.classList.remove(className);
+    element.classList.remove(className, FLASH_FADING_CLASS);
   };
 }

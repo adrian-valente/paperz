@@ -5,6 +5,7 @@
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactNode } from "react";
 
 import {
   installDomStubs,
@@ -14,12 +15,25 @@ import {
   type LabelsDb,
 } from "@/components/labels/test-mocks";
 import { renderWithProviders } from "@/components/labels/test-render";
-import { RebuildReviewButton } from "@/components/reviews/rebuild-dialog";
+import { RebuildReviewDialog, type RebuildDialogOptions } from "@/components/reviews/rebuild-dialog";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/labels/test-mocks");
   return { api: mockApi };
 });
+
+/** The dialog behind a button, as the label header opens it. */
+function RebuildReviewButton({ children, ...options }: RebuildDialogOptions & { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        {children}
+      </button>
+      <RebuildReviewDialog {...options} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -46,7 +60,7 @@ function makeDb(): LabelsDb {
   };
 }
 
-describe("RebuildReviewButton never starts work without confirmation", () => {
+describe("RebuildReviewDialog never starts work without confirmation", () => {
   it("opening and closing the dialog only ever fetches the estimate (estimate_only=true)", async () => {
     installLabelsApi(makeDb());
     renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="full">Full rebuild</RebuildReviewButton>);

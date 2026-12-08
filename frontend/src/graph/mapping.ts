@@ -30,10 +30,23 @@ export const ANIMATE_NODE_THRESHOLD = 500;
 export const MIN_NODE_DIAMETER = 14;
 export const MAX_NODE_DIAMETER = 56;
 
-/** Diameter of the ego center node (at least this, so the center is unmistakable). Must stay
- * below `LANE_ROW_HEIGHT` / `LANE_COLUMN_WIDTH` in `lane-layout.ts` so the by-year lane layout
- * keeps node boxes disjoint. */
+/** Diameter of the ego center node (at least this, so the center is unmistakable). */
 export const CENTER_NODE_DIAMETER = 72;
+
+/** The diameters as drawn (slide 06: 8–36 px at zoom 1): the stylesheet maps the data diameters
+ * above (14 … the centre's 72) onto this range. The drawn size plus `DRAWN_RING` (the centre's
+ * gap and accent outline, both sides) must stay below `LANE_ROW_HEIGHT` / `LANE_COLUMN_WIDTH` in
+ * `lane-layout.ts` so the by-year lane layout keeps node boxes disjoint. */
+export const DRAWN_MIN_DIAMETER = 8;
+export const DRAWN_MAX_DIAMETER = 36;
+export const DRAWN_RING = 14;
+
+/** A data diameter as drawn on the canvas, ring included (the `mapData` of `graph-style.ts`). */
+export function drawnDiameter(diameter: number): number {
+  const t = (Math.min(CENTER_NODE_DIAMETER, Math.max(MIN_NODE_DIAMETER, diameter)) - MIN_NODE_DIAMETER) /
+    (CENTER_NODE_DIAMETER - MIN_NODE_DIAMETER);
+  return DRAWN_MIN_DIAMETER + t * (DRAWN_MAX_DIAMETER - DRAWN_MIN_DIAMETER) + DRAWN_RING;
+}
 
 /** Per-type edge filter: an edge is visible when at least one of its types is not hidden, or —
  * when it has no types at all — when unclassified edges are shown. */

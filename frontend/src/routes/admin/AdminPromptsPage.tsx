@@ -1,5 +1,6 @@
 /**
- * Admin: prompt templates per LLM task, with version history and diff (design §12, §9.1). T25.
+ * Admin: prompt templates per LLM task, with version history and diff (design §12, §9.1). T25;
+ * sprint 5 restyle (admin page frame, master–detail editor, history card).
  *
  * Lists the active template of every task; selecting one shows the editor (system + user Jinja2
  * templates in monospace textareas, the referenced template variables, save -> new version) and
@@ -9,25 +10,22 @@
 import { useState } from "react";
 
 import { AdminGate, AdminQueryError } from "@/components/admin/AdminGate";
+import { AdminPageFrame } from "@/components/admin/AdminPage";
+import { EditorLayout, EditorList } from "@/components/admin/editor-ui";
 import { PromptEditor } from "@/components/admin/PromptEditor";
 import { usePrompts, type LlmTask } from "@/components/admin/use-admin";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
 
 export function AdminPromptsPage() {
   return (
-    <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Prompts</h1>
-        <p className="text-sm text-muted-foreground">
-          The prompt template per LLM task. Every save creates a new version and marks outputs
-          produced with older versions stale.
-        </p>
-      </header>
+    <AdminPageFrame
+      wide
+      title="Prompts"
+      description="The prompt template per LLM task. Every save creates a new version and marks outputs produced with older versions stale."
+    >
       <AdminGate>
         <PromptsAdmin />
       </AdminGate>
-    </section>
+    </AdminPageFrame>
   );
 }
 
@@ -40,33 +38,25 @@ function PromptsAdmin() {
   const selected = items.find((i) => i.task === selectedTask) ?? items[0];
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      {items.length === 0 && query.isPending ? (
-        <p className="text-sm text-muted-foreground">Loading prompts…</p>
-      ) : (
-        <ul aria-label="Prompt tasks" className="flex flex-col gap-1">
-          {items.map((t) => (
-            <li key={t.task}>
-              <button
-                type="button"
-                onClick={() => setSelectedTask(t.task)}
-                aria-current={selected?.task === t.task}
-                className={cn(
-                  "flex w-full flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent",
-                  selected?.task === t.task ? "border-foreground bg-accent" : "border-border",
-                )}
-              >
-                <span className="font-mono font-medium">{t.task}</span>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span>v{t.version}</span>
-                  {t.active && <Badge variant="secondary">active</Badge>}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <EditorLayout
+      list={
+        items.length === 0 && query.isPending ? (
+          <div role="status" aria-label="Loading prompts" className="flex flex-col gap-1 motion-safe:animate-pulse">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <div key={index} className="h-9 rounded-sm bg-surface-2" />
+            ))}
+          </div>
+        ) : (
+          <EditorList
+            label="Prompt tasks"
+            selectedId={selected?.task}
+            onSelect={(task) => setSelectedTask(task as LlmTask)}
+            items={items.map((t) => ({ id: t.task, title: t.task, meta: `v${t.version}`, mono: true }))}
+          />
+        )
+      }
+    >
       {selected && <PromptEditor key={selected.task} task={selected.task} active={selected} />}
-    </div>
+    </EditorLayout>
   );
 }

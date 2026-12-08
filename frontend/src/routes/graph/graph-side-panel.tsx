@@ -34,7 +34,6 @@ import { citationTypeCssColor } from "@/graph/graph-palette";
 import { shortTitle, type GraphNode } from "@/graph/mapping";
 import { useRelationContext, type CenterRelation } from "@/routes/graph/use-center-relation";
 import { useMediaQuery } from "@/components/layout/use-media-query";
-import { cn } from "@/lib/utils";
 
 /** Below this width the sheet docks to the bottom of the window (slide 13). */
 const BOTTOM_SHEET_QUERY = "(max-width: 899px)";
@@ -157,8 +156,7 @@ export function GraphSidePanel({
       }}
       closeLabel="Close panel"
       testId="graph-sheet"
-      // Docked at the bottom, it stays above the one-line attribution under the canvas.
-      className={cn("pb-4", bottom && "bottom-10")}
+      className="pb-4"
       eyebrow={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <TypeTag type={node.primary_type} full />

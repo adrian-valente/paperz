@@ -114,14 +114,14 @@ describe("ReviewEditor", () => {
     installLabelsApi(db);
     const v2 = makeReviewPage(LABEL.id, { content_md: "# Review\n\nVersion two from the LLM build.", updated_at: "2026-12-01T11:00:00Z" });
 
-    // Render through ReviewSection so the page prop comes from the query cache (like the SSE path).
+    // Render through ReviewSection (editing, as "Edit review" opens it) so the page prop comes
+    // from the query cache (like the SSE path).
     const { queryClient } = renderWithProviders(
-      <ReviewSection labelId={LABEL.id} papers={papersByCitationKey([PAPER])} />,
+      <ReviewSection labelId={LABEL.id} papers={papersByCitationKey([PAPER])} editing />,
     );
-    await screen.findByText(/Version one/);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("tab", { name: "Edit" }));
     const textarea = await screen.findByLabelText("Review page Markdown");
+    await waitFor(() => expect(textarea).toHaveValue(v1.content_md));
     fireEvent.change(textarea, { target: { value: "# Review\n\nVersion one + my edit." } });
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 
@@ -150,12 +150,11 @@ describe("ReviewEditor", () => {
     installLabelsApi(db);
     const v2 = makeReviewPage(LABEL.id, { content_md: "# Review\n\nVersion two from the LLM build.", updated_at: "2026-12-01T11:00:00Z" });
     const { queryClient } = renderWithProviders(
-      <ReviewSection labelId={LABEL.id} papers={papersByCitationKey([PAPER])} />,
+      <ReviewSection labelId={LABEL.id} papers={papersByCitationKey([PAPER])} editing />,
     );
-    await screen.findByText(/Version one/);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("tab", { name: "Edit" }));
     const textarea = await screen.findByLabelText("Review page Markdown");
+    await waitFor(() => expect(textarea).toHaveValue(v1.content_md));
     fireEvent.change(textarea, { target: { value: "# Review\n\nVersion one + my edit." } });
 
     db.reviewPages[LABEL.id] = v2;
@@ -187,7 +186,7 @@ describe("ReviewEditor", () => {
       target: { value: "Cites [@vaswani2017attention] here." },
     });
     await user.click(screen.getByRole("tab", { name: "Preview" }));
-    const link = await screen.findByRole("link", { name: "@vaswani2017attention" });
+    const link = await screen.findByRole("link", { name: "Vaswani, 2017" });
     expect(link).toHaveAttribute("href", "/papers/paper-0001");
   });
 });

@@ -107,20 +107,30 @@ export function fieldsToSchema(
   };
 }
 
-/** Validation errors for the field list, shown next to the save button; empty when valid. */
-export function validateFields(fields: SummaryFieldDef[]): string[] {
-  const errors: string[] = [];
+/** One problem of the field list: the field's position and what is wrong with it. */
+export interface FieldProblem {
+  index: number;
+  message: string;
+}
+
+/** The problems of the field list, at most one per field (shown under that field); empty when valid. */
+export function fieldProblems(fields: SummaryFieldDef[]): FieldProblem[] {
+  const problems: FieldProblem[] = [];
   const seen = new Set<string>();
   fields.forEach((field, index) => {
-    const label = `field #${index + 1}`;
     if (field.name.trim() === "") {
-      errors.push(`${label}: name is empty`);
+      problems.push({ index, message: "name is empty" });
     } else if (!FIELD_NAME_PATTERN.test(field.name)) {
-      errors.push(`${label}: name "${field.name}" must match ${FIELD_NAME_PATTERN}`);
+      problems.push({ index, message: `name "${field.name}" must match ${FIELD_NAME_PATTERN}` });
     } else if (seen.has(field.name)) {
-      errors.push(`${label}: duplicate name "${field.name}"`);
+      problems.push({ index, message: `duplicate name "${field.name}"` });
     }
     seen.add(field.name);
   });
-  return errors;
+  return problems;
+}
+
+/** Validation errors for the field list as sentences ("field #2: name is empty"); empty when valid. */
+export function validateFields(fields: SummaryFieldDef[]): string[] {
+  return fieldProblems(fields).map((problem) => `field #${problem.index + 1}: ${problem.message}`);
 }

@@ -221,7 +221,7 @@ export function SearchPage() {
   const recent = useMemo(() => (q.trim() === "" ? readRecentQueries() : []), [q]);
 
   return (
-    <section ref={topRef} className="mx-auto w-full max-w-(--width-column) scroll-mt-6 pb-16">
+    <section ref={topRef} className="mx-auto w-full max-w-(--width-column) scroll-mt-6 pt-2 pb-16">
       <h1 className="sr-only">
         Search
       </h1>

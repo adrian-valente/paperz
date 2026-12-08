@@ -4,20 +4,30 @@
  * and 1200 px and in the reader; under 900 px a drawer opened from the top bar (Esc or a click
  * outside closes it, so does picking a place). The content area turns pages with a short fade
  * and rise; the sidebar never moves. Global shortcuts: `/` search, `?` keyboard help, ⌘\ the
- * sidebar. The window scrolls and the sidebar is sticky, except on full-bleed pages (the graph,
- * `shell-layout.ts`), which fill the window under the top bar without padding or page scroll.
+ * sidebar. The window scrolls and the sidebar is sticky (so is the narrow window's top bar, with
+ * the offsets the sticky disclosure headers and the windowed lists need), except on full-bleed
+ * pages (the graph, the reader; `shell-layout.ts`), which fill the window under the top bar
+ * without padding or page scroll. The reader's toolbar takes the top bar's place (one bar).
  */
 
 import { useRouterState } from "@tanstack/react-router";
-import { PanelLeft } from "lucide-react";
-import { Suspense, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { AppFooter } from "@/components/layout/AppFooter";
 import { KeyboardHelp } from "@/components/layout/KeyboardHelp";
-import { LiveRing } from "@/components/layout/live-ring";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { ShellContext, type ShellContextValue } from "@/components/layout/shell-context";
-import { shellLayoutFor } from "@/components/layout/shell-layout";
+import { isReaderPath, pageOwnsTopBar, shellLayoutFor } from "@/components/layout/shell-layout";
 import {
   DRAWER_QUERY,
   RAIL_DEFAULT_QUERY,
@@ -25,20 +35,41 @@ import {
   setSidebarPreference,
   useSidebarPreference,
 } from "@/components/layout/sidebar-state";
+import { SidebarButton } from "@/components/layout/sidebar-button";
 import { SidebarNav } from "@/components/layout/SidebarNav";
 import { SidebarRail } from "@/components/layout/SidebarRail";
 import { useMediaQuery } from "@/components/layout/use-media-query";
 import { useShellShortcuts } from "@/components/layout/use-shell-shortcuts";
 import { SideSheet } from "@/components/primitives/side-sheet";
-import { useQueueActivity } from "@/components/queue/api";
 import { SkeletonBlock, SkeletonList } from "@/components/primitives/skeletons";
 import { useFlip } from "@/components/primitives/use-flip";
 import { SearchBox } from "@/components/search/search-box";
 import { DURATION } from "@/lib/motion";
-import { SIDEBAR_KEYSHORTCUTS } from "@/components/layout/shortcuts";
 import { cn } from "@/lib/utils";
 
-const READER_PATH = /^\/papers\/[^/]+\/read$/;
+/** The narrow window's top bar, and the attribution line under a full-bleed page (rail, drawer). */
+export const TOP_BAR_HEIGHT = 52;
+export const COMPACT_FOOTER_HEIGHT = 28;
+
+/**
+ * Whether the window has scrolled past its top, watched with an IntersectionObserver on a 1 px
+ * sentinel at the top of the page (no scroll handler); the sticky top bar then shows its hairline
+ * so the page reads as passing under it. Without IntersectionObserver (jsdom), never.
+ */
+function useScrolledPastTop(enabled: boolean): [(node: HTMLElement | null) => void, boolean] {
+  const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    if (!enabled || sentinel === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setScrolled(entry !== undefined && !entry.isIntersecting));
+    observer.observe(sentinel);
+    return () => {
+      observer.disconnect();
+      setScrolled(false);
+    };
+  }, [enabled, sentinel]);
+  return [setSentinel, enabled && scrolled];
+}
 
 /** Holds the page's place while a lazily loaded route arrives. */
 function RouteSkeleton() {
@@ -50,36 +81,6 @@ function RouteSkeleton() {
   );
 }
 
-/** The narrow window's sidebar button; a small live ring on it while the queue works (the
- * sidebar's Activity ring is out of sight while the drawer is closed). */
-function OpenSidebarButton({ expanded, onOpen }: { expanded: boolean; onOpen: () => void }) {
-  const activity = useQueueActivity();
-  const busy = activity.data?.busy ?? false;
-  const busyId = useId();
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label="Open sidebar"
-      aria-expanded={expanded}
-      aria-keyshortcuts={SIDEBAR_KEYSHORTCUTS}
-      aria-describedby={busy ? busyId : undefined}
-      title="Open sidebar"
-      className="relative grid size-8 shrink-0 place-items-center rounded-sm bg-surface text-ink-2 shadow-xs outline-none transition-colors duration-(--duration-fast) hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/50"
-    >
-      <PanelLeft aria-hidden className="size-4" strokeWidth={1.6} />
-      {busy && (
-        <>
-          <LiveRing size={9} className="absolute -top-0.5 -right-0.5 rounded-full bg-surface" />
-          <span id={busyId} hidden>
-            The queue is processing
-          </span>
-        </>
-      )}
-    </button>
-  );
-}
-
 export function AppShell({ children }: { children: ReactNode }) {
   const narrow = useMediaQuery(DRAWER_QUERY);
   const medium = useMediaQuery(RAIL_DEFAULT_QUERY);
@@ -88,12 +89,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const href = useRouterState({ select: (s) => s.location.href });
 
   // The reader folds the sidebar to the rail; expanding it there lasts until you leave it.
-  const inReader = READER_PATH.test(pathname);
+  const inReader = isReaderPath(pathname);
   const [readerExpandedAt, setReaderExpandedAt] = useState<string | null>(null);
   const screenOverride = inReader ? (readerExpandedAt === pathname ? "expanded" : "rail") : null;
   const mode = resolveShellMode({ narrow, medium, preference, screenOverride });
   const layout = shellLayoutFor(pathname);
   const fullBleed = layout === "full-bleed";
+  const topBar = mode === "drawer" && !pageOwnsTopBar(pathname);
+  // The narrow window's top bar stays at the top of a scrolling page.
+  const stickyTopBar = topBar && !fullBleed;
+  const footerUnderPage = fullBleed && mode !== "expanded";
+  const [topSentinelRef, scrolledPastTop] = useScrolledPastTop(stickyTopBar);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [railSearchOpen, setRailSearchOpen] = useState(false);
@@ -146,9 +152,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   });
 
   const shell = useMemo<ShellContextValue>(
-    () => ({ mode, toggleSidebar, openShortcuts, topBarSlot: mode === "drawer" ? topBarSlot : null }),
-    [mode, toggleSidebar, openShortcuts, topBarSlot],
+    () => ({ mode, toggleSidebar, drawerOpen, openShortcuts, topBarSlot: topBar ? topBarSlot : null }),
+    [mode, toggleSidebar, drawerOpen, openShortcuts, topBar, topBarSlot],
   );
+
+  // What lies over the window's edges, for what the page does not lay out itself: the sticky top
+  // bar (anchors, `scrollIntoView` and the windowed lists keep rows clear of it) and the
+  // attribution line under a full-bleed page (sheets, portalled to <body>, end above it).
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = stickyTopBar ? `${TOP_BAR_HEIGHT}px` : "";
+    root.style.setProperty("--shell-bottom-inset", footerUnderPage ? `${COMPACT_FOOTER_HEIGHT}px` : "0px");
+    return () => {
+      root.style.scrollPaddingTop = "";
+      root.style.removeProperty("--shell-bottom-inset");
+    };
+  }, [stickyTopBar, footerUnderPage]);
 
   const sidebarFade =
     animateSidebar && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--duration-page)";
@@ -159,6 +178,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         className={cn("flex bg-bg text-ink", fullBleed ? "h-dvh overflow-hidden" : "min-h-dvh")}
         data-shell-mode={mode}
         data-shell-layout={layout}
+        // An open disclosure row's header sticks under the narrow window's top bar.
+        style={stickyTopBar ? ({ "--disclosure-sticky-top": `${TOP_BAR_HEIGHT}px` } as CSSProperties) : undefined}
       >
         <a
           href="#main-content"
@@ -205,10 +226,20 @@ export function AppShell({ children }: { children: ReactNode }) {
           </SideSheet>
         )}
 
-        <div ref={columnRef} className={cn("flex min-w-0 flex-1 flex-col", fullBleed && "min-h-0")}>
-          {mode === "drawer" && (
-            <div className="flex h-[52px] shrink-0 items-center gap-2 px-5">
-              <OpenSidebarButton expanded={drawerOpen} onOpen={() => setDrawerOpen(true)} />
+        <div ref={columnRef} className={cn("relative flex min-w-0 flex-1 flex-col", fullBleed && "min-h-0")}>
+          {stickyTopBar && <div ref={topSentinelRef} aria-hidden className="pointer-events-none absolute top-0 left-0 h-px w-px" />}
+          {topBar && (
+            <div
+              data-testid="shell-top-bar"
+              style={{ height: TOP_BAR_HEIGHT }}
+              data-scrolled={scrolledPastTop ? "" : undefined}
+              className={cn(
+                "flex shrink-0 items-center gap-2 px-5",
+                stickyTopBar && "sticky top-0 z-30 bg-bg",
+                scrolledPastTop && "shadow-[0_1px_0_var(--color-line)]",
+              )}
+            >
+              <SidebarButton />
               {/* The page's back link, when it has one (`useShell().topBarSlot`). */}
               <div ref={setTopBarSlot} className="flex min-w-0 flex-1 items-center" />
               <div role="search" className="w-[150px] shrink-0">

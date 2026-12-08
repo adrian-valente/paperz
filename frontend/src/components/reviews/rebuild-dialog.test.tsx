@@ -1,12 +1,13 @@
 /**
  * Rebuild dialog tests (design §6.8; R2: the build buttons are the only way a page is built).
- * Opening "Update now" / "Full rebuild" / "Create review page" fetches the estimate
+ * Opening "Update now" / "Full rebuild" / "Write review" fetches the estimate
  * (`estimate_only=true`) and shows papers / calls / cost — plus the effective mode when it
  * differs from the requested one — in the confirm dialog before anything starts; confirming
  * posts `estimate_only=false` with the mode and shows the enqueued run id.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactNode } from "react";
 
 import {
   fail,
@@ -18,12 +19,25 @@ import {
   type LabelsDb,
 } from "@/components/labels/test-mocks";
 import { renderWithProviders } from "@/components/labels/test-render";
-import { RebuildReviewButton } from "@/components/reviews/rebuild-dialog";
+import { RebuildReviewDialog, type RebuildDialogOptions } from "@/components/reviews/rebuild-dialog";
 
 vi.mock("@/lib/api", async () => {
   const { mockApi } = await import("@/components/labels/test-mocks");
   return { api: mockApi };
 });
+
+/** The dialog behind a button, as the label header opens it. */
+function RebuildReviewButton({ children, ...options }: RebuildDialogOptions & { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        {children}
+      </button>
+      <RebuildReviewDialog {...options} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,7 +64,7 @@ interface RebuildCall {
   body: { mode: string; estimate_only: boolean };
 }
 
-describe("RebuildReviewButton", () => {
+describe("RebuildReviewDialog", () => {
   it("fetches the estimate on open and starts an incremental build only after confirming", async () => {
     installLabelsApi(makeDb());
     renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="incremental">Update now</RebuildReviewButton>);
@@ -107,22 +121,22 @@ describe("RebuildReviewButton", () => {
   it("the create-page button uses the custom title and sends mode=full", async () => {
     installLabelsApi(makeDb());
     renderWithProviders(
-      <RebuildReviewButton labelId={LABEL.id} mode="full" title="Create review page">
-        Create review page
+      <RebuildReviewButton labelId={LABEL.id} mode="full" title="Write review">
+        Write review
       </RebuildReviewButton>,
     );
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Create review page" }));
+    await user.click(await screen.findByRole("button", { name: "Write review" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByRole("heading", { name: "Create review page" })).toBeInTheDocument();
+    expect(await within(dialog).findByRole("heading", { name: "Write review" })).toBeInTheDocument();
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels/{label_id}/review/rebuild", {
         params: { path: { label_id: LABEL.id } },
         body: { mode: "full", estimate_only: true },
       }),
     );
-    await user.click(within(dialog).getByRole("button", { name: "Create review page" }));
+    await user.click(within(dialog).getByRole("button", { name: "Write review" }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels/{label_id}/review/rebuild", {
         params: { path: { label_id: LABEL.id } },

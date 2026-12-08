@@ -128,7 +128,7 @@ export function PoolDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChangeBoth}>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>{pool != null ? `Edit pool “${pool.name}”` : "Create label pool"}</DialogTitle>
           <DialogDescription>
@@ -235,7 +235,7 @@ export function ArchivePoolDialog({
   const archive = useArchiveLabelPool(pool.id);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Archive pool “{pool.name}”?</DialogTitle>
           <DialogDescription>
@@ -280,7 +280,7 @@ export function BackfillDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="bg-popover">
         {/* Mounted only while open, so the estimate is fetched fresh on every open. */}
         <BackfillDialogBody pool={pool} onClose={() => onOpenChange(false)} />
       </DialogContent>

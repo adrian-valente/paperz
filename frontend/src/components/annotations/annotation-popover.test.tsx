@@ -107,6 +107,17 @@ describe("AnnotationPopover", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
+  it("saves the note with ⌘Enter (Ctrl+Enter elsewhere)", async () => {
+    const { onClose } = renderPopover();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("popover-add-note"));
+    await user.type(screen.getByTestId("popover-note-input"), "Quick note");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(mockApi.POST).toHaveBeenCalledTimes(1));
+    expect(lastPostBody().note_md).toBe("Quick note");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
   it("Escape cancels without posting", async () => {
     const { onClose } = renderPopover();
     const user = userEvent.setup();

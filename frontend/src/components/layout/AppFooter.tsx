@@ -29,12 +29,14 @@ export function Attribution({ className }: { className?: string }) {
   );
 }
 
-/** The attribution at the end of the page (rail and drawer layouts); `compact`: one line under a
- * full-bleed page, which does not scroll. */
+/** The attribution at the end of the page (rail and drawer layouts); `compact`: one 28 px line
+ * under a full-bleed page, which does not scroll (`COMPACT_FOOTER_HEIGHT`; sheets end above it). */
 export function AppFooter({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
-    <footer className={cn(compact ? "border-t border-line px-6 py-1.5" : "px-6 pt-2 pb-5", className)}>
-      <Attribution className={compact ? "truncate" : "max-w-xl"} />
+    <footer
+      className={cn(compact ? "flex h-7 shrink-0 items-center border-t border-line px-6" : "px-6 pt-2 pb-5", className)}
+    >
+      <Attribution className={compact ? "min-w-0 truncate" : "max-w-xl"} />
     </footer>
   );
 }

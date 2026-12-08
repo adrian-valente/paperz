@@ -8,11 +8,10 @@
 import { useState } from "react";
 import { Save } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Field, TextArea } from "@/components/admin/fields";
+import { EditorCard, EditorField, EditorGroup, SaveBar, Tag } from "@/components/admin/editor-ui";
+import { TextArea } from "@/components/admin/fields";
 import { VersionHistory, type VersionEntry } from "@/components/admin/VersionHistory";
 import { citationTypeVersionText } from "@/components/admin/version-text";
 import {
@@ -55,64 +54,64 @@ export function CitationTypeEditor({ citationType }: { citationType: CitationTyp
   }));
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          <span className="font-mono">{citationType.key}</span>
-          <Badge variant="secondary">v{citationType.version}</Badge>
-          {citationType.active && <Badge>active</Badge>}
-        </CardTitle>
-        <CardDescription>
-          Why a paper cites another. Saving creates a new version (activated immediately) and marks
-          dependent citation classifications stale.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <Field label="Name" htmlFor="ct-name">
-          <Input id="ct-name" value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Description" htmlFor="ct-description">
-          <TextArea
-            id="ct-description"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Prompt hint"
-          htmlFor="ct-hint"
-          hint="Guidance for the citation classifier, e.g. which context sentences signal this type."
+    <>
+      <EditorCard
+        title={citationType.name}
+        tags={
+          <>
+            <span className="font-mono text-xs text-ink-2">{citationType.key}</span>
+            <Tag>v{citationType.version}</Tag>
+            {citationType.active && <Tag tone="accent">active</Tag>}
+          </>
+        }
+        description="Why a paper cites another. Saving creates a new version (activated immediately) and marks dependent citation classifications stale."
+      >
+        <EditorGroup label="Identity">
+          <EditorField label="Name" htmlFor="ct-name">
+            <Input id="ct-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </EditorField>
+          <EditorField label="Description" htmlFor="ct-description">
+            <TextArea
+              id="ct-description"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </EditorField>
+        </EditorGroup>
+        <EditorGroup label="Classifier">
+          <EditorField
+            label="Prompt hint"
+            htmlFor="ct-hint"
+            hint="Guidance for the citation classifier, e.g. which context sentences signal this type."
+          >
+            <TextArea
+              id="ct-hint"
+              rows={3}
+              value={promptHint}
+              onChange={(e) => setPromptHint(e.target.value)}
+            />
+          </EditorField>
+        </EditorGroup>
+        <SaveBar
+          error={save.isError ? (save.error instanceof Error ? save.error.message : "Save failed.") : null}
+          saved={
+            savedVersion != null
+              ? `Saved as version ${savedVersion} (now active); dependent outputs are marked stale.`
+              : null
+          }
         >
-          <TextArea
-            id="ct-hint"
-            rows={3}
-            value={promptHint}
-            onChange={(e) => setPromptHint(e.target.value)}
-          />
-        </Field>
-        {save.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {save.error instanceof Error ? save.error.message : "Save failed."}
-          </p>
-        )}
-        {savedVersion != null && (
-          <p className="text-sm text-green-700 dark:text-green-400">
-            Saved as version {savedVersion} (now active); dependent outputs are marked stale.
-          </p>
-        )}
-        <div>
           <Button type="button" onClick={onSave} disabled={save.isPending}>
             <Save aria-hidden />
             {save.isPending ? "Saving…" : "Save (creates a new version)"}
           </Button>
-        </div>
-        <VersionHistory
-          versions={history}
-          onActivate={(version) => activate.mutate(version)}
-          activatePending={activate.isPending}
-        />
-      </CardContent>
-    </Card>
+        </SaveBar>
+      </EditorCard>
+      <VersionHistory
+        versions={history}
+        onActivate={(version) => activate.mutate(version)}
+        activatePending={activate.isPending}
+      />
+    </>
   );
 }

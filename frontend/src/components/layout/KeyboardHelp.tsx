@@ -20,7 +20,7 @@ export function KeyboardHelp({ open, onOpenChange }: { open: boolean; onOpenChan
   const apple = isApplePlatform();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-3rem)] gap-0 overflow-y-auto rounded-lg border-0 bg-surface p-0 sm:max-w-[440px]">
+      <DialogContent className="max-h-[calc(100dvh-3rem)] gap-0 overflow-y-auto rounded-lg border-0 bg-popover p-0 sm:max-w-[440px]">
         <DialogHeader className="gap-1 px-6 pt-5 pb-3 text-left">
           <DialogTitle className="text-[1.0625rem] font-semibold">Keyboard shortcuts</DialogTitle>
           <DialogDescription className="text-[0.8125rem] text-ink-2">

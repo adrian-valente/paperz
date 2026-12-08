@@ -26,6 +26,15 @@ export function viewportRect(container: HTMLElement | null): { top: number; heig
   return { top: rect.top + container.clientTop, height: container.clientHeight };
 }
 
+/** The space covered at the top of a scroll container (`null` = the window) by bars that stay
+ * there: its `scroll-padding-top` (the shell sets the window's under the narrow window's sticky
+ * top bar), in px. */
+export function scrollPaddingTopOf(container: HTMLElement | null): number {
+  const element = container ?? document.documentElement;
+  const value = Number.parseFloat(element.ownerDocument.defaultView?.getComputedStyle(element).scrollPaddingTop ?? "");
+  return Number.isFinite(value) ? value : 0;
+}
+
 /** Scrolls a container (`null` = the window) by `delta` px, instantly. */
 export function scrollByInstant(container: HTMLElement | null, delta: number): void {
   if (delta === 0) return;

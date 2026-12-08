@@ -121,3 +121,38 @@ export function reviewDiff(before: string, after: string): ReviewDiff {
   }
   return { lines: [...prefix, ...lcsDiff(midA, midB), ...suffix], simplified: false };
 }
+
+// --------------------------------------------------------------------------- folding
+
+/** Unchanged lines kept on each side of a change. */
+const CONTEXT = 2;
+/** Shorter unchanged runs stay unfolded. */
+const MIN_FOLD = 4;
+
+export type DiffRow = { kind: "line"; line: DiffLine } | { kind: "fold"; start: number; lines: DiffLine[] };
+
+/** The rows to show: changed lines with their context, longer unchanged runs folded (pure). */
+export function foldUnchanged(lines: readonly DiffLine[], context = CONTEXT, minFold = MIN_FOLD): DiffRow[] {
+  const changed = lines.map((line) => line.kind !== "same");
+  if (!changed.some(Boolean)) return lines.map((line) => ({ kind: "line", line }));
+  const near = lines.map((_, index) => {
+    for (let offset = -context; offset <= context; offset += 1) if (changed[index + offset] === true) return true;
+    return false;
+  });
+  const rows: DiffRow[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    if (near[index] === true) {
+      rows.push({ kind: "line", line: lines[index]! });
+      index += 1;
+      continue;
+    }
+    let end = index;
+    while (end < lines.length && near[end] !== true) end += 1;
+    const run = lines.slice(index, end);
+    if (run.length >= minFold) rows.push({ kind: "fold", start: index, lines: run });
+    else for (const line of run) rows.push({ kind: "line", line });
+    index = end;
+  }
+  return rows;
+}

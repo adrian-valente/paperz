@@ -5,14 +5,13 @@
 
 import type { SearchPassage, SnippetSegment } from "@/components/search/use-search";
 
-/** CSS colour per annotation highlight colour: the theme's highlight swatches (light and dark);
- * purple has no swatch and borrows the theory purple. */
+/** CSS colour per annotation highlight colour: the theme's highlight swatches (light and dark). */
 export const ANNOTATION_COLOR_CSS: Record<string, string> = {
   yellow: "var(--color-hl-yellow)",
   green: "var(--color-hl-green)",
   blue: "var(--color-hl-blue)",
   pink: "var(--color-hl-pink)",
-  purple: "var(--color-type-theory)",
+  purple: "var(--color-hl-purple)",
 };
 
 /** Display label of a `matched_by` entry: `fulltext` → "text", `semantic` → "meaning". */

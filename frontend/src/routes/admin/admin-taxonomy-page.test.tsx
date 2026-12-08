@@ -223,7 +223,10 @@ describe("AdminTaxonomyPage — paper-type editor", () => {
     await user.type(newNameInput, "Bad Name!");
 
     await user.click(screen.getByRole("button", { name: /Save \(creates a new version\)/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/must match/);
+    // The error sits under the field (its description), and the save bar points at it.
+    await waitFor(() => expect(newNameInput).toHaveAccessibleDescription(/must match/));
+    expect(newNameInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/Fix the field marked above/)).toBeInTheDocument();
     expect(mockApi.PUT).not.toHaveBeenCalled();
   });
 

@@ -5,9 +5,12 @@
  *   as its content (scrolling past the window height), sliding 24 px and fading (240 ms in,
  *   120 ms out). Not modal by default, so the canvas behind stays interactive (no scrim, no
  *   focus trap). `side="bottom"` docks it to the bottom of the window instead (slide 13, the
- *   narrow window), up to 62 % of its height.
+ *   narrow window), up to 62 % of its height. It always ends above the attribution line the shell
+ *   draws under a full-bleed page (`--shell-bottom-inset`, set by `AppShell`).
  * - `drawer` (slide 13, the sidebar under 900 px): a full-height panel from the left over the
  *   warm scrim, 200 ms in, 120 ms out.
+ *
+ * The floating sheet is on the popover surface (one step above the cards in dark).
  *
  * Reduced motion: the travel is removed globally (index.css), leaving a 120 ms fade.
  */
@@ -59,7 +62,7 @@ export interface SideSheetProps {
 
 const VARIANT_CLASS = {
   floating: cn(
-    "h-auto gap-0 overflow-y-auto rounded-xl border-0 bg-surface p-0 shadow-lg sm:max-w-none",
+    "h-auto gap-0 overflow-y-auto rounded-xl border-0 bg-popover p-0 shadow-lg sm:max-w-none",
     "data-[state=open]:duration-(--duration-unfold) data-[state=closed]:duration-(--duration-exit) ease-out",
   ),
   drawer: cn(
@@ -71,7 +74,8 @@ const VARIANT_CLASS = {
 /** Where the floating sheet sits; it slides 24 px instead of its full width (important: beats
  * shadcn's 100%) and fades. */
 const FLOATING_FADE = "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0";
-const FLOATING_SIDE_CARD = "inset-y-auto top-3 max-h-[calc(100dvh-1.5rem)] w-[min(380px,calc(100vw-1.5rem))]";
+const FLOATING_SIDE_CARD =
+  "inset-y-auto top-3 max-h-[calc(100dvh-1.5rem-var(--shell-bottom-inset,0px))] w-[min(380px,calc(100vw-1.5rem))]";
 const FLOATING_PLACEMENT = {
   right: cn(
     FLOATING_SIDE_CARD,
@@ -84,7 +88,7 @@ const FLOATING_PLACEMENT = {
     FLOATING_FADE,
   ),
   bottom: cn(
-    "inset-x-3 top-auto bottom-3 max-h-[min(62dvh,560px)] w-auto",
+    "inset-x-3 top-auto bottom-[calc(0.75rem+var(--shell-bottom-inset,0px))] max-h-[min(62dvh,560px)] w-auto",
     "data-[state=open]:slide-in-from-bottom-6! data-[state=closed]:slide-out-to-bottom-6!",
     FLOATING_FADE,
   ),

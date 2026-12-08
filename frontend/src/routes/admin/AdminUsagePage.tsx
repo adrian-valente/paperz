@@ -1,26 +1,28 @@
 /**
  * Admin: LLM usage and cost by task, model and day, with totals and a date range
- * (`GET /admin/usage` — design §12, §9.1). T25.
+ * (`GET /admin/usage` — design §12, §9.1). T25; sprint 5 restyle (admin page frame).
  */
 
 import { AdminGate, AdminQueryError } from "@/components/admin/AdminGate";
+import { AdminPageFrame } from "@/components/admin/AdminPage";
 import { UsageDashboard } from "@/components/admin/UsageDashboard";
 import { useUsage } from "@/components/admin/use-admin";
 
 export function AdminUsagePage() {
   return (
-    <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Usage</h1>
-        <p className="text-sm text-muted-foreground">
-          LLM calls, tokens and cost, aggregated from <span className="font-mono">llm_usage</span> by
-          task, model or day.
-        </p>
-      </header>
+    <AdminPageFrame
+      title="Usage"
+      description={
+        <>
+          LLM calls, tokens and cost, aggregated from <span className="font-mono text-xs">llm_usage</span> by task,
+          model or day.
+        </>
+      }
+    >
       <AdminGate>
         <UsageAdmin />
       </AdminGate>
-    </section>
+    </AdminPageFrame>
   );
 }
 

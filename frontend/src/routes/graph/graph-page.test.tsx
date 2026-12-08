@@ -328,6 +328,10 @@ describe("GraphPage — controls", () => {
     expect(within(edges).getByRole("switch", { name: "Builds on" })).toBeChecked();
     expect(within(edges).getByText("Builds on").parentElement).toHaveTextContent("Builds on1");
     expect(within(edges).getByText("Supports").parentElement).toHaveTextContent("Supports0");
+    // A type with no edge in this graph starts switched off (slide 06), without counting as hidden.
+    expect(within(edges).getByRole("switch", { name: "Supports" })).not.toBeChecked();
+    expect(within(edges).getByRole("switch", { name: "Supports" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Legend$/ })).toBeInTheDocument();
     const nodes = screen.getByRole("group", { name: "Node legend" });
     expect(nodes).toHaveTextContent("Method");
     expect(nodes).toHaveTextContent("size = cited in library");

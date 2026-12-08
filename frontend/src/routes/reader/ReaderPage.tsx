@@ -1,62 +1,63 @@
 /**
- * Reader page (`/papers/$paperId/read`, design §9.3; planning T43, objective 1): opens the
- * paper's stored PDF in the viewer (lazily loaded, so pdf.js stays out of the main bundle) with
- * deep links `?page=N` (scroll there) and `?page=N&q=…` (flash the passage on that page); the URL
- * is kept in sync with the current page as the user scrolls (replace, debounced), so a reload
- * returns to the same page. A paper without a stored PDF shows why (status `needs_pdf` → links
- * to the Needs-PDF page and the upload on the paper page; otherwise "no PDF stored") and links
- * back to the paper page; a PDF that fails to load shows the error and a download link (in the
- * viewer). The PDF is picked by `readerArtifact` (`components/reader/pdf-source.ts`, which
- * prefers `PaperDetail.reader`).
+ * Reader page (`/papers/$paperId/read`, design §9.3; planning T43, T47; sprint 5 U5, slide 08):
+ * the paper's stored PDF, full-bleed beside the sidebar's rail, under one thin toolbar whose
+ * title is the way back to the paper (in the narrow window the toolbar is the window's one bar,
+ * starting with the sidebar button; `pageOwnsTopBar`). The viewer is loaded lazily (pdf.js stays out of the main bundle), with deep links
+ * `?page=N` (scroll there), `?page=N&q=…` (flash the passage on that page) and
+ * `?annotation=<id>`; the URL follows the current page as the user scrolls (replace, debounced),
+ * so a reload returns to the same page. The PDF is picked by `readerArtifact`
+ * (`components/reader/pdf-source.ts`, which prefers `PaperDetail.reader`).
  *
- * Sprint 4 / T47: the annotation layer rides on the viewer's extension points — the per-page
- * overlay (`renderPageOverlay`), the selection popover (`onTextSelection` + `AnnotationPopover`)
- * and the sidebar slot — with the `?annotation=<id>` deep link handled by `useReaderAnnotations`
- * through the viewer's imperative handle.
+ * The annotations ride on the viewer's extension points (`useReaderAnnotations`): highlights on
+ * the pages, notes in the margin from 1100 px, the per-page list one click away below that, the
+ * selection popover. States: loading (skeleton pages where the real ones will be), no PDF (why,
+ * with upload / search again / the Needs-PDF list), paper not found, load errors.
  */
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { ExternalLinkIcon } from "lucide-react";
 
-import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
 import { AnnotationPopover } from "@/components/annotations/annotation-popover";
 import { useReaderAnnotations } from "@/components/annotations/reader-annotations";
+import { externalIdLinks } from "@/components/papers/meta";
+import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
 import { readerArtifact, readerFileUrl } from "@/components/reader/pdf-source";
+import { BackToPaper, ReaderMoreMenu, ReaderToolbar } from "@/components/reader/reader-toolbar";
 import type { PdfViewerHandle } from "@/components/reader/reader-types";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import {
+  NoPdfState,
+  PaperLoadError,
+  PaperNotFound,
+  ReaderFrame,
+  ReaderLoading,
+} from "@/routes/reader/reader-states";
 
 /** Debounce for syncing the current page into the URL, in ms. */
 const URL_SYNC_DEBOUNCE_MS = 300;
 
 const PdfViewer = lazy(() => import("@/components/reader/PdfViewer"));
 
-/** Why the paper has no PDF to read, with the links that help. */
-function NoPdfState({ paperId, needsPdf }: { paperId: string; needsPdf: boolean }) {
+/** The paper's external pages, for the toolbar's More menu. */
+function ExternalPagesItems({ paper }: { paper: PaperDetail }) {
+  const links = externalIdLinks(paper.ids);
+  if (links.length === 0) return null;
   return (
-    <div className="flex flex-col items-start gap-3">
-      <Alert>
-        <AlertTitle>{needsPdf ? "This paper needs a PDF" : "No PDF stored"}</AlertTitle>
-        <AlertDescription>
-          {needsPdf
-            ? "The paper is parked as needs-PDF: no open-access PDF was found. It is on the Needs-PDF list, and you can upload one from the paper page."
-            : "No PDF is stored for this paper yet, so there is nothing to read here."}
-        </AlertDescription>
-      </Alert>
-      <div className="flex flex-wrap items-center gap-2">
-        {needsPdf && (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/needs-pdf">Go to the Needs-PDF page</Link>
-          </Button>
-        )}
-        <Button asChild variant={needsPdf ? "ghost" : "outline"} size="sm">
-          <Link to="/papers/$paperId" params={{ paperId }}>
-            Back to the paper page{needsPdf ? " (upload a PDF)" : ""}
-          </Link>
-        </Button>
-      </div>
-    </div>
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel className="text-[0.6875rem] font-semibold tracking-caps text-ink-2 uppercase">
+        External pages
+      </DropdownMenuLabel>
+      {links.map((link) => (
+        <DropdownMenuItem key={link.url} asChild>
+          <a href={link.url} target="_blank" rel="noreferrer">
+            <ExternalLinkIcon aria-hidden />
+            {link.label}
+          </a>
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }
 
@@ -67,6 +68,7 @@ export function ReaderPage() {
   const paper = usePaper(paperId);
   const viewerRef = useRef<PdfViewerHandle>(null);
   const [currentPage, setCurrentPage] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   // The last loaded paper detail: navigating reader → reader (same route, new `$paperId`) keeps
   // this component mounted, and while the next paper's query is pending the viewer stays mounted
   // with the previous PDF — it then receives the new `file` prop and resets its per-document state.
@@ -75,8 +77,6 @@ export function ReaderPage() {
   const detail = paper.data ?? lastDetail;
   const artifact = detail != null ? readerArtifact(detail) : null;
 
-  // T47: annotations wiring — the viewer's overlay / selection / sidebar slots, the selection
-  // popover and the `?annotation=<id>` deep link.
   const annotations = useReaderAnnotations({
     paperId,
     artifactId: artifact?.id ?? null,
@@ -85,7 +85,7 @@ export function ReaderPage() {
   });
 
   // Keep the URL in sync with the current page (replace, debounced): a reload returns to the same
-  // page. `q` / `annotation` (T47) are preserved.
+  // page. `q` / `annotation` are preserved.
   useEffect(() => {
     if (currentPage == null) return;
     const timer = setTimeout(() => {
@@ -99,77 +99,67 @@ export function ReaderPage() {
     return () => clearTimeout(timer);
   }, [currentPage, paperId, navigate]);
 
-  if (paper.isError && detail == null) {
-    if (paper.error instanceof ApiRequestError && paper.error.status === 404) {
-      return (
-        <section className="flex flex-col gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Reader</h1>
-          <Alert variant="destructive">
-            <AlertTitle>Paper not found</AlertTitle>
-            <AlertDescription>
-              No paper with id <code>{paperId}</code> exists in this library.
-            </AlertDescription>
-          </Alert>
-          <div>
-            <Link to="/library" className="underline underline-offset-2">
-              Back to the library
-            </Link>
-          </div>
-        </section>
-      );
-    }
-    return (
-      <section className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Reader</h1>
-        <Alert variant="destructive">
-          <AlertDescription>Could not load the paper: {paper.error.message}</AlertDescription>
-        </Alert>
-      </section>
-    );
-  }
+  // The way back, at the start of the toolbar (R10).
+  const back = detail != null ? <BackToPaper paperId={paperId} title={detail.title} /> : null;
 
-  if (detail == null) {
+  let body;
+  if (paper.isError && detail == null) {
+    const notFound = paper.error instanceof ApiRequestError && paper.error.status === 404;
+    body = (
+      <ReaderFrame toolbar={null}>
+        {notFound ? (
+          <PaperNotFound paperId={paperId} />
+        ) : (
+          <PaperLoadError message={`Could not load the paper: ${paper.error.message}`} onRetry={() => void paper.refetch()} />
+        )}
+      </ReaderFrame>
+    );
+  } else if (detail == null) {
     // Still loading the first paper (no previous detail to keep the viewer mounted with).
-    return (
-      <section className="flex flex-col gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Reader</h1>
-        <Skeleton className="h-6 w-2/3" />
-        <Skeleton className="h-[60vh] w-full" />
-      </section>
+    body = <ReaderLoading />;
+  } else if (artifact == null) {
+    body = (
+      <ReaderFrame
+        toolbar={
+          <ReaderToolbar
+            start={back}
+            end={<ReaderMoreMenu file={null} items={<ExternalPagesItems paper={detail} />} open={moreOpen} onOpenChange={setMoreOpen} />}
+          />
+        }
+      >
+        <NoPdfState paperId={paperId} needsPdf={detail.status === "needs_pdf"} />
+      </ReaderFrame>
+    );
+  } else {
+    body = (
+      <Suspense fallback={<ReaderLoading backLink={back} />}>
+        <PdfViewer
+          ref={viewerRef}
+          file={readerFileUrl(artifact)}
+          initialPage={search.page}
+          passageQuery={search.q}
+          onPageChange={setCurrentPage}
+          renderPageOverlay={annotations.renderPageOverlay}
+          renderPageMargin={annotations.renderPageMargin}
+          onTextSelection={annotations.onTextSelection}
+          onPagePointer={annotations.onPagePointer}
+          onLayoutChange={annotations.onLayoutChange}
+          backLink={back}
+          renderAnnotationControls={annotations.renderControls}
+          moreMenuItems={<ExternalPagesItems paper={detail} />}
+          toolbarPinned={annotations.pinned}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <section className="flex h-[calc(100dvh-3rem)] flex-col gap-2">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">Reader</h1>
-          <p className="truncate text-sm text-muted-foreground" title={detail.title ?? undefined}>
-            {detail.title ?? "(untitled)"}
-          </p>
-        </div>
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/papers/$paperId" params={{ paperId }}>
-            Back to the paper
-          </Link>
-        </Button>
-      </header>
-      {artifact == null ? (
-        <NoPdfState paperId={paperId} needsPdf={detail.status === "needs_pdf"} />
-      ) : (
-        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading PDF…</p>}>
-          <PdfViewer
-            ref={viewerRef}
-            file={readerFileUrl(artifact)}
-            initialPage={search.page}
-            passageQuery={search.q}
-            onPageChange={setCurrentPage}
-            renderPageOverlay={annotations.renderPageOverlay}
-            onTextSelection={annotations.onTextSelection}
-            sidebar={annotations.sidebar}
-          />
-        </Suspense>
-      )}
+    <section className="relative flex min-h-0 flex-1 flex-col" aria-labelledby="reader-heading">
+      <h1 id="reader-heading" className="sr-only">
+        Reader
+      </h1>
+      {body}
+      {artifact != null && annotations.sheet}
       {artifact != null && annotations.selection != null && (
         <AnnotationPopover
           paperId={paperId}

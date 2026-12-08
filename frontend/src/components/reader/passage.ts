@@ -74,12 +74,30 @@ export interface PassageMatch {
 }
 
 /**
+ * Every non-overlapping occurrence of the already-normalized `needle` in `normalized`, in order,
+ * at most `limit`.
+ */
+export function allMatchesInNormalized(normalized: string, needle: string, limit = Infinity): PassageMatch[] {
+  const matches: PassageMatch[] = [];
+  if (needle === "") return matches;
+  let index = normalized.indexOf(needle);
+  while (index !== -1 && matches.length < limit) {
+    matches.push({ start: index, end: index + needle.length });
+    index = normalized.indexOf(needle, index + needle.length);
+  }
+  return matches;
+}
+
+/**
  * Find `query` in the already-normalized page text `normalized`. Falls back to matching a prefix
  * of at least {@link PASSAGE_MIN_PREFIX} chars when the passage is long and not found in full.
+ * `occurrence` picks the n-th match (0-based; the search in the PDF jumps to a given hit); the
+ * prefix fallback only applies to the first occurrence.
  */
-export function matchInNormalized(normalized: string, query: string): PassageMatch | null {
+export function matchInNormalized(normalized: string, query: string, occurrence = 0): PassageMatch | null {
   const needle = normalizeText(query).text;
   if (needle === "") return null;
+  if (occurrence > 0) return allMatchesInNormalized(normalized, needle, occurrence + 1).at(occurrence) ?? null;
   let index = normalized.indexOf(needle);
   let length = needle.length;
   if (index === -1 && needle.length >= PASSAGE_MIN_PREFIX) {
@@ -91,9 +109,9 @@ export function matchInNormalized(normalized: string, query: string): PassageMat
 }
 
 /**
- * Find `query` in the raw page text (line breaks as `\n`). Returns the match in normalized
- * coordinates of `normalizeText(pageText)`, or `null` when not found.
+ * Find `query` (its `occurrence`-th match, 0-based) in the raw page text (line breaks as `\n`).
+ * Returns the match in normalized coordinates of `normalizeText(pageText)`, or `null`.
  */
-export function findPassage(pageText: string, query: string): PassageMatch | null {
-  return matchInNormalized(normalizeText(pageText).text, query);
+export function findPassage(pageText: string, query: string, occurrence = 0): PassageMatch | null {
+  return matchInNormalized(normalizeText(pageText).text, query, occurrence);
 }

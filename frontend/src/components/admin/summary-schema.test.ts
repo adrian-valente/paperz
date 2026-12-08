@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  fieldProblems,
   fieldsToSchema,
   jsonSchemaToFieldType,
   schemaToFields,
@@ -106,5 +107,20 @@ describe("validateFields", () => {
     expect(errors.join("\n")).toMatch(/name is empty/);
     expect(errors.join("\n")).toMatch(/must match/);
     expect(errors.join("\n")).toMatch(/duplicate name "ok"/);
+  });
+});
+
+describe("fieldProblems", () => {
+  it("points each problem at its field (the editor shows it under that field)", () => {
+    expect(
+      fieldProblems([
+        { name: "ok", description: "", type: "text" },
+        { name: "Bad Name", description: "", type: "text" },
+        { name: "ok", description: "", type: "number" },
+      ]),
+    ).toEqual([
+      { index: 1, message: 'name "Bad Name" must match /^[a-z][a-z0-9_]*$/' },
+      { index: 2, message: 'duplicate name "ok"' },
+    ]);
   });
 });

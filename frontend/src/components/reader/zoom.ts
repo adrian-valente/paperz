@@ -76,8 +76,10 @@ export function pageIndexAt(scrollTop: number, entries: PageLayoutEntry[]): numb
 }
 
 /**
- * The scroll position after zooming by `factor`, keeping the page at `scrollTop` and the relative
- * offset of `scrollTop` within that page anchored. `entries` and `totalHeight` describe the layout
+ * The scroll position after zooming by `factor`, keeping the point `anchorOffset` px below
+ * `scrollTop` (0: the top of the view; the reader passes the view's centre for the buttons and
+ * keys, the cursor for a pinch) on the same spot of the same page: the page under it and the
+ * relative offset within that page stay anchored. `entries` and `totalHeight` describe the layout
  * at the old scale; the result is clamped to the new scrollable range.
  */
 export function zoomAnchoredScrollTop(
@@ -86,14 +88,16 @@ export function zoomAnchoredScrollTop(
   totalHeight: number,
   factor: number,
   viewportHeight: number,
+  anchorOffset = 0,
 ): number {
-  const index = pageIndexAt(scrollTop, entries);
+  const point = scrollTop + anchorOffset;
+  const index = pageIndexAt(point, entries);
   if (index < 0) return 0;
   const entry = entries.at(index);
   if (entry == null) return 0;
   const fraction =
-    entry.height > 0 ? Math.min(1, Math.max(0, (scrollTop - entry.top) / entry.height)) : 0;
+    entry.height > 0 ? Math.min(1, Math.max(0, (point - entry.top) / entry.height)) : 0;
   const maxScroll = Math.max(0, totalHeight * factor - viewportHeight);
-  const anchored = entry.top * factor + fraction * entry.height * factor;
+  const anchored = entry.top * factor + fraction * entry.height * factor - anchorOffset;
   return Math.min(maxScroll, Math.max(0, anchored));
 }

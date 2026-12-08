@@ -9,11 +9,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { AuthApiError } from "@/api/auth-api";
 import { useLogin, useSession, useSetupRequired } from "@/lib/auth";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AuthCard, AuthField, FormError, SubmitButton } from "@/routes/auth/auth-card";
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -23,7 +19,10 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  /** Wrong credentials: shown under the password field. */
+  const [credentialsError, setCredentialsError] = useState<string | null>(null);
+  /** Anything else (server, network): shown above the button. */
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (session.data) void navigate({ to: "/library", replace: true });
@@ -35,63 +34,49 @@ export function LoginPage() {
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError(null);
+    setCredentialsError(null);
+    setFormError(null);
     try {
       await login.mutateAsync({ email, password });
       await navigate({ to: "/library", replace: true });
     } catch (cause) {
-      setError(
-        cause instanceof AuthApiError && cause.status === 401
-          ? "Wrong email or password."
-          : cause instanceof Error
-            ? cause.message
-            : "Login failed.",
-      );
+      if (cause instanceof AuthApiError && cause.status === 401) {
+        setCredentialsError("Wrong email or password.");
+      } else {
+        setFormError(cause instanceof Error ? cause.message : "Login failed.");
+      }
     }
   };
 
   return (
-    <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Log in</h1>
-        <p className="text-sm text-muted-foreground">Sign in to your paperz library.</p>
-      </div>
-      <Card>
-        <CardContent className="pt-6">
-          <form onSubmit={onSubmit} className="flex flex-col gap-4">
-            {error !== null && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-            <Button type="submit" disabled={login.isPending}>
-              {login.isPending ? "Logging in…" : "Log in"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </section>
+    <AuthCard
+      title="Log in"
+      description="Sign in to your paperz library."
+      note="New here? Ask an admin for an invite link."
+    >
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <AuthField
+          id="email"
+          label="Email"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <AuthField
+          id="password"
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          error={credentialsError}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        {formError !== null && <FormError>{formError}</FormError>}
+        <SubmitButton pending={login.isPending} label="Log in" pendingLabel="Logging in…" />
+      </form>
+    </AuthCard>
   );
 }

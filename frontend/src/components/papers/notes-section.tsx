@@ -150,7 +150,8 @@ export function PaperNotesSection({ paperId, editRequest = 0 }: { paperId: strin
           Could not load your notes: {errorMessage(noteQuery.error, "Request failed.")}
         </p>
       ) : editing ? (
-        <div className="flex flex-col gap-3">
+        // The editor's controls start where the other unfolded rows start their content.
+        <div className="flex flex-col gap-3 pt-3">
           {save.isError && (
             <Alert variant="destructive" data-testid="note-save-error">
               <AlertDescription>
@@ -224,7 +225,7 @@ export function PaperNotesSection({ paperId, editRequest = 0 }: { paperId: strin
       )}
 
       <Dialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
-        <DialogContent>
+        <DialogContent className="bg-popover">
           <DialogHeader>
             <DialogTitle>Discard unsaved changes?</DialogTitle>
             <DialogDescription>

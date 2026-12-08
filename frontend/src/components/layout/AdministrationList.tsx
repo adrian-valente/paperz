@@ -1,7 +1,9 @@
 /**
  * The way into the admin pages (A10, slide 10 right): a short list inside Settings, admins
  * only, one row per admin page with what it holds. The admin routes keep their URLs; the
- * sidebar no longer lists them. Each row is a link named by the page, described by its line.
+ * sidebar no longer lists them. Each row is a link named by the page, described by its line, with
+ * the same geometry and type as the Settings rows above it (`DisclosureRow`: 52 px, icon, title,
+ * preview, chevron), so the page reads as one set of lists.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -52,16 +54,16 @@ function AdminRow({ to, title, description, icon: Icon }: (typeof ADMIN_PAGES)[n
         to={to}
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="grid h-[42px] grid-cols-[1.125rem_7.5rem_minmax(0,1fr)_0.75rem] items-center gap-x-3 px-3.5 text-[0.84375rem] text-ink outline-none transition-colors duration-(--duration-fast) hover:bg-ink/[0.035] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset max-sm:grid-cols-[1.125rem_minmax(0,1fr)_0.75rem]"
+        className="grid h-(--height-row) grid-cols-[1.25rem_minmax(0,8.25rem)_minmax(0,1fr)_0.875rem] items-center gap-x-3 px-4 text-ink outline-none transition-colors duration-(--duration-fast) hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset max-sm:grid-cols-[1.25rem_minmax(0,1fr)_0.875rem]"
       >
-        <Icon aria-hidden className="size-4 text-ink-2" strokeWidth={1.6} />
-        <span id={titleId} className="truncate">
+        <Icon aria-hidden className="size-4 text-ink-2" />
+        <span id={titleId} className="truncate text-[0.90625rem] font-[560]">
           {title}
         </span>
-        <span id={descriptionId} className="truncate text-[0.78125rem] text-ink-2 max-sm:hidden">
+        <span id={descriptionId} className="truncate text-[0.84375rem] text-ink-2 max-sm:hidden">
           {description}
         </span>
-        <ChevronRight aria-hidden className="size-3 text-ink-3" />
+        <ChevronRight aria-hidden strokeWidth={2} className="size-3.5 text-ink-3" />
       </Link>
     </li>
   );
@@ -70,8 +72,8 @@ function AdminRow({ to, title, description, icon: Icon }: (typeof ADMIN_PAGES)[n
 export function AdministrationList() {
   const headingId = useId();
   return (
-    <section id="administration" aria-labelledby={headingId} className="flex scroll-mt-6 flex-col gap-2">
-      <div className="flex items-center gap-2 px-3.5">
+    <section id="administration" aria-labelledby={headingId} className="flex scroll-mt-6 flex-col">
+      <div className="flex items-center gap-2 px-4 pb-2">
         <h2 id={headingId} className="caps">
           Administration
         </h2>
@@ -79,7 +81,7 @@ export function AdministrationList() {
           admins only
         </span>
       </div>
-      <ul className="overflow-clip rounded-lg bg-surface shadow-sm [&>li+li]:shadow-[inset_0_1px_0_var(--color-line)]">
+      <ul className="overflow-clip rounded-lg bg-surface shadow-sm [&>li+li]:border-t [&>li+li]:border-line">
         {ADMIN_PAGES.map((page) => (
           <AdminRow key={page.to} {...page} />
         ))}

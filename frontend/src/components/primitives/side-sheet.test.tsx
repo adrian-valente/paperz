@@ -73,7 +73,8 @@ describe("SideSheet", () => {
     );
     const sheet = screen.getByRole("dialog", { name: "Freehand" });
     expect(sheet).toBe(screen.getByTestId("graph-sheet"));
-    expect(sheet).toHaveClass("bottom-3", "inset-x-3");
+    // 12 px from the window's bottom, above the shell's attribution line under a full-bleed page.
+    expect(sheet).toHaveClass("bottom-[calc(0.75rem+var(--shell-bottom-inset,0px))]", "inset-x-3");
     expect(sheet).toHaveAccessibleDescription("J. Doe et al. 2024 · CHI");
     // The focus stays where it was (not moved into the sheet).
     expect(sheet).not.toContainElement(document.activeElement as HTMLElement | null);

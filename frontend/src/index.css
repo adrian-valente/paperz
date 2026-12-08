@@ -122,6 +122,7 @@
   --color-hl-blue: #a9c6e8;
   --color-hl-pink: #eab2c3;
   --color-hl-orange: #f1bb88;
+  --color-hl-purple: #cdb4e4;
 }
 
 /* Theme-independent layout sizes and motion (used through arbitrary values). */
@@ -200,6 +201,7 @@
   --color-hl-blue: #6f97c4;
   --color-hl-pink: #c27b92;
   --color-hl-orange: #c98a52;
+  --color-hl-purple: #9d84bd;
 
   --elevation-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
   --elevation-sm: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.3);
@@ -240,6 +242,28 @@
 
 .dark {
   --primary: #3b7f68; /* fills: white text 5.1:1 */
+  /* Popovers and menus are raised one step above the cards (surface), so a menu or a context
+     card over a card stands out. */
+  --popover: #312e28;
+}
+
+/* Dark, inside a popover or menu: the surfaces (`surface`, the hover `surface-2` = shadcn
+   `accent`) and the hairlines step up with the raised fill, so a hovered item, a raised segment
+   and a separator stay visible, as in light. */
+.dark .bg-popover {
+  --color-surface: #312e28;
+  --color-surface-2: #3c3933;
+  --accent: #3c3933;
+  --color-line: #46423b;
+  --border: #46423b;
+}
+
+/* Dark destructive fill (shadcn `destructive` buttons and badges draw it at 60 % over the page):
+   a deeper red on the fill only, so white text reads at 4.5:1 or more on every surface, hover
+   included. `text-destructive` (alerts, errors, menu items) keeps the light `danger`. */
+.dark [data-slot="button"].bg-destructive,
+.dark [data-slot="badge"].bg-destructive {
+  --destructive: #d4503e;
 }
 
 @theme inline {

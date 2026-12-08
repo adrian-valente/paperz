@@ -64,7 +64,7 @@ export function QueueControls({ overview }: { overview: QueueOverview | null }) 
                 Pause queue
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="bg-popover">
               <DialogHeader>
                 <DialogTitle>Pause the queue</DialogTitle>
                 <DialogDescription>
