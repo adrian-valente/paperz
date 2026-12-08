@@ -101,9 +101,10 @@ test("sprint 4 smoke: a stored PDF renders in the reader with pdf.js served by C
   }
 });
 
-test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", { timeout: 12 * 60 * 1000 }, async ({
+test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", async ({
   page,
 }) => {
+  test.setTimeout(12 * 60 * 1000);
   await setupAdmin(page);
   const paperId = await addPaperViaUi(page, SCENARIO_DOI);
   await waitFor(
@@ -207,7 +208,10 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await expect(page.getByTestId(`margin-note-${annotation.id}`)).toBeVisible();
   // The paper page shows the annotation count.
   await page.goto(`/papers/${paperId}`);
-  await expect(page.locator("[data-disclosure-row='annotations']")).toContainText("1 note");
+  // The row's description is "<preview> · <count>": one note, on page 1, one annotation.
+  await expect(
+    page.locator("[data-disclosure-row='annotations']").getByRole("button", { name: "Annotations", exact: true }),
+  ).toHaveAccessibleDescription("1 note · page 1 · 1");
 
   // --- 3. full-text search for the unique token: a passage with a <mark>, click → flash ---
   const fulltext = await searchApi(page, { q: token, mode: "fulltext", limit: 5 });

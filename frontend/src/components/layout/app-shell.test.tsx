@@ -155,6 +155,8 @@ describe("drawer (under 900 px)", () => {
     expect(within(drawer).getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sidebar" })).not.toBeInTheDocument());
+    // The focus goes back to the button that opened it.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open sidebar" })).toHaveFocus());
 
     await userEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
     const again = await screen.findByRole("dialog", { name: "Sidebar" });
@@ -171,6 +173,17 @@ describe("drawer (under 900 px)", () => {
     const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
     await userEvent.click(within(drawer).getByRole("button", { name: "Close sidebar" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sidebar" })).not.toBeInTheDocument());
+  });
+
+  it("Close sidebar puts the focus back on the button that opened the drawer", async () => {
+    width = stubWindowWidth(760);
+    renderApp("/settings");
+    const open = await screen.findByRole("button", { name: "Open sidebar" });
+    await userEvent.click(open);
+    const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
+    await userEvent.click(within(drawer).getByRole("button", { name: "Close sidebar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sidebar" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open sidebar" })).toHaveFocus());
   });
 });
 

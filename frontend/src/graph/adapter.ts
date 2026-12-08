@@ -9,6 +9,7 @@ import type cytoscape from "cytoscape";
 
 import type { GraphPalette } from "@/graph/graph-palette";
 import type { GraphElement } from "@/graph/mapping";
+import type { Insets } from "@/graph/viewport";
 
 /** Layouts offered by the layout switch (design §9.2). */
 export type GraphLayoutName = "fcose" | "by-year";
@@ -38,6 +39,10 @@ export interface GraphAdapter {
   zoomBy(factor: number, options?: { animate?: boolean }): void;
   /** Fit the viewport to the graph. */
   fit(): void;
+  /** What floats over the canvas (the control capsule, the selected paper's sheet), as canvas
+   * edge bands: layouts, Fit and centring keep clear of it. When it changes, the `reveal` papers
+   * (the selected one, then the centre) are panned into the free area if they are not in it. */
+  setOcclusion(insets: Insets, options: { reveal: readonly string[]; animate: boolean }): void;
   /** Destroy the instance and free the canvas. */
   destroy(): void;
 }

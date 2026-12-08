@@ -8,7 +8,9 @@
  * canvas when the theme changes without touching positions. The by-year layout opens fitted,
  * the whole timeline in view under the control capsule (`fitViewport`); every layout and the Fit
  * button size the labels for the zoom they open with (`labelScaleFor`), so they read at 12 px
- * at least, and zoomed out past that they are hidden rather than shrunk.
+ * at least, and zoomed out past that they are hidden rather than shrunk. Fits and centring keep
+ * clear of what floats over the canvas (`setOcclusion`: the capsule, the selected paper's sheet),
+ * and opening the sheet pans the selected paper and the centre out from under it.
  *
  * This module (and Cytoscape with it) is loaded lazily by `load-adapter.ts`.
  *
@@ -25,7 +27,18 @@ import type { GraphAdapterFactory, GraphLayoutName } from "@/graph/adapter";
 import type { GraphPalette } from "@/graph/graph-palette";
 import { buildGraphStylesheet, type GraphStyleOptions } from "@/graph/graph-style";
 import { LANE_COLUMN_WIDTH, laneHeaderElement, planLaneLayout } from "@/graph/lane-layout";
-import { fitViewport, labelScaleFor, type Insets } from "@/graph/viewport";
+import {
+  centerPan,
+  fitViewport,
+  labelScaleFor,
+  mergeInsets,
+  NO_INSETS,
+  revealPan,
+  sameInsets,
+  type Box,
+  type Insets,
+  type Point,
+} from "@/graph/viewport";
 import type { GraphElement } from "@/graph/mapping";
 
 cytoscape.use(fcose);
@@ -54,6 +67,16 @@ const MIN_COLUMN_PITCH_PX = 44;
 const LANE_MIN_ZOOM = MIN_COLUMN_PITCH_PX / LANE_COLUMN_WIDTH;
 /** The ego centre counts as centred within this many pixels of the middle. */
 const CENTERED_PX = 24;
+/** Canvas pixels the Fit button keeps around a force layout (the floating parts are added). */
+const FORCE_FIT_INSETS: Insets = { top: 40, right: 40, bottom: 40, left: 40 };
+/** Papers brought into view stay this far from the edges of the free area… */
+const REVEAL_INSETS: Insets = { top: 16, right: 16, bottom: 16, left: 16 };
+/** …with this model-space margin around the node itself (its ring, a short label). */
+const REVEAL_MARGIN = 16;
+
+function boxAround(point: Point, margin: number): Box {
+  return { x1: point.x - margin, y1: point.y - margin, x2: point.x + margin, y2: point.y + margin };
+}
 
 /** Create the adapter on `container`. */
 export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) => {
@@ -99,29 +122,72 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
   });
 
   let currentElements: readonly GraphElement[] = [];
+  /** What floats over the canvas (`setOcclusion`), and the papers to keep clear of it. */
+  let occlusion: Insets = NO_INSETS;
+  let revealIds: readonly string[] = [];
+  let revealAnimated = false;
+  let layoutRunning = false;
+  /** The occlusion changed while a layout ran: reveal once it stops. */
+  let revealPending = false;
+
+  /** The canvas minus what floats over it, kept clear by fits, centring and reveals. */
+  const freeInsets = (base: Insets = REVEAL_INSETS) => mergeInsets(base, occlusion);
+
+  /** Model boxes to keep in view for `ids`, in priority order: each paper with a small margin,
+   * then its label where there is room for it. */
+  const revealBoxes = (ids: readonly string[]): Box[] => {
+    const nodes = ids.map((id) => cy.$id(id)).filter((node) => !node.empty());
+    const around = nodes.map((node) => boxAround(node.position(), REVEAL_MARGIN));
+    const labelled = nodes.map((node) => node.boundingBox({ includeLabels: true }));
+    return [...around, ...labelled];
+  };
+
+  /** Pans to `pan`: animated or at once, and not at all when within `tolerance` pixels. */
+  const panTo = (pan: Point, animate: boolean, tolerance = 0) => {
+    const current = cy.pan();
+    if (Math.abs(current.x - pan.x) <= tolerance && Math.abs(current.y - pan.y) <= tolerance) return;
+    if (animate) {
+      cy.stop(true);
+      cy.animate({ pan }, { duration: VIEWPORT_ANIMATION_MS });
+    } else {
+      cy.pan(pan);
+    }
+  };
+
+  /** Brings the reveal papers into the free area when they are not in it (the smallest pan). */
+  const reveal = (animate: boolean) => {
+    const pan = revealPan(revealBoxes(revealIds), { zoom: cy.zoom(), pan: cy.pan() }, cy.width(), cy.height(), freeInsets());
+    if (pan != null) panTo(pan, animate);
+  };
 
   /** Runs a layout whose `fit` is capped at {@link MAX_FIT_ZOOM}, then `onStop`. */
   const runCapped = (layout: cytoscape.Layouts, onStop?: () => void) => {
     cy.maxZoom(MAX_FIT_ZOOM);
+    layoutRunning = true;
     layout.one("layoutstop", () => {
       cy.maxZoom(MAX_ZOOM);
+      layoutRunning = false;
       onStop?.();
+      if (revealPending) {
+        revealPending = false;
+        reveal(revealAnimated);
+      }
     });
     layout.run();
   };
 
-  /** Center the viewport on `nodeId` (the ego center) after a force layout: a short pan when
-   * layouts animate, nothing when it is already within a few pixels of the middle. */
-  const focusNode = (nodeId: string, animate: boolean) => {
-    const node = cy.$id(nodeId);
-    if (node.empty()) return;
-    const at = node.renderedPosition();
-    if (Math.abs(at.x - cy.width() / 2) < CENTERED_PX && Math.abs(at.y - cy.height() / 2) < CENTERED_PX) return;
-    if (animate) {
-      cy.animate({ center: { eles: node } }, { duration: VIEWPORT_ANIMATION_MS });
-    } else {
-      cy.center(node);
+  /** After a force layout: the ego centre in the middle of the free area (below the capsule, beside
+   * an open sheet), the selected paper kept in view; a short pan when layouts animate, nothing
+   * when the view is already within a few pixels of it. */
+  const settleForce = (centerId: string | null, animate: boolean) => {
+    const zoom = cy.zoom();
+    let pan = cy.pan();
+    const centre = centerId != null ? cy.$id(centerId) : null;
+    if (centre != null && !centre.empty()) {
+      pan = centerPan(centre.position(), zoom, cy.width(), cy.height(), occlusion);
     }
+    pan = revealPan(revealBoxes(revealIds), { zoom, pan }, cy.width(), cy.height(), freeInsets()) ?? pan;
+    panTo(pan, animate, CENTERED_PX);
   };
 
   return {
@@ -155,7 +221,7 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
         };
         applyStyle({ ...styleOptions, lanes: false });
         runCapped(cy.layout(fcoseOptions), () => {
-          if (centerId != null) focusNode(centerId, animate);
+          settleForce(centerId, animate);
           applyStyle({ labelScale: labelScaleFor(cy.zoom()), lanes: false });
         });
         return;
@@ -169,9 +235,9 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
         cy.elements(".year-header").remove();
         for (const header of plan.headers) cy.add(laneHeaderElement(header));
       });
-      // The whole timeline, years included, fitted under the capsule (or, too long for the
-      // window, at a readable pitch around the centre); computed up front so the viewport moves
-      // with the nodes (one animation) and the labels are sized for it.
+      // The whole timeline, years included, fitted under the capsule and beside an open sheet (or,
+      // too long for the window, at a readable pitch around the centre); computed up front so the
+      // viewport moves with the nodes (one animation) and the labels are sized for it.
       const viewport = fitViewport(
         [...Object.values(plan.positions), ...plan.headers.map((header) => header.position)],
         cy.width(),
@@ -181,7 +247,7 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
           minZoom: LANE_MIN_ZOOM,
           focus: centerId != null ? plan.positions[centerId] : null,
           margin: LANE_MARGIN,
-          insets: FIT_INSETS,
+          insets: freeInsets(FIT_INSETS),
         },
       );
       // Opened on the centre of a long timeline, the canvas's left edge falls between two years,
@@ -191,6 +257,12 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
         const between = (Math.floor(left / LANE_COLUMN_WIDTH) + 0.5) * LANE_COLUMN_WIDTH;
         viewport.pan.x = -between * viewport.zoom;
       }
+      // The selected paper and the centre stay clear of the sheet and the capsule.
+      const planned = revealIds.flatMap((id) => {
+        const position = plan.positions[id];
+        return position != null ? [boxAround(position, REVEAL_MARGIN)] : [];
+      });
+      viewport.pan = revealPan(planned, viewport, cy.width(), cy.height(), freeInsets()) ?? viewport.pan;
       applyStyle({ labelScale: labelScaleFor(viewport.zoom), lanes: true });
       const presetOptions: cytoscape.PresetLayoutOptions = {
         name: "preset",
@@ -233,12 +305,15 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
       const node = cy.$id(nodeId);
       if (node.empty()) return;
       node.addClass("focused");
-      // Pan the node into view when it is outside the viewport (keyboard walk).
-      const box = node.boundingBox({});
-      const view = cy.extent();
-      if (box.x1 < view.x1 || box.x2 > view.x2 || box.y1 < view.y1 || box.y2 > view.y2) {
-        cy.animate({ center: { eles: node } }, { duration: VIEWPORT_ANIMATION_MS });
-      }
+      // Centre the node in the free area when it is outside it (keyboard walk).
+      const outside = revealPan(
+        [node.boundingBox({})],
+        { zoom: cy.zoom(), pan: cy.pan() },
+        cy.width(),
+        cy.height(),
+        occlusion,
+      );
+      if (outside != null) panTo(centerPan(node.position(), cy.zoom(), cy.width(), cy.height(), occlusion), true);
     },
 
     setPalette(next: GraphPalette) {
@@ -259,20 +334,41 @@ export const createCytoscapeAdapter: GraphAdapterFactory = (container, options) 
     },
 
     fit() {
-      if (styleOptions.lanes) {
-        const points = cy.nodes().map((node) => node.position());
-        const viewport = fitViewport(points, cy.width(), cy.height(), {
-          maxZoom: MAX_FIT_ZOOM,
-          margin: LANE_MARGIN,
-          insets: FIT_INSETS,
-        });
-        cy.viewport({ zoom: viewport.zoom, pan: viewport.pan });
+      // Lanes: the node centres (headers included) with a margin; force: the drawn elements,
+      // labels included. Either way inside the canvas minus the capsule and an open sheet.
+      const lanes = styleOptions.lanes;
+      let points: Point[];
+      if (lanes) {
+        points = cy.nodes().map((node) => node.position());
       } else {
-        cy.maxZoom(MAX_FIT_ZOOM);
-        cy.fit(undefined, 40);
-        cy.maxZoom(MAX_ZOOM);
+        if (cy.elements().empty()) return;
+        const box = cy.elements().boundingBox({});
+        points = [
+          { x: box.x1, y: box.y1 },
+          { x: box.x2, y: box.y2 },
+        ];
       }
+      const viewport = fitViewport(points, cy.width(), cy.height(), {
+        maxZoom: MAX_FIT_ZOOM,
+        minZoom: MIN_ZOOM,
+        margin: lanes ? LANE_MARGIN : 0,
+        insets: freeInsets(lanes ? FIT_INSETS : FORCE_FIT_INSETS),
+      });
+      cy.viewport({ zoom: viewport.zoom, pan: viewport.pan });
       applyStyle({ ...styleOptions, labelScale: labelScaleFor(cy.zoom()) });
+    },
+
+    setOcclusion(insets: Insets, { reveal: ids, animate }: { reveal: readonly string[]; animate: boolean }) {
+      const changed = !sameInsets(insets, occlusion);
+      occlusion = insets;
+      revealIds = ids;
+      revealAnimated = animate;
+      if (!changed) return;
+      if (layoutRunning) {
+        revealPending = true;
+        return;
+      }
+      reveal(animate);
     },
 
     destroy() {

@@ -121,9 +121,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const columnRef = useRef<HTMLDivElement>(null);
   const { capture: captureFlip } = useFlip();
 
+  // The drawer is opened by a plain button (the top bar's, the reader's) or ⌘\, not a Radix
+  // trigger, so dismissing it (Esc, outside, Close) puts the focus back on what opened it here.
+  const drawerOpenerRef = useRef<HTMLElement | null>(null);
+  const onDrawerOpenChange = useCallback((open: boolean) => {
+    setDrawerOpen(open);
+    if (open) return;
+    const opener = drawerOpenerRef.current;
+    drawerOpenerRef.current = null;
+    // After the re-render that releases the drawer's focus trap.
+    if (opener !== null) requestAnimationFrame(() => opener.isConnected && opener.focus());
+  }, []);
+
   const toggleSidebar = useCallback(() => {
     if (mode === "drawer") {
-      setDrawerOpen((open) => !open);
+      if (!drawerOpen && document.activeElement instanceof HTMLElement) drawerOpenerRef.current = document.activeElement;
+      setDrawerOpen(!drawerOpen);
       return;
     }
     // The content column glides to its new place (FLIP, transform only); the sidebar fades in.
@@ -134,7 +147,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     } else {
       setSidebarPreference(mode === "expanded" ? "rail" : "expanded");
     }
-  }, [mode, inReader, pathname, captureFlip]);
+  }, [mode, drawerOpen, inReader, pathname, captureFlip]);
 
   const openShortcuts = useCallback(() => setHelpOpen(true), []);
 
@@ -212,14 +225,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SideSheet
             variant="drawer"
             open={drawerOpen}
-            onOpenChange={setDrawerOpen}
+            onOpenChange={onDrawerOpenChange}
             title="Sidebar"
             hideTitle
             className="w-[264px]"
           >
             <SidebarNav
               variant="drawer"
-              onToggle={() => setDrawerOpen(false)}
+              onToggle={() => onDrawerOpenChange(false)}
               onNavigate={() => setDrawerOpen(false)}
               searchInputRef={drawerOpen ? searchRef : undefined}
             />

@@ -89,7 +89,7 @@
   --color-on-accent: #ffffff;
   --color-accent-soft: #e2ede7;
   --color-accent-ink: #245646;
-  --color-amber: #c0851f; /* stale dot */
+  --color-amber: #b47d1d; /* stale dot: 3:1 on bg, sidebar and surface-2 */
   --color-amber-ink: #85560f;
   --color-amber-soft: #f6ebd6;
   --color-danger: #b0432f;
@@ -166,7 +166,7 @@
   --color-ink-3: #847c70;
   --color-line: #36322c;
   --color-line-strong: #47423a;
-  --color-accent-hover: #44917a;
+  --color-accent-hover: #367660; /* the fill darkens on hover, as in light: white text 5.4:1 */
   --color-accent-text: #86cdb0; /* links on dark: 8.4:1 */
   --color-on-accent: #ffffff;
   --color-accent-soft: #23372f;
@@ -253,6 +253,7 @@
 .dark .bg-popover {
   --color-surface: #312e28;
   --color-surface-2: #3c3933;
+  --color-ink-3: #8e8679; /* icons keep 3:1 on a hovered item */
   --accent: #3c3933;
   --color-line: #46423b;
   --border: #46423b;

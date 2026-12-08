@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import type { components } from "@/api/schema";
 import * as authApi from "@/api/auth-api";
 import type { GraphAdapterOptions, GraphLayoutName } from "@/graph/adapter";
+import type { Insets } from "@/graph/viewport";
 import type { GraphPalette } from "@/graph/graph-palette";
 import { CENTER_NODE_DIAMETER, type GraphElement } from "@/graph/mapping";
 import { getThemeStore } from "@/lib/theme";
@@ -88,6 +89,10 @@ const hoisted = vi.hoisted(() => {
     }
     fit(): void {
       this.fits += 1;
+    }
+    occlusions: { insets: Insets; reveal: readonly string[] }[] = [];
+    setOcclusion(insets: Insets, options: { reveal: readonly string[]; animate: boolean }): void {
+      this.occlusions.push({ insets, reveal: options.reveal });
     }
     destroy(): void {
       this.destroyed = true;
@@ -472,6 +477,40 @@ describe("GraphPage — side panel", () => {
     await waitFor(() => expect(panel).toHaveTextContent("ImageNet Classification"));
     expect(panel).toHaveTextContent("Needs PDF");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("hands the adapter the band the open sheet covers, to keep the paper and the centre clear", async () => {
+    // jsdom has no layout: the canvas is 1208 × 900, the floating sheet 380 px wide at its right.
+    const boxes = (element: HTMLElement) =>
+      element.dataset.testid === "graph-canvas"
+        ? { offsetLeft: 0, offsetTop: 0, offsetWidth: 1208, offsetHeight: 900 }
+        : element.getAttribute("role") === "dialog"
+          ? { offsetLeft: 816, offsetTop: 12, offsetWidth: 380, offsetHeight: 620 }
+          : null;
+    const spies = (["offsetLeft", "offsetTop", "offsetWidth", "offsetHeight"] as const).map((property) =>
+      vi.spyOn(HTMLElement.prototype, property, "get").mockImplementation(function (this: HTMLElement) {
+        return boxes(this)?.[property] ?? 0;
+      }),
+    );
+    try {
+      renderAt(`/graph?center=${CENTER}`);
+      await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
+      expect(adapter().occlusions.at(-1)).toEqual({ insets: { top: 0, right: 0, bottom: 0, left: 0 }, reveal: [CENTER] });
+      act(() => adapter().tap(REFERENCE));
+      await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
+      await waitFor(() =>
+        expect(adapter().occlusions.at(-1)).toEqual({
+          insets: { top: 0, right: 1208 - 816 + 12, bottom: 0, left: 0 },
+          reveal: [REFERENCE, CENTER],
+        }),
+      );
+      act(() => adapter().tap(null));
+      await waitFor(() =>
+        expect(adapter().occlusions.at(-1)).toEqual({ insets: { top: 0, right: 0, bottom: 0, left: 0 }, reveal: [CENTER] }),
+      );
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });
 

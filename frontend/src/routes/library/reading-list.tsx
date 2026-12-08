@@ -3,7 +3,9 @@
  * 60 px entries (paper rows, day headings, skeleton rows for the page being fetched) windowed by
  * `useWindowedList`, across every loaded page of the infinite query; the next page is fetched
  * when the rendered window nears the end. Live updates replace a row's content in place (rows
- * are keyed by paper id at a fixed offset), so nothing shifts.
+ * are keyed by paper id at a fixed offset), so nothing shifts. A paper that arrives above the rows
+ * on screen (a newly resolved one at the top of Today) does not make them jump: they glide to
+ * their new offset from where they were (FLIP, transform only, slide 12) while it fades in.
  *
  * Keyboard (slide 03): the paper rows are one roving tab stop (headings are skipped); ↑/↓,
  * Home/End and PageUp/PageDown move, Enter opens the paper, R reads it (when it has a PDF), G
@@ -15,7 +17,16 @@
  */
 
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import {
   rememberOnPaperLinkClick,
@@ -25,6 +36,7 @@ import {
 import type { PaperListItem } from "@/components/papers/use-papers";
 import { scrollContainerOf, viewportRect } from "@/components/primitives/dom";
 import { SkeletonListRow } from "@/components/primitives/skeletons";
+import { playFlip, type FlipSnapshot } from "@/components/primitives/use-flip";
 import { useWindowedList } from "@/components/primitives/use-windowed-list";
 import {
   buildEntries,
@@ -33,12 +45,16 @@ import {
   type ReadingListEntry,
 } from "@/routes/library/reading-list-entries";
 import { hasPdf, rowMetaId, rowTitleId } from "@/routes/library/reading-row-model";
+import { DURATION, EASING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /** Every entry's height (`--height-list-row`). */
 export const READING_LIST_ROW_HEIGHT = 60;
 /** Fetch the next page when the rendered window reaches this close to the end. */
 const PREFETCH_ROWS = 12;
+/** Live arrivals move the rows on screen by a row or two (a day heading); a longer move is a new
+ * order (a sort), where rows are simply replaced. */
+const MAX_GLIDE_ROWS = 4;
 
 export interface ReadingListRowContext {
   /** This row is the list's tab stop (its inner actions are tabbable). */
@@ -92,6 +108,48 @@ export function ReadingList({
   );
   const list = useWindowedList({ count: entries.length, rowHeight: READING_LIST_ROW_HEIGHT });
   const [listElement, setListElement] = useState<HTMLElement | null>(null);
+
+  // Rows that change offset between two renders of the same view (entries inserted or removed
+  // above them) glide from where they were; the rows that appear meanwhile fade in.
+  const placed = useRef<{ tops: Map<string, number>; groupByDay: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (listElement === null) return;
+    const previous = placed.current;
+    const tops = new Map<string, number>();
+    const elements = new Map<string, HTMLElement>();
+    for (const child of Array.from(listElement.children)) {
+      if (!(child instanceof HTMLElement) || child.dataset.index === undefined) continue;
+      const index = Number(child.dataset.index);
+      const entry = entries[index];
+      if (entry === undefined) continue;
+      tops.set(entry.key, index * READING_LIST_ROW_HEIGHT);
+      elements.set(entry.key, child);
+    }
+    placed.current = dimmed ? null : { tops, groupByDay };
+    if (previous === null || dimmed || previous.groupByDay !== groupByDay) return;
+    const first: FlipSnapshot = new Map();
+    const entering: HTMLElement[] = [];
+    for (const [key, top] of tops) {
+      const element = elements.get(key);
+      const before = previous.tops.get(key);
+      if (element === undefined) continue;
+      if (before === undefined) {
+        entering.push(element);
+        continue;
+      }
+      const delta = before - top;
+      if (delta === 0 || Math.abs(delta) > MAX_GLIDE_ROWS * READING_LIST_ROW_HEIGHT) continue;
+      // Where it was on screen: its new place moved back by the change of offset.
+      const now = element.getBoundingClientRect();
+      first.set(element, new DOMRect(now.x, now.y + delta, now.width, now.height));
+    }
+    if (playFlip(first).length === 0) return;
+    for (const element of entering) {
+      if (typeof element.animate === "function") {
+        element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.unfold, easing: EASING.out });
+      }
+    }
+  });
   const navigate = useNavigate();
   const listRef = list.listProps.ref;
   const setRef = useCallback(

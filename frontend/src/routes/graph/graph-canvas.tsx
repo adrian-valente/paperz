@@ -11,12 +11,16 @@
  * - Keyboard: the canvas is one tab stop; the arrow keys walk the papers by in-library citations
  *   (the centre first), naming the focused one (ring + label + a polite live region); Enter
  *   opens it in the sheet, Escape leaves the walk.
+ * - What floats over the canvas (`covers`: the control capsule, the selected paper's sheet) is
+ *   measured and handed to the adapter as edge bands: layouts, Fit and centring keep clear of it,
+ *   and opening the sheet pans the selected paper and the centre out from under it.
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Maximize, Minus, Plus } from "lucide-react";
 
 import type { GraphAdapter, GraphAdapterFactory, GraphLayoutName } from "@/graph/adapter";
+import { coveredInsets, NO_INSETS, sameInsets, type Insets, type Rect } from "@/graph/viewport";
 import { readGraphPalette } from "@/graph/graph-palette";
 import { loadCytoscapeAdapter } from "@/graph/load-adapter";
 import type { GraphElement, GraphNode } from "@/graph/mapping";
@@ -27,6 +31,23 @@ import { cn } from "@/lib/utils";
 
 /** Zoom step of the + / − buttons. */
 const ZOOM_STEP = 1.25;
+
+/** Pixels kept between the graph and what floats over it. */
+const COVER_GAP = 12;
+const NO_COVERS: readonly (HTMLElement | null)[] = [];
+
+/** The element's box in page pixels from its layout offsets, ignoring transforms (a sheet sliding
+ * in counts where it lands). Fixed elements (the portalled sheet) report window coordinates; the
+ * full-bleed graph page does not scroll, so both agree. */
+function layoutRect(element: HTMLElement): Rect {
+  let left = 0;
+  let top = 0;
+  for (let node: Element | null = element; node instanceof HTMLElement; node = node.offsetParent) {
+    left += node.offsetLeft;
+    top += node.offsetTop;
+  }
+  return { left, top, width: element.offsetWidth, height: element.offsetHeight };
+}
 
 const ZOOM_BUTTON =
   "grid size-9 place-items-center text-ink-2 outline-none transition-colors duration-(--duration-fast) hover:bg-surface-2 hover:text-ink focus-visible:bg-surface-2 focus-visible:text-ink [&_svg]:size-4";
@@ -41,6 +62,7 @@ export function GraphCanvas({
   onSelectNode,
   adapterFactory,
   large = false,
+  covers = NO_COVERS,
   footer,
   className,
 }: {
@@ -58,6 +80,8 @@ export function GraphCanvas({
   adapterFactory?: GraphAdapterFactory;
   /** Many nodes: the adapter pans over a static texture. Read when the adapter is created. */
   large?: boolean;
+  /** What floats over the canvas (the control capsule, the open sheet); keep the array stable. */
+  covers?: readonly (HTMLElement | null)[];
   /** Shown next to the zoom stack (the counts line). */
   footer?: ReactNode;
   className?: string;
@@ -112,6 +136,36 @@ export function GraphCanvas({
     const frame = requestAnimationFrame(() => adapter.setPalette(readGraphPalette(root)));
     return () => cancelAnimationFrame(frame);
   }, [adapter, resolved]);
+
+  // The canvas edges hidden by what floats over it, re-measured when any of them resizes.
+  const [occlusion, setOcclusion] = useState<Insets>(NO_INSETS);
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container == null) return;
+    const floating = covers.filter((element): element is HTMLElement => element != null);
+    const measure = () => {
+      const next = coveredInsets(layoutRect(container), floating.map(layoutRect), COVER_GAP);
+      setOcclusion((current) => (sameInsets(current, next) ? current : next));
+    };
+    measure();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(container);
+    for (const element of floating) observer?.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [covers]);
+
+  // Before the layout effect, so a layout run in the same commit already fits beside the sheet.
+  const reveal = useMemo(
+    () => [selectedId, centerId ?? null].filter((id): id is string => id != null),
+    [selectedId, centerId],
+  );
+  useEffect(() => {
+    adapter?.setOcclusion(occlusion, { reveal, animate: !reducedMotion });
+  }, [adapter, occlusion, reveal, reducedMotion]);
 
   useEffect(() => {
     if (adapter == null) return;

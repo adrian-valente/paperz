@@ -10,6 +10,7 @@
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
+import type { Action } from "../lib/actions.ts";
 import { daysAgo, get, NOW, uuid, type FixtureRoute } from "../lib/fixture.ts";
 import type { ScriptedEvent } from "../lib/sse.ts";
 import { labelByName } from "./labels.ts";
@@ -184,3 +185,59 @@ export const emptyLibrary: FixtureRoute[] = [
 ];
 
 export const routes: FixtureRoute[] = [listRoute(LIBRARY_ITEMS), countsRoute];
+
+/** The live library's size (slide 02), for the scroll measurement. */
+export const largeLibrary: FixtureRoute[] = [listRoute(libraryItems(452))];
+
+/** Sprint 5 (U8, objective 7): wheels through the whole reading list (the next pages load on the
+ * way) and prints the frame times and long tasks seen meanwhile (`library-perf`, opt-in). */
+export const measureLibraryScroll: Action = async (page) => {
+  await page.evaluate(() => {
+    const perf = { longTasks: [] as number[], frames: [] as number[], running: true };
+    (window as unknown as { __libraryPerf: typeof perf }).__libraryPerf = perf;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) perf.longTasks.push(entry.duration);
+    }).observe({ type: "longtask" });
+    let last = performance.now();
+    const tick = (now: number): void => {
+      perf.frames.push(now - last);
+      last = now;
+      if (perf.running) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const box = await page.locator('css=[role="list"][aria-label="Papers"]').boundingBox();
+  if (box === null) return;
+  await page.mouse.move(box.x + box.width / 2, Math.min(box.y + 200, 600));
+  const started = Date.now();
+  let previous = -1;
+  let still = 0;
+  for (let step = 0; step < 1500 && still < 40; step += 1) {
+    await page.mouse.wheel(0, 240);
+    await page.waitForTimeout(16);
+    const y = await page.evaluate(() => window.scrollY);
+    still = y === previous ? still + 1 : 0;
+    previous = y;
+  }
+  const elapsed = Date.now() - started;
+  const result = await page.evaluate(() => {
+    const perf = (window as unknown as { __libraryPerf: { longTasks: number[]; frames: number[]; running: boolean } }).__libraryPerf;
+    perf.running = false;
+    const frames = perf.frames.slice(1).sort((a, b) => a - b);
+    const at = (q: number): number => Math.round((frames[Math.min(frames.length - 1, Math.floor(frames.length * q))] ?? 0) * 10) / 10;
+    return {
+      frames: frames.length,
+      p50: at(0.5),
+      p95: at(0.95),
+      max: Math.round(frames.at(-1) ?? 0),
+      over50ms: frames.filter((frame) => frame > 50).length,
+      longTasks: perf.longTasks.length,
+      longTaskMs: Math.round(perf.longTasks.reduce((sum, value) => sum + value, 0)),
+      longestTaskMs: Math.round(Math.max(0, ...perf.longTasks)),
+      rowsInDom: document.querySelectorAll('[role="listitem"][data-status]').length,
+      lastRow: Math.max(0, ...Array.from(document.querySelectorAll("[role='listitem'][data-index]"), (row) => Number(row.getAttribute("data-index")))),
+      scrollY: Math.round(window.scrollY),
+    };
+  });
+  console.log(`library scroll (452 rows, ${elapsed} ms): ${JSON.stringify(result)}`);
+};

@@ -344,11 +344,15 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   const labelId = human!.id;
   await page.goto(`/labels/${labelId}`);
   await expect(page.getByRole("heading", { name: RENAMED_LABEL, level: 1, exact: true })).toBeVisible();
-  const reviewCard = page.getByRole("main");
-  await expect(reviewCard.getByRole("button", { name: "Write review" })).toBeVisible();
-  await expect(reviewCard.getByRole("button", { name: /Update now/ })).toHaveCount(0);
+  // Sprint 5: the review card became the label's action bar, the review article and the
+  // revisions row; each check is scoped to the part that carries it.
+  const labelActions = page.getByTestId("label-actions");
+  const reviewArticle = page.getByRole("article", { name: "Review", exact: true });
+  const revisionsRow = page.locator("[data-disclosure-row='revisions']");
+  await expect(labelActions.getByRole("button", { name: "Write review" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: /Update now/ })).toHaveCount(0);
 
-  await reviewCard.getByRole("button", { name: "Write review" }).click();
+  await labelActions.getByRole("button", { name: "Write review" }).click();
   const rebuildDialog = page.getByRole("dialog");
   await expect(rebuildDialog.getByRole("heading", { name: "Write review" })).toBeVisible();
   await expect(rebuildDialog.getByText(/LLM calls?/)).toBeVisible({ timeout: 30_000 });
@@ -376,7 +380,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 
   await page.reload();
   await expect(page.getByRole("heading", { name: RENAMED_LABEL, level: 1, exact: true })).toBeVisible();
-  await expect(reviewCard.getByRole("heading", { name: "Overview", level: 2 })).toBeVisible({
+  await expect(reviewArticle.getByRole("heading", { name: "Overview", level: 2 })).toBeVisible({
     timeout: 30_000,
   });
   // The citations render as links to the paper pages.
@@ -385,7 +389,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   const firstKey = citedKeys[0];
   const linkedPaperId = paperIdByKey.get(firstKey);
   expect(linkedPaperId, `cited key ${firstKey} belongs to one of the label's papers`).toBeDefined();
-  const citationLink = reviewCard.locator(`a[href="/papers/${linkedPaperId}"]`).first();
+  const citationLink = reviewArticle.locator(`a[href="/papers/${linkedPaperId}"]`).first();
   await expect(citationLink).toBeVisible();
   await expect(citationLink).toHaveAttribute("data-citation-key", firstKey);
   await expect(page.getByText(INVENTED_KEY)).toHaveCount(0);
@@ -394,8 +398,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Edit review" }).click();
   const humanEdit = `${builtContent}\n\n## Human note\n\nEdited by the sprint-3 e2e suite.\n`;
-  await reviewCard.getByLabel("Review page Markdown").fill(humanEdit);
-  await reviewCard.getByRole("button", { name: "Save", exact: true }).click();
+  await reviewArticle.getByLabel("Review page Markdown").fill(humanEdit);
+  await reviewArticle.getByRole("button", { name: "Save", exact: true }).click();
   await waitFor(
     async () => {
       const rp = await getReviewPage(page, labelId);
@@ -408,13 +412,13 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // restore the build.
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Revision history" }).click();
-  const revisionsList = reviewCard.locator("ul[aria-label='Revisions']");
+  const revisionsList = revisionsRow.locator("ul[aria-label='Revisions']");
   await expect(revisionsList.locator("li").first()).toBeVisible({ timeout: 30_000 });
   const revisionsBefore = await getReviewRevisions(page, labelId);
   expect(revisionsBefore.map((r) => r.trigger)).toEqual(expect.arrayContaining(["manual", "edit"]));
   const buildRow = revisionsList.locator("li", { hasText: "Manual" }).first();
   await buildRow.getByRole("button", { name: "Diff", exact: true }).click();
-  const diffView = reviewCard.locator("[aria-label='Diff']");
+  const diffView = revisionsRow.locator("[aria-label='Diff']");
   await expect(diffView).toBeVisible();
   await expect(diffView).toContainText("Edited by the sprint-3 e2e suite");
   await buildRow.getByRole("button", { name: "Restore" }).click();
@@ -533,7 +537,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
 }
 
-/** The page card whose title is exactly `title`. */
+/** `text` with the RegExp metacharacters escaped. */
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

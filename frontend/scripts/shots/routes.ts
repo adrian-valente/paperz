@@ -22,7 +22,14 @@ import {
   signedOut,
   wrongPassword,
 } from "./fixtures/auth.ts";
-import { emptyLibrary, LIBRARY_ITEMS, LIVE_EVENTS, libraryWithLive } from "./fixtures/library.ts";
+import {
+  emptyLibrary,
+  largeLibrary,
+  LIBRARY_ITEMS,
+  LIVE_EVENTS,
+  libraryWithLive,
+  measureLibraryScroll,
+} from "./fixtures/library.ts";
 import {
   collapseIfOpen,
   ED_ID,
@@ -248,6 +255,14 @@ export const ROUTES: ShotRoute[] = [
     description: "A library with no paper yet",
     ready: 'text="No papers yet."',
     fixtures: emptyLibrary,
+  },
+  {
+    name: "library-perf",
+    path: "/library",
+    description: "452 rows: wheels through the whole reading list and prints frame times and long tasks",
+    fixtures: largeLibrary,
+    actions: [measureLibraryScroll],
+    optIn: true,
   },
   {
     name: "paper-bert",

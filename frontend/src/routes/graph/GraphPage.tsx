@@ -160,6 +160,13 @@ export function GraphPage() {
   const allEdges = query.data?.edges ?? [];
   const shownNodes = filtered?.nodes;
 
+  // What floats over the canvas: fits and centring keep the papers clear of the capsule and of the
+  // selected paper's sheet.
+  const [capsule, setCapsule] = useState<HTMLDivElement | null>(null);
+  const [sheet, setSheet] = useState<HTMLElement | null>(null);
+  const sheetOpen = selectedNode != null;
+  const covers = useMemo(() => [capsule, sheetOpen ? sheet : null], [capsule, sheet, sheetOpen]);
+
   // Opening a paper from the sheet records the graph's papers (in the keyboard walk's order: the
   // centre, then the most cited) for the paper page's J / K and its ‹ Graph back link.
   const rememberGraphList = useCallback(() => {
@@ -179,7 +186,10 @@ export function GraphPage() {
         Graph
       </h1>
 
-      <div className="absolute top-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-col items-start gap-2">
+      <div
+        ref={setCapsule}
+        className="absolute top-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-col items-start gap-2"
+      >
         <GraphControls
           center={center}
           centerNode={centerNode}
@@ -224,6 +234,7 @@ export function GraphPage() {
             centerId={center ?? null}
             onSelectNode={selectNode}
             large={nodeCount > LARGE_GRAPH_NODES}
+            covers={covers}
             footer={
               filtered != null && (
                 <GraphStats nodes={nodeCount} edges={filtered.edges} centerId={center ?? null} hops={hops} />
@@ -246,6 +257,7 @@ export function GraphPage() {
           relation={centerRelation(allEdges, center ?? null, selectedNode.id)}
           onClose={() => selectNode(null)}
           onOpenPaper={rememberGraphList}
+          onSheetElement={setSheet}
         />
       )}
     </section>

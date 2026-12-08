@@ -203,6 +203,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     { description: "the type override persists (source=human, primary=override)", timeoutMs: 30_000 },
   );
   await expect(page.locator(`[data-type-key="${overrideKey}"]`).first()).toBeVisible();
+  // Every type mark (the header's tag and the Analysis row's badge) shows the override.
+  await expect(page.locator(`[data-type-key]:not([data-type-key="${overrideKey}"])`)).toHaveCount(0);
   const suggestion = page.locator("[data-testid='llm-suggestion']");
   await expect(suggestion).toBeVisible();
   await expect(suggestion).toContainText("LLM suggests");
@@ -243,6 +245,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(reprocessed.classification?.llm_suggestion?.primary.key).toBe(llmTypeKey);
   // The page still shows the human type with the LLM suggestion next to it.
   await expect(page.locator(`[data-type-key="${overrideKey}"]`).first()).toBeVisible();
+  // Every type mark (the header's tag and the Analysis row's badge) shows the override.
+  await expect(page.locator(`[data-type-key]:not([data-type-key="${overrideKey}"])`)).toHaveCount(0);
   await expect(page.locator("[data-testid='llm-suggestion']")).toContainText("LLM suggests");
 
   // 6. The graph view, centered on the seed paper (the paper's Graph link uses hops=1).

@@ -17,7 +17,7 @@
  * the focus is in a control.
  */
 
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BookOpenText, Crosshair, ExternalLink } from "lucide-react";
 
@@ -104,6 +104,7 @@ export function GraphSidePanel({
   relation,
   onClose,
   onOpenPaper,
+  onSheetElement,
 }: {
   node: GraphNode;
   /** The ego centre (null in library scope). */
@@ -114,6 +115,8 @@ export function GraphSidePanel({
   onClose: () => void;
   /** Called before a paper (or its reader) is opened from the sheet. */
   onOpenPaper: () => void;
+  /** Receives the sheet's element while it is open (the canvas keeps the graph clear of it). */
+  onSheetElement?: (element: HTMLElement | null) => void;
 }) {
   const paper = usePaper(node.id);
   const navigate = useNavigate();
@@ -123,6 +126,10 @@ export function GraphSidePanel({
   const venue = paper.data?.venue ?? null;
   const metaParts = [node.year != null ? String(node.year) : null, venue].filter((part) => part != null);
   const canRead = paper.data != null && hasStoredPdf(paper.data);
+  const bodyRef = useCallback(
+    (element: HTMLDivElement | null) => onSheetElement?.(element?.closest<HTMLElement>("[role='dialog']") ?? null),
+    [onSheetElement],
+  );
 
   // Enter opens the paper, C centres the graph on it (not while a control has the focus).
   useEffect(() => {
@@ -188,7 +195,7 @@ export function GraphSidePanel({
         </div>
       }
     >
-      <div className="px-[22px] pt-4">
+      <div ref={bodyRef} className="px-[22px] pt-4">
         <span className="sr-only">TL;DR</span>
         {paper.isPending ? (
           <div className="flex flex-col gap-2" role="status" aria-label="Loading the summary">
