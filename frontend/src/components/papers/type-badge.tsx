@@ -1,7 +1,7 @@
 /**
  * The paper-type badge and its override control on the paper page (design §3, §11, §6.5(a);
- * planning T23). The badge is colored by the type key (`paper-type-colors.ts`, shared with the
- * graph view). The override is a select over the paper-type keys known from the API — the six
+ * planning T23). The badge's dot takes the type's theme token (`--color-type-<key>`, sprint 5;
+ * custom keys fall back to `paper-type-colors.ts`, shared with the graph view). The override is a select over the paper-type keys known from the API — the six
  * defaults of design §6.5(a) plus any key present in the paper's classification — because the
  * endpoint listing active types (`GET /admin/taxonomy/paper-types`) is admin-only. Saving calls
  * `PATCH /papers/{id}` with `primary_type`; a human value is never overwritten by reprocessing,
@@ -14,11 +14,8 @@
 
 import { useMemo } from "react";
 
-import {
-  DEFAULT_PAPER_TYPES,
-  paperTypeColor,
-  paperTypeLabel,
-} from "@/components/papers/paper-type-colors";
+import { DEFAULT_PAPER_TYPES, paperTypeLabel } from "@/components/papers/paper-type-colors";
+import { paperTypeTokenColor } from "@/components/primitives/paper-type-tokens";
 import { AnalysisOutputBadge } from "@/components/papers/output-staleness";
 import {
   usePatchPaper,
@@ -37,20 +34,27 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-/** One colored type badge; renders nothing when the paper has no type yet. */
+/**
+ * The paper's type as the deck shows it (sprint 5): a dot in the type's token colour (light and
+ * dark) and the full type name in ink; renders nothing when the paper has no type yet. Lists use
+ * the shorter `TypeTag` (components/primitives/type-tag.tsx).
+ */
 export function PaperTypeBadge({ type }: { type: TypeRef | null | undefined }) {
   if (type == null) return null;
-  const color = paperTypeColor(type.key);
   return (
-    <Badge
-      variant="outline"
-      style={{ borderColor: color, color }}
+    <span
+      className="inline-flex items-center gap-1.5 text-sm font-[560] whitespace-nowrap text-ink"
       title={`Paper type: ${type.key}`}
       data-type-key={type.key}
     >
-      <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+      <span
+        className="size-[7px] shrink-0 rounded-full"
+        style={{ backgroundColor: paperTypeTokenColor(type.key) }}
+        data-slot="type-dot"
+        aria-hidden
+      />
       {paperTypeLabel(type.key, type.name)}
-    </Badge>
+    </span>
   );
 }
 

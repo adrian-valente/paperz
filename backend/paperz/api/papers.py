@@ -43,6 +43,12 @@ from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
 from paperz.labels import service as label_service
 from paperz.library import library_search_predicate
+from paperz.library.counts import (
+    library_counts,
+    paper_cited_by_count,
+    paper_note_preview,
+    paper_reference_counts,
+)
 from paperz.models.analysis import (
     CitationClassification,
     CitationType,
@@ -85,6 +91,7 @@ from paperz.schemas.papers import (
     CitationDirection,
     CitationEdge,
     CitationsResponse,
+    LibraryCounts,
     PaperDetail,
     PaperListResponse,
     PaperNote,
@@ -229,12 +236,14 @@ async def _classification_basis(
     return basis_of_prompt_version(effective.prompt_version)
 
 
-async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
+async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDetail:
     """The full paper page: authors, artifacts (flat and grouped by kind), live queue status,
     provenance, and the sprint-2 analysis outputs (effective classification with the LLM
     suggestion, latest summary rendered with the type schema, section outline, analysis
     status) — all read from the T14 tables by :mod:`paperz.admin.outputs`. Sprint 4 (T45) adds
-    the reader info (the stored PDF the reader opens) and the annotation count."""
+    the reader info (the stored PDF the reader opens) and the annotation count. Sprint 5 (U0b)
+    adds the collapsed-row previews: the reference/cited-by aggregate counts and the caller's
+    note preview (all aggregate queries in :mod:`paperz.library.counts`, no N+1)."""
     authors = await authors_by_paper(session, [paper.id])
     artifacts = (
         (
@@ -296,6 +305,11 @@ async def _detail(session: AsyncSession, paper: Paper) -> PaperDetail:
         # annotation count, across all its PDFs.
         reader=await annotation_service.reader_info(session, paper.id),
         annotation_count=await annotation_service.annotation_count(session, paper.id),
+        # Sprint 5 (U0b): the collapsed-row previews — reference/cited-by counts and the
+        # caller's own note preview (:mod:`paperz.library.counts`).
+        reference_counts=await paper_reference_counts(session, paper.id),
+        cited_by_count=await paper_cited_by_count(session, paper.id),
+        note_preview=await paper_note_preview(session, paper.id, user_id),
     )
 
 
@@ -385,7 +399,7 @@ async def add_paper(
     # The enqueuer's raw ``UPDATE papers`` expires the ORM instance; refresh it, then build the
     # response before committing (a commit may expire objects again).
     await session.refresh(paper)
-    detail = await _detail(session, paper)
+    detail = await _detail(session, paper, user.id)
     await session.commit()
     return AddPaperResponse(paper=detail, created=created)
 
@@ -513,6 +527,23 @@ async def list_papers(
     return PaperListResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
 
 
+@router.get("/papers/counts", response_model=LibraryCounts)
+async def get_library_counts(
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> LibraryCounts:
+    """The sidebar's preset counts (sprint 5, U0b): library papers (all), seeds, explored
+    (non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected
+    excluded, merged labels counted on their target; only labels with at least one paper).
+
+    "Library" is the R4 library predicate (:func:`paperz.search.scope.library_predicate`), the
+    same one ``GET /papers`` applies by default. Computed as aggregate SQL in
+    :mod:`paperz.library.counts` — a handful of queries, no per-label loop. Declared **before**
+    ``/papers/{paper_id}`` so "counts" is not parsed as a UUID. Same auth as ``GET /papers``.
+    """
+    return await library_counts(session)
+
+
 @router.get("/papers/{paper_id}", response_model=PaperDetail)
 async def get_paper(
     paper_id: UUID,
@@ -523,7 +554,7 @@ async def get_paper(
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
-    return await _detail(session, paper)
+    return await _detail(session, paper, user.id)
 
 
 @router.get("/papers/{paper_id}/citations", response_model=CitationsResponse)
@@ -675,7 +706,7 @@ async def upload_pdf(
     # response before committing (a commit may expire objects again).
     await session.refresh(paper)
     response = PdfUploadResponse(
-        paper=await _detail(session, paper), artifact=_artifact_out(artifact)
+        paper=await _detail(session, paper, user.id), artifact=_artifact_out(artifact)
     )
     await session.commit()
     return response
@@ -835,7 +866,7 @@ async def patch_paper(
             existing.paper_type_version = primary.version
         await session.flush()
     await session.commit()
-    return await _detail(session, paper)
+    return await _detail(session, paper, user.id)
 
 
 @router.post("/papers/{paper_id}/reprocess", response_model=PaperDetail)
@@ -873,7 +904,7 @@ async def reprocess_paper(
         enqueued_by=user.id,
     )
     await session.commit()
-    return await _detail(session, paper)
+    return await _detail(session, paper, user.id)
 
 
 # ---------------------------------------------------------------------------

@@ -193,6 +193,50 @@ class ReaderInfo(BaseModel):
     """Pages of the stored PDF, when known (from the parse); ``None`` until parsed."""
 
 
+class ReferenceCounts(BaseModel):
+    """Sprint 5 (U0b): aggregate counts of a paper's references (``citations`` rows where the
+    paper is the citing side), so the paper page's collapsed References row shows a preview
+    without loading the edge list (``GET /papers/{id}`` → ``PaperDetail.reference_counts``).
+    """
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    total: int = Field(default_factory=int)
+    """All citation edges where the paper is the citing side (``citations.citing_id``)."""
+    linked: int = Field(default_factory=int)
+    """Of which ``cited_id`` is not NULL (the reference resolved to a paper row)."""
+    in_library: int = Field(default_factory=int)
+    """Of which the cited paper is in the library (the R4 library predicate,
+    :func:`paperz.search.scope.library_predicate`)."""
+    unresolved: int = Field(default_factory=int)
+    """``cited_id`` is NULL — shown as written (``raw_reference``)."""
+    by_type: dict[str, int] = Field(default_factory=dict)
+    """Citation-type key → number of edges with that **effective** type (a ``human``
+    classification overrides the LLM ones for its edge; an edge may count under several
+    types). Keys of active citation types only."""
+
+
+class LibraryCounts(BaseModel):
+    """Sprint 5 (U0b): the sidebar's preset counts (``GET /papers/counts``) — one aggregate
+    answer over the library, no per-label loop."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    all: int = Field(default_factory=int)
+    """Library papers (the R4 library predicate,
+    :func:`paperz.search.scope.library_predicate`)."""
+    seeds: int = Field(default_factory=int)
+    """Library papers with ``is_seed``."""
+    explored: int = Field(default_factory=int)
+    """Library papers without ``is_seed``."""
+    needs_pdf: int = Field(default_factory=int)
+    """Library papers with ``status = needs_pdf``."""
+    labels: dict[UUID, int] = Field(default_factory=dict)
+    """Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,
+    rejected excluded, merged labels counted on their merge target); only labels with at least
+    one paper appear."""
+
+
 class PaperDetail(BaseModel):
     """Full paper page (``GET /papers/{id}``)."""
 
@@ -241,6 +285,29 @@ class PaperDetail(BaseModel):
     the paper has no stored PDF (the paper page then shows why and links to the upload)."""
     annotation_count: int = 0
     """Sprint 4 (T40 contract; T45 fills it): how many annotations the paper has (all PDFs)."""
+    reference_counts: ReferenceCounts = Field(
+        default_factory=ReferenceCounts,
+        description=(
+            "Sprint 5 (U0b): aggregate counts of the paper's references (total / linked / "
+            "in-library / unresolved / per effective citation type), so the collapsed "
+            "References row shows a preview without loading the edge list."
+        ),
+    )
+    cited_by_count: int = Field(
+        default_factory=int,
+        description=(
+            "Sprint 5 (U0b): edges where the paper is cited and the citing paper is in the "
+            "library (the R4 library predicate) — the collapsed Cited-by row's count."
+        ),
+    )
+    note_preview: str | None = Field(
+        default=None,
+        description=(
+            "Sprint 5 (U0b): the CURRENT user's note on the paper "
+            "(``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 "
+            "characters; ``None`` when the user has no note. Another user's note never appears."
+        ),
+    )
     discovered_from: UUID | None = None
     """The paper this one was discovered from during exploration, if any."""
     added_by: UUID | None = None

@@ -2334,6 +2334,44 @@
         "title": "LabeledPaperOut",
         "type": "object"
       },
+      "LibraryCounts": {
+        "description": "Sprint 5 (U0b): the sidebar's preset counts (``GET /papers/counts``) \u2014 one aggregate\nanswer over the library, no per-label loop.",
+        "properties": {
+          "all": {
+            "description": "Library papers (the R4 library predicate,\n:func:`paperz.search.scope.library_predicate`).",
+            "title": "All",
+            "type": "integer"
+          },
+          "explored": {
+            "description": "Library papers without ``is_seed``.",
+            "title": "Explored",
+            "type": "integer"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,\nrejected excluded, merged labels counted on their merge target); only labels with at least\none paper appear.",
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Labels",
+            "type": "object"
+          },
+          "needs_pdf": {
+            "description": "Library papers with ``status = needs_pdf``.",
+            "title": "Needs Pdf",
+            "type": "integer"
+          },
+          "seeds": {
+            "description": "Library papers with ``is_seed``.",
+            "title": "Seeds",
+            "type": "integer"
+          }
+        },
+        "title": "LibraryCounts",
+        "type": "object"
+      },
       "LlmModelsOut": {
         "description": "``GET /admin/models``: the ``llm.models`` settings value \u2014 the LiteLLM model id per task\n(sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``\nfor ``embed``).",
         "properties": {
@@ -2733,6 +2771,11 @@
             ],
             "title": "Citation Key"
           },
+          "cited_by_count": {
+            "description": "Sprint 5 (U0b): edges where the paper is cited and the citing paper is in the library (the R4 library predicate) \u2014 the collapsed Cited-by row's count.",
+            "title": "Cited By Count",
+            "type": "integer"
+          },
           "classification": {
             "anyOf": [
               {
@@ -2790,6 +2833,18 @@
             "title": "Min Depth",
             "type": "integer"
           },
+          "note_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sprint 5 (U0b): the CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.",
+            "title": "Note Preview"
+          },
           "pdf_status": {
             "$ref": "#/components/schemas/PdfStatus"
           },
@@ -2824,6 +2879,10 @@
                 "type": "null"
               }
             ]
+          },
+          "reference_counts": {
+            "$ref": "#/components/schemas/ReferenceCounts",
+            "description": "Sprint 5 (U0b): aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list."
           },
           "sections": {
             "items": {
@@ -4341,6 +4400,41 @@
           "artifact_id"
         ],
         "title": "ReaderInfo",
+        "type": "object"
+      },
+      "ReferenceCounts": {
+        "description": "Sprint 5 (U0b): aggregate counts of a paper's references (``citations`` rows where the\npaper is the citing side), so the paper page's collapsed References row shows a preview\nwithout loading the edge list (``GET /papers/{id}`` \u2192 ``PaperDetail.reference_counts``).",
+        "properties": {
+          "by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Citation-type key \u2192 number of edges with that **effective** type (a ``human``\nclassification overrides the LLM ones for its edge; an edge may count under several\ntypes). Keys of active citation types only.",
+            "title": "By Type",
+            "type": "object"
+          },
+          "in_library": {
+            "description": "Of which the cited paper is in the library (the R4 library predicate,\n:func:`paperz.search.scope.library_predicate`).",
+            "title": "In Library",
+            "type": "integer"
+          },
+          "linked": {
+            "description": "Of which ``cited_id`` is not NULL (the reference resolved to a paper row).",
+            "title": "Linked",
+            "type": "integer"
+          },
+          "total": {
+            "description": "All citation edges where the paper is the citing side (``citations.citing_id``).",
+            "title": "Total",
+            "type": "integer"
+          },
+          "unresolved": {
+            "description": "``cited_id`` is NULL \u2014 shown as written (``raw_reference``).",
+            "title": "Unresolved",
+            "type": "integer"
+          }
+        },
+        "title": "ReferenceCounts",
         "type": "object"
       },
       "ReprocessEstimate": {
@@ -8818,6 +8912,28 @@
           }
         },
         "summary": "Add Paper",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/counts": {
+      "get": {
+        "description": "The sidebar's preset counts (sprint 5, U0b): library papers (all), seeds, explored\n(non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected\nexcluded, merged labels counted on their target; only labels with at least one paper).\n\n\"Library\" is the R4 library predicate (:func:`paperz.search.scope.library_predicate`), the\nsame one ``GET /papers`` applies by default. Computed as aggregate SQL in\n:mod:`paperz.library.counts` \u2014 a handful of queries, no per-label loop. Declared **before**\n``/papers/{paper_id}`` so \"counts\" is not parsed as a UUID. Same auth as ``GET /papers``.",
+        "operationId": "get_library_counts_api_v1_papers_counts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Library Counts",
         "tags": [
           "papers"
         ]

@@ -63,14 +63,23 @@ beforeEach(() => {
 });
 
 describe("PaperTypeBadge", () => {
-  it("renders the type name with the palette color and the type key", () => {
+  it("renders the type name with the theme token colour and the type key", () => {
     renderWithClient(<PaperTypeBadge type={{ key: "method", name: "Method / tool / algorithm" }} />);
     const badge = screen.getByTitle("Paper type: method");
     expect(badge).toHaveTextContent("Method / tool / algorithm");
     expect(badge).toHaveAttribute("data-type-key", "method");
-    // the badge's border uses the shared palette color (browser-normalized to rgb()).
-    expect(badge.style.borderColor).toBe("rgb(139, 92, 246)");
-    expect(paperTypeColor("method")).toBe("#8b5cf6");
+    // Sprint 5: the dot takes the type's token (light and dark values live in index.css).
+    const dot = badge.querySelector<HTMLElement>("[data-slot='type-dot']");
+    expect(dot?.style.backgroundColor).toBe("var(--color-type-method)");
+  });
+
+  it("falls back to the shared palette for a custom type key", () => {
+    renderWithClient(<PaperTypeBadge type={{ key: "dataset", name: "Dataset" }} />);
+    const dot = screen.getByTitle("Paper type: dataset").querySelector<HTMLElement>("[data-slot='type-dot']");
+    // the fallback palette colour, browser-normalized from hsl()/hex.
+    const probe = document.createElement("span");
+    probe.style.backgroundColor = paperTypeColor("dataset");
+    expect(dot?.style.backgroundColor).toBe(probe.style.backgroundColor);
   });
 
   it("renders nothing without a type", () => {

@@ -1,5 +1,6 @@
 /**
- * The signed-in user's menu (top of the sidebar footer): account link and logout. Logout POSTs
+ * The signed-in user's menu (top of the sidebar footer): account link, Appearance (Light / Dark /
+ * Auto, `AppearanceMenuGroup`, sprint 5 U0a) and logout. Logout POSTs
  * `/api/v1/auth/logout`, clears the query cache, and the root gate then redirects to `/login`.
  */
 
@@ -8,6 +9,7 @@ import { ChevronDown, LogOut, UserRound } from "lucide-react";
 
 import { useLogout, useSession } from "@/lib/auth";
 import type { User } from "@/api/auth-api";
+import { AppearanceMenuGroup } from "@/components/primitives/appearance-menu";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -51,6 +53,8 @@ export function UserMenu({ user }: { user: User | null | undefined }) {
         <DropdownMenuItem onSelect={() => void navigate({ to: "/settings" })}>
           Account settings
         </DropdownMenuItem>
+        <AppearanceMenuGroup />
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void handleLogout()} disabled={logout.isPending}>
           <LogOut className="size-4" aria-hidden />
           {logout.isPending ? "Logging out…" : "Log out"}

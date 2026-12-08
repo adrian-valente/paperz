@@ -1,13 +1,16 @@
 /**
- * The compact label chips of a library row (`PaperListItem.labels`, T30 contract): pool-colored
- * badges (the color comes from the pool id, see `label-colors.ts`), truncated with a "+N" badge
- * past `max`. Used by the library table's Labels column. `priorityLabelId` (the library's active
- * label filter) is shown first, so the label a list is filtered by is never hidden behind "+N".
+ * The compact label chips of a library row (`PaperListItem.labels`, T30 contract): quiet tags
+ * (sprint 5 deck: sunken surface, muted ink, 5 px radius) with a small pool-coloured dot (the
+ * colour comes from the pool id, see `label-colors.ts`), truncated with a "+N" tag past `max`.
+ * Used by the library list and search results. `priorityLabelId` (the library's active label
+ * filter) is shown first, so the label a list is filtered by is never hidden behind "+N".
  */
 
 import { poolColor } from "@/components/papers/label-colors";
 import type { PaperLabelChip } from "@/components/papers/use-paper-labels";
-import { Badge } from "@/components/ui/badge";
+
+const CHIP =
+  "inline-flex h-5 max-w-48 items-center gap-1.5 rounded-xs bg-surface-2 px-1.5 text-xs whitespace-nowrap text-ink-2";
 
 export function LabelChips({
   chips,
@@ -27,24 +30,24 @@ export function LabelChips({
         ];
   const shown = ordered.slice(0, max);
   const rest = chips.length - shown.length;
-  if (chips.length === 0) return <span className="text-sm text-muted-foreground">—</span>;
+  if (chips.length === 0) return <span className="text-sm text-ink-2">—</span>;
   return (
     <div className="flex flex-wrap items-center gap-1" data-testid="label-chips">
-      {shown.map((chip) => {
-        const color = poolColor(chip.pool_id);
-        return (
-          <Badge
-            key={chip.label_id}
-            variant="outline"
-            style={{ borderColor: color, color }}
-            title={`${chip.name} (label)`}
-          >
-            <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
-            {chip.name}
-          </Badge>
-        );
-      })}
-      {rest > 0 && <Badge variant="secondary">+{rest}</Badge>}
+      {shown.map((chip) => (
+        <span key={chip.label_id} className={CHIP} title={`${chip.name} (label)`}>
+          <span
+            className="size-1.5 shrink-0 rounded-full"
+            style={{ backgroundColor: poolColor(chip.pool_id) }}
+            aria-hidden
+          />
+          <span className="truncate">{chip.name}</span>
+        </span>
+      ))}
+      {rest > 0 && (
+        <span className={CHIP} title={`${rest} more label${rest === 1 ? "" : "s"}`}>
+          +{rest}
+        </span>
+      )}
     </div>
   );
 }

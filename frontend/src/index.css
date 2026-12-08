@@ -1,56 +1,248 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Tailwind scans the whole frontend directory: keep the screenshot harness's fixture texts,
+   scripts and docs (only its gallery page uses classes) and the unit tests out of the app's
+   stylesheet. */
+@source not "../scripts/shots/{fixtures,lib}";
+@source not "../scripts/shots/*.{ts,mjs,md,json}";
+@source not "./**/*.test.{ts,tsx}";
+@source not "./**/__review__";
+@source not "./**/*.md";
+
 @custom-variant dark (&:is(.dark *));
 
-/* shadcn/ui theme tokens (neutral). Components in src/components/ui read these variables. */
+/*
+ * Reading Room theme (sprint 5, U0a). Source of truth for the values:
+ * docs/design/2026-12-07-reading-room/A-reading-room/tokens.css (the deck's `.theme-dark` set is
+ * `.dark` here, toggled on <html> by src/lib/theme.ts and the pre-paint script in index.html).
+ *
+ * Naming. Every deck token keeps its deck name as a Tailwind utility (`bg-surface`, `text-ink-2`,
+ * `border-line`, `bg-accent-soft`, `text-accent-text`, `text-type-method`, `bg-cite-builds-on`,
+ * `bg-hl-yellow`, `rounded-lg`, `shadow-md`, `font-serif`, `text-title`, `tracking-caps`,
+ * `ease-out`) with ONE exception: the deck's green fill `--color-accent` is `primary` here
+ * (`bg-primary text-primary-foreground`), because `accent` already means shadcn's hover/highlight
+ * surface (ghost buttons, menu items, skeletons) and those components must stay unedited.
+ * Layout sizes and durations are plain variables: `w-(--width-sidebar)`,
+ * `duration-(--duration-unfold)`. See src/components/primitives/README.md for the full table.
+ */
+
+/* Type, radii, easing: the same in both themes. */
+@theme {
+  --font-sans: system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Deck px values as rem (identical at the default 16 px root; follows the user's font size). */
+  --text-2xs: 0.6875rem; /* 11/14 small-caps section labels */
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.75rem; /* 12/16 meta, counts */
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem; /* 13/18 secondary UI */
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.9375rem; /* 15/22 UI base */
+  --text-base--line-height: 1.375rem;
+  --text-reading: 1.0625rem; /* 17/27 serif prose */
+  --text-reading--line-height: 1.6875rem;
+  --text-lead: 1.1875rem; /* 19/29 TL;DR */
+  --text-lead--line-height: 1.8125rem;
+  --text-page: 1.75rem; /* 28/34 page titles */
+  --text-page--line-height: 2.125rem;
+  --text-title: 1.9375rem; /* 31/37 paper title */
+  --text-title--line-height: 2.3125rem;
+
+  --font-weight-medium: 510;
+  --tracking-caps: 0.07em;
+
+  --radius-xs: 5px; /* tags, kbd */
+  --radius-sm: 8px; /* buttons, inputs, menu items */
+  --radius-md: 10px; /* pills */
+  --radius-lg: 14px; /* disclosure groups, cards */
+  --radius-xl: 20px; /* sheets, capsule, dialogs */
+
+  --ease-out: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --ease-in-out: cubic-bezier(0.45, 0, 0.25, 1);
+
+  /* Elevation: hairline + soft drop, never animated. Indirect so `.dark` can swap them (Tailwind
+     inlines shadow values into the utilities). */
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+}
+
+/* Colours. Light values here; `.dark` below overrides the same variables. `static` keeps every
+   token in the CSS even when no utility uses it yet (inline styles, canvas code). */
+@theme static {
+  --color-bg: #f7f5f0; /* warm paper */
+  --color-sidebar: #efece5;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3f0ea; /* inset, hover, fields */
+  --color-surface-sunk: #e9e5dd; /* segmented tracks, skeletons */
+  --color-ink: #26221d; /* warm ink */
+  --color-ink-2: #625b51; /* muted text: 6.7:1 on surface, 5.7:1 on sidebar */
+  --color-ink-3: #8c8477; /* icons and rules only, never text */
+  --color-line: #e4dfd5;
+  --color-line-strong: #d5cfc3;
+  --color-accent-hover: #255748; /* hover of the green fill (`primary`) */
+  --color-accent-text: #2e6a57; /* links */
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #e2ede7;
+  --color-accent-ink: #245646;
+  --color-amber: #c0851f; /* stale dot */
+  --color-amber-ink: #85560f;
+  --color-amber-soft: #f6ebd6;
+  --color-danger: #b0432f;
+  --color-danger-soft: #f6e3de;
+  --color-focus: rgba(46, 106, 87, 0.32);
+  --color-scrim: rgba(38, 34, 29, 0.28);
+
+  /* Paper types: muted, earthy; always shown with their word. */
+  --color-type-method: #3f6a93;
+  --color-type-theory: #7b5a93;
+  --color-type-proof: #66762c;
+  --color-type-review: #9c6a1a;
+  --color-type-opinion: #a9533d;
+  --color-type-observation: #2d7a7d;
+  --color-type-experiment: #a0496e;
+  --color-type-none: #a39b8e;
+
+  /* Citation types = graph edge colours. */
+  --color-cite-uses-data: #2d7a7d;
+  --color-cite-uses-method: #3f6a93;
+  --color-cite-builds-on: #4a7f3c;
+  --color-cite-compares: #a86e14;
+  --color-cite-supports: #7b5a93;
+  --color-cite-contradicts: #b23f36;
+  --color-cite-background: #9a9286;
+
+  /* Annotation highlight swatches (multiply over the page). */
+  --color-hl-yellow: #f3d36b;
+  --color-hl-green: #a8d5b1;
+  --color-hl-blue: #a9c6e8;
+  --color-hl-pink: #eab2c3;
+  --color-hl-orange: #f1bb88;
+}
+
+/* Theme-independent layout sizes and motion (used through arbitrary values). */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --width-sidebar: 232px;
+  --width-rail: 56px;
+  --width-column: 700px;
+  --height-row: 52px; /* disclosure row */
+  --height-list-row: 60px; /* library row, fixed for virtualization */
+  --height-control: 32px;
+
+  --duration-fast: 120ms; /* hover, press, fades */
+  --duration-base: 180ms; /* popovers, collapse */
+  --duration-unfold: 240ms; /* disclosure unfold, sheets */
+  --duration-page: 200ms; /* page cross-fade + rise */
+  --duration-exit: 120ms; /* popovers, sheets out */
+}
+
+:root {
+  color-scheme: light;
+  --elevation-xs: 0 0 0 1px rgba(38, 34, 29, 0.07), 0 1px 1px rgba(38, 34, 29, 0.03);
+  --elevation-sm: 0 0 0 1px rgba(38, 34, 29, 0.07), 0 1px 3px rgba(38, 34, 29, 0.06);
+  --elevation-md: 0 0 0 1px rgba(38, 34, 29, 0.08), 0 10px 28px -8px rgba(38, 34, 29, 0.2);
+  --elevation-lg: 0 0 0 1px rgba(38, 34, 29, 0.08), 0 24px 60px -16px rgba(38, 34, 29, 0.3);
+  /* The same drops without the hairline ring, for elements that already draw a border. */
+  --elevation-xs-drop: 0 1px 1px rgba(38, 34, 29, 0.03);
+  --elevation-sm-drop: 0 1px 3px rgba(38, 34, 29, 0.06);
+  --elevation-md-drop: 0 10px 28px -8px rgba(38, 34, 29, 0.2);
+  --elevation-lg-drop: 0 24px 60px -16px rgba(38, 34, 29, 0.3);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  color-scheme: dark;
+  --color-bg: #1d1b18; /* warm charcoal, not blue-black */
+  --color-sidebar: #181714;
+  --color-surface: #26241f;
+  --color-surface-2: #2e2b26;
+  --color-surface-sunk: #141311;
+  --color-ink: #eee9e0;
+  --color-ink-2: #b0a898; /* 6.6:1 on surface, 7.5:1 on sidebar */
+  --color-ink-3: #847c70;
+  --color-line: #36322c;
+  --color-line-strong: #47423a;
+  --color-accent-hover: #44917a;
+  --color-accent-text: #86cdb0; /* links on dark: 8.4:1 */
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #23372f;
+  --color-accent-ink: #9ad8be;
+  --color-amber: #e0a84a;
+  --color-amber-ink: #ecc17a;
+  --color-amber-soft: #3a2f1c;
+  --color-danger: #ee8f84;
+  --color-danger-soft: #3d2420;
+  --color-focus: rgba(134, 205, 176, 0.35);
+  --color-scrim: rgba(0, 0, 0, 0.32);
+
+  --color-type-method: #8db3da;
+  --color-type-theory: #c3a5da;
+  --color-type-proof: #b5c67a;
+  --color-type-review: #e0b567;
+  --color-type-opinion: #e79d87;
+  --color-type-observation: #7fc9c9;
+  --color-type-experiment: #e39bbc;
+  --color-type-none: #847c70;
+
+  --color-cite-uses-data: #7fc9c9;
+  --color-cite-uses-method: #8db3da;
+  --color-cite-builds-on: #9ccb86;
+  --color-cite-compares: #e3b566;
+  --color-cite-supports: #c3a5da;
+  --color-cite-contradicts: #ee8f84;
+  --color-cite-background: #8f877a;
+
+  --color-hl-yellow: #c9a93c;
+  --color-hl-green: #6fae80;
+  --color-hl-blue: #6f97c4;
+  --color-hl-pink: #c27b92;
+  --color-hl-orange: #c98a52;
+
+  --elevation-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --elevation-sm: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --elevation-md: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+  --elevation-lg: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 28px 64px -16px rgba(0, 0, 0, 0.75);
+  --elevation-xs-drop: 0 0 #0000;
+  --elevation-sm-drop: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --elevation-md-drop: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+  --elevation-lg-drop: 0 28px 64px -16px rgba(0, 0, 0, 0.75);
+}
+
+/*
+ * shadcn/ui variables, mapped onto the tokens so every component in src/components/ui renders in
+ * both themes unedited. Declared on `.dark` too so a `.dark` subtree resolves them locally.
+ */
+:root,
+.dark {
+  --radius: 10px;
+  --background: var(--color-bg);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-ink);
+  --primary: #2e6a57; /* the deck's --color-accent (green fill) */
+  --primary-foreground: var(--color-on-accent);
+  --secondary: var(--color-surface-2);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-surface-sunk);
+  --muted-foreground: var(--color-ink-2);
+  --accent: var(--color-surface-2); /* shadcn hover/highlight surface, NOT the deck's green */
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-danger);
+  --border: var(--color-line);
+  --input: var(--color-line-strong);
+  --ring: var(--color-accent-text);
+}
+
+.dark {
+  --primary: #3b7f68; /* fills: white text 5.1:1 */
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -71,11 +263,100 @@
   --color-ring: var(--ring);
 }
 
+/* Small-caps section label (READING, YOURS, RECORD, LIBRARY…). */
+@utility caps {
+  font-size: var(--text-2xs);
+  line-height: var(--text-2xs--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--color-ink-2);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    background-color: var(--color-bg);
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans text-base text-foreground antialiased;
+  }
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-ink);
+  }
+}
+
+/* The green fill is too dark to read as text on dark surfaces (3.6:1); text set in the primary
+   colour (links, the shadcn `link` button) uses the deck's link colour there instead. */
+@layer utilities {
+  .dark .text-primary {
+    color: var(--color-accent-text);
+  }
+
+  /* shadcn components draw a 1 px border AND get the deck's shadow, whose hairline ring would
+     double the edge: the border stays the one hairline, the shadow keeps only its drop. Matches
+     only while the component's own border and shadow classes are there, so a className that
+     replaces them still wins. */
+  [data-slot].border.shadow-xs {
+    --tw-shadow: var(--elevation-xs-drop);
+  }
+  [data-slot].border.shadow-sm {
+    --tw-shadow: var(--elevation-sm-drop);
+  }
+  [data-slot].border.shadow-md {
+    --tw-shadow: var(--elevation-md-drop);
+  }
+  [data-slot].border.shadow-lg {
+    --tw-shadow: var(--elevation-lg-drop);
+  }
+
+  /* Cards take the deck's card radius (14 px) instead of shadcn's rounded-xl (20 px here). */
+  [data-slot="card"].rounded-xl {
+    border-radius: var(--radius-lg);
+  }
+}
+
+/* Modal scrims of the unedited shadcn sheet and dialog (their overlay is internal, so no
+   className can reach it): the deck's warm scrim instead of black/50. Unlayered on purpose. */
+[data-slot="sheet-overlay"],
+[data-slot="dialog-overlay"] {
+  background-color: var(--color-scrim);
+}
+
+/* lib/theme.ts sets this for one frame while switching themes so colours change at once instead
+   of each element running its own colour transition. */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Reduced motion: nothing travels or scales; every move becomes a short cross-fade (slide 12).
+   Neutralises tw-animate-css enter/exit transforms (dialogs, menus, popovers, sheets). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-base: 120ms;
+    --duration-unfold: 120ms;
+    --duration-page: 120ms;
+  }
+  *,
+  *::before,
+  *::after {
+    --tw-enter-scale: 1 !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-rotate: 0 !important;
+    --tw-enter-blur: 0 !important;
+    --tw-exit-blur: 0 !important;
+    --tw-animation-duration: 120ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -36,6 +36,7 @@ from paperz.models.papers import Author, Paper, PaperAuthor
 
 __all__ = [
     "MAX_TERMS",
+    "effective_label_pairs_query",
     "escape_like",
     "library_search_predicate",
     "paper_search_predicate",
@@ -125,12 +126,13 @@ def _match(
     return column.ilike(literal(pattern), escape="\\")
 
 
-def _effective_label_pairs() -> Subquery:
+def effective_label_pairs_query(paper_filter: ColumnElement[bool] | None = None) -> Subquery:
     """A ``SELECT paper_id, label_id`` of every effective (paper, label) pair with the label
     resolved to its merge target — the same rule as
     :func:`paperz.labels.effective.effective_label_pairs`, but over all papers (the walk is
     over the small ``labels`` table, so it stays cheap). Used correlated to ``Paper.id`` by
-    :func:`_label_term_predicate`."""
+    :func:`_label_term_predicate`, and by :mod:`paperz.library.counts` with ``paper_filter``
+    restricting the pairs to a paper set (e.g. the library papers)."""
     walk = select(Label.id.label("label_id"), Label.id.label("target_id")).cte(
         name="library_label_walk", recursive=True
     )
@@ -149,12 +151,14 @@ def _effective_label_pairs() -> Subquery:
         )
         .subquery("library_label_root")
     )
-    return (
+    stmt = (
         select(PaperLabel.paper_id, roots.c.target_id.label("label_id"))
         .join(roots, roots.c.label_id == PaperLabel.label_id)
         .where(effective_row())
-        .subquery("library_effective_pairs")
     )
+    if paper_filter is not None:
+        stmt = stmt.where(paper_filter)
+    return stmt.subquery("library_effective_pairs")
 
 
 def _label_term_predicate(pattern: str, pairs: Subquery, unaccent: bool) -> ColumnElement[bool]:
@@ -205,7 +209,7 @@ def paper_search_predicate(q: str, *, unaccent: bool) -> ColumnElement[bool]:
     terms = parse_search_terms(q)
     if not terms:
         return true()
-    pairs = _effective_label_pairs()
+    pairs = effective_label_pairs_query()
     return and_(*[_term_predicate(term, pairs, unaccent) for term in terms])
 
 

@@ -8,6 +8,7 @@ year, or the name/alias of one of its effective labels (see :func:`parse_search_
 
 from paperz.library.query import (
     MAX_TERMS,
+    effective_label_pairs_query,
     escape_like,
     library_search_predicate,
     paper_search_predicate,
@@ -17,6 +18,7 @@ from paperz.library.query import (
 
 __all__ = [
     "MAX_TERMS",
+    "effective_label_pairs_query",
     "escape_like",
     "library_search_predicate",
     "paper_search_predicate",

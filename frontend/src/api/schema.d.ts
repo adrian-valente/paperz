@@ -1174,6 +1174,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/papers/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Library Counts
+         * @description The sidebar's preset counts (sprint 5, U0b): library papers (all), seeds, explored
+         *     (non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected
+         *     excluded, merged labels counted on their target; only labels with at least one paper).
+         *
+         *     "Library" is the R4 library predicate (:func:`paperz.search.scope.library_predicate`), the
+         *     same one ``GET /papers`` applies by default. Computed as aggregate SQL in
+         *     :mod:`paperz.library.counts` — a handful of queries, no per-label loop. Declared **before**
+         *     ``/papers/{paper_id}`` so "counts" is not parsed as a UUID. Same auth as ``GET /papers``.
+         */
+        get: operations["get_library_counts_api_v1_papers_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/papers/pdf-research": {
         parameters: {
             query?: never;
@@ -2719,6 +2746,43 @@ export interface components {
             source: components["schemas"]["PaperLabelSource"];
         };
         /**
+         * LibraryCounts
+         * @description Sprint 5 (U0b): the sidebar's preset counts (``GET /papers/counts``) — one aggregate
+         *     answer over the library, no per-label loop.
+         */
+        LibraryCounts: {
+            /**
+             * All
+             * @description Library papers (the R4 library predicate,
+             *     :func:`paperz.search.scope.library_predicate`).
+             */
+            all?: number;
+            /**
+             * Explored
+             * @description Library papers without ``is_seed``.
+             */
+            explored?: number;
+            /**
+             * Labels
+             * @description Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,
+             *     rejected excluded, merged labels counted on their merge target); only labels with at least
+             *     one paper appear.
+             */
+            labels?: {
+                [key: string]: number;
+            };
+            /**
+             * Needs Pdf
+             * @description Library papers with ``status = needs_pdf``.
+             */
+            needs_pdf?: number;
+            /**
+             * Seeds
+             * @description Library papers with ``is_seed``.
+             */
+            seeds?: number;
+        };
+        /**
          * LlmModelsOut
          * @description ``GET /admin/models``: the ``llm.models`` settings value — the LiteLLM model id per task
          *     (sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
@@ -2886,6 +2950,11 @@ export interface components {
             authors: components["schemas"]["AuthorOut"][];
             /** Citation Key */
             citation_key?: string | null;
+            /**
+             * Cited By Count
+             * @description Sprint 5 (U0b): edges where the paper is cited and the citing paper is in the library (the R4 library predicate) — the collapsed Cited-by row's count.
+             */
+            cited_by_count?: number;
             classification?: components["schemas"]["PaperClassificationOut"] | null;
             /**
              * Created At
@@ -2910,11 +2979,18 @@ export interface components {
             labels?: components["schemas"]["PaperLabelPoolOut"][];
             /** Min Depth */
             min_depth: number;
+            /**
+             * Note Preview
+             * @description Sprint 5 (U0b): the CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.
+             */
+            note_preview?: string | null;
             pdf_status: components["schemas"]["PdfStatus"];
             /** Publication Date */
             publication_date?: string | null;
             queue?: components["schemas"]["PaperQueueStatus"] | null;
             reader?: components["schemas"]["ReaderInfo"] | null;
+            /** @description Sprint 5 (U0b): aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list. */
+            reference_counts?: components["schemas"]["ReferenceCounts"];
             /** Sections */
             sections?: components["schemas"]["SectionOut"][];
             status: components["schemas"]["PaperStatus"];
@@ -3559,6 +3635,44 @@ export interface components {
              * @description Pages of the stored PDF, when known (from the parse); ``None`` until parsed.
              */
             page_count?: number | null;
+        };
+        /**
+         * ReferenceCounts
+         * @description Sprint 5 (U0b): aggregate counts of a paper's references (``citations`` rows where the
+         *     paper is the citing side), so the paper page's collapsed References row shows a preview
+         *     without loading the edge list (``GET /papers/{id}`` → ``PaperDetail.reference_counts``).
+         */
+        ReferenceCounts: {
+            /**
+             * By Type
+             * @description Citation-type key → number of edges with that **effective** type (a ``human``
+             *     classification overrides the LLM ones for its edge; an edge may count under several
+             *     types). Keys of active citation types only.
+             */
+            by_type?: {
+                [key: string]: number;
+            };
+            /**
+             * In Library
+             * @description Of which the cited paper is in the library (the R4 library predicate,
+             *     :func:`paperz.search.scope.library_predicate`).
+             */
+            in_library?: number;
+            /**
+             * Linked
+             * @description Of which ``cited_id`` is not NULL (the reference resolved to a paper row).
+             */
+            linked?: number;
+            /**
+             * Total
+             * @description All citation edges where the paper is the citing side (``citations.citing_id``).
+             */
+            total?: number;
+            /**
+             * Unresolved
+             * @description ``cited_id`` is NULL — shown as written (``raw_reference``).
+             */
+            unresolved?: number;
         };
         /**
          * ReprocessEstimate
@@ -6169,6 +6283,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_library_counts_api_v1_papers_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryCounts"];
                 };
             };
         };
