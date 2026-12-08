@@ -560,7 +560,7 @@ describe("PaperPage — J / K through the list it was opened from", () => {
   it("does nothing without a recorded list, while typing, or at the end of the list", async () => {
     const { router } = renderAt("/papers/seed-1");
     await screen.findByTestId("paper-stack");
-    expect(within(screen.getByRole("main")).getByRole("link", { name: "All papers" })).toHaveAttribute("href", "/library");
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Library" })).toHaveAttribute("href", "/library");
     fireEvent.keyDown(document.body, { key: "j" });
     expect(router.state.location.pathname).toBe("/papers/seed-1");
 

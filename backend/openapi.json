@@ -2347,6 +2347,17 @@
             "title": "Explored",
             "type": "integer"
           },
+          "label_seeds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Follow-up F1: library **seeds** per effective label (same rules as ``labels``) \u2014 what a\nlabel's library view lists by default. Same keys as ``labels`` (0 when no seed carries the\nlabel).",
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Label Seeds",
+            "type": "object"
+          },
           "labels": {
             "additionalProperties": {
               "type": "integer"
@@ -4428,6 +4439,11 @@
             "title": "Total",
             "type": "integer"
           },
+          "unprocessed": {
+            "description": "Follow-up F1: cited papers (linked references, self-citations excluded) not\nprocessed yet \u2014 the ones the ``explore`` step enqueues as a full ``process`` when this paper\nis a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``\n(already processed, never re-processed), ``needs_pdf`` and ``failed`` (never\nauto-enqueued). The paper page's Make seed confirm shows it.",
+            "title": "Unprocessed",
+            "type": "integer"
+          },
           "unresolved": {
             "description": "``cited_id`` is NULL \u2014 shown as written (``raw_reference``).",
             "title": "Unresolved",
@@ -5519,6 +5535,24 @@
           "kind"
         ],
         "title": "SectionOut",
+        "type": "object"
+      },
+      "SeedPaperResponse": {
+        "description": "``POST /papers/{id}/seed`` (follow-up F1): the paper, now a seed, and how many of its\nreferences its exploration will process.",
+        "properties": {
+          "paper": {
+            "$ref": "#/components/schemas/PaperDetail"
+          },
+          "references_queued": {
+            "title": "References Queued",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paper",
+          "references_queued"
+        ],
+        "title": "SeedPaperResponse",
         "type": "object"
       },
       "SetupRequest": {
@@ -9619,6 +9653,50 @@
           }
         },
         "summary": "Reprocess Paper",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/seed": {
+      "post": {
+        "description": "Make a paper already in the database a seed (follow-up F1, the paper page's \"Make\nseed\"): exactly what ``POST /papers`` does for a paper that exists (:func:`_make_seed`):\nseed at depth 0, ``added_by`` filled when NULL, the active exploration run reused or one\ncreated, a ``process`` item at ``Priority.USER_ADDED``. Its references are processed at\ndepth 1 when its ``explore`` step runs; ``references_queued`` says how many (cited papers\nalready processed are not re-processed, and outputs already current are not recomputed by\nthe analyze sub-steps).\n\nIdempotent: on a paper that is already a seed it answers 200 again without a second run or\na second open item. 404 for an unknown paper. Commits in the route.",
+        "operationId": "seed_paper_api_v1_papers__paper_id__seed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedPaperResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seed Paper",
         "tags": [
           "papers"
         ]

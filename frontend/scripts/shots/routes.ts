@@ -29,6 +29,7 @@ import {
   LIVE_EVENTS,
   libraryWithLive,
   measureLibraryScroll,
+  NO_SEED_LABEL_ID,
 } from "./fixtures/library.ts";
 import {
   collapseIfOpen,
@@ -40,7 +41,7 @@ import {
   scrollIntoView,
   seedReviewBuild,
 } from "./fixtures/labels.ts";
-import { analyzingBert, ANALYZING_BERT_EVENTS, BERT_ID, FREEHAND_ID, NO_PDF_ID } from "./fixtures/papers.ts";
+import { analyzingBert, ANALYZING_BERT_EVENTS, BERT_ID, EXPLORED_ID, FREEHAND_ID, NO_PDF_ID } from "./fixtures/papers.ts";
 import { ATTENTION_ID, GRAPH_SELECTED_FIXTURES, selectGraphNode } from "./fixtures/graph.ts";
 import { busyQueue, pausedQueue } from "./fixtures/queue.ts";
 import {
@@ -150,7 +151,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library",
     path: "/library",
-    description: "The library reading list (slide 02): today's two live rows, then the 30 real rows",
+    description: "The library's default view, the seeds (F1): today's two live seeds, then the sample's seeds",
     ready: 'role=listitem >> text="Analyzing · summary"',
     fixtures: libraryWithLive,
     events: LIVE_EVENTS,
@@ -212,7 +213,7 @@ export const ROUTES: ShotRoute[] = [
   },
   {
     name: "library-keyboard",
-    path: "/library?seed=seed",
+    path: "/library",
     description: "Seeds, a row selected with the keyboard (slide 03, note 4)",
     ready: "role=list[name=\"Papers\"]",
     actions: [
@@ -225,7 +226,7 @@ export const ROUTES: ShotRoute[] = [
   },
   {
     name: "library-label-picker",
-    path: "/library?seed=seed",
+    path: "/library",
     description: "Seeds with the Label filter open: one combobox over every pool (slide 03, note 2)",
     ready: "role=list[name=\"Papers\"]",
     actions: [click('role=button[name="Label"]'), waitFor('role=listbox[name="Labels"] >> role=option')],
@@ -246,8 +247,8 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-no-match",
     path: "/library?q=zeppelin",
-    description: "No paper matches the filters: Clear filters",
-    ready: 'text="No papers match these filters."',
+    description: "No seed matches the free-form filter: Show all papers that match, Clear filters",
+    ready: 'text="No seeds match these filters."',
   },
   {
     name: "library-empty",
@@ -258,11 +259,32 @@ export const ROUTES: ShotRoute[] = [
   },
   {
     name: "library-perf",
-    path: "/library",
+    path: "/library?seed=all",
     description: "452 rows: wheels through the whole reading list and prints frame times and long tasks",
     fixtures: largeLibrary,
     actions: [measureLibraryScroll],
     optIn: true,
+  },
+  {
+    name: "library-all",
+    path: "/library?seed=all",
+    description: "Origin: All papers (F1): seeds (with their Seed mark) and explored papers; the pill's × returns to Seeds",
+    ready: 'role=listitem >> text="Analyzing · summary"',
+    fixtures: libraryWithLive,
+    events: LIVE_EVENTS,
+  },
+  {
+    name: "library-origin-picker",
+    path: "/library",
+    description: "The Origin pill open on the default (Seeds): Seeds / Explored / All papers",
+    ready: 'role=list[name="Papers"]',
+    actions: [click('role=button[name="Origin: Seeds"]'), waitFor('role=listbox[name="Origin"]')],
+  },
+  {
+    name: "library-label-no-seed",
+    path: `/library?label_id=${NO_SEED_LABEL_ID}`,
+    description: "A label only explored papers carry: its seeds view is empty and offers all its papers",
+    ready: 'text="No seed carries this label."',
   },
   {
     name: "paper-bert",
@@ -354,6 +376,20 @@ export const ROUTES: ShotRoute[] = [
       waitFor('role=textbox[name="Note (Markdown)"]'),
       scrollToRow("notes", -24),
     ],
+  },
+  {
+    name: "paper-explored",
+    path: `/papers/${EXPLORED_ID}`,
+    ready: PAPER_READY,
+    description: "An explored paper (F1): Make seed in the action row, between Note and More",
+    actions: [closedRows],
+  },
+  {
+    name: "paper-make-seed",
+    path: `/papers/${EXPLORED_ID}`,
+    ready: PAPER_READY,
+    description: "Make seed's confirm: what happens, with the server's count of unprocessed references",
+    actions: [closedRows, click('role=button[name="Make seed"]'), waitFor('role=dialog[name="Make this paper a seed?"]')],
   },
   { name: "settings", path: "/settings", description: "Settings as the admin (account, tokens, invites, users)" },
   {

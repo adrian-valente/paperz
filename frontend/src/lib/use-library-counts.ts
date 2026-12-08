@@ -1,8 +1,9 @@
 /**
  * Sprint 5: `GET /api/v1/papers/counts` — the library preset counts (all, seeds, explored,
- * needs PDF) and the number of library papers per effective label. Shared by the sidebar
- * (source list) and the library header. The key lives under `["papers"]`, so every paper event
- * that invalidates `queryKeys.papers.all` refreshes the counts too.
+ * needs PDF) and the number of library papers per effective label (`labels`) and, follow-up F1,
+ * of seeds per label (`label_seeds`). Shared by the sidebar (source list), the library header
+ * and its Label picker. The key lives under `["papers"]`, so every paper event that invalidates
+ * `queryKeys.papers.all` refreshes the counts too.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -21,9 +22,4 @@ export function useLibraryCounts() {
     queryFn: () => unwrap<LibraryCounts>(api.GET("/api/v1/papers/counts")),
     staleTime: 30_000,
   });
-}
-
-/** The count of one label, or 0 when no library paper carries it. */
-export function labelCount(counts: LibraryCounts | undefined, labelId: string): number {
-  return counts?.labels?.[labelId] ?? 0;
 }

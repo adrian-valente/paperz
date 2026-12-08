@@ -23,13 +23,21 @@
  * Objective 1 (contrast): the text token pairs meet WCAG AA in both themes, computed from the
  * resolved CSS values in the browser (asserted, and printed).
  *
+ * Follow-up F1 (seeds-first library, "Make seed"):
+ *   - the library lists the seeds by default (an explored paper is absent); Origin › All papers
+ *     lists it, is written to the URL as `seed=all`, survives a reload, and its × returns to the
+ *     seeds;
+ *   - Make seed on an explored paper: the confirm states its unprocessed references, the paper
+ *     becomes a seed, and its references are queued (Activity's exploration run counts them).
+ *   The J / K, CLS and scroll checks walk every origin (`/library?seed=all`).
+ *
  * One seed of its own (synthetic, open access: it gets a PDF for the reader, references that are
  * explored into the library, an abstract and a summary), so the spec also runs alone.
  */
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { getPaperDetail, setupAdmin, waitFor, waitForAnalyzed } from "../helpers";
+import { getPaperDetail, listPapers, setupAdmin, waitFor, waitForAnalyzed } from "../helpers";
 
 const SEED_DOI = "10.9999/paperz-sprint5-seed";
 
@@ -346,6 +354,8 @@ test("sprint 5 narrow window: the reader has one bar; the top bar stays at the t
 
 test("sprint 5 keyboard: / focuses the search, ? opens the help, J / K walk the library list", async ({ page }) => {
   await setupAdmin(page);
+  // F1: the default view lists the seeds only; every origin gives a list long enough to walk.
+  await page.goto("/library?seed=all");
   const list = page.getByRole("list", { name: "Papers" });
   const rows = list.locator("[role='listitem'][data-status]");
   await expect(rows.nth(2)).toBeVisible({ timeout: 60_000 });
@@ -481,8 +491,8 @@ test("sprint 5 performance: CLS under 0.02 on the library and the paper page", a
 
   // The library: load, live updates (the seed reprocessed; exploration still adding papers), and a
   // paper arriving live: added now, it lands at the top of Today once resolved, above the rows on
-  // screen.
-  await page.goto("/library");
+  // screen. F1: every origin, so the explored papers arriving live are in view too.
+  await page.goto("/library?seed=all");
   const list = page.getByRole("list", { name: "Papers" });
   await expect(list.locator("[role='listitem'][data-status]").first()).toBeVisible({ timeout: 60_000 });
   const added = await page.request.post("/api/v1/papers", {
@@ -561,6 +571,8 @@ test("sprint 5 performance: a disclosure row reaches its first frame within 100 
 test("sprint 5 performance: scrolling the whole library (frame times, long tasks)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setupAdmin(page);
+  // F1: the whole library is every origin (the default view lists the seeds only).
+  await page.goto("/library?seed=all");
   const list = page.getByRole("list", { name: "Papers" });
   await expect(list.locator("[role='listitem'][data-status]").first()).toBeVisible({ timeout: 60_000 });
   const counts = (await (await page.request.get("/api/v1/papers/counts")).json()) as { all: number };
@@ -749,4 +761,148 @@ test("sprint 5 contrast: the text token pairs meet WCAG AA in light and dark", a
     }
   }
   expect(failures, "every pair meets AA").toEqual([]);
+});
+
+// --- Follow-up F1: seeds-first library and Make seed ------------------------------------------------
+
+test("F1 library: seeds by default; Origin › All papers lists an explored paper, in the URL, across a reload", async ({
+  page,
+}) => {
+  await setupAdmin(page);
+  // An explored paper of the library (the seed's references are explored into it), whose title
+  // can be searched as one quoted phrase.
+  let explored: { id: string; title: string } | undefined;
+  await waitFor(
+    async () => {
+      const item = (await listPapers(page, "&is_seed=false")).find((paper) => {
+        const title = (paper.title ?? "").trim();
+        return title.length > 0 && title.length < 150 && !title.includes('"');
+      });
+      explored = item === undefined ? undefined : { id: item.id, title: (item.title ?? "").trim() };
+      return explored !== undefined;
+    },
+    { description: "an explored paper is in the library", timeoutMs: 300_000 },
+  );
+  const list = page.getByRole("list", { name: "Papers" });
+  const exploredRow = list.locator(`a[href="/papers/${explored!.id}"]`).first();
+  const origin = page.getByRole("group", { name: "Origin filter" });
+
+  // The default view lists the seeds: filtered to the explored paper's title, nothing matches.
+  await page.goto(`/library?q=${encodeURIComponent(`"${explored!.title}"`)}`);
+  await expect(page.getByRole("heading", { level: 2, name: "Seeds" })).toBeVisible();
+  await expect(origin.getByRole("button", { name: "Origin: Seeds" })).toBeVisible();
+  await expect(origin.getByRole("button", { name: "Remove Origin filter" })).toHaveCount(0);
+  await expect(page.getByText("No seeds match these filters.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`a[href="/papers/${explored!.id}"]`)).toHaveCount(0);
+
+  // Origin › All papers: written to the URL as seed=all; the explored paper is listed.
+  await origin.getByRole("button", { name: "Origin: Seeds" }).click();
+  await page.getByRole("listbox", { name: "Origin" }).getByRole("option", { name: /All papers/ }).click();
+  await expect(page).toHaveURL(/[?&]seed=all(&|$)/);
+  await expect(exploredRow).toBeVisible({ timeout: 30_000 });
+
+  // It survives a reload.
+  await page.reload();
+  await expect(page).toHaveURL(/[?&]seed=all(&|$)/);
+  await expect(origin.getByRole("button", { name: "Origin: All papers" })).toBeVisible();
+  await expect(exploredRow).toBeVisible({ timeout: 30_000 });
+
+  // Its × returns to the seeds (no seed param).
+  await origin.getByRole("button", { name: "Remove Origin filter" }).click();
+  await expect(page).not.toHaveURL(/[?&]seed=/);
+  await expect(page.getByText("No seeds match these filters.")).toBeVisible();
+});
+
+interface SeedCandidate {
+  id: string;
+  title: string | null;
+  is_seed: boolean;
+  min_depth: number;
+  reference_counts?: { unprocessed?: number } | null;
+  queue: { state: string } | null;
+}
+
+interface RunListView {
+  items: { seed_paper: { id: string }; counts: { discovered: number; unexplored: number } | null }[];
+}
+
+test("F1 Make seed: an explored paper becomes a seed and its references are queued (Activity shows them)", async ({
+  page,
+}) => {
+  test.setTimeout(12 * 60 * 1000);
+  await setupAdmin(page);
+
+  // An explored, processed paper with unprocessed references and no open queue item: a paper at
+  // the max depth is processed but not expanded, so its references stay unprocessed.
+  let candidate: SeedCandidate | undefined;
+  await waitFor(
+    async () => {
+      const items = (await listPapers(page, "&is_seed=false&status=ready"))
+        .filter((item) => (item.title ?? "") !== "")
+        .sort((a, b) => b.min_depth - a.min_depth)
+        .slice(0, 40);
+      for (const item of items) {
+        const response = await page.request.get(`/api/v1/papers/${item.id}`);
+        if (!response.ok()) continue;
+        const detail = (await response.json()) as SeedCandidate;
+        const open = detail.queue !== null && ["queued", "running", "parked"].includes(detail.queue.state);
+        if (!detail.is_seed && !open && (detail.reference_counts?.unprocessed ?? 0) > 0) {
+          candidate = detail;
+          return true;
+        }
+      }
+      return false;
+    },
+    { description: "an explored paper with unprocessed references", timeoutMs: 480_000 },
+  );
+  const paperId = candidate!.id;
+
+  await page.goto(`/papers/${paperId}`);
+  const actions = page.getByTestId("paper-actions");
+  const seedMark = page.getByTitle("A seed: added to the library by hand");
+  await expect(actions.getByRole("button", { name: "Make seed" })).toBeVisible({ timeout: 30_000 });
+  await expect(seedMark).toHaveCount(0);
+
+  // The confirm says what happens, with the server's count.
+  await actions.getByRole("button", { name: "Make seed" }).click();
+  const dialog = page.getByRole("dialog", { name: "Make this paper a seed?" });
+  await expect(dialog).toContainText(/Its \d+ unprocessed references? will be processed at depth 1, like a paper you add/);
+  await dialog.getByRole("button", { name: "Make seed" }).click();
+
+  // The paper is a seed: the mark in the eyebrow, no button, a toast linking to Activity.
+  await expect(dialog).toBeHidden();
+  await expect(seedMark).toBeVisible();
+  await expect(actions.getByRole("button", { name: "Make seed" })).toHaveCount(0);
+  const toast = page.getByRole("status").filter({ hasText: "Now a seed" });
+  await expect(toast).toContainText(/Now a seed · \d+ references? queued · Follow on Activity/);
+  const queued = Number(/· (\d+) references? queued/.exec((await toast.textContent()) ?? "")?.[1] ?? "0");
+  expect(queued, "references to process").toBeGreaterThan(0);
+  const detail = await getPaperDetail(page, paperId);
+  expect(detail.is_seed).toBe(true);
+  expect(detail.min_depth).toBe(0);
+
+  // Activity: the paper's exploration run, whose references get queued once its explore step ran.
+  await toast.getByRole("link", { name: "Follow on Activity" }).click();
+  await expect(page).toHaveURL(/\/queue$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Activity" })).toBeVisible();
+  await waitFor(
+    async () => {
+      const response = await page.request.get("/api/v1/exploration-runs?limit=50");
+      if (!response.ok()) return false;
+      const run = ((await response.json()) as RunListView).items.find((item) => item.seed_paper.id === paperId);
+      // The run's explorable papers (Activity's "of N references"): the new seed and the
+      // references its explore step queued — before that they are stubs beyond the max depth.
+      const explorable = (run?.counts?.discovered ?? 0) - (run?.counts?.unexplored ?? 0);
+      return explorable > queued;
+    },
+    { description: "the new seed's references are queued in its exploration run", timeoutMs: 360_000 },
+  );
+  const runRow = page.locator(`li[data-run]:has(a[href="/papers/${paperId}"])`);
+  await expect(runRow).toBeVisible({ timeout: 30_000 });
+  await expect
+    .poll(
+      async () => Number(/of (\d+) references/.exec((await runRow.textContent()) ?? "")?.[1] ?? "0"),
+      { timeout: 60_000 },
+    )
+    .toBeGreaterThan(queued);
 });

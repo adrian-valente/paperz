@@ -5,7 +5,7 @@
  * names and aliases — and the choice is sent as `label_id` to `GET /api/v1/papers` (no pool),
  * written to the URL, and shown as a green removable pill; filtered by a label, the page is
  * titled after it. The removed controls' params (`status`, `pool_id`, …) are ignored. The API
- * client is mocked.
+ * client is mocked. F1: the papers are seeds (the default view); label counts follow the origin.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -58,7 +58,13 @@ const POOL_LABELS = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_MINE, L_ARCHIVED];
 
 function labelledPaper(id: string, title: string, poolId: string, labels: Array<[string, string]>) {
   return {
-    ...makeDetail({ id, title, status: "ready", primary_type: { key: "method", name: "Method / tool / algorithm" } }),
+    ...makeDetail({
+      id,
+      title,
+      status: "ready",
+      is_seed: true,
+      primary_type: { key: "method", name: "Method / tool / algorithm" },
+    }),
     labels: [
       {
         pool_id: poolId,
@@ -86,7 +92,7 @@ const MULTI_PAPER = labelledPaper("p-multi", "Many Labels Paper", POOL_TOPICS.id
   ["label-extra-3", "Extra three"],
 ]);
 const ECOLI_PAPER = labelledPaper("p-ecoli", "E. coli Gene Regulation", POOL_ORGANISMS.id, [[L_ECOLI.id, L_ECOLI.name]]);
-const PLAIN_PAPER = makeDetail({ id: "p-plain", title: "An Unlabelled Paper", status: "ready" });
+const PLAIN_PAPER = makeDetail({ id: "p-plain", title: "An Unlabelled Paper", status: "ready", is_seed: true });
 
 beforeAll(() => {
   installDomStubs();
@@ -106,7 +112,9 @@ beforeEach(() => {
     seeds: 0,
     explored: 4,
     needs_pdf: 0,
-    labels: { [L_GNN.id]: 1, [L_TRANSFORMERS.id]: 2, [L_ECOLI.id]: 1 },
+    // Transformers is also on one explored paper (not listed by the default view).
+    labels: { [L_GNN.id]: 1, [L_TRANSFORMERS.id]: 3, [L_ECOLI.id]: 1 },
+    label_seeds: { [L_GNN.id]: 1, [L_TRANSFORMERS.id]: 2, [L_ECOLI.id]: 1 },
   });
 });
 
@@ -160,6 +168,13 @@ describe("LibraryPage — Label pill across all pools", () => {
     expect(within(listbox).queryByText("Archived label")).not.toBeInTheDocument();
   });
 
+  it("counts each label in the current origin (all its papers under Origin: All papers)", async () => {
+    const user = userEvent.setup();
+    renderAt("/library?seed=all");
+    const listbox = await openLabelPicker(user);
+    expect(await within(listbox).findByRole("option", { name: /Transformers/ })).toHaveTextContent("3");
+  });
+
   it("searches by name and by alias, and picking a label sends label_id (no pool_id)", async () => {
     const user = userEvent.setup();
     const { router } = renderAt("/library");
@@ -177,7 +192,7 @@ describe("LibraryPage — Label pill across all pools", () => {
     expect(currentSearch(router).pool_id).toBeUndefined();
     expect(await screen.findByRole("button", { name: "Label: GNNs" })).toBeInTheDocument();
     expect(await findViewTitle("GNNs")).toBeInTheDocument();
-    await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 paper"));
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 seed"));
   });
 
   it("moves with the arrows and filters with Enter", async () => {
@@ -221,6 +236,6 @@ describe("LibraryPage — filter state in the URL", () => {
   it("titles a label view from the label's count", async () => {
     renderAt(`/library?label_id=${L_TRANSFORMERS.id}`);
     expect(await findViewTitle("Transformers")).toBeInTheDocument();
-    await waitFor(async () => expect(await headerCount()).toHaveTextContent("2 papers"));
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("2 seeds"));
   });
 });

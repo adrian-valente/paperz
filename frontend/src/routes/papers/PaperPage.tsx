@@ -30,7 +30,7 @@ import { usePaperLive } from "@/components/papers/use-paper-live";
 import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
 import { SkeletonDisclosureGroup, SkeletonPaperHeader } from "@/components/primitives/skeletons";
 
-/** "‹ All papers": back to the list the paper was opened from. */
+/** "‹ Library": back to the list the paper was opened from (the library without one). */
 function BackLink({ paperId }: { paperId: string }) {
   const router = useRouter();
   const context = readPaperListContext();
@@ -40,7 +40,7 @@ function BackLink({ paperId }: { paperId: string }) {
   if (fromList === null) {
     return (
       <Link to="/library" className={BACK_LINK_CLASS}>
-        <BackLinkLabel>All papers</BackLinkLabel>
+        <BackLinkLabel>Library</BackLinkLabel>
       </Link>
     );
   }

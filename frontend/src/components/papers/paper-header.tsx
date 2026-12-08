@@ -14,7 +14,8 @@
  * control: J / K are keyboard shortcuts (see `paper-list-context.ts`).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SproutIcon } from "lucide-react";
 
 import { staleRowLabel } from "@/components/papers/analysis";
@@ -23,13 +24,36 @@ import { PaperActions } from "@/components/papers/paper-actions";
 import { PaperStatusLine, type PaperLocalActivity } from "@/components/papers/paper-status-line";
 import { LINK } from "@/components/papers/paper-ui";
 import type { ReprocessSteps } from "@/components/papers/reprocess-menu";
-import { useReprocessPaper, useUploadPdf, type PaperDetail } from "@/components/papers/use-papers";
+import { useMakeSeed, useReprocessPaper, useUploadPdf, type PaperDetail } from "@/components/papers/use-papers";
 import { TypeTag } from "@/components/primitives/type-tag";
 import { cn } from "@/lib/utils";
 
 /** How many authors show before "+N". */
 export const SHOWN_AUTHORS = 3;
 const TOAST_MS = 2400;
+/** A toast with a link stays longer (time to reach it). */
+const LINK_TOAST_MS = 6000;
+
+interface ToastState {
+  content: ReactNode;
+  ms: number;
+}
+
+/** The toast after "Make seed": "Now a seed · N references queued · Follow on Activity". */
+function seededToast(referencesQueued: number): ReactNode {
+  const queued =
+    referencesQueued > 0 ? `${referencesQueued} ${referencesQueued === 1 ? "reference" : "references"} queued` : null;
+  return (
+    <>
+      Now a seed
+      {queued !== null && <> · {queued}</>}
+      {" · "}
+      <Link to="/queue" className={LINK}>
+        Follow on Activity
+      </Link>
+    </>
+  );
+}
 
 function Sep() {
   return (
@@ -68,11 +92,16 @@ function AuthorList({ authors }: { authors: PaperDetail["authors"] }) {
   );
 }
 
-/** A short confirmation at the bottom of the window (fixed: it never moves the page). */
-function Toast({ message }: { message: string }) {
+/** A short confirmation at the bottom of the window (fixed: it never moves the page). While the
+ * pointer or the focus is in it, `onHold(true)` keeps it up (a link inside stays reachable). */
+function Toast({ message, onHold }: { message: ReactNode; onHold: (held: boolean) => void }) {
   return (
     <div
       role="status"
+      onPointerEnter={() => onHold(true)}
+      onPointerLeave={() => onHold(false)}
+      onFocus={() => onHold(true)}
+      onBlur={() => onHold(false)}
       className="fixed right-4 bottom-4 z-50 rounded-md bg-surface px-3 py-2 text-sm text-ink shadow-md"
     >
       {message}
@@ -92,15 +121,18 @@ export function PaperHeader({
 }) {
   const reprocess = useReprocessPaper(paper.id);
   const upload = useUploadPdf(paper.id);
+  const makeSeed = useMakeSeed(paper.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toastHeld, setToastHeld] = useState(false);
+  const showToast = (content: ReactNode, ms = TOAST_MS) => setToast({ content, ms });
 
   useEffect(() => {
-    if (toast === null) return;
-    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    if (toast === null || toastHeld) return;
+    const timer = setTimeout(() => setToast(null), toast.ms);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, toastHeld]);
 
   const runReprocess = (steps: ReprocessSteps) => {
     reprocess.reset();
@@ -157,10 +189,19 @@ export function PaperHeader({
         onPickPdf={pickPdf}
         uploading={upload.isPending}
         onCopyCitationKey={(key) => {
-          const done = () => setToast(`Copied ${key}`);
-          const failed = () => setToast("Could not copy the citation key");
+          const done = () => showToast(`Copied ${key}`);
+          const failed = () => showToast("Could not copy the citation key");
           if (navigator.clipboard === undefined) failed();
           else navigator.clipboard.writeText(key).then(done, failed);
+        }}
+        seed={{
+          onConfirm: () =>
+            makeSeed.mutateAsync().then(({ references_queued }) => {
+              showToast(seededToast(references_queued), LINK_TOAST_MS);
+            }),
+          pending: makeSeed.isPending,
+          error: makeSeed.isError ? makeSeed.error.message : null,
+          reset: () => makeSeed.reset(),
         }}
       />
       <PaperStatusLine paper={paper} substep={substep} local={local} onPickPdf={pickPdf} />
@@ -202,7 +243,7 @@ export function PaperHeader({
           upload.mutate(file);
         }}
       />
-      {toast !== null && <Toast message={toast} />}
+      {toast !== null && <Toast message={toast.content} onHold={setToastHeld} />}
     </header>
   );
 }

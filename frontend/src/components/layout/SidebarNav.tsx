@@ -1,7 +1,8 @@
 /**
  * The source list (A1, slide 02): places, not features. Top: the app name and the collapse
- * button, then the search field (`/` focuses it). LIBRARY: All papers, Seeds, Explored and Needs
- * PDF with their counts (`GET /papers/counts`). LABELS: one disclosure group per active pool,
+ * button, then the search field (`/` focuses it). LIBRARY: Library (the seeds, its default view;
+ * follow-up F1) and Needs PDF with their counts (`GET /papers/counts`); the library's Origin
+ * pill widens to explored or all papers. LABELS: one disclosure group per active pool,
  * then All labels. EXPLORE: Graph, and Activity with a live ring while the queue works. Foot:
  * Settings, the user menu and the attribution. The active place follows the URL. The route
  * table itself (`src/router.tsx`) is frozen; this only links to it.
@@ -13,12 +14,10 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   Activity,
   BookOpen,
-  Compass,
   FileExclamationPoint,
   Library,
   PanelLeft,
   Settings,
-  Sprout,
   Waypoints,
 } from "lucide-react";
 import { useId, type ReactNode, type Ref } from "react";
@@ -37,6 +36,9 @@ import { SIDEBAR_KEYSHORTCUTS } from "@/components/layout/shortcuts";
 import { preloadCytoscapeAdapter } from "@/graph/load-adapter";
 import { cn } from "@/lib/utils";
 
+/** Library's count is its default view's: the seeds. */
+const SEEDS = ["seed", "seeds"] as const;
+
 function NavSection({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -51,7 +53,7 @@ function NavSection({ label, children }: { label: string; children: ReactNode })
 
 /**
  * The app name with its mark, linking to the library. A plain anchor (not the router's `Link`)
- * so it is never marked as the current page next to "All papers".
+ * so it is never marked as the current page next to "Library".
  */
 export function Brand({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate();
@@ -128,27 +130,10 @@ export function SidebarNav({ variant = "sidebar", onToggle, onNavigate, searchIn
           <NavItem
             to="/library"
             icon={Library}
-            label="All papers"
-            active={place === "all"}
-            count={count((data) => data.all ?? 0)}
-            onNavigate={onNavigate}
-          />
-          <NavItem
-            to="/library"
-            search={{ seed: "seed" }}
-            icon={Sprout}
-            label="Seeds"
-            active={place === "seeds"}
+            label="Library"
+            active={place === "library"}
             count={count((data) => data.seeds ?? 0)}
-            onNavigate={onNavigate}
-          />
-          <NavItem
-            to="/library"
-            search={{ seed: "explored" }}
-            icon={Compass}
-            label="Explored"
-            active={place === "explored"}
-            count={count((data) => data.explored ?? 0)}
+            countUnit={SEEDS}
             onNavigate={onNavigate}
           />
           <NavItem

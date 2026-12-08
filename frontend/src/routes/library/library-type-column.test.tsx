@@ -43,18 +43,21 @@ const METHOD = makeDetail({
   id: "method-1",
   title: "Attention Is All You Need",
   status: "ready",
+  is_seed: true,
   primary_type: { key: "method", name: "Method / tool / algorithm" },
 });
 const REVIEW = makeDetail({
   id: "review-1",
   title: "A Survey of Graph Neural Networks",
   status: "ready",
+  is_seed: true,
   primary_type: { key: "review", name: "Review / survey" },
 });
 const UNCLASSIFIED = makeDetail({
   id: "plain-1",
   title: "Some Unprocessed Stub",
   status: "queued",
+  is_seed: true,
   primary_type: null,
 });
 
@@ -67,7 +70,8 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({ papers: [METHOD, REVIEW, UNCLASSIFIED] });
-  serveCounts({ all: 3, seeds: 0, explored: 3, needs_pdf: 0, labels: {} });
+  // Seeds, so the library's default view (F1) lists them.
+  serveCounts({ all: 3, seeds: 3, explored: 0, needs_pdf: 0, labels: {} });
 });
 
 async function pickType(name: string) {

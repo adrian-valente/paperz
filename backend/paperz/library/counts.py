@@ -8,12 +8,12 @@ a handful of queries in total, no per-label / per-edge loop, nothing cached (che
 live size: 10k papers, 450 in the library, 111 labels):
 
 - :func:`library_counts` — ``GET /papers/counts`` (the sidebar's ``LibraryCounts``): the four
-  preset counts in one conditional-aggregation query plus the per-effective-label counts in one
-  grouped query over :func:`paperz.library.query.effective_label_pairs_query` restricted to the
-  library papers.
+  preset counts in one conditional-aggregation query plus the per-effective-label counts (total
+  and, follow-up F1, seeds) in one grouped query over
+  :func:`paperz.library.query.effective_label_pairs_query` restricted to the library papers.
 - :func:`paper_reference_counts` — a paper's ``ReferenceCounts`` (``PaperDetail.reference_counts``):
-  total / linked / in-library / unresolved in one query, the per-effective-citation-type counts
-  in one grouped query.
+  total / linked / in-library / unresolved / unprocessed (F1) in one query, the
+  per-effective-citation-type counts in one grouped query.
 - :func:`paper_cited_by_count` — ``PaperDetail.cited_by_count``: one count query.
 - :func:`paper_note_preview` — ``PaperDetail.note_preview``: the caller's own note's first
   non-empty line as plain text (one primary-key lookup); another user's note is never read.
@@ -29,7 +29,7 @@ target) and the citation-type rule of :func:`paperz.admin.outputs.edge_classific
 import re
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -54,6 +54,11 @@ __all__ = [
 #: ``PaperDetail.note_preview`` never exceeds this many characters.
 NOTE_PREVIEW_MAX_CHARS = 140
 
+#: Cited-paper statuses the explore step never enqueues as a full ``process``
+#: (:mod:`paperz.pipeline.steps.explore`): ``ready`` papers are already processed (at most their
+#: expansion re-runs), ``needs_pdf`` / ``failed`` papers are never auto-enqueued.
+_NOT_ENQUEUED = (PaperStatus.READY, PaperStatus.NEEDS_PDF, PaperStatus.FAILED)
+
 
 async def library_counts(session: AsyncSession) -> LibraryCounts:
     """``GET /papers/counts``: the four preset counts in one query (conditional aggregation
@@ -72,14 +77,29 @@ async def library_counts(session: AsyncSession) -> LibraryCounts:
     ).one()
     total, seeds, explored, needs_pdf = (int(value) for value in row)
     pairs = effective_label_pairs_query(PaperLabel.paper_id.in_(select(Paper.id).where(predicate)))
+    # F1: the seeds per label come from the same grouped query (a FILTER over the joined
+    # paper's ``is_seed``), so a label's total and its seeds can never disagree.
     label_rows = await session.execute(
-        select(pairs.c.label_id, func.count(func.distinct(pairs.c.paper_id))).group_by(
-            pairs.c.label_id
+        select(
+            pairs.c.label_id,
+            func.count(func.distinct(pairs.c.paper_id)),
+            func.count(func.distinct(pairs.c.paper_id)).filter(Paper.is_seed.is_(True)),
         )
+        .join(Paper, Paper.id == pairs.c.paper_id)
+        .group_by(pairs.c.label_id)
     )
-    labels = {label_id: int(count) for label_id, count in label_rows.all()}
+    labels: dict[UUID, int] = {}
+    label_seeds: dict[UUID, int] = {}
+    for label_id, count, seed_count in label_rows.all():
+        labels[label_id] = int(count)
+        label_seeds[label_id] = int(seed_count)
     return LibraryCounts(
-        all=total, seeds=seeds, explored=explored, needs_pdf=needs_pdf, labels=labels
+        all=total,
+        seeds=seeds,
+        explored=explored,
+        needs_pdf=needs_pdf,
+        labels=labels,
+        label_seeds=label_seeds,
     )
 
 
@@ -95,6 +115,14 @@ async def paper_reference_counts(session: AsyncSession, paper_id: UUID) -> Refer
     Only active citation types are counted."""
     predicate = await library_predicate(session)
     cited_in_library = Citation.cited_id.in_(select(Paper.id).where(predicate))
+    # F1: the cited papers the explore step would enqueue as a full ``process`` for this paper
+    # as a seed — not processed yet, and not parked/failed (never auto-enqueued), and never the
+    # paper itself (self-citations). One edge per cited paper (unique ``(citing, cited)``
+    # index), so counting edges counts papers.
+    cited_unprocessed = and_(
+        Citation.cited_id.in_(select(Paper.id).where(Paper.status.not_in(_NOT_ENQUEUED))),
+        Citation.cited_id != paper_id,
+    )
     row = (
         await session.execute(
             select(
@@ -102,10 +130,11 @@ async def paper_reference_counts(session: AsyncSession, paper_id: UUID) -> Refer
                 func.count(Citation.cited_id),
                 func.count().filter(cited_in_library),
                 func.count().filter(Citation.cited_id.is_(None)),
+                func.count().filter(cited_unprocessed),
             ).where(Citation.citing_id == paper_id)
         )
     ).one()
-    total, linked, in_library, unresolved = (int(value) for value in row)
+    total, linked, in_library, unresolved, unprocessed = (int(value) for value in row)
     # Aliased so the EXISTS keeps its own FROM when auto-correlated against the outer join
     # (which also reads ``citation_classifications``).
     human_row = aliased(CitationClassification, name="cc_human")
@@ -139,6 +168,7 @@ async def paper_reference_counts(session: AsyncSession, paper_id: UUID) -> Refer
         linked=linked,
         in_library=in_library,
         unresolved=unresolved,
+        unprocessed=unprocessed,
         by_type=by_type,
     )
 

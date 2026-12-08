@@ -11,7 +11,8 @@ deduplicated with T4b's ``find_existing`` and created race-safely through ``upse
 minimal ``SourcePaper`` (source ``human``); an unresolved publisher URL becomes a placeholder
 paper whose ``landing_url`` artifact T7's resolve step resolves in the worker. Either way the
 paper becomes a seed at depth 0, an ``exploration_runs`` row is created and the paper is
-enqueued at ``Priority.USER_ADDED``.
+enqueued at ``Priority.USER_ADDED``. ``POST /papers/{id}/seed`` (follow-up F1, "Make seed")
+does the same for a paper already in the database, through the same helper.
 """
 
 from typing import Annotated
@@ -102,6 +103,7 @@ from paperz.schemas.papers import (
     PdfResearchRequest,
     PdfResearchResponse,
     PdfUploadResponse,
+    SeedPaperResponse,
 )
 from paperz.search.scope import library_predicate
 
@@ -373,16 +375,31 @@ async def add_paper(
             )
             paper, created = result.paper, result.created
 
-    if not created:
-        # Re-add of a paper already in the library: make it a seed at depth 0 (never demotes).
-        paper.is_seed = True
-        paper.min_depth = 0
-        if paper.added_by is None:
-            paper.added_by = user.id
+    await _make_seed(session, paper, user.id)
+    # Build the response before committing (a commit may expire objects again).
+    detail = await _detail(session, paper, user.id)
+    await session.commit()
+    return AddPaperResponse(paper=detail, created=created)
 
-    # Reuse the seed's active exploration run when there is one (a re-add of an already-active
-    # seed must not spawn a second run); only create a new run when none is active. The paper's
-    # advisory lock is still held, so concurrent adds yield exactly one active run.
+
+async def _make_seed(session: AsyncSession, paper: Paper, user_id: UUID) -> None:
+    """Make ``paper`` a seed and start its exploration — what adding a paper means, shared by
+    ``POST /papers`` and ``POST /papers/{id}/seed``: ``is_seed`` at depth 0 (never demotes),
+    ``added_by`` filled when NULL, the seed's active exploration run reused (one created with
+    the current ``exploration.max_depth`` only when none is active), and a ``process`` item
+    enqueued at ``Priority.USER_ADDED``, depth 0, by the user. Idempotent: the enqueuer keeps at
+    most one open item per paper and an active run is reused.
+
+    The paper's row is locked first (``FOR UPDATE``, reloading its attributes), so concurrent
+    calls for the same paper — through either route — serialize and see each other's run.
+    Leaves the instance refreshed (the enqueuer's raw ``UPDATE papers`` expires it); never
+    commits."""
+    await session.flush()  # the refresh below must not drop pending changes to the paper
+    await session.refresh(paper, with_for_update=True)
+    paper.is_seed = True
+    paper.min_depth = 0
+    if paper.added_by is None:
+        paper.added_by = user_id
     run = await _active_run_for_seed(session, paper.id)
     if run is None:
         run = ExplorationRun(seed_paper_id=paper.id, max_depth=await _max_depth(session))
@@ -394,14 +411,9 @@ async def add_paper(
         priority=Priority.USER_ADDED,
         depth=0,
         exploration_run_id=run.id,
-        enqueued_by=user.id,
+        enqueued_by=user_id,
     )
-    # The enqueuer's raw ``UPDATE papers`` expires the ORM instance; refresh it, then build the
-    # response before committing (a commit may expire objects again).
     await session.refresh(paper)
-    detail = await _detail(session, paper, user.id)
-    await session.commit()
-    return AddPaperResponse(paper=detail, created=created)
 
 
 @router.get("/papers", response_model=PaperListResponse)
@@ -555,6 +567,31 @@ async def get_paper(
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
     return await _detail(session, paper, user.id)
+
+
+@router.post("/papers/{paper_id}/seed", response_model=SeedPaperResponse)
+async def seed_paper(
+    paper_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> SeedPaperResponse:
+    """Make a paper already in the database a seed (follow-up F1, the paper page's "Make
+    seed"): exactly what ``POST /papers`` does for a paper that exists (:func:`_make_seed`):
+    seed at depth 0, ``added_by`` filled when NULL, the active exploration run reused or one
+    created, a ``process`` item at ``Priority.USER_ADDED``. Its references are processed at
+    depth 1 when its ``explore`` step runs; ``references_queued`` says how many (cited papers
+    already processed are not re-processed, and outputs already current are not recomputed by
+    the analyze sub-steps).
+
+    Idempotent: on a paper that is already a seed it answers 200 again without a second run or
+    a second open item. 404 for an unknown paper. Commits in the route."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    await _make_seed(session, paper, user.id)
+    detail = await _detail(session, paper, user.id)
+    await session.commit()
+    return SeedPaperResponse(paper=detail, references_queued=detail.reference_counts.unprocessed)
 
 
 @router.get("/papers/{paper_id}/citations", response_model=CitationsResponse)

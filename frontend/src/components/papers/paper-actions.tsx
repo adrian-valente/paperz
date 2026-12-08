@@ -1,13 +1,16 @@
 /**
  * The action row of the paper header (A2, slide 04): Read (filled; disabled with its reason when
  * there is no PDF), Graph (the ego graph, `OpenGraphLink`), Note (unfolds and focuses the Notes
- * row) and More: reprocess (all steps or one), upload a PDF, copy the citation key, and the
- * paper's external pages (DOI, arXiv, PubMed, Semantic Scholar). The row wraps on a narrow window
- * (slide 13); every button keeps its icon and its label.
+ * row), Make seed (follow-up F1: only on a paper that is not a seed, with its confirm) and More:
+ * reprocess (all steps or one), upload a PDF, copy the citation key, and the paper's external
+ * pages (DOI, arXiv, PubMed, Semantic Scholar). The row wraps on a narrow window (slide 13);
+ * every button keeps its icon and its label.
  */
 
 import { CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, UploadIcon } from "lucide-react";
+import { useRef } from "react";
 
+import { MakeSeed, type MakeSeedControl } from "@/components/papers/make-seed";
 import { externalIdLinks } from "@/components/papers/meta";
 import { ACTION_BUTTON } from "@/components/papers/paper-ui";
 import { ReadButton } from "@/components/papers/read-button";
@@ -32,6 +35,7 @@ export function PaperActions({
   onPickPdf,
   uploading,
   onCopyCitationKey,
+  seed,
 }: {
   paper: PaperDetail;
   onNote: () => void;
@@ -41,9 +45,12 @@ export function PaperActions({
   onPickPdf: () => void;
   uploading: boolean;
   onCopyCitationKey: (key: string) => void;
+  /** Make seed (shown while the paper is not a seed). */
+  seed: MakeSeedControl;
 }) {
   const links = externalIdLinks(paper.ids);
   const citationKey = paper.citation_key ?? null;
+  const more = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="mt-5 flex flex-wrap items-center gap-2" data-testid="paper-actions">
@@ -53,9 +60,11 @@ export function PaperActions({
         <PencilIcon aria-hidden />
         Note
       </Button>
+      <MakeSeed paper={paper} control={seed} fallbackFocus={() => more.current?.focus()} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={more}
             type="button"
             variant="outline"
             className={`${ACTION_BUTTON} w-(--height-control) px-0`}

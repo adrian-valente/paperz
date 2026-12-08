@@ -170,6 +170,8 @@ export interface PaperRowProps {
   metaOverride?: ReactNode;
   showVenue?: boolean;
   showLabels?: boolean;
+  /** The sprout "Seed" mark on seeds; off in a seeds-only list, where it is not an exception. */
+  showSeedMark?: boolean;
   priorityLabelId?: string;
   /** The right cluster: the exception and the type tag, or a view's own actions. */
   trailing: ReactNode;
@@ -188,6 +190,7 @@ export function PaperRow({
   metaOverride,
   showVenue = true,
   showLabels = true,
+  showSeedMark = true,
   priorityLabelId,
   trailing,
   hoverActions = false,
@@ -225,7 +228,7 @@ export function PaperRow({
         <div id={rowMetaId(item.id)} className="mt-0.5 truncate text-[12.5px] leading-[17px] text-ink-2">
           {metaOverride ?? (
             <>
-              {item.is_seed && (
+              {item.is_seed && showSeedMark && (
                 <>
                   <span className="inline-flex items-center gap-1 align-[-1px] text-accent-text">
                     <Sprout aria-hidden className="size-3" />

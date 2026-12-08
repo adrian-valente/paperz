@@ -6,6 +6,9 @@
  * in the URL (`type`, `label_id`, `seed`, `year_from`, `year_to`, `q`). On a narrow window the
  * bar stays one line and scrolls sideways.
  *
+ * Follow-up F1: Origin always shows its value. "Origin: Seeds" is the default (green, no ×);
+ * Explored or All papers show a × that returns to the seeds.
+ *
  * R4 removed the Status select, the "Needs PDF only" and "Show unexplored references"
  * checkboxes and the Pool select; Needs PDF is its own page.
  */
@@ -28,8 +31,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LabelFilterPicker } from "@/routes/library/library-label-combobox";
 import {
+  DEFAULT_SEED,
   LABEL_FILTER_ALL,
   LIBRARY_SORTS,
+  ORIGIN_LABELS,
   parseYear,
   TYPE_FILTER_ALL,
   TYPE_FILTER_UNANALYZED,
@@ -53,11 +58,10 @@ const TYPE_OPTIONS: PillOption[] = [
 ];
 
 const ORIGIN_OPTIONS: PillOption[] = [
-  { value: "seed", label: "Seeds", hint: "added by you" },
-  { value: "explored", label: "Explored", hint: "found in references" },
+  { value: "seed", label: ORIGIN_LABELS.seed, hint: "added by you" },
+  { value: "explored", label: ORIGIN_LABELS.explored, hint: "found in references" },
+  { value: "all", label: ORIGIN_LABELS.all, hint: "seeds and explored" },
 ];
-
-const ORIGIN_LABELS: Record<Exclude<SeedFilter, "all">, string> = { seed: "Seeds", explored: "Explored" };
 
 /** The Type pill's value: the short type word, or "Not classified". */
 function typeValueLabel(type: string): string | undefined {
@@ -89,6 +93,7 @@ export function LibraryFilterBar({ value, onChange, query, onQueryChange, labelN
   const typeLabel = typeValueLabel(value.type);
   const labelActive = value.labelId !== LABEL_FILTER_ALL;
   const years = yearRangeLabel(value.yearFrom, value.yearTo);
+  const originDefault = value.seed === DEFAULT_SEED;
 
   return (
     <div
@@ -139,21 +144,24 @@ export function LibraryFilterBar({ value, onChange, query, onQueryChange, labelN
       >
         <LabelFilterPicker
           value={labelActive ? value.labelId : null}
+          origin={value.seed}
           onSelect={(labelId) => apply({ ...value, labelId })}
         />
       </FilterPill>
 
+      {/* Always valued; the default (Seeds) has no × — the pill's own right padding stands in. */}
       <FilterPill
         label="Origin"
-        value={value.seed === "all" ? undefined : ORIGIN_LABELS[value.seed]}
-        onClear={() => onChange({ ...value, seed: "all" })}
+        value={ORIGIN_LABELS[value.seed]}
+        onClear={originDefault ? undefined : () => onChange({ ...value, seed: DEFAULT_SEED })}
         open={open === "origin"}
         onOpenChange={openChange("origin")}
+        className={originDefault ? "pr-2" : undefined}
       >
         <PillListbox
           label="Origin"
           options={ORIGIN_OPTIONS}
-          value={value.seed === "all" ? null : value.seed}
+          value={value.seed}
           onSelect={(seed) => apply({ ...value, seed: seed as SeedFilter })}
         />
       </FilterPill>

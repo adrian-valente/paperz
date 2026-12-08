@@ -210,6 +210,12 @@ class ReferenceCounts(BaseModel):
     :func:`paperz.search.scope.library_predicate`)."""
     unresolved: int = Field(default_factory=int)
     """``cited_id`` is NULL — shown as written (``raw_reference``)."""
+    unprocessed: int = Field(default_factory=int)
+    """Follow-up F1: cited papers (linked references, self-citations excluded) not
+    processed yet — the ones the ``explore`` step enqueues as a full ``process`` when this paper
+    is a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``
+    (already processed, never re-processed), ``needs_pdf`` and ``failed`` (never
+    auto-enqueued). The paper page's Make seed confirm shows it."""
     by_type: dict[str, int] = Field(default_factory=dict)
     """Citation-type key → number of edges with that **effective** type (a ``human``
     classification overrides the LLM ones for its edge; an edge may count under several
@@ -235,6 +241,10 @@ class LibraryCounts(BaseModel):
     """Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,
     rejected excluded, merged labels counted on their merge target); only labels with at least
     one paper appear."""
+    label_seeds: dict[UUID, int] = Field(default_factory=dict)
+    """Follow-up F1: library **seeds** per effective label (same rules as ``labels``) — what a
+    label's library view lists by default. Same keys as ``labels`` (0 when no seed carries the
+    label)."""
 
 
 class PaperDetail(BaseModel):
@@ -325,6 +335,16 @@ class AddPaperResponse(BaseModel):
     paper: PaperDetail
     created: bool
     """False when the identifier resolved to a paper already in the library (no duplicate)."""
+
+
+class SeedPaperResponse(BaseModel):
+    """``POST /papers/{id}/seed`` (follow-up F1): the paper, now a seed, and how many of its
+    references its exploration will process."""
+
+    paper: PaperDetail
+    references_queued: int
+    """The references the paper's ``explore`` step enqueues at depth 1 once it gets there
+    (``paper.reference_counts.unprocessed``): cited papers already processed are not."""
 
 
 class PaperPatchRequest(BaseModel):

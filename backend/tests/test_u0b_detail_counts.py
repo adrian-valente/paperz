@@ -131,6 +131,7 @@ async def test_detail_reference_counts_and_cited_by(
         linked=3,
         in_library=2,
         unresolved=1,
+        unprocessed=1,  # F1: the queued stub (the two ready references are processed)
         by_type={"benchmarks": 2, "reimplements": 1, "criticizes": 1},
     )
     assert detail.cited_by_count == 1

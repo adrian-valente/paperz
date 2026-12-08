@@ -135,7 +135,8 @@ describe("useLiveEvent", () => {
 
 describe("one live-event stream per tab", () => {
   it("feeds the library's live sub-step and the paper page's status line from the root's stream", async () => {
-    renderAt("/library");
+    // Every origin (F1: the default lists the seeds only; this paper was explored).
+    renderAt("/library?seed=all");
     const row = await findRow("Deep Residual Learning");
     await waitFor(() => expect(openStreams()).toHaveLength(1));
     const [source] = openStreams();

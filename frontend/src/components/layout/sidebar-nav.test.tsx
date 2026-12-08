@@ -1,8 +1,10 @@
 /**
- * The source list (sprint 5 A1, slide 02): library presets with counts (skeletons while they
- * load, never zeros), links following the URL contract, the active entry from the URL, label
+ * The source list (sprint 5 A1, slide 02): Library and Needs PDF with counts (skeletons while
+ * they load, never zeros), links following the URL contract, the active entry from the URL, label
  * pools as remembered disclosure groups with per-label counts, All labels, Graph, Activity with
  * the live ring, Settings, the user menu and the attribution; the admin pages left the sidebar.
+ * F1: Library is the one library entry (its count: the seeds) for every origin; a label's count
+ * is its seeds, the busiest labels still ranked by all their papers.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -57,6 +59,7 @@ const COUNTS = {
   explored: 411,
   needs_pdf: 37,
   labels: { "l-agent": 6, "l-dyn": 5, "l-op": 4, "l-emb": 7, "l-crash": 2, "l-scale": 1, "l-ct": 8 },
+  label_seeds: { "l-agent": 2, "l-dyn": 0, "l-op": 1, "l-emb": 3, "l-crash": 2, "l-scale": 0, "l-ct": 4 },
 };
 
 beforeAll(() => {
@@ -84,38 +87,40 @@ function hrefOf(link: HTMLElement): string {
   return link.getAttribute("href") ?? "";
 }
 
-describe("Sidebar: library presets", () => {
-  it("links each preset to its URL and shows the counts", async () => {
+describe("Sidebar: library", () => {
+  it("links Library and Needs PDF, Library counting the seeds", async () => {
     renderApp("/settings");
     const nav = within(await mainNav());
+    const library = within(nav.getByRole("group", { name: "Library" }));
 
-    const all = nav.getByRole("link", { name: "All papers" });
-    expect(hrefOf(all)).toBe("/library");
-    expect(hrefOf(nav.getByRole("link", { name: "Seeds" }))).toBe("/library?seed=seed");
-    expect(hrefOf(nav.getByRole("link", { name: "Explored" }))).toBe("/library?seed=explored");
-    expect(hrefOf(nav.getByRole("link", { name: "Needs PDF" }))).toBe("/needs-pdf");
+    const entry = library.getByRole("link", { name: "Library" });
+    expect(hrefOf(entry)).toBe("/library");
+    expect(hrefOf(library.getByRole("link", { name: "Needs PDF" }))).toBe("/needs-pdf");
+    expect(library.getAllByRole("link")).toHaveLength(2);
+    for (const gone of ["All papers", "Seeds", "Explored"]) {
+      expect(nav.queryByRole("link", { name: gone })).not.toBeInTheDocument();
+    }
 
-    await waitFor(() => expect(all).toHaveAccessibleDescription("452 papers"));
-    expect(nav.getByRole("link", { name: "Seeds" })).toHaveAccessibleDescription("41 papers");
-    expect(nav.getByRole("link", { name: "Explored" })).toHaveAccessibleDescription("411 papers");
-    expect(nav.getByRole("link", { name: "Needs PDF" })).toHaveAccessibleDescription("37 papers");
-    expect(within(all).getByText("452")).toBeInTheDocument();
+    await waitFor(() => expect(entry).toHaveAccessibleDescription("41 seeds"));
+    expect(library.getByRole("link", { name: "Needs PDF" })).toHaveAccessibleDescription("37 papers");
+    expect(within(entry).getByText("41")).toBeInTheDocument();
   });
 
   it("shows skeleton counts while the counts load, never zeros", async () => {
     installShellBackend({ counts: new Promise<never>(() => {}), pools: [] });
     renderApp("/settings");
     const nav = within(await mainNav());
-    const all = nav.getByRole("link", { name: "All papers" });
-    expect(all).not.toHaveAccessibleDescription();
-    expect(all.textContent).toBe("All papers");
+    const entry = nav.getByRole("link", { name: "Library" });
+    expect(entry).not.toHaveAccessibleDescription();
+    expect(entry.textContent).toBe("Library");
     expect(nav.getByRole("link", { name: "Needs PDF" }).textContent).not.toMatch(/\d/);
   });
 
   it.each([
-    ["/library", "All papers"],
-    ["/library?seed=seed", "Seeds"],
-    ["/library?seed=explored", "Explored"],
+    ["/library", "Library"],
+    ["/library?seed=seed", "Library"],
+    ["/library?seed=explored", "Library"],
+    ["/library?seed=all&q=bert", "Library"],
     ["/needs-pdf", "Needs PDF"],
     ["/queue", "Activity"],
     ["/labels", "All labels"],
@@ -150,15 +155,20 @@ describe("Sidebar: labels", () => {
       .map((link) => link.textContent?.replace(/,.*$/, "").replace(/\d+$/, ""));
     expect(names).toEqual(["Multimodal Embedding", "Agent Harness", "Explicit Dynamics", "Neural Operator", "Crashworthiness"]);
 
+    // Ranked by all their papers, counted by their seeds (what a click lists by default).
     const agent = within(list).getByRole("link", { name: /Agent Harness/ });
     expect(hrefOf(agent)).toBe("/library?label_id=l-agent");
-    expect(agent).toHaveAccessibleName("Agent Harness, 6 papers");
+    expect(agent).toHaveAccessibleName("Agent Harness, 2 seeds");
+    // A label no seed carries still shows, at 0.
+    const dynamics = within(list).getByRole("link", { name: /Explicit Dynamics/ });
+    expect(dynamics).toHaveAccessibleName("Explicit Dynamics, 0 seeds");
+    expect(within(dynamics).getByText("0")).toBeInTheDocument();
     expect(within(list).queryByText("Merged away")).not.toBeInTheDocument();
 
     // The rest is one click away.
     await userEvent.click(within(list).getByRole("button", { name: "Show 2 more" }));
     expect(within(list).getByRole("link", { name: /Scaling Laws/ })).toBeInTheDocument();
-    expect(within(list).getByRole("link", { name: /Zero-Shot/ })).toHaveAccessibleName("Zero-Shot, 0 papers");
+    expect(within(list).getByRole("link", { name: /Zero-Shot/ })).toHaveAccessibleName("Zero-Shot, 0 seeds");
     expect(within(list).getByRole("button", { name: "Show fewer" })).toBeInTheDocument();
   });
 
@@ -188,7 +198,7 @@ describe("Sidebar: labels", () => {
     const vit = await nav.findByRole("link", { name: /Vision Transformer/ });
     expect(vit).toHaveAttribute("aria-current", "page");
     expect(nav.getByRole("button", { name: "Methods" })).toHaveAttribute("aria-expanded", "true");
-    expect(nav.getByRole("link", { name: "All papers" })).not.toHaveAttribute("aria-current");
+    expect(nav.getByRole("link", { name: "Library" })).not.toHaveAttribute("aria-current");
   });
 
   it("links All labels to /labels with the number of labels in the active pools", async () => {

@@ -7,6 +7,10 @@
  * rows of slide 02 added today (`LIVE_ITEMS`, illustrative, as on the slide) with the stream
  * event that names the running sub-step, an empty library, and "last searched" on the needs-PDF
  * rows.
+ *
+ * F1: the library lists the seeds by default, so today's two live rows are seeds you just added
+ * (still processing); the counts carry `label_seeds` (the sample's seeds per label), and
+ * `NO_SEED_LABEL_ID` is a label only explored papers carry (its seeds view is empty).
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
@@ -120,8 +124,8 @@ export const LIVE_ITEMS: PaperListItem[] = [
     })),
     citation_key: "yang2024",
     created_at: `${NOW.slice(0, 10)}T10:12:00Z`,
-    is_seed: false,
-    min_depth: 1,
+    is_seed: true,
+    min_depth: 0,
     status: "analyzing",
     pdf_status: "found",
     primary_type: { key: "method", name: typeName("method") },
@@ -139,8 +143,8 @@ export const LIVE_ITEMS: PaperListItem[] = [
     })),
     citation_key: "wang2024",
     created_at: `${NOW.slice(0, 10)}T10:05:00Z`,
-    is_seed: false,
-    min_depth: 1,
+    is_seed: true,
+    min_depth: 0,
     status: "pdf_search",
     pdf_status: "searching",
     primary_type: null,
@@ -166,13 +170,33 @@ function labelCounts(items: readonly PaperListItem[]): Record<string, number> {
   return counts;
 }
 
-/** `GET /papers/counts`: the live library's preset counts (slide 02), the sample's label counts. */
+/** The sample's labels with their seed counts (F1: 0 for a label only explored papers carry). */
+function labelSeedCounts(items: readonly PaperListItem[]): Record<string, number> {
+  const all = labelCounts(items);
+  const seeds = labelCounts(items.filter((item) => item.is_seed));
+  return Object.fromEntries(Object.keys(all).map((labelId) => [labelId, seeds[labelId] ?? 0]));
+}
+
+/** A label of the sample that no seed carries (the seeds view of it is empty). */
+export const NO_SEED_LABEL_ID: string = (() => {
+  const seeds = labelSeedCounts(LIBRARY_ITEMS);
+  const all = labelCounts(LIBRARY_ITEMS);
+  const candidates = Object.keys(seeds).filter((labelId) => seeds[labelId] === 0);
+  candidates.sort((a, b) => (all[b] ?? 0) - (all[a] ?? 0));
+  const busiest = candidates[0];
+  if (busiest === undefined) throw new Error("every sample label is on a seed");
+  return busiest;
+})();
+
+/** `GET /papers/counts`: the live library's preset counts (slide 02), the sample's label counts
+ * (all papers, and the seeds among them). */
 export const countsRoute: FixtureRoute = get("/api/v1/papers/counts", () => ({
   all: 452,
   seeds: 41,
   explored: 411,
   needs_pdf: 37,
   labels: labelCounts(LIBRARY_ITEMS),
+  label_seeds: labelSeedCounts(LIBRARY_ITEMS),
 }));
 
 /** The library of slide 02: today's two live rows, then the sample. */
@@ -181,7 +205,7 @@ export const libraryWithLive: FixtureRoute[] = [listRoute([...LIVE_ITEMS, ...LIB
 /** A library with no paper yet (first run). */
 export const emptyLibrary: FixtureRoute[] = [
   listRoute([]),
-  get("/api/v1/papers/counts", () => ({ all: 0, seeds: 0, explored: 0, needs_pdf: 0, labels: {} })),
+  get("/api/v1/papers/counts", () => ({ all: 0, seeds: 0, explored: 0, needs_pdf: 0, labels: {}, label_seeds: {} })),
 ];
 
 export const routes: FixtureRoute[] = [listRoute(LIBRARY_ITEMS), countsRoute];

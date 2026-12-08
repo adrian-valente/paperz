@@ -46,6 +46,7 @@ export type AnalysisOutputChange = components["schemas"]["AnalysisOutputChange"]
 export type StepName = components["schemas"]["StepName"];
 export type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
 export type ReprocessRequest = components["schemas"]["ReprocessRequest"];
+export type SeedPaperResponse = components["schemas"]["SeedPaperResponse"];
 
 /** Library page size; matches the API's default `limit`. */
 export const PAPERS_PAGE_SIZE = 50;
@@ -253,6 +254,29 @@ export function useReprocessPaper(paperId: string) {
       queryClient.setQueryData(queryKeys.papers.detail(paperId), paper);
       void queryClient.invalidateQueries({ queryKey: queryKeys.papers.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
+    },
+  });
+}
+
+/**
+ * `POST /api/v1/papers/{paper_id}/seed` — "Make seed" (follow-up F1): the paper becomes a seed
+ * and is processed like a paper you add (its unprocessed references at depth 1). The response's
+ * detail goes straight into the detail cache (the Seed mark appears, the button goes); every
+ * `["papers"]` query is invalidated (the library lists and the sidebar's counts change), and
+ * the queue and the exploration runs (a run may start).
+ */
+export function useMakeSeed(paperId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<SeedPaperResponse> =>
+      unwrap<SeedPaperResponse>(
+        api.POST("/api/v1/papers/{paper_id}/seed", { params: { path: { paper_id: paperId } } }),
+      ),
+    onSuccess: ({ paper }) => {
+      queryClient.setQueryData(queryKeys.papers.detail(paperId), paper);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.papers.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.explorationRuns() });
     },
   });
 }

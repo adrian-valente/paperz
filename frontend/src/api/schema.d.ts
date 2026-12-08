@@ -1466,6 +1466,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/papers/{paper_id}/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seed Paper
+         * @description Make a paper already in the database a seed (follow-up F1, the paper page's "Make
+         *     seed"): exactly what ``POST /papers`` does for a paper that exists (:func:`_make_seed`):
+         *     seed at depth 0, ``added_by`` filled when NULL, the active exploration run reused or one
+         *     created, a ``process`` item at ``Priority.USER_ADDED``. Its references are processed at
+         *     depth 1 when its ``explore`` step runs; ``references_queued`` says how many (cited papers
+         *     already processed are not re-processed, and outputs already current are not recomputed by
+         *     the analyze sub-steps).
+         *
+         *     Idempotent: on a paper that is already a seed it answers 200 again without a second run or
+         *     a second open item. 404 for an unknown paper. Commits in the route.
+         */
+        post: operations["seed_paper_api_v1_papers__paper_id__seed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queue": {
         parameters: {
             query?: never;
@@ -2763,6 +2792,15 @@ export interface components {
              */
             explored?: number;
             /**
+             * Label Seeds
+             * @description Follow-up F1: library **seeds** per effective label (same rules as ``labels``) — what a
+             *     label's library view lists by default. Same keys as ``labels`` (0 when no seed carries the
+             *     label).
+             */
+            label_seeds?: {
+                [key: string]: number;
+            };
+            /**
              * Labels
              * @description Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,
              *     rejected excluded, merged labels counted on their merge target); only labels with at least
@@ -3669,6 +3707,15 @@ export interface components {
              */
             total?: number;
             /**
+             * Unprocessed
+             * @description Follow-up F1: cited papers (linked references, self-citations excluded) not
+             *     processed yet — the ones the ``explore`` step enqueues as a full ``process`` when this paper
+             *     is a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``
+             *     (already processed, never re-processed), ``needs_pdf`` and ``failed`` (never
+             *     auto-enqueued). The paper page's Make seed confirm shows it.
+             */
+            unprocessed?: number;
+            /**
              * Unresolved
              * @description ``cited_id`` is NULL — shown as written (``raw_reference``).
              */
@@ -4210,6 +4257,16 @@ export interface components {
             page_from?: number | null;
             /** Page To */
             page_to?: number | null;
+        };
+        /**
+         * SeedPaperResponse
+         * @description ``POST /papers/{id}/seed`` (follow-up F1): the paper, now a seed, and how many of its
+         *     references its exploration will process.
+         */
+        SeedPaperResponse: {
+            paper: components["schemas"]["PaperDetail"];
+            /** References Queued */
+            references_queued: number;
         };
         /**
          * SetupRequest
@@ -6728,6 +6785,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seed_paper_api_v1_papers__paper_id__seed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedPaperResponse"];
                 };
             };
             /** @description Validation Error */

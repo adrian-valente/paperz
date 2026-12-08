@@ -1,9 +1,13 @@
 /**
  * LABELS in the source list (A1, slide 02): one disclosure group per active label pool, each
- * label with its count of library papers, linking to `/library?label_id=<id>`; then
- * "All labels" → `/labels`. A group's labels load when it opens (or when the URL filters on a
- * label, to find and open its pool); the busiest labels come first, the rest one click away.
- * Open groups are remembered per browser; the first pool starts open.
+ * label with its count, linking to `/library?label_id=<id>`; then "All labels" → `/labels`. A
+ * group's labels load when it opens (or when the URL filters on a label, to find and open its
+ * pool); the busiest labels come first, the rest one click away. Open groups are remembered per
+ * browser; the first pool starts open.
+ *
+ * Follow-up F1: a label's count follows its view — the seeds carrying it (`label_seeds`), what a
+ * click on it lists by default; a label no seed carries shows 0 (never hidden). The busiest are
+ * still ranked by all the library papers carrying them (`labels`).
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -53,8 +57,9 @@ interface CountsState {
   pending: boolean;
 }
 
-function labelCount({ counts, pending }: CountsState, labelId: string): NavCount {
-  if (counts !== undefined) return counts.labels?.[labelId] ?? 0;
+/** The label's seeds (its library view's default count). */
+function labelSeedCount({ counts, pending }: CountsState, labelId: string): NavCount {
+  if (counts !== undefined) return counts.label_seeds?.[labelId] ?? 0;
   return pending ? "loading" : null;
 }
 
@@ -149,7 +154,7 @@ function PoolGroup({
             <>
               {shown.map((label) => {
                 const active = label.id === activeLabelId;
-                const count = labelCount(counts, label.id);
+                const count = labelSeedCount(counts, label.id);
                 return (
                   <li key={label.id}>
                     <Link
@@ -172,7 +177,7 @@ function PoolGroup({
                       <NavCountText count={count} />
                       {typeof count === "number" && (
                         <span className="sr-only">
-                          , {count} {count === 1 ? "paper" : "papers"}
+                          , {count} {count === 1 ? "seed" : "seeds"}
                         </span>
                       )}
                     </Link>
