@@ -33,6 +33,9 @@ from paperz.core.http import SourceHttpClient
 from paperz.core.ratelimit import CACHE_TTL_S, RATE_LIMITS, RateLimitSpec
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+# Recordings and full texts that cannot be redistributed: present in the private repository only
+# (tests using them are marked ``private_fixtures`` and skipped when it is absent).
+PRIVATE_FIXTURES_DIR = Path(__file__).parent / "fixtures_private"
 
 # Query params that must never influence fixture matching (they carry emails/keys).
 SENSITIVE_PARAMS = frozenset({"email", "mailto", "api_key", "apikey", "key", "token"})
