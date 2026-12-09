@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-/** "Adrian Valente" → "AV"; one word → its first two letters. */
+/** "Jane Doe" → "JD"; one word → its first two letters. */
 function initials(name: string | null | undefined): string {
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return "?";

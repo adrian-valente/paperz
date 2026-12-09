@@ -38,7 +38,7 @@ export function roleLabel(role: User["role"]): string {
   return role === "admin" ? "Admin" : "Member";
 }
 
-/** "Adrian Valente · admin · since 27 Oct 2026". */
+/** "Jane Doe · admin · since 27 Oct 2026". */
 export function accountPreview(user: User): string {
   return `${user.name} · ${user.role} · since ${formatDay(user.created_at)}`;
 }
@@ -75,7 +75,7 @@ export function usersPreview(users: readonly User[]): string {
   return admins > 0 ? `${people} · ${plural(admins, "admin")}` : people;
 }
 
-/** "AV" for "Adrian Valente", "A" for "Ada". */
+/** "JD" for "Jane Doe", "A" for "Ada". */
 export function initials(name: string): string {
   const letters = name
     .trim()

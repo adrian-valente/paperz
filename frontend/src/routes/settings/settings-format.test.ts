@@ -75,7 +75,7 @@ describe("previews", () => {
   });
 
   it("makes initials from a name", () => {
-    expect(initials("Adrian Valente")).toBe("AV");
+    expect(initials("Jane Doe")).toBe("JD");
     expect(initials("Ada")).toBe("A");
     expect(initials("Jean Paul Sartre")).toBe("JS");
     expect(initials("  ")).toBe("?");

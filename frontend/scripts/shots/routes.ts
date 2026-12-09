@@ -165,7 +165,7 @@ export const ROUTES: ShotRoute[] = [
     description: "The user menu open: Appearance (Light / Dark / Auto); at 760 inside the drawer",
     actions: [
       ifPresent('role=button[name="Open sidebar"]', [waitFor('role=dialog[name="Sidebar"]')]),
-      click('role=button[name=/Adrian Valente/]'),
+      click('role=button[name=/Jane Doe/]'),
       waitFor('role=group[name="Appearance"]'),
     ],
   },
@@ -191,7 +191,7 @@ export const ROUTES: ShotRoute[] = [
     description: "Slide 13 right: the drawer and its user menu open (at 1440 the sidebar's user menu)",
     actions: [
       ifPresent('role=button[name="Open sidebar"]', [waitFor('role=dialog[name="Sidebar"]')]),
-      click('role=button[name=/Adrian Valente/]'),
+      click('role=button[name=/Jane Doe/]'),
       waitFor('role=group[name="Appearance"]'),
     ],
   },
@@ -925,7 +925,7 @@ export const ROUTES: ShotRoute[] = [
     description: "Log in with a wrong password: the error under the password field",
     fixtures: wrongPassword,
     actions: [
-      fill('role=textbox[name="Email"]', "adrian@example.org"),
+      fill('role=textbox[name="Email"]', "jane@example.org"),
       fill("css=#password", "not-my-password"),
       click('role=button[name="Log in"]'),
       waitFor("text=Wrong email or password."),
@@ -938,8 +938,8 @@ export const ROUTES: ShotRoute[] = [
     description: "Setup submitted once an admin exists (403): the form-level error with Log in instead",
     fixtures: setupAlreadyDone,
     actions: [
-      fill('role=textbox[name="Name"]', "Adrian Valente"),
-      fill('role=textbox[name="Email"]', "adrian@example.org"),
+      fill('role=textbox[name="Name"]', "Jane Doe"),
+      fill('role=textbox[name="Email"]', "jane@example.org"),
       fill("css=#password", "correct horse battery staple"),
       fill("css=#confirm", "correct horse battery staple"),
       click('role=button[name="Create admin account"]'),

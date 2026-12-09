@@ -129,7 +129,7 @@ describe("SearchResultCard — passages", () => {
             page_from: 3,
             page_to: 3,
             color: "yellow",
-            author: { id: "me", name: "Adrian Valente" },
+            author: { id: "me", name: "Jane Doe" },
           }),
         ],
       }),
@@ -137,7 +137,7 @@ describe("SearchResultCard — passages", () => {
     );
     const passage = await screen.findByTestId("passage");
     expect(passage).toHaveTextContent("Your highlight");
-    expect(passage).not.toHaveTextContent("Adrian Valente");
+    expect(passage).not.toHaveTextContent("Jane Doe");
   });
 
   it("never injects HTML from a snippet: a <script> segment stays escaped text", async () => {

@@ -62,7 +62,7 @@ One module per area, each exporting `routes: FixtureRoute[]` (plus overrides), c
 
 | Module | Serves |
 |---|---|
-| `auth.ts` | `/auth/me` (admin Adrian Valente), setup-required, tokens, invites, users; overrides `signedOut`, `setupOpen`, `signedInAsMember`, `noTokensOrInvites`, `wrongPassword`, `setupAlreadyDone`, `inviteLinks` |
+| `auth.ts` | `/auth/me` (admin Jane Doe), setup-required, tokens, invites, users; overrides `signedOut`, `setupOpen`, `signedInAsMember`, `noTokensOrInvites`, `wrongPassword`, `setupAlreadyDone`, `inviteLinks` |
 | `library.ts` | `GET /papers` over the 30 real sample rows with the list filters, sort and cursor paging, `/papers/counts`; overrides `libraryWithLive`, `emptyLibrary`, `largeLibrary` (452 rows, for scale) |
 | `papers.ts` | `BERT_ID` (ready, no labels, stale citation types), `FREEHAND_ID` (seed, labels, note, annotations, unresolved refs), every library row; citations both ways, notes, annotations, PATCH, reprocess, Make seed; override `analyzingBert` |
 | `labels.ts` | label pools (Topics, Methods, My labels), labels, recent, label detail, review pages and revisions, review status; override `failedRun` |

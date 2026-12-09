@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A · Paper page — Freehand, sections unfolded</title>
+<link rel="stylesheet" href="../_shared/deck.css">
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="deck-a.css">
+</head><body>
+<div class="slide" style="--proposal:#2E6A57">
+  <header class="deck-head">
+    <span class="deck-tag"><b>A</b>Reading Room</span>
+    <div class="deck-titles"><div class="deck-title">Paper page — Freehand, sections unfolded</div>
+      <div class="deck-sub">Two scroll positions of one page: Summary and References open in place, everything else still one line.</div></div>
+    <span class="deck-num">05 / 13</span>
+  </header>
+  <main class="deck-stage">
+
+  <div class="win theme-light" style="left:0px;top:0;width:744px;height:730px">
+    <div class="rr-app" style="display:block">
+      <div style="position:absolute;left:0;right:0;top:0;height:30px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--color-sidebar);border-bottom:1px solid var(--color-line);font-size:12px;color:var(--color-ink-2);z-index:30"><svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg><span>Content area of the desktop window · scrolled to Summary</span></div>
+      <div style="position:absolute;inset:30px 0 0 0;overflow:hidden"><div style="padding:0 22px"><div class="rr-col" style="padding-top:20px">
+      <div class="rr-stack-h" style="margin-top:0"><span class="caps">Reading</span></div>
+      <div class="rr-stack"><div class="rr-row open"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 10.5h14M5 15h9M5 19.5h6"/></svg>
+    <span class="nm">Summary</span>
+    <span class="pv serif"></span>
+    <span class="mt">8 fields · 5 contributions</span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div><div class="rr-panel" style="padding:0 24px 18px 48px"><div style="padding:4px 0 9px"><div class="caps" style="margin-bottom:3px">Contributions</div>
+    <ol class="rr-sum" style="margin:0;padding-left:20px"><li><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">Framing harness components (prescribed workflows, tool suites, fixed timeouts, threshold compaction) as decisions made before the task that flip from crutch to cage as model capability increases.</span></li><li><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">Introducing Freehand: a minimal harness exposing a single self-timed bash tool, conversation history as an editable transcript.json in the provider's native format, and a per-turn resource meter instead of rules.</span></li><li><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">Empirical evidence across 11 frontier model-benchmark settings (five domains, three model families) showing Freehand strictly dominates all baselines in official score, per-task cost, and normalized runtime.</span></li></ol>
+    <span class="rr-lnk" style="font-size:12.5px;margin-left:20px">2 more contributions</span></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Problem</div>
+    <div class="rr-sum" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">Mainstream agent harnesses fix decisions on the model's behalf before it sees the task—prescribing how to approach work, which tools to use and for how long, and when to compact memory—which for frontier models override better runtime decisions and 'become a cage' rather than a crutch.</div><span class="rr-lnk" style="font-size:12.5px">more</span></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Prior limitations</div>
+    <div class="rr-sum" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">Mainstream harnesses 'decide a great deal on the model's behalf'—'prompts prescribe how to approach a task, tool suites and timeouts fix how to act, and threshold compaction decides what to remember'—and 'every such decision is fixed before the model has seen the task,' encoding lessons for weaker models but for frontier models 'start overriding better decisions' made with in-task evidence.</div><span class="rr-lnk" style="font-size:12.5px">more</span></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Key idea</div>
+    <div class="rr-sum" style="">Give the model a shell with time under its control, memory as an editable file in its native format, and a meter reporting resource usage, and leave every other decision—strategy, execution, and memory management—to the model at runtime.</div></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Approach</div>
+    <div class="rr-sum" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">Freehand retains only the core observe-reason-act loop and exposes: (1) a ~200-word prompt that describes only the runtime and prescribes no workflow; (2) a single bash(command, timeout_s?) tool where the model sets per-command timeouts (1–86,400 s) instead of a fixed limit; (3) the active conversation history as an editable transcript.json in the provider's native message schema, letting the model prune, condense, reorganize, or insert base64-encoded images directly; and (4) a one-line status footer after each turn reporting turn index, context size, cumulative tokens and cost, and elapsed time, with no threshold-triggered compaction or runtime reminders.</div><span class="rr-lnk" style="font-size:12.5px">more</span></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:5px">Evaluation</div>
+    <div class="rr-sum" style="font-size:15px;line-height:23px">
+      <div style="display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden"><span class="sub">Metrics</span>Official score (%); Per-task execution cost ($) at unified list prices; Normalized net runtime (min/task); Task-level paired sign-flip permutation tests and two-level cluster bootstraps (p &lt; 0.001)</div>
+      <div style="display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden"><span class="sub">Datasets</span>Terminal-Bench 4 (63 systems/security tasks); Terminal-Bench Science (70 scientific computing tasks); Agents' Last Exam (105 research/engineering tasks); OSWorld 2.1 (108 Ubuntu GUI tasks); AutomationBench (600 enterprise workflow tasks)</div>
+      <div style="display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden"><span class="sub">Baselines</span>Codex (first-party, OpenAI); Claude Code (first-party, Anthropic); Gemini CLI (first-party, Google); OpenCode; Pi; DeepSeek Harness; mini-swe-agent v2.4.6 (bash-only with fixed workflow and 30 s timeout)</div></div></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Results</div>
+    <div class="rr-sum" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">Across all 11 model-benchmark settings, Freehand achieves the highest official score and lowest per-task cost of any evaluated harness, outperforming first-party harnesses (Codex, Claude Code, Gemini CLI) in every setting by +5.1 pp on average (63.2% vs. 58.4% across ten GPT-6-astra/Claude Opus 5.5 settings) at 49% lower cost ($3.23 vs. $6.70 per task) and the fastest normalized runtime (31.7 min vs. 32.0–36.5 min); it also strictly dominates OpenCode, Pi, DeepSeek Harness, and mini-swe-agent, while with lower-tier models the order reverses (first-party wins by 5.1–6.7 pp).</div><span class="rr-lnk" style="font-size:12.5px">more</span></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Limitations</div>
+    <div class="rr-sum" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">The advantage reverses on lower-tier models, where first-party presets still serve as a crutch (Freehand trails by 5.1–6.7 pp); on small binary benchmarks (Terminal-Bench 4 N=63, TB-Science N=70), individual pairwise score differences of 2–6 pp are statistically underpowered; and Freehand runs longer than Codex on TB-Science GPT-6-astra specifically (+23.5 min, p &lt; 0.001).</div><span class="rr-lnk" style="font-size:12.5px">more</span></div><div style="padding:9px 0"><div class="caps" style="margin-bottom:3px">Code availability</div>
+    <div class="rr-sum" style=""><span class="rr-lnk" style="font-family:var(--font-sans);font-size:14px">github.com/microsoft/FreeHand</span></div></div><div class="rr-panel-foot"><span>Method paper fields · LLM summary · model anthropic/claude-sonnet-4 · prompt summarize v3</span><span class="sp"></span><span class="rr-lnk">Expand all</span><span class="rr-btn sm quiet" style="color:var(--color-ink-2)"><svg class="i s12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg><span style="transform:none">Collapse</span></span></div></div><div class="rr-row"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h12M6 9h12M6 13.5h12M6 18h7"/></svg>
+    <span class="nm">Abstract</span>
+    <span class="pv serif">The Bitter Lesson holds that knowledge we build into AI systems helps at first and is eventually outgrown by general methods. We show that this lesson has now come to agent harnesses. Mainstream harnesses decide a great deal on the model's behalf -- prompts prescribe how to approach a task, tool suites and timeouts fix how to act, and threshold compaction decides what to remember -- and every such decision is fixed before the model has seen the task. For weaker models these presets are a crutch; for frontier models they become a cage. We introduce Freehand, a general-purpose harness built on one rule: give the model a shell, its own memory, and a meter -- and let it decide everything else. Across five domains and three frontier model families, Freehand is better, cheaper, and faster at the same time. It outscores the first-party harness of every model (Codex, Claude Code, and Gemini CLI) in all 11 settings, by 5.1 points on average at 49% lower cost, and runs fastest on average: in a controlled side-by-side rerun, each of the other harnesses takes 17-62% longer. It also outperforms OpenCode, Pi, DeepSeek Harness, and a bash-only harness that still fixes its workflow and timeouts, while with lower-tier models the first-party harnesses win again. As models grow stronger, the best harness is the one that decides the least. Code: https://github.com/microsoft/FreeHand</span>
+    <span class="mt"></span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div></div>
+    </div></div></div></div></div>
+  <div class="win theme-light" style="left:760px;top:0;width:744px;height:730px">
+    <div class="rr-app" style="display:block">
+      <div style="position:absolute;left:0;right:0;top:0;height:30px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--color-sidebar);border-bottom:1px solid var(--color-line);font-size:12px;color:var(--color-ink-2);z-index:30"><svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg><span>Content area of the desktop window · scrolled to References</span></div>
+      <div style="position:absolute;inset:30px 0 0 0;overflow:hidden"><div style="padding:0 22px"><div class="rr-col">
+      <div class="rr-stack" style="border-top-left-radius:0;border-top-right-radius:0;overflow:visible">
+        <div style="position:relative;z-index:2;background:var(--color-surface);box-shadow:0 1px 0 var(--color-line), 0 6px 12px -8px rgba(38,34,29,.18)"><div class="rr-row open"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12M13 7l5 5-5 5"/><path d="M5 5v14"/></svg>
+    <span class="nm">References</span>
+    <span class="pv"></span>
+    <span class="mt"><span class="rr-lnk" style="font-size:12.5px">Collapse</span><span>30</span></span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div></div>
+        <div class="rr-panel wide" style="padding:2px 20px 0 20px;position:relative">
+    <div class="rr-refbar"><span class="rr-seg"><span class="on">All <span class="n">30</span></span><span>Background <span class="n">14</span></span><span>Uses data <span class="n">4</span></span><span>Compares <span class="n">3</span></span><span>Unresolved <span class="n">9</span></span></span><span class="sp"></span><span class="rr-btn sm icon quiet" title="Sort: reference order, year, type"><svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15M4 16.5l3 3 3-3M17 19.5v-15M14 7.5l3-3 3 3"/></svg></span></div>
+    <div class="rr-ref unres raw"><div style="min-width:0"><div class="rt">The Bitter Lesson</div>
+      <div class="rm">R. Sutton · 2019 · <a>Open link</a> · <a>Hide raw</a></div>
+      <div class="rr-rawbox">[1] R. Sutton. The Bitter Lesson. http://www.incompleteideas.net/IncIdeas/BitterLesson.html, 2019.</div></div>
+      <div class="rr"><span class="rr-tag" title="Not found in Semantic Scholar or Crossref">unresolved</span></div></div><div class="rr-ref"><div style="min-width:0"><div class="rt">The Bitter Lesson of Tool Calling</div>
+      <div class="rm">2026 · Not in library · <span style="display:inline-flex;align-items:center;gap:4px;vertical-align:-2px"><svg class="i s12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 7.5C6.5 8.3 5 10.3 5 13v3.5h4.5V12H7.2c.2-1.4 1-2.3 2.3-2.8zM18.5 7.5c-3 .8-4.5 2.8-4.5 5.5v3.5h4.5V12h-2.3c.2-1.4 1-2.3 2.3-2.8z"/></svg>1 context</span></div></div>
+      <div class="rr"><span class="rr-cite c-compares_against">Compares</span></div></div><div class="rr-ref"><div style="min-width:0"><div class="rt">Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces</div>
+      <div class="rm">2026 · <a>In library</a> · <span style="display:inline-flex;align-items:center;gap:4px;vertical-align:-2px"><svg class="i s12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 7.5C6.5 8.3 5 10.3 5 13v3.5h4.5V12H7.2c.2-1.4 1-2.3 2.3-2.8zM18.5 7.5c-3 .8-4.5 2.8-4.5 5.5v3.5h4.5V12h-2.3c.2-1.4 1-2.3 2.3-2.8z"/></svg>1 context</span></div></div>
+      <div class="rr"><span class="rr-cite c-uses_data">Uses data</span></div></div><div class="rr-ref"><div style="min-width:0"><div class="rt">Agents' Last Exam</div>
+      <div class="rm">2026 · <a>In library</a> · <span style="display:inline-flex;align-items:center;gap:4px;vertical-align:-2px;color:var(--color-accent-text)"><svg class="i s12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 7.5C6.5 8.3 5 10.3 5 13v3.5h4.5V12H7.2c.2-1.4 1-2.3 2.3-2.8zM18.5 7.5c-3 .8-4.5 2.8-4.5 5.5v3.5h4.5V12h-2.3c.2-1.4 1-2.3 2.3-2.8z"/></svg>1 context</span></div></div>
+      <div class="rr"><span class="rr-cite c-uses_data">Uses data</span></div></div>
+    <div class="rr-showall">Show all 30<span style="color:var(--color-ink-2);font-weight:400">· virtualized, 56 px rows</span></div>
+    <div class="rr-panel-foot" style="margin:0 0 0;padding:12px 0 14px"><span><svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span><span class="rr-lnk">Search papers citing this</span><span class="sp"></span><span>Citation types by LLM · click a chip to override</span></div>
+  </div><div class="rr-row"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H7M11 7l-5 5 5 5"/><path d="M19 5v14"/></svg>
+    <span class="nm">Cited by</span>
+    <span class="pv">No paper in this library cites it yet</span>
+    <span class="mt">0</span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div></div>
+      <div class="rr-stack-h" style="margin-top:22px"><span class="caps">Yours</span></div><div class="rr-stack"><div class="rr-row" style="height:48px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5L9 20H4v-5z"/><path d="M12.5 6.5l5 5"/></svg>
+    <span class="nm">Notes</span>
+    <span class="pv">“Revisit the ablations before citing the average gain.”</span>
+    <span class="mt"></span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div><div class="rr-row" style="height:48px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5-7.5 7.5H7v-5z"/><path d="M4 20.5h16"/></svg>
+    <span class="nm">Annotations</span>
+    <span class="pv">5 highlights, 2 notes · pages 1, 2 and 6</span>
+    <span class="mt">7</span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div></div><div class="rr-stack-h" style="margin-top:22px"><span class="caps">Record</span></div><div class="rr-stack"><div class="rr-row" style="height:48px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg>
+    <span class="nm">Links & files</span>
+    <span class="pv">PDF · arXiv · Semantic Scholar · code repository</span>
+    <span class="mt"></span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div><div class="rr-row" style="height:48px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.8v.1"/></svg>
+    <span class="nm">Details</span>
+    <span class="pv"><span class="mono" style="font-size:12.5px">zeng2026freehand</span> · arXiv 2612.02442 · Seed, added 5 Dec</span>
+    <span class="mt"></span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div><div class="rr-row" style="height:48px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/></svg>
+    <span class="nm">Analysis</span>
+    <span class="pv">Method · confidence 90% · LLM</span>
+    <span class="mt">All outputs current</span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div><div class="rr-row" style="height:48px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
+    <span class="nm">Processing</span>
+    <span class="pv">Ready · exploring 9 references</span>
+    <span class="mt"></span>
+    <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+  </div></div>
+    </div></div><div class="rr-card theme-light" style="right:30px;top:236px;width:372px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span class="caps">Cited in Experiments</span><span style="flex:1"></span><span class="rr-lnk" style="font-size:12.5px;display:inline-flex;align-items:center;gap:2px">Read at p. 6 <svg class="i s12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></span></div>
+    <q>We evaluate GPT-6-astra and Claude Opus 5.5 across five cross-domain benchmarks, plus Gemini 4 Carbon on Terminal-Bench 4 (11 model-benchmark…</q>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--color-line)"><span class="rr-cite c-uses_data">Uses data</span><span class="muted" style="font-size:12px">by LLM</span><span style="flex:1"></span><span class="rr-lnk" style="font-size:12.5px">Change type</span></div>
+  </div></div></div></div>
+  <span class="pin" style="left:6px;top:60px">1</span>
+  <span class="pin" style="left:6px;top:120px">2</span>
+  <span class="pin" style="left:766px;top:40px">3</span>
+  <span class="pin" style="left:766px;top:100px">4</span>
+  <span class="pin" style="left:766px;top:160px">5</span>
+  <span class="pin" style="left:1462px;top:252px">6</span>
+  <div class="ax" style="left:0;top:748px;width:1504px;display:grid;grid-template-columns:repeat(3,1fr);column-gap:28px;row-gap:12px">
+    <div class="note"><span class="n">1</span><div><h4>A3 · Unfold in place</h4><p>The row stays put, its chevron turns, the preview gives way to content; rows below slide down by transform (FLIP, 240 ms).</p></div></div><div class="note"><span class="n">2</span><div><h4>Contributions first, long fields clamped</h4><p>Then the method fields in schema order. Fields over three lines end in “more”; the footer has Expand all, the model, prompt and Collapse.</p></div></div><div class="note"><span class="n">3</span><div><h4>Pinned header while open</h4><p>Scrolling inside an open section pins its row at the top, so Collapse is always one click away (Esc works too).</p></div></div><div class="note"><span class="n">4</span><div><h4>Type filter + Unresolved 9</h4><p>A segmented control filters by citation type; Unresolved is a segment. Lists show the first rows, then Show all 30 (virtualized, 56 px rows).</p></div></div><div class="note"><span class="n">5</span><div><h4>Unresolved, honestly</h4><p>Italic raw title, an “unresolved” tag (not found in Semantic Scholar or Crossref), Open link or Search Scholar, Show raw for the full string.</p></div></div><div class="note"><span class="n">6</span><div><h4>Context card</h4><p>The quote mark opens the citing sentence with its section and a page link into the reader (sentence flashed), the type and Change type.</p></div></div>
+  </div>
+  </main>
+  <footer class="deck-foot">paperz redesign · 2026-12-07 · Proposal A<span class="sp">Real Freehand data. Unresolved rows are illustrative raw strings; segment counts, page number and model id are illustrative.</span></footer>
+</div></body></html>

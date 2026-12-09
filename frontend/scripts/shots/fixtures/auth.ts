@@ -10,8 +10,8 @@ type User = components["schemas"]["User"];
 
 export const ADMIN: User = {
   id: uuid(0xa0, 1),
-  name: "Adrian Valente",
-  email: "adrian@example.org",
+  name: "Jane Doe",
+  email: "jane@example.org",
   role: "admin",
   created_at: daysAgo(41),
 };

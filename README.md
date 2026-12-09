@@ -131,3 +131,8 @@ labels and review pages, reader/annotations/search, and the Reading Room interfa
 CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Not (yet)
 built: chat with the library, BibTeX/Zotero import and export, the browser extension, and the
 global WebGL graph — `docs/design.md` §16 lists the original milestones.
+
+## License
+
+paperz is released under the [MIT License](LICENSE). Data fetched from the sources above stays
+under each source's own terms.

@@ -36,8 +36,8 @@ function renderMenu() {
       <UserMenu
         user={{
           id: "u1",
-          name: "Adrian Valente",
-          email: "adrian@example.org",
+          name: "Jane Doe",
+          email: "jane@example.org",
           role: "admin",
           created_at: "2026-11-26T09:00:00Z",
         }}
@@ -49,7 +49,7 @@ function renderMenu() {
 describe("UserMenu appearance", () => {
   it("shows Light, Dark and Auto with the current choice checked", async () => {
     renderMenu();
-    await userEvent.click(screen.getByRole("button", { name: /Adrian Valente/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Jane Doe/ }));
     const group = await screen.findByRole("group", { name: "Appearance" });
     const auto = within(group).getByRole("menuitemradio", { name: "Auto" });
     expect(auto).toHaveAttribute("aria-checked", "true");
@@ -59,7 +59,7 @@ describe("UserMenu appearance", () => {
 
   it("switches the theme, stores it and keeps the menu open", async () => {
     renderMenu();
-    await userEvent.click(screen.getByRole("button", { name: /Adrian Valente/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Jane Doe/ }));
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Dark" }));
 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
@@ -74,14 +74,14 @@ describe("UserMenu appearance", () => {
 
   it("shows the name and role, and keeps Account, Settings and admin, Keyboard shortcuts and Log out", async () => {
     renderMenu();
-    const trigger = screen.getByRole("button", { name: "Adrian Valente, Admin: account menu" });
-    expect(within(trigger).getByText("AV")).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Jane Doe, Admin: account menu" });
+    expect(within(trigger).getByText("JD")).toBeInTheDocument();
     await userEvent.click(trigger);
     expect(await screen.findByRole("menuitem", { name: "Account" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Settings and admin" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Keyboard shortcuts/ })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Log out/ })).toBeInTheDocument();
-    expect(screen.getByText("adrian@example.org")).toBeInTheDocument();
+    expect(screen.getByText("jane@example.org")).toBeInTheDocument();
   });
 
   it("offers members their account without the admin entry", async () => {
@@ -104,11 +104,11 @@ describe("UserMenu appearance", () => {
       <QueryClientProvider client={client}>
         <UserMenu
           compact
-          user={{ id: "u1", name: "Adrian Valente", email: "a@example.org", role: "admin", created_at: "2026-11-26T09:00:00Z" }}
+          user={{ id: "u1", name: "Jane Doe", email: "jane@example.org", role: "admin", created_at: "2026-11-26T09:00:00Z" }}
         />
       </QueryClientProvider>,
     );
-    const trigger = screen.getByRole("button", { name: "Adrian Valente, Admin: account menu" });
-    expect(trigger).toHaveTextContent(/^AV$/);
+    const trigger = screen.getByRole("button", { name: "Jane Doe, Admin: account menu" });
+    expect(trigger).toHaveTextContent(/^JD$/);
   });
 });

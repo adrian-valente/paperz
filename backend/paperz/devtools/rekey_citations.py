@@ -19,7 +19,7 @@ What this tool does, for every paper that has a ``citation_key``:
 2. **Placeholder key, metadata now allows a real one**
    (:func:`~paperz.pipeline.citation_keys.is_placeholder_key`): the key is recomputed from the
    current title / first author / year with the next free suffix (``anonndpaperbe`` → e.g.
-   ``valente2025clipstral``), and ``[@old]`` → ``[@new]`` is rewritten in current review pages
+   ``lovelace2025clipstral``), and ``[@old]`` → ``[@new]`` is rewritten in current review pages
    and their revisions.
 3. **Real key** (built from complete metadata): never touched — users cite it.
 
