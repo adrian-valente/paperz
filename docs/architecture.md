@@ -1,0 +1,378 @@
+# paperz — Architecture
+
+This document describes the code as it is today (sprint 5, December 2026). It was written against
+the code, not the plan: where `docs/design.md` (the pre-implementation design) and this file
+disagree, this file wins. Paths are relative to the repository root.
+
+## Overview
+
+```
+Browser ──► web (Caddy :80, published on 127.0.0.1:8080)
+              │  /api/*  reverse proxy, flush_interval -1 so SSE streams unbuffered
+              ▼
+            api (FastAPI, uvicorn :8000, `paperz.main:app`)
+              │ REST + SSE (GET /api/v1/events)
+              │ SQL (async SQLAlchemy 2)        ┌──────────────────────┐
+              ├───────────────┬───────────────►│ postgres             │
+              │               │                │ pgvector/pgvector:pg16│
+              │               │                │ data, queue, FTS,    │
+              │               │◄───────────────│ vectors, LISTEN/NOTIFY│
+              │               │ NOTIFY paperz_events └──────────┬───────┘
+              │ enqueue       │                                 │ pg_advisory locks,
+              ▼               │                                 │ FOR UPDATE SKIP LOCKED
+            worker (`python -m paperz.worker`)                    │
+              ├─ Dispatcher: claims queue_items one at a time ─────┤
+              └─ Procrastinate worker, `maintenance` lane, concurrency 1
+                    ├─ evict-expired-cache (daily 04:00 UTC)
+                    ├─ review-build (deferred on demand, per button press)
+                    └─ pdf_research (daily 05:00 UTC, off by default)
+              │
+              ├─► GROBID (grobid:8070, not published)  — TEI full text
+              ├─► sources: S2 / Crossref / arXiv / bioRxiv / PubMed / Unpaywall
+              │     one shared httpx client: cache → rate limit → retry → circuit breaker
+              ├─► LLM providers via LiteLLM (Mistral)  — analysis, labels, reviews, embeddings
+              └─► blob store: local volume `blobs` (/data/blobs) — PDFs, TEI
+```
+
+Two processes share one database and one blob volume: the **api** serves requests (and runs
+Alembic migrations on startup) and never calls external services synchronously; the **worker**
+runs everything slow. Deployment is the single `docker-compose.yml` stack; `docker-compose.e2e.yml`
+is a separate, isolated stack for tests.
+
+## Backend packages
+
+All under `backend/paperz/`.
+
+| Package | Responsibility | Key modules |
+|---|---|---|
+| `core` | Process config from `PAPERZ_*` env vars (`.env`), SQLAlchemy engine/session, local blob store, the shared HTTP layer for sources (cache, rate limit, retry, circuit breaker, usage), Postgres-backed repos for those | `core/settings.py`, `core/db.py`, `core/blobstore.py`, `core/http.py`, `core/ratelimit.py`, `core/source_repos.py`, `core/source_usage.py` |
+| `contracts` | Frozen cross-task interfaces (domain types, source/LLM/GROBID/pipeline protocols, repos, events) plus in-memory fakes used by tests | `contracts/*.py`, `contracts/fakes.py` |
+| `models` / `schemas` | SQLAlchemy 2 models (`Base` with the naming convention in `models/__init__.py`) and Pydantic v2 API schemas. The schemas **are** the API contract | `models/*.py`, `schemas/*.py` |
+| `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
+| `auth` | argon2id password hashes, HTTP-only session cookies + double-submit CSRF on mutating requests, invites, hashed personal API tokens, login throttling, an advisory lock guarding the admin set | `auth/service.py`, `auth/sessions.py`, `auth/csrf.py`, `auth/passwords.py`, `auth/throttle.py` |
+| `sources` | Six external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
+| `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, reference resolution, regex artifact pass, chunking, citation keys, max-depth, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `explore`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
+| `queue` | The paper queue: atomic enqueue (upsert), the dispatcher loop, the overview/ETA service, Postgres NOTIFY event publishing | `queue/dispatcher.py`, `queue/enqueue.py`, `queue/service.py`, `queue/events.py`, `queue/registry.py` |
+| `parsing` | GROBID client and the TEI parser: sections (with `kind` heuristics), references, in-text citation contexts | `parsing/client.py`, `parsing/tei.py`, `parsing/sections.py` |
+| `llm` | LiteLLM-backed client with structured outputs, cache, single-flight, repair retry, key scrubbing; cost from LiteLLM's price map; usage rows; versioned prompt rendering; shipped default taxonomies/templates as data; Postgres repos; per-provider throttle | `llm/client.py`, `llm/cache.py`, `llm/cost.py`, `llm/prompts.py`, `llm/defaults/`, `llm/pg_repos.py`, `llm/throttle.py`, `llm/redaction.py` |
+| `labels` | Pool-aware labelling application, top-K candidate selection for large pools, new-label dedup (embedding + LLM), merge/rename/aliases, effective labels | `labels/service.py`, `labels/apply.py`, `labels/candidates.py`, `labels/dedup.py`, `labels/effective.py` |
+| `reviews` | On-demand review-page builds (incremental update / full rebuild), greedy embedding clustering for rebuilds, `[@citation_key]` validation, revisions, the Procrastinate task | `reviews/engine.py`, `reviews/jobs.py`, `reviews/cluster.py`, `reviews/citations.py`, `reviews/store.py` |
+| `search` | Hybrid engine: five ranked lists fused with RRF, scopes and filters, snippets/passages, admin embedding backfill | `search/engine.py`, `search/query.py`, `search/scope.py`, `search/snippets.py`, `search/backfill.py` |
+| `graph` | Local (ego) graph queries for the Cytoscape view | `graph/local.py` |
+| `annotations`, `notes` | Shared PDF annotations (page + rects + quote + note + color, permissions per author) and private per-user paper notes | `annotations/service.py`, `notes/service.py` |
+| `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
+| `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, display helpers | `references/*.py` |
+| `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
+| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/llm_eval.py` |
+| `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
+
+## Paper lifecycle and pipeline
+
+Adding a paper (paste DOI/arXiv ID/URL via `POST /papers`, or make an existing paper a seed via
+`POST /papers/{id}/seed`) creates or updates a `papers` row and enqueues a `queue_items` row; a PDF
+uploaded later (`POST /papers/{id}/pdf`) resumes a parked item. One queue item runs the
+whole pipeline for a paper end-to-end (`pipeline/base.py`):
+
+```
+queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
+              │            ▲                    │ PDF uploaded → resume_after_pdf (starts at parse)
+              │ found      │                    ▼
+              ▼            └────────────── parse (GROBID → TEI → sections, refs, contexts, chunks)
+           analyze: classify_type → summarize → label → check_references
+                    → classify_citations → extract_artifacts → embed
+              → explore: enqueue references at depth+1 (if min_depth < exploration.max_depth)
+```
+
+- **Steps** (`pipeline/steps/__init__.py`, `build_steps`): `resolve`, `pdf_search`, `parse`,
+  `analyze`, `explore`. Sub-steps of `analyze` run in `ANALYSIS_ORDER`
+  (`contracts/analysis.py`) and each is **skipped when its output is current**
+  (`pipeline/steps/analyze/currency.py` — same rule the API uses to mark outputs stale), so a
+  crash or reprocess resumes cheaply. `papers.last_completed_step` records progress.
+- **Parking**: a paper with no open-access PDF becomes `parked` (`needs_pdf`). Before parking,
+  `pdf_search` runs type classification, labelling and the paper embedding from title + abstract
+  only (recorded as a `|basis=abstract` part of the version string); the full-text versions are
+  redone once a PDF is parsed. The Needs-PDF view sorts these papers by how many library papers
+  cite them.
+- **Exploration** is backward-only (references), default depth 1 (`exploration.max_depth`
+  setting, seeded by migration `0006`). Each `exploration_runs` row tracks per-seed counts.
+- **Queue** (`queue/`): claiming is `SELECT … FOR UPDATE SKIP LOCKED` under a transaction-level
+  advisory lock, ordered by `priority DESC, depth ASC, enqueued_at ASC`, gated on
+  `queue_state.paused` and `queue_state.concurrency` (default 1). Priorities
+  (`contracts/pipeline.py: Priority`): user-added 100, `resume_after_pdf` 90, manual reprocess 80,
+  import 50, exploration `50 − 10×depth`. "Run next" (bump) sets priority above all open items;
+  "drop" cancels. Enqueue is an atomic upsert with a partial unique index (at most one open item
+  per paper); a parked row is reactivated by `resume_after_pdf`.
+- **Retries and failures**: a step exception rolls back, increments `attempts`, and requeues with
+  exponential backoff in `not_before` (10 s × 2ⁿ, capped at 5 min) up to `MAX_ATTEMPTS = 3`, then
+  the item is `failed`. `PermanentStepError` fails immediately without consuming an attempt
+  (e.g. a publisher page that refuses automated access).
+- **Crash recovery**: the dispatcher heartbeats every 10 s; `running` items with a heartbeat older
+  than 30 s are reclaimed to `queued` on startup/every 10 s and resume from
+  `last_completed_step`. On SIGTERM the running item finishes its current step and is requeued.
+- **Reprocessing**: `POST /papers/{id}/reprocess` enqueues a `reprocess` item with a subset of
+  steps; bulk reprocessing from the admin goes through the same queue (`admin/reprocess.py`).
+- **Staleness/currency of LLM outputs**: every output row stores model + composite
+  `prompt_version` (template + taxonomy versions) + a `stale` flag. Editing a taxonomy row or
+  prompt template recomputes the flag for all affected LLM rows (`admin/staleness.py`); human
+  rows (`source = 'human'`) are never stale and never overwritten by reprocessing. The queue
+  overview shows ETA (median step durations from the last 200 papers in `step_timings`) and an
+  estimated remaining LLM cost (from `llm_usage`) — display only, never blocking.
+- **Worker** (`worker.py`): one process runs the dispatcher plus a Procrastinate worker on the
+  `maintenance` lane (concurrency 1): daily `evict-expired-cache` (04:00 UTC), on-demand
+  `review-build`, and the optional daily `pdf_research` (05:00 UTC, re-queues `pdf_search` for
+  stale `needs_pdf` papers; **off by default** via `settings['pdf.research']`).
+
+## External sources
+
+`sources/` implements six clients behind the `SourceClient` contract, wired by `build_sources()`
+onto one shared `httpx.AsyncClient`. Every request goes through `core/http.py: SourceHttpClient`,
+which layers, in order:
+
+1. **Cache** — GET/batched-POST responses in `external_cache`, keyed by method + URL + body hash
+   with secret-bearing query params (`email`, `api_key`, …) scrubbed out; per-source TTLs; expired
+   rows are never read and physically evicted daily. The S2 client additionally caches each
+   `SourcePaper` under *all* of its identifiers (DOI, arXiv, S2, PMID, PMCID), so resolve/explore
+   rarely re-ask S2.
+2. **Rate limiting** — one token bucket per source in `rate_limit_buckets`, shared by all
+   processes: S2 0.8 req/s (ceiling under the key's 1 req/s; **no unauthenticated fallback**),
+   arXiv 1 per 3 s, Crossref/Unpaywall 5 req/s, bioRxiv 2 req/s, NCBI 3 req/s (10 with a key).
+   Cache hits consume no tokens. S2 additionally uses AIMD adaptive rate adaptation.
+3. **Retries** — 429/5xx/timeouts with exponential backoff + full jitter (base 1 s, ×2, cap 5 min,
+   6 attempts), honouring `Retry-After`.
+4. **Circuit breaker** — after 5 consecutive 429/5xx (20 for S2, whose key throttles hard) the
+   source is closed for 10 minutes across all processes and a `source.paused` event is published
+   (shown in Activity).
+5. **Usage** — every attempt, cache hit and breaker rejection counted per UTC day/source/outcome
+   in `source_usage_daily` (counts and wall time only, never a URL or key) → the Activity usage
+   view (`GET /usage/sources`).
+
+S2 specifics (`sources/semantic_scholar.py`): batch endpoint `POST /graph/v1/paper/batch` with
+embedded `references.*`, chunked to 100 ids; an all-unknown batch (S2's 400) maps to "not found";
+401/403 with a key configured is a permanent error (license §5.1 — never retry without the key).
+PDF candidates (`sources/pdf_candidates.py`): uploaded → arXiv → bioRxiv/medRxiv → Europe PMC
+render → S2 `openAccessPdf` → Unpaywall `best_oa_location`; each download is validated
+(`%PDF` header, content type) and stored by sha256.
+
+Licences and attribution are implemented as code behaviour: the S2 key lives only in server-side
+settings and is scrubbed from logs/errors (`llm/redaction.py`, `core/http.py`); the footer
+(`frontend/src/components/layout/AppFooter.tsx`) carries "Paper data from Semantic Scholar" and
+the arXiv acknowledgement; the contact email is sent as `mailto` to Crossref/Unpaywall/NCBI and in
+the User-Agent. See `docs/design.md` §13 for the full obligations table.
+
+## The LLM layer
+
+- **Client** (`llm/client.py`): one method, `complete_structured`, over `litellm.acompletion` with
+  the Pydantic output model's JSON schema as `response_format`. Cache key =
+  sha256(task, model, prompt_version, messages, output schema) in `llm_cache`; hits are validated
+  and cost nothing; concurrent identical calls are single-flighted. Validation failure → one
+  repair retry → `LlmError`. 429/5xx/timeouts retry with backoff then raise `LlmUnavailable` (the
+  queue defers without consuming an attempt). The API key is passed per call and scrubbed from
+  every message/log. Embeddings go through `embed()` with per-text caching.
+- **Tasks and models**: `LlmTask` (`contracts/domain.py`) — classify_type, summarize,
+  summarize_section_notes, label_paper, label_dedup, review_update/notes/rebuild, classify_citations,
+  extract_artifacts, check_references, embed. The model per task comes from the `llm.models`
+  setting (default `mistral/mistral-large-4`), editable in Settings → Administration → Models.
+  Within a paper, a per-provider semaphore (`llm.max_parallel`, default 4) plus an RPS bucket cap
+  parallel calls.
+- **Prompts and taxonomies as versioned data**: `prompt_templates` rows (task, version, body,
+  active), rendered by `llm/prompts.py`; shipped defaults live in `llm/defaults/` and are seeded by
+  migrations `0008`/`0013`. Paper types (incl. `experiment`), citation types, label pools and
+  review prompts are admin-editable rows with versions. Every output stores the composite
+  `prompt_version` (e.g. `"v3;paper_types=method@2"`), which drives the staleness rule above.
+- **Usage and cost**: every call writes `llm_usage` (task, model, tokens, `cost_usd` from LiteLLM's
+  bundled price map or the `llm.prices` override, paper/label ids) → the admin usage dashboard
+  (`GET /admin/usage`). Tracking only, never blocking.
+
+## Search
+
+`search/engine.py` (`GET /api/v1/search`, modes `fulltext` | `semantic` | `hybrid`): five ranked
+lists — paper FTS (`papers.search_tsv`, `ts_rank_cd`), chunk FTS (`chunks.tsv`), annotation FTS
+(`annotations.tsv`), paper vectors and chunk vectors (pgvector HNSW, enlarged `hnsw.ef_search`) —
+each capped at 200 and filtered by scope/filters *before* ranking; fused at paper level with
+reciprocal rank fusion (K=60); results grouped by paper with the best passages (page numbers,
+highlighted snippets) so a click opens the reader at that page. The query embedding is one
+synchronous `embed()` call bounded by a timeout; on failure `hybrid` degrades to full text
+(`degraded` flag) and `semantic` answers 503. Filters: paper type, labels, citation type, year,
+status, origin; scopes: whole library or one label.
+
+## Labels and review pages
+
+- **Pools and labels** (`labels/`, `api/labels.py`): label pools are `auto` (the LLM labels into
+  them, and may propose new labels) or `manual` (humans only). Large pools (> `labels.top_k`) send
+  only the top-K labels by embedding similarity plus the most frequent. New-label dedup
+  (`labels/dedup.py`, thresholds in `labels.dedup` settings): cosine ≥ 0.92 auto-merges, 0.80–0.92
+  asks the LLM, below creates. Merges re-point `paper_labels`, keep aliases, and preserve the
+  review page in revision history. Human choices (`source = 'human'`) always win; a label a human
+  removed is never re-added by the LLM.
+- **Review pages** (`reviews/`, `api/reviews.py`): one Markdown page per label, **built only on
+  explicit request** ("Create review page" / "Update now" integrates papers labelled since
+  `built_through` / "Full rebuild"); there is no scheduled build. Builds run as Procrastinate
+  `review-build` jobs; full rebuilds of large labels cluster papers by embedding similarity
+  (greedy, `reviews/cluster.py`) and compose from cluster notes. Every save (human or LLM) creates
+  a `review_page_revisions` row (history + diff). `[@citation_key]` citations in the Markdown are
+  validated against the label's papers; invented keys are stripped. Last write wins by design.
+
+## Annotations and notes
+
+- **Annotations** (`annotations/`, `api/annotations.py`): team-shared highlights on a paper's
+  current PDF artifact — page, rects in PDF coordinates, quote, note, color, author; authors edit
+  their own, admins any. Indexed in `annotations.tsv` so highlights are searchable. Events
+  (`annotation.changed`) keep open readers in sync.
+- **Notes** (`notes/`, `PUT /papers/{id}/notes`): one private Markdown note per user per paper.
+
+## Auth and users
+
+Local accounts: argon2id hashes (`auth/passwords.py`), HTTP-only session cookies with
+double-submit CSRF on mutating requests (`auth/csrf.py`), login throttling (`auth/throttle.py`).
+`POST /auth/setup` creates the first admin and is gated on "no admin exists" under an advisory
+lock (`auth/service.py`); afterwards signup requires an invite (`invites` table, token URLs).
+Roles: admin/member; admins manage users, invites and the Administration pages. Personal API
+tokens are stored hashed (`api_tokens`). Stored files (`GET /files/{artifact_id}`) are served only
+to authenticated users. One shared library; per-user state lives in `user_paper_state`
+(the private note; `starred` and `read_status` columns exist but nothing sets them yet).
+
+## Data model
+
+SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
+`backend/alembic/versions/` (`0001_T0_extensions` … `0019_S2_source_usage`, named
+`<rev>_<task-id>_<slug>.py`). Main tables:
+
+| Area | Tables |
+|---|---|
+| Papers & identity | `papers` (external ids unique/nullable, `is_seed`, `min_depth`, `status`, `pdf_status`, `field_sources`, `embedding`, `search_tsv`, `last_completed_step`), `paper_aliases`, `authors`, `paper_authors`, `artifacts` |
+| Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`) |
+| Citations | `citations` (citing/cited, `raw_reference`, `sources`, `contexts`), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
+| Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
+| Labels & reviews | `label_pools`, `labels`, `label_aliases`, `paper_labels`, `paper_pool_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` |
+| Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |
+| Queue & ops | `exploration_runs`, `queue_items`, `queue_state`, `step_timings`, `external_cache`, `rate_limit_buckets`, `source_breakers`, `source_usage_daily`, `settings` |
+| LLM | `prompt_templates`, `llm_cache`, `llm_usage` |
+
+Dedup matches identifiers in the order DOI → arXiv → S2 → PMID/PMCID, then fuzzy title +
+first-author + year via `pg_trgm`; preprint and published version are one paper, and merges keep a
+`paper_aliases` row.
+
+## The API
+
+REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all registered in
+`api/__init__.py` (17 routers):
+
+| Router | Endpoints (selection) |
+|---|---|
+| `health` | `GET /health` |
+| `auth`, `users` | setup/login/logout/signup, invites, tokens, `GET/PATCH /users` |
+| `papers` | `POST /papers`, `GET /papers` (filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}`, `/seed`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` |
+| `queue` | `GET /queue` (state, running item, counts, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop), exploration-runs CRUD |
+| `citations`, `graph` | `PATCH /citations/{id}`, `GET /graph/local` |
+| `labels`, `reviews` | pools, labels, merge, per-paper labels, review page get/put/revisions/rebuild/status |
+| `search` | `GET /search`, `POST /admin/search/embeddings` (backfill) |
+| `annotations` | CRUD on a paper's annotations |
+| `files` | `GET /files/{artifact_id}` (auth only) |
+| `events` | `GET /events` (SSE) |
+| `usage`, `admin_*` | `GET /admin/usage`, `GET /usage/sources`, `GET/PUT /admin/models/…`, reprocess estimate/bulk, taxonomy, prompts |
+
+**The contract is generated, not hand-written**: `make openapi` runs `python -m paperz.openapi` to
+write `backend/openapi.json` and then `openapi-typescript` to regenerate
+`frontend/src/api/schema.d.ts`. CI's `api-contract` job runs `make openapi-check` and fails on
+drift. The frontend client is `openapi-fetch` over that schema (`frontend/src/api/client.ts`).
+
+## Live events (SSE)
+
+`GET /api/v1/events` (auth required) streams an `EventEnvelope` per frame. The API process runs one
+asyncpg `LISTEN paperz_events` connection (`api/events.py: EventHub`); every state change in the
+worker/API publishes a NOTIFY in its transaction (`queue/events.py: PgEventPublisher`), so events
+are delivered exactly on commit. Event types (`contracts/events.py`): `queue.item`, `queue.step`,
+`analysis.substep`, `queue.state`, `paper.status`, `exploration_run`, `source.paused`,
+`label.created`, `review.updated`, `review.build`, `annotation.changed`. Slow clients are dropped
+(bounded queue) and reconnect. The frontend's `lib/events.ts` maps each type to TanStack Query
+invalidations via the key prefixes in `lib/query-keys.ts`, so lists, the Activity page and paper
+status lines update in place.
+
+## Frontend
+
+`frontend/`: React 19 + TypeScript (pinned 5.9) + Vite, TanStack Router + TanStack Query, Tailwind
+v4 + shadcn/ui, pnpm.
+
+- **Routing**: the route table in `src/router.tsx` (frozen by convention): `/library`,
+  `/papers/$paperId`, `/papers/$paperId/read`, `/needs-pdf`, `/queue` (the Activity page),
+  `/graph`, `/labels`, `/labels/$labelId`, `/search`, `/settings`, `/admin/{taxonomy,prompts,models,usage,labels}`,
+  auth pages (`/login`, `/setup`, `/invite/$token`). Pages live in `src/routes/<area>/`.
+- **Data fetching**: `src/api/client.ts` (generated `openapi-fetch` client); query keys are owned
+  by `src/lib/query-keys.ts` so SSE invalidation and pages share prefixes; `src/lib/use-events.ts`
+  consumes the SSE stream.
+- **Design system** ("Reading Room", `docs/design/2026-12-07-reading-room/`): design tokens as
+  Tailwind v4 `@theme` values in `src/index.css` (colours, type scale, radii, shadows, motion
+  durations), light/dark via a `.dark` class on `<html>` plus a pre-paint script in `index.html`
+  and the preference in `localStorage["paperz.theme"]` (`src/lib/theme.ts`). Building blocks are
+  the typed primitives in `src/components/primitives/` on top of the unedited shadcn components in
+  `src/components/ui/`; the dev-only gallery is shot with the screenshot harness
+  (`primitives`, `primitives-sheet` routes). Canvas colours are read from the CSS custom properties.
+- **Graph**: Cytoscape (+ `cytoscape-fcose`), lazy-loaded chunk, layouts `fcose` ("Force") and
+  `by-year` (lane layout) in `src/graph/`; full-bleed canvas with a floating control capsule.
+- **Reader**: pdf.js imported **only** through `src/lib/pdfjs.ts`; margin notes above 1100 px of
+  viewer width, a list sheet below; PDF search, outline, zoom in `src/components/reader/` and
+  `src/components/annotations/`.
+- **Screens**: Library (reading-list rows, URL-driven filters/sort, live in-place updates),
+  Paper (header + TL;DR + disclosure rows: Summary, Abstract, References/Cited by, Notes,
+  Annotations, Links & files, Details, Analysis, Processing), Reader, Graph, Labels + label
+  review page (essay with hover-card citations, revisions), Search, Needs PDF, Activity (queue,
+  step track, exploration runs, paused sources, usage), Settings (you / people / administration),
+  admin pages.
+
+## Testing
+
+- **Backend** (`backend/tests/`, pytest): unit tests plus DB tests marked `@pytest.mark.db` that
+  run in a rolled-back transaction against a per-worktree Postgres that `make test` starts
+  (`docker-compose.test.yml`, project `paperz-test-<worktree>`). External HTTP is mocked with
+  `respx` against recorded fixtures in `backend/tests/fixtures/<source>/`; GROBID is never live —
+  tests use recorded TEI (`fixtures/grobid/`) and `contracts.fakes.FakeGrobidClient`; the LLM is
+  never live — `FakeLlmClient` or respx against provider-shaped responses. LLM-free determinism:
+  frozen clocks, vectors built with known cosine similarities.
+- **Frontend** (vitest, jsdom): component tests mock `react-pdf`/`@/lib/pdfjs` (jsdom has no
+  canvas); real PDF rendering is covered by the E2E suite.
+- **E2E** (`e2e/`): `make e2e` builds the isolated stack `docker-compose.e2e.yml` (own compose
+  project `paperz-e2e`, web on 127.0.0.1:18080, mock sources in synthetic mode at `mock:8099`
+  answering every outbound request via `PAPERZ_HTTP_MOCK_URL`, GROBID and LLM mocked the same way,
+  2 worker replicas to prove the one-paper-at-a-time invariant, exploration depth pinned back to 2
+  for the suite) and runs the Playwright specs in `e2e/specs/sprint1…5.spec.ts` (16 tests).
+- **Screenshot harness** (`frontend/scripts/shots/`): serves the real frontend with Vite and
+  answers every `/api/v1/*` from typed fixtures (validated against `schema.d.ts`), in light and
+  dark at any width, with the clock frozen — `node frontend/scripts/shots/shoot.mjs --port <free>
+  --out <dir> [--routes …] [--widths 1440]`; see its README. Used for `docs/screenshots/`.
+- **CI** (`.github/workflows/ci.yml`): `backend` (ruff + mypy + pytest on pgvector:pg16),
+  `frontend` (eslint + tsc + vitest + build), `api-contract` (`make openapi-check`),
+  `leaks` (gitleaks over full history + `scripts/check_leaks.sh`), `e2e` (`make e2e`).
+
+## Deployment
+
+`docker-compose.yml` (project `paperz`): `postgres` (pgvector/pgvector:pg16, published on
+127.0.0.1:${PAPERZ_DB_PORT:-5432}, volume `pgdata`), `grobid` (grobid/grobid:0.9.1-crf, not
+published, 5 GB limit, JVM heap 1.5 GB + pdfalto cap 1.5 GB via the mounted
+`docker/grobid/grobid.yaml` — the default 6 GB cap OOM-killed on large PDFs), `api` and `worker`
+(same image `backend/Dockerfile`, `alembic upgrade head` on API startup, volume `blobs` at
+`/data/blobs`), `web` (`frontend/Dockerfile`: build the SPA with pnpm, serve with Caddy, which
+reverse-proxies `/api/*` with unbuffered SSE; published on 127.0.0.1:${PAPERZ_WEB_PORT:-8080}).
+Configuration is env-only: `.env` (git-ignored, from `.env.example`) → `PAPERZ_*` variables read by
+`core/settings.py` (`PAPERZ_DATABASE_URL`, `PAPERZ_BLOB_DIR`, `PAPERZ_GROBID_URL`,
+`PAPERZ_CONTACT_EMAIL`, `PAPERZ_S2_API_KEY`, `PAPERZ_NCBI_API_KEY`, `PAPERZ_MISTRAL_API_KEY`, plus
+dev/E2E-only `PAPERZ_HTTP_MOCK_URL`, `PAPERZ_LLM_API_BASE`, `PAPERZ_ENV`); runtime-tunable values
+(depth, concurrency, models, schedules) live in the `settings` DB table, edited in the UI.
+Runtime expects Colima (VZ + Rosetta) on macOS, not Docker Desktop; all images have linux/arm64
+builds. `docker-compose.e2e.yml` and `docker-compose.test.yml` are separate projects and never
+collide with the dev stack.
+
+## Where to start
+
+1. `README.md` for setup; `docs/design.md` for the original intent (marked where superseded).
+2. Add a paper end-to-end: `api/papers.py` → `queue/enqueue.py` → `queue/dispatcher.py` →
+   `pipeline/steps/` → outputs in `models/`. `backend/tests/test_queue_worker.py` and
+   `test_pipeline*.py` show the loop with fakes.
+3. LLM behaviour: `llm/client.py` + `llm/defaults/` (shipped prompts/taxonomies) +
+   `pipeline/steps/analyze/`; staleness in `admin/staleness.py` + `pipeline/steps/analyze/currency.py`.
+4. API changes: add the router module, register it in `api/__init__.py`, schemas in `schemas/`,
+   then `make openapi` (commit `backend/openapi.json` + `frontend/src/api/schema.d.ts`).
+5. A new screen: fixtures in `frontend/scripts/shots/fixtures/`, a route in
+   `frontend/scripts/shots/routes.ts`, shoot it, then build the page in `src/routes/<area>/` with
+   primitives from `src/components/primitives/` and query keys from `src/lib/query-keys.ts`.
+6. Before handing off: `make lint test`, `make leaks`, and the screenshot harness for any touched
+   screen. Conventions and parallel-work rules: `AGENTS.md`.

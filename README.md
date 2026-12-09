@@ -1,29 +1,133 @@
 # paperz
 
-A self-hosted research paper library for a small team. When you add a paper, paperz explores its
-references, builds a typed citation graph, classifies and summarizes papers with an LLM, and keeps
-live literature reviews per label. See `docs/design.md` for the design and
-`planning/2026-11-26-sprint.md` for the current sprint.
+paperz is a self-hosted research-paper library for a small team. You add a paper by DOI, arXiv ID
+or URL; paperz explores its references into the library, builds a typed citation
+graph, parses the PDF with GROBID, and uses an LLM to classify each paper, summarize it,
+auto-label it and maintain a review page per label — while a visible, pausable queue keeps track
+of what is being processed, what it costs and how long it will take. Everything runs in one
+Docker Compose stack with Postgres, no external services except the metadata sources and the LLM
+provider you configure.
+
+![Library, light theme](docs/screenshots/library-light.png)
+![Library, dark theme](docs/screenshots/library-dark.png)
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Paper page, light](docs/screenshots/paper-light.png) | ![Paper page, dark](docs/screenshots/paper-dark.png) |
+| ![Reader with margin notes, light](docs/screenshots/reader-light.png) | ![Citation graph around BERT, dark](docs/screenshots/graph-dark.png) |
+| ![Label review page, light](docs/screenshots/label-review-light.png) | ![Activity (queue and usage), light](docs/screenshots/activity-light.png) |
+
+The paper page shows the TL;DR, labels and disclosure rows (summary, references with their
+citation types, notes, annotations, artifacts, analysis state). The reader renders the PDF with
+pdf.js and shared margin notes. The graph is the local ego graph (Cytoscape). The review page is
+an LLM-maintained Markdown essay per label with hover-card citations and full revision history.
+Activity shows the running item as a step track, the queue with ETA and estimated LLM cost, and
+per-source API usage.
+
+## Features
+
+- **Capture**: paste a DOI / arXiv ID / URL; attach a PDF to any paper. Open-access PDFs are fetched
+  automatically (arXiv, bioRxiv/medRxiv, Europe PMC, Semantic Scholar, Unpaywall); paywalled
+  papers park in a Needs-PDF list sorted by citation impact until you upload a PDF.
+- **Auto-exploration**: references of added papers join the library up to a configurable depth
+  (default 1), tracked per exploration run.
+- **Typed citation graph**: every edge is classified by the LLM (uses data / uses method /
+  builds on / compares against / supports / contradicts / background), human-overridable; local
+  ego-graph visualization.
+- **LLM analysis**: paper-type classification (7 types), type-directed structured summaries with
+  TL;DR, citation-type classification, artifact extraction (datasets, code, accessions). Human
+  overrides always win; outputs carry model + prompt/taxonomy versions and are marked stale when
+  those change (bulk reprocess from the admin).
+- **Labels and review pages**: label pools (auto-labelled by the LLM with embedding + LLM dedup,
+  or manual), merge/rename, and an on-demand LLM review page per label with revisions.
+- **Reading**: in-app PDF reader with team-shared highlights and margin notes, private per-paper
+  notes.
+- **Search**: hybrid full-text + vector search over papers, PDF passages and annotations, with
+  filters and scopes.
+- **Operations**: the queue is a first-class object — priorities, pause/resume, run-next/drop,
+  retries with backoff, ETA and cost estimates, per-source rate limiting with a shared cache and
+  circuit breakers, usage dashboards, live updates over SSE. Local accounts with invites;
+  first user becomes admin; API tokens for scripts.
+- Light and dark themes, keyboard-driven UI, responsive down to narrow windows.
 
 ## Quick start
 
-Requirements: Docker via Colima (macOS) or any Docker engine, `uv`, `pnpm`, GNU make.
+Requirements: a Docker engine (on macOS: [Colima](https://github.com/abiosoft/colima), started as
+`colima start --vm-type vz --vz-rosetta --cpu 4 --memory 8` — not Docker Desktop), `uv`, `pnpm`,
+GNU make.
 
 ```bash
-cp .env.example .env    # fill in the contact email and API keys
-make dev                # full stack on http://localhost:8080
+cp .env.example .env   # fill in the keys below
+make dev               # full stack on http://localhost:8080 (builds images, runs migrations)
 ```
 
-Development loop:
+Open http://localhost:8080 — the setup screen creates the first (admin) account; afterwards new
+users sign up through invite links (Settings → People).
+
+`.env` keys (all `PAPERZ_*`, read server-side only — never sent to the browser, never committed):
+
+| Key | Required? | What it is for |
+|---|---|---|
+| `PAPERZ_CONTACT_EMAIL` | yes in practice | Contact email sent to Crossref (polite pool), Unpaywall and NCBI, and included in the User-Agent |
+| `PAPERZ_MISTRAL_API_KEY` | yes for LLM features | Mistral API key for classification, summaries, labels, reviews and embeddings. Models per task are chosen in the app (Settings → Administration → Models) |
+| `PAPERZ_S2_API_KEY` | recommended | Semantic Scholar Graph API key. The S2 license forbids sharing it outside your deployment; without a key the shared unauthenticated limits apply (paperz never falls back to keyless requests when a key is set) |
+| `PAPERZ_NCBI_API_KEY` | optional | NCBI E-utilities key, raises PubMed lookups from 3 to 10 requests/s |
+
+`PAPERZ_DATABASE_URL`, `PAPERZ_BLOB_DIR`, `PAPERZ_GROBID_URL` have compose defaults and only need to
+be set for custom layouts. `PAPERZ_DB_PORT` / `PAPERZ_WEB_PORT` change the host ports (default
+5432 / 8080).
+
+## Development
 
 ```bash
-make install            # dependencies from lockfiles
-make dev-api            # API with autoreload on :8000 (starts Postgres)
+make install            # backend (uv) and frontend (pnpm) deps from the lockfiles
+make lint test          # what CI runs (ruff + mypy, eslint + tsc, pytest, vitest)
+make dev-api            # API with autoreload on :8000 (starts Postgres first, runs migrations)
 make dev-web            # Vite on :5173, proxies /api to :8000
-make lint test          # what CI runs
+make openapi            # after changing an API route/schema: regenerates backend/openapi.json
+                        # and frontend/src/api/schema.d.ts (commit both)
+make e2e                # isolated E2E stack (own compose project, web on :18080, mocked
+                        # sources/GROBID/LLM, 2 workers) + the Playwright suite in e2e/
+make leaks              # leak check of tracked files (also in CI)
 ```
 
-`AGENTS.md` describes the repository layout, conventions and rules for parallel work.
+Screenshots of any screen without a backend (typed fixtures, light/dark, any width):
 
-Paper data comes from Semantic Scholar, Crossref, arXiv, bioRxiv/medRxiv, PubMed and Unpaywall.
-Thank you to arXiv for use of its open access interoperability.
+```bash
+node frontend/scripts/shots/shoot.mjs --port 5281 --out /tmp/paperz-shots --routes library,graph --widths 1440
+node frontend/scripts/shots/shoot.mjs --list
+```
+
+See `frontend/scripts/shots/README.md`. `AGENTS.md` describes the repository layout, conventions
+and the rules for parallel work in worktrees.
+
+## Architecture
+
+`docs/architecture.md` is the reference: the component diagram, backend packages, the paper
+lifecycle and queue, external sources (rate limiting, cache, circuit breakers, usage), the LLM
+layer, search, labels/reviews, annotations, auth, the data model, the API contract, SSE events,
+the frontend, testing and deployment. `docs/design.md` is the original pre-implementation design
+and is marked where the implementation superseded it.
+
+## Data sources and attribution
+
+Paper metadata and reference graphs come from the [Semantic Scholar Graph
+API](https://www.semanticscholar.org/product/api/license) (key in `.env`, server-side only — the
+license forbids disclosing it beyond your deployment; paperz shows per-field provenance and the
+app footer carries "Paper data from Semantic Scholar"), [Crossref](https://www.crossref.org)
+(polite pool via the contact email), [arXiv](https://arxiv.org) (1 request/3 s — "Thank you to
+arXiv for use of its open access interoperability", also in the footer), bioRxiv/medRxiv,
+[PubMed](https://pubmed.ncbi.nlm.nih.gov) (NCBI E-utilities), Europe PMC (open-access PDF renders)
+and [Unpaywall](https://unpaywall.org) (open-access PDF locator only, requires the contact email).
+PDF parsing uses [GROBID](https://grobid.readthedocs.io). LLM calls go through
+[LiteLLM](https://docs.litellm.ai) to the provider you configure (Mistral by default).
+
+## Project status
+
+Sprints 1–5 are complete (see `planning/`): foundation, parsing/queue/graph, LLM analysis,
+labels and review pages, reader/annotations/search, and the Reading Room interface redesign.
+CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Not (yet)
+built: chat with the library, BibTeX/Zotero import and export, the browser extension, and the
+global WebGL graph — `docs/design.md` §16 lists the original milestones.

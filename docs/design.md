@@ -3,6 +3,11 @@
 Status: draft v0.1
 Scope: backend + frontend web application for a small team, self-hosted.
 
+> **Status note (2026-12-09):** this is the original, pre-implementation design. The reference for
+> the architecture as built is [`docs/architecture.md`](architecture.md) — read that first. Statements
+> below that the implementation did not follow (or did not reach yet) are marked
+> **“superseded”** / **“not built yet”** inline; the rest was built as designed.
+
 ## 1. Summary
 
 paperz is a self-hosted research-paper database for a small team, similar to Zotero or Paperpile. Beyond storing papers, it understands them:
@@ -14,7 +19,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 - **Auto-labelling.** Papers are labelled into user-defined label pools. The LLM may create new labels, with deduplication.
 - **Live literature reviews.** Every label has a review page that an LLM maintains on a schedule.
 - **Artifacts.** URLs, PDFs (open access or uploaded), dataset links, and code links.
-- **Reading and writing support.** PDF reader with shared annotations, hybrid search, chat with the library, and BibTeX/CSL export.
+- **Reading and writing support.** PDF reader with shared annotations, hybrid search — built; **not built yet**: chat with the library, BibTeX/CSL export.
 
 ## 2. Decisions so far
 
@@ -28,7 +33,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | Frontend | React + TypeScript + Vite, TanStack Query, TanStack Router |
 | Database | PostgreSQL 16 + pgvector (graph = edge table; FTS = tsvector) |
 | PDF parsing | GROBID (sidecar container) → TEI → sections, references, in-text citation contexts |
-| File storage | S3-compatible interface; default local volume, optional MinIO/S3 |
+| File storage | Local volume (`blobs`) — **superseded**: the S3/MinIO backend (`S3BlobStore`) is still a placeholder that raises `NotImplementedError`; no MinIO service in compose |
 | Metadata sources | Semantic Scholar (primary graph), Crossref (DOI metadata/references), arXiv, bioRxiv/medRxiv, PubMed/PMC |
 | PDF acquisition | **Open access only**: arXiv, bioRxiv, PMC OA, S2 `openAccessPdf`, Unpaywall (see §13 assumption). Otherwise the paper waits for an upload |
 | Exploration | **Backward only** (references), **fixed depth, default 1** (changed from 2 at the sprint-1 close — see §6.6), counted from user-added seeds; bulk imports count as seeds |
@@ -40,9 +45,9 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | Labels | Pools of labels; **LLM may always create labels** in auto-labelled pools, guarded by embedding + LLM dedup; **manual pools** (e.g. "My labels") that only humans fill; human merge/rename tool |
 | Review pages | **Opt-in, on request only**: a label gets a page when a user asks for it, and the LLM updates it only on request (no scheduled builds); humans can edit freely, **last write wins** |
 | Cost | **Tracking only** (usage dashboard), never blocks |
-| Graph viz | Rich local views (Cytoscape.js) **and** global WebGL overview (Sigma.js) |
+| Graph viz | Rich local views (Cytoscape.js) — built; **not built yet**: the global WebGL overview (Sigma.js) |
 | Extra scope | PDF reader + annotations, semantic + full-text search, chat with the library, BibTeX/CSL/RIS export |
-| Capture | DOI/arXiv/URL paste, PDF upload, Zotero/BibTeX import, browser extension |
+| Capture | DOI/arXiv/URL paste, PDF upload — built; **not built yet**: Zotero/BibTeX import, browser extension |
 
 ## 3. Architecture
 
@@ -70,7 +75,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
              └──────────────────────┘   └──────────────────────┘
 ```
 
-Deployment is a single `docker compose` stack with `postgres`, `grobid`, `api`, `worker` (N replicas), `web` (static files behind Caddy, which also reverse-proxies `/api`), and optional `minio`.
+Deployment is a single `docker compose` stack with `postgres`, `grobid`, `api`, `worker` (N replicas), `web` (static files behind Caddy, which also reverse-proxies `/api`). **Superseded**: there is no `minio` service and no browser-extension client; the worker also runs a Procrastinate `maintenance` lane next to the paper-queue dispatcher (see `docs/architecture.md`).
 
 Principles:
 - **Everything slow is a job.** API requests never call external APIs or LLMs synchronously, except chat, which streams.
@@ -241,8 +246,8 @@ Notes:
 |---|---|
 | Paste DOI / arXiv ID / URL | Normalize the identifier (URL parsers for doi.org, arxiv.org, biorxiv.org, pubmed, publisher pages via DOI meta tags) → `resolving`. Seed, depth 0. |
 | Upload PDF | Store blob → GROBID header extraction → resolve by DOI/title → merge with an existing row or create one. Seed. |
-| Zotero / BibTeX import | Parse BibTeX, RIS, or Zotero RDF/CSL-JSON export, plus attached PDFs when present in the export archive. Each entry becomes a seed. Shows an import report (matched, created, unresolved). |
-| Browser extension (MV3) | Sends the page URL and DOI from meta tags. **If the user's browser can access the PDF (e.g. institutional access), the extension can upload the PDF bytes.** This is the main legitimate way to fill `needs_pdf` papers. Auth via a personal API token. Includes a "send PDF for this paper" action. |
+| Zotero / BibTeX import | **Not built yet.** (Planned: parse BibTeX, RIS, or Zotero RDF/CSL-JSON export, plus attached PDFs; each entry becomes a seed with an import report.) |
+| Browser extension (MV3) | **Not built yet.** (Planned: send the page URL and DOI from meta tags, optionally upload the PDF bytes via a personal API token — the main legitimate way to fill `needs_pdf` papers. The `api_tokens` table and the token-auth path already exist.) |
 
 Every ingested paper records `added_by`, so the UI can show who added what.
 
@@ -355,13 +360,13 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 - **estimated remaining LLM cost**, computed as pending items × observed OA rate × median cost per processed paper from `llm_usage`. This is shown only; it never blocks;
 - an ordered list of the next N items, with an audit trail of who enqueued what (user or which seed's exploration).
 
-**Other work.** Review page updates, global graph layout, re-embedding, and bulk reprocessing of stale outputs run as Procrastinate jobs in a separate `maintenance` lane, also with concurrency 1. They are shown in the same queue view. Bulk reprocessing goes through `queue_items` (kind `reprocess`), so it obeys the same one-at-a-time rule. Chat is interactive and does not use the queue.
+**Other work.** Review page builds and bulk reprocessing of stale outputs run as Procrastinate jobs in a separate `maintenance` lane, also with concurrency 1; bulk reprocessing goes through `queue_items` (kind `reprocess`), so it obeys the same one-at-a-time rule. **Superseded**: there is no periodic global-graph-layout or re-embedding job — re-embedding is the admin backfill endpoint (`POST /admin/search/embeddings`) plus reprocessing; the worker's maintenance lane runs daily cache eviction, on-demand `review-build` jobs, and the optional periodic PDF re-search (T48, off by default). Chat is interactive and does not use the queue — **chat is not built yet**.
 
 ### 6.8 Live literature review pages
 
 - **On request only** (changed at the sprint-3 close; the nightly build was removed). A label has no page until a user presses "Create review page" (a full build, with the cost estimate first); "Update now" integrates the papers labelled since `built_through`, and "Full rebuild" starts over.
 - **Incremental update.** The input is the current `content_md` (which may include human edits), the summaries of new papers, typed citation edges among the label's papers, and the label description. The LLM returns the updated Markdown. The prompt asks it to integrate the new papers into the existing structure and to preserve existing content unless it is contradicted.
-- **Full rebuild** runs on demand from the admin button, or automatically when the label's paper count has doubled since the last full build. For large labels, papers are clustered with Leiden on the label subgraph combined with embedding similarity. Each cluster is summarized, and then the page is composed from the cluster summaries.
+- **Full rebuild** runs on demand from the label page. **Superseded**: nothing builds automatically anymore — when the label's paper count has doubled since the last full build, a manual "Update now" is *upgraded* to a full rebuild (the rule still exists, only as a mode choice, `reviews/engine.py`). **Superseded**: for large labels, papers are clustered by greedy embedding similarity (`reviews/cluster.py`); Leiden on the label subgraph is deferred to the global-graph milestone.
 - **Page structure (default):** Overview → Main threads/sub-problems → Methods landscape → Datasets & resources → Key results & points of disagreement (uses `supports`/`contradicts` edges) → Open questions → Timeline.
 - **Citations** in the Markdown use `[@citation_key]` and render as hover cards linking to papers. Any key the LLM invents that does not exist is stripped and logged.
 - **Editing.** Humans edit in a Markdown editor, and the last write wins. Every save, human or LLM, creates a `review_page_revisions` row, which gives history and a diff view.
@@ -375,6 +380,8 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 - **Results:** results are grouped by paper and show the matching passage with page number. Clicking a passage opens the reader at that page.
 
 ## 8. Chat with the library
+
+**Not built yet.** (Planned scope below.)
 
 - The scope is the whole library, a label, or a manual selection.
 - Retrieval uses hybrid search over chunks and summaries within the scope. Answers stream over SSE.
@@ -397,8 +404,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 ├── Graph            local (Cytoscape) and global (Sigma) modes
 ├── Labels           pools → labels → live review page (view/edit/history)
 ├── Search           hybrid search
-├── Chat
-├── Queue            running item + current step, upcoming items, pause/resume,
+├── Queue            running item + current step, upcoming items, pause/resume,   (chat: not built yet)
 │                    bump/drop, per-exploration-run progress, ETA, est. cost
 ├── Inbox            Needs-PDF queue, failed jobs, recently created labels
 └── Admin            users/invites, taxonomies (paper types, citation types),
@@ -412,7 +418,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
   - Edge color/style = citation type, with a filter toggle per type.
   - Layouts: fcose (force-directed), plus a "dagre by year" layout that places the citation DAG on a timeline.
   - Clicking a node opens a side panel with the tldr.
-- **Global mode (Sigma.js + graphology, WebGL, up to ~100k nodes).**
+- **Global mode (Sigma.js + graphology, WebGL, up to ~100k nodes).** **Not built yet** — only the local Cytoscape view exists (`GET /graph/local`, layouts `fcose` and a by-year lane layout).
   - The layout is precomputed server-side by a periodic job, using igraph's DrL or a ForceAtlas2 implementation, and stored in `graph_layout(paper_id, x, y, community)`.
   - Communities come from Leiden and are colored by community or by label.
   - Zooming into a region can open it in local mode.
@@ -441,6 +447,9 @@ The API exposes an SSE stream of job and status events (paper status changes, ex
 
 ## 10. Export
 
+**Not built yet.** (Planned: BibTeX/BibLaTeX/CSL-JSON/RIS for a selection, a label or the whole
+library; stable citation keys; token-protected live .bib URLs.)
+
 - Exports BibTeX, BibLaTeX, CSL-JSON, and RIS for a selection, a label, or the whole library.
 - Citation keys are stable: `authorYearFirstword`, de-duplicated with suffixes, and editable.
 - **Live .bib URL** per label or collection. The URL is token-protected, which makes it usable as an Overleaf "import from URL" source that stays in sync.
@@ -452,7 +461,7 @@ REST under `/api/v1`. The OpenAPI schema is generated by FastAPI, and the TS cli
 ```
 POST   /papers                      {identifier | url}       → seed
 POST   /papers/upload               multipart PDF
-POST   /imports                     BibTeX/RIS/Zotero file   → import job
+POST   /imports                     BibTeX/RIS/Zotero file   → import job   (not built yet)
 GET    /papers?filters…             list/search
 GET    /papers/{id}                 detail (+summary, labels, artifacts)
 PATCH  /papers/{id}                 human overrides (type, labels, metadata)
@@ -466,9 +475,9 @@ GET    /label-pools, /labels, POST /labels/{id}/merge, PATCH /labels/{id}
 GET    /labels/{id}/review, PUT /labels/{id}/review, GET /labels/{id}/review/revisions
 POST   /labels/{id}/review/rebuild
 GET    /search?q=…&mode=hybrid
-POST   /chat/sessions, POST /chat/sessions/{id}/messages (SSE)
+POST   /chat/sessions, POST /chat/sessions/{id}/messages (SSE)   (not built yet)
 GET    /annotations?paper=…, POST/PATCH/DELETE /annotations
-GET    /export?format=bibtex&label=…
+GET    /export?format=bibtex&label=…   (not built yet)
 GET    /queue                       state, running item, counts, ETA, est. cost, next N items
 POST   /queue/pause, /queue/resume
 PATCH  /queue/items/{id}            {priority} (bump) | {state: cancelled} (drop)
@@ -536,6 +545,12 @@ Source: [S2 API License Agreement](https://www.semanticscholar.org/product/api/l
 
 ## 15. Repository layout
 
+**Superseded**: the tree below is the plan. The actual layout (and the extra packages that grew:
+`queue/`, `parsing/`, `annotations/`, `notes/`, `references/`, `library/`, `admin/`, `contracts/`,
+`devtools/`) is documented in [`docs/architecture.md`](architecture.md). The `chat/`,
+`importers/`, `export/`, `jobs/` packages and `extension/` do not exist yet; the Procrastinate app
+lives in `worker.py` + `reviews/jobs.py`, and the graph is local-only (`graph/local.py`).
+
 ```
 paperz/
 ├── docker-compose.yml
@@ -572,6 +587,10 @@ paperz/
 ```
 
 ## 16. Milestones
+
+**Status (2026-12-09):** milestones 1–5 are built (5 minus chat), plus the sprint-5 interface
+redesign; milestones 6 (capture/export/extension) and 7 (global graph) are not started. See
+`planning/` for the sprint files.
 
 1. **Foundation.** Compose stack, auth, papers CRUD, DOI/arXiv/URL ingestion, S2/Crossref/arXiv resolution, OA PDF fetch, blob store, library UI.
 2. **Parsing, queue and graph.** GROBID parsing, citation contexts, paper queue + dispatcher + queue view, reference exploration (default depth 1), Needs-PDF inbox, local graph view.
