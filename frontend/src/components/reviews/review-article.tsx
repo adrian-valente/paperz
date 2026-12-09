@@ -1,7 +1,7 @@
 /**
  * The review as an article (A7, slide 09): the page's Markdown typeset as an essay
  * (`ReviewMarkdown`, the column sets the ~70-character measure), with author–year citations and
- * their cards, and — when the review has more than `TOC_MIN_HEADINGS` headings — a small table
+ * their cards, and — when the review has at least `TOC_MIN_HEADINGS` headings — a small table
  * of contents in the right margin of a wide window (sticky, the current section marked).
  *
  * Live swap: a new revision (an SSE `review.updated` refetches the page) replaces the text in
@@ -20,8 +20,8 @@ import { ReviewMarkdown } from "@/components/reviews/review-markdown";
 import { DURATION, EASING, prefersReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-/** A table of contents only for reviews with more headings than this. */
-export const TOC_MIN_HEADINGS = 5;
+/** A table of contents only for reviews with at least this many headings. */
+const TOC_MIN_HEADINGS = 5;
 
 interface ScrollAnchor {
   /** The id of the section heading at or before the anchored block (null: before any heading). */

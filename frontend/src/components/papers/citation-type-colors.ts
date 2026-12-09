@@ -1,7 +1,7 @@
 /**
  * Citation-type color palette (design §6.5(d), §9.2). One stable color per citation-type
- * `key`, used by the paper page's citation-type chips and by the graph view (T24) for edge
- * colors, so both render the same type in the same color.
+ * `key`, used by the paper page's citation-type chips and by the graph view for edge colors,
+ * so both render the same type in the same color.
  *
  * Keys are open-ended (admins can add citation types), so unknown keys get a deterministic
  * fallback color derived from the key's hash — never a random or missing color.
@@ -19,7 +19,7 @@ export const DEFAULT_CITATION_TYPES: readonly string[] = [
 ] as const;
 
 /** Color per default citation-type key (hex, usable both as CSS color and in Cytoscape styles). */
-export const CITATION_TYPE_COLORS: Record<string, string> = {
+const CITATION_TYPE_COLORS: Record<string, string> = {
   uses_data: "#0ea5e9",
   uses_method: "#8b5cf6",
   builds_on: "#f59e0b",

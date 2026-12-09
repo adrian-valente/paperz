@@ -1,5 +1,5 @@
 /**
- * Search result tests (objective 4; sprint 5 A8): the entry renders the paper's title link (the
+ * Search result tests (A8): the entry renders the paper's title link (the
  * query's words marked), one meta line (authors capped at 3 with "et al.", venue, year, type tag,
  * labels; "Not in your library" for a stub when references are included) and how it matched;
  * passages render their snippet segments as text with `<mark>` on `match` pieces — a `<script>`

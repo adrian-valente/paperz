@@ -1,4 +1,4 @@
-"""Adversarial review tests (T4b): merge_papers must NOT collapse unresolved citation rows.
+"""Adversarial review tests : merge_papers must NOT collapse unresolved citation rows.
 
 ``citations`` has ``unique(citing_id, cited_id)`` **only where cited_id IS NOT NULL**
 (``uq_citations_citing_cited`` is a partial index); the model docstring says several

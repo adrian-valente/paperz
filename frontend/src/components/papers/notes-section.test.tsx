@@ -1,11 +1,11 @@
 /**
- * Tests for the paper page's Notes row (`components/papers/notes-section.tsx`,
- * follow-up round R5; design §4.6 `user_paper_state.note_md`): the empty state, view mode
- * rendering Markdown (no raw HTML, via the annotations' renderer), edit with Write/Preview tabs,
- * Save (button and Cmd/Ctrl+Enter) sending `PUT /api/v1/papers/{paper_id}/notes`, the character
- * counter against the 100 000 limit, "Saved <relative time>", the confirm before discarding
- * unsaved changes on Cancel, and an inline save error that keeps the draft. The API client is
- * mocked (`test-mocks`' `mockApi`, plus a `PUT` added here — the shared mock has no PUT).
+ * Tests for the paper page's Notes row (`components/papers/notes-section.tsx`; design §4.6
+ * `user_paper_state.note_md`): the empty state, view mode rendering Markdown (no raw HTML, via
+ * the annotations' renderer), edit with Write/Preview tabs, Save (button and Cmd/Ctrl+Enter)
+ * sending `PUT /api/v1/papers/{paper_id}/notes`, the character counter against the 100 000
+ * limit, "Saved <relative time>", the confirm before discarding unsaved changes on Cancel, and an
+ * inline save error that keeps the draft. The API client is mocked (`test-mocks`' `mockApi`, plus
+ * a `PUT` added here — the shared mock has no PUT).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

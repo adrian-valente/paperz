@@ -1,5 +1,4 @@
-"""Server-side sessions (design §13). Owned by T2; migration ``0003_T2_sessions`` creates the
-table.
+"""Server-side sessions (design §13); migration ``0003`` creates the table.
 
 Only a SHA-256 hash of the session id is stored: the raw id lives exclusively in the HttpOnly
 cookie, so a database leak does not yield usable sessions. Lookups compare hashes, never the raw

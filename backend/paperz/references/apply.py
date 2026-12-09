@@ -1,4 +1,4 @@
-"""Applying one LLM verdict of a pending reference check (R6).
+"""Applying one LLM verdict of a pending reference check.
 
 The ``check_references`` sub-step calls :func:`apply_verdict` for every decided item:
 
@@ -7,7 +7,7 @@ The ``check_references`` sub-step calls :func:`apply_verdict` for every decided 
   reference-as-written fields (``raw_reference`` / ``raw_*`` when still NULL) and the
   ``grobid`` source; a separate raw edge for the same item is merged in (contexts unioned,
   classifications moved — a human citation type is never lost) and deleted.
-- ``different_work`` on a **``link_check``** — R6c: the S2 link is unlinked only with
+- ``different_work`` on a **``link_check``** — the S2 link is unlinked only with
   **positive evidence** that it is wrong (:func:`~paperz.contracts.references.
   basis_allows_unlink`): the model-stated ``basis`` must be ``implausible_candidate``, or
   ``contradicting_written_entry`` **and** the payload's best written entry is a strong title
@@ -20,17 +20,17 @@ The ``check_references`` sub-step calls :func:`apply_verdict` for every decided 
   folded in or copied onto the edge. A stub created only for that link is deleted when it was
   never processed, is not a seed, has no other citing edge and was not added by a user —
   otherwise it is only unlinked and reported.
-- ``different_work`` on a **``pair_mismatch``** — R6b split: in a pair mismatch the S2 entry is
+- ``different_work`` on a **``pair_mismatch``** — split: in a pair mismatch the S2 entry is
   usually a genuine reference of the citing paper (only our pairing was wrong), so the S2 edge
   STAYS linked to the candidate with its own S2 data (no GROBID fields of the other work), and
   the written reference becomes/keeps its own edge, raw as written. The stub is never deleted.
-  R9 exception (:func:`is_junk_candidate`): when the model states ``implausible_candidate`` AND
+  Exception (:func:`is_junk_candidate`): when the model states ``implausible_candidate`` AND
   the candidate is a generic record (a title of at most two words, no arXiv id: "Anomaly",
   "Google", "Cursor"), the S2 entry was S2's wrong resolution of this written reference, not a
   separate citation: the S2 edge is folded into the written reference's edge (contexts and
   classifications move over, none of its S2 data) and its stub goes through the deletion rule.
   When the check's own edge is the written raw edge, it is reused (never duplicated).
-- ``not_a_reference`` — R6b: removes only the artifact side — a raw edge is deleted
+- ``not_a_reference`` — removes only the artifact side — a raw edge is deleted
   (classifications cascade); a linked S2 citation of another work is never removed.
 
 Human citation-type rows are never modified anywhere in this module.
@@ -83,10 +83,10 @@ class VerdictApplyResult:
     linked: bool = False
     unlinked: bool = False
     split: bool = False
-    """R6b: a ``pair_mismatch`` ``different_work`` split the pair - the S2 edge stayed linked and
+    """A ``pair_mismatch`` ``different_work`` split the pair - the S2 edge stayed linked and
     the written reference kept its own edge."""
     link_kept: bool = False
-    """R6c: a ``link_check`` ``different_work`` whose basis does not allow unlinking - the verdict
+    """A ``link_check`` ``different_work`` whose basis does not allow unlinking - the verdict
     is recorded but the S2 link stays."""
     edge_deleted: bool = False
     merged_raw_edge: UUID | None = None
@@ -149,7 +149,7 @@ async def _move_classifications(session: AsyncSession, from_edge: UUID, to_edge:
 
 
 async def _stub_has_human_data(session: AsyncSession, stub_id: UUID) -> bool:
-    """R6 review decision: a stub carrying human data is never deleted - a non-empty
+    """A stub carrying human data is never deleted - a non-empty
     ``user_paper_state.note_md``, any annotation, or any human-assigned label/classification
     override on it."""
     from paperz.contracts.domain import ClassificationSource
@@ -334,14 +334,14 @@ async def _find_raw_edge_for_payload(
                 return row
     url = payload.get("url")
     if url:
-        # R9: a title-less written reference (a web page) is identified by its URL
+        # A title-less written reference (a web page) is identified by its URL
         for row in rows:
             if row.id != linked_edge_id and row.raw_url == url:
                 return row
     title = payload.get("title")
     if title:
         wanted = canonical_title(title)
-        # R9: the raw edge a split created from this payload carries its title as raw_title
+        # The raw edge a split created from this payload carries its title as raw_title
         # (its raw_reference is NULL when the payload had no raw string)
         year = payload.get("year")
         if wanted:
@@ -427,7 +427,7 @@ async def _find_linked_edge_of_same_work(
 
 
 def _strong_written_match(payload: dict[str, Any], candidate: dict[str, Any]) -> bool:
-    """R6c guard: whether the payload's best written entry (the reference side came from a GROBID
+    """Guard: whether the payload's best written entry (the reference side came from a GROBID
     entry - ``grobid_key``) is a **strong title match** of the candidate
     (:func:`paperz.references.written.strong_title_match`). Only such a written entry can
     contradict the candidate; a no-written-evidence payload (the reference side is the S2 entry
@@ -438,7 +438,7 @@ def _strong_written_match(payload: dict[str, Any], candidate: dict[str, Any]) ->
 
 
 def is_junk_candidate(basis: str | None, candidate: dict[str, Any]) -> bool:
-    """R9: whether a ``different_work`` on a ``pair_mismatch`` / ``artifact_check`` removes the
+    """Whether a ``different_work`` on a ``pair_mismatch`` / ``artifact_check`` removes the
     S2 link instead of only splitting the pair. Requires both the model's
     ``implausible_candidate`` basis and a deterministic confirmation: the candidate has no arXiv
     id and a generic title (:func:`paperz.references.written.generic_candidate_title`). A
@@ -616,7 +616,7 @@ async def _finish_split(
 async def reapply_split_verdict(
     session: AsyncSession, check: ReferenceCheck
 ) -> VerdictApplyResult | None:
-    """R9: re-run an already decided ``different_work`` split (``pair_mismatch`` /
+    """Re-run an already decided ``different_work`` split (``pair_mismatch`` /
     ``artifact_check``) under the current rules, without changing the decision or calling the
     LLM - the junk-candidate unlink and the written-edge reuse. Returns ``None`` when the row is
     not such a decision or its edge is gone; idempotent."""
@@ -739,7 +739,7 @@ async def apply_verdict(
                 edge = _move
             if edge is None:
                 if existing is not None:
-                    # R6b: the check had no edge pointer but this citing paper already links the
+                    # The check had no edge pointer but this citing paper already links the
                     # candidate - reuse that edge instead of inserting a duplicate
                     edge = existing
                 else:
@@ -808,15 +808,15 @@ async def apply_verdict(
 
     if verdict is ReferenceCheckVerdict.DIFFERENT_WORK:
         if check_kind in (ReferenceCheckKind.PAIR_MISMATCH, ReferenceCheckKind.ARTIFACT_CHECK):
-            # R6b split semantics: in a pair_mismatch (or a gray artifact paired with an S2
+            # Split semantics: in a pair_mismatch (or a gray artifact paired with an S2
             # entry) the S2 entry is usually a genuine reference of the citing paper - only OUR
             # pairing was wrong. The S2 edge STAYS linked to the candidate (with its own S2 data
             # only - no GROBID fields of the other work), and the written reference
-            # becomes/keeps its own edge, raw as written. R9: a junk candidate's S2 edge is
+            # becomes/keeps its own edge, raw as written. A junk candidate's S2 edge is
             # folded into the written edge instead (see _finish_split).
             await _finish_split(session, check, edge, payload, candidate, basis, result)
             return result
-        # link_check (and any other kind): the S2 link itself is judged wrong - R6c: unlink ONLY
+        # link_check (and any other kind): the S2 link itself is judged wrong - unlink ONLY
         # with positive evidence (an allowed basis; a contradicting basis additionally needs the
         # strong title match). Otherwise the verdict is recorded but the link stays.
         strong = _strong_written_match(payload, candidate)
@@ -846,7 +846,7 @@ async def apply_verdict(
                 # the unlinked edge keeps the reference as written (raw, with its URL)
                 _fill_raw_fields_from_payload(edge, payload)
                 if strong:
-                    # R6c: the written entry's own raw edge is folded into the unlinked edge only
+                    # The written entry's own raw edge is folded into the unlinked edge only
                     # when that entry IS the strong title match of the candidate - one written
                     # reference never produces two edges (contexts, sources and classifications
                     # move over, human rows included). An unrelated nearest written entry is
@@ -902,7 +902,7 @@ async def apply_verdict(
         return result
 
     # not_a_reference: remove only the artifact side - never a linked S2 citation of another
-    # work (R6b). A raw edge is the artifact's own edge and is deleted (classifications
+    # work. A raw edge is the artifact's own edge and is deleted (classifications
     # cascade); a linked edge keeps its link, and only a separate raw edge of the same payload
     # is removed.
     if edge is not None:

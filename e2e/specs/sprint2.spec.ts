@@ -1,5 +1,6 @@
 /**
- * T27 sprint-2 end-to-end scenario (planning/2026-11-28-sprint-2.md, T27 deliverable 1).
+ * End-to-end scenario of the analysis pipeline (parse + analyze with the mocks), the paper page,
+ * a type override and a reprocess, the graph and the admin pages.
  *
  * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
  * mock GROBID + mock LLM on the same mock service, two worker replicas). The scenario:
@@ -21,7 +22,7 @@
  *      `GET /api/v1/graph/local`, the canvas is mounted, and the layout/filter controls work
  *      (DOM assertions, not canvas pixels);
  *   7. the admin usage page shows non-zero LLM calls (cross-checked with the API), and the
- *      admin models page lists the six LLM tasks with their models;
+ *      admin models page lists every LLM task with its model;
  *   8. throughout, the invariant watcher asserts never more than one `running` queue item
  *      (2 workers) and no queue item deeper than `exploration.max_depth` = 2.
  *
@@ -71,7 +72,7 @@ const ARTIFACT_GROUP_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-/** The LLM tasks the models page lists (`LlmTask`, incl. sprint 3's label/review tasks). */
+/** The LLM tasks the models page lists (`LlmTask`). */
 const LLM_TASKS = [
   "classify_type",
   "summarize",
@@ -295,8 +296,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(usage.totals.calls, "the mock LLM was called during the run").toBeGreaterThan(0);
   const classifyTypeBucket = usage.buckets.find((bucket) => bucket.key === "classify_type");
   expect(classifyTypeBucket?.calls).toBeGreaterThan(0);
-  // Sprint 5: the admin pages are listed in Settings (Administration), not in the sidebar; Usage
-  // opens Activity's Usage view (S2), whose default range (the last 30 days) covers this run.
+  // The admin pages are listed in Settings (Administration), not in the sidebar; Usage opens
+  // Activity's Usage view, whose default range (the last 30 days) covers this run.
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Usage", exact: true }).click();
   await expect(page).toHaveURL(/\/queue\?view=usage$/);
@@ -355,8 +356,8 @@ interface ItemEvent {
 
 /**
  * Start recording `queue.item` events from the app's SSE stream (`/api/v1/events`, the same
- * channel the UI's `useEvents()` uses) into `window.__itemEvents` — the same technique as the
- * sprint-1 spec, so a terminal event of a specific item cannot be missed by a poll cycle.
+ * channel the UI's `useEvents()` uses) into `window.__itemEvents` — the same technique as
+ * sprint1.spec.ts, so a terminal event of a specific item cannot be missed by a poll cycle.
  */
 async function startItemEventLog(page: Page): Promise<void> {
   await page.evaluate(() => {

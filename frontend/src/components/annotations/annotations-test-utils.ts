@@ -1,5 +1,5 @@
 /**
- * Shared test doubles for the annotations UI tests (planning T47): an in-memory implementation
+ * Shared test doubles for the annotations UI tests: an in-memory implementation
  * of the four annotations endpoints on the mocked `api` client (`mockApi` from
  * `components/papers/test-mocks`), plus an `AnnotationOut` factory. Every test file wires the
  * client mock in with:
@@ -15,8 +15,6 @@
 import type { components } from "@/api/schema";
 import { fail, mockApi, ok, TEST_USER } from "@/components/papers/test-mocks";
 import type { AnnotationOut, PaperAnnotationsResponse } from "@/components/annotations/use-annotations";
-
-export type { AnnotationOut, PaperAnnotationsResponse };
 
 let idCounter = 0;
 function nextId(prefix: string): string {

@@ -1,8 +1,8 @@
-"""PDF parsing contract (design §4.2, §6.4; planning/2026-11-28-sprint-2.md).
+"""PDF parsing contract (design §4.2, §6.4).
 
-Producers: T15 (``GrobidClient`` implementation in ``paperz.parsing.client`` and the TEI parser
-``paperz.parsing.tei.parse_tei(tei: str) -> ParsedDocument``).
-Consumers: T20 (parse step), T18 (mock GROBID).
+Producers: the ``GrobidClient`` implementation in ``paperz.parsing.client`` and the TEI parser
+``paperz.parsing.tei.parse_tei(tei: str) -> ParsedDocument``.
+Consumers: the parse step, the mock GROBID (``paperz.devtools.mock_grobid``).
 
 The parse step stores the raw TEI in the blob store and the ``ParsedDocument`` in
 ``paper_texts`` / ``paper_sections`` / ``chunks`` / ``citations.contexts``; later steps read the

@@ -1,12 +1,12 @@
 /**
- * Data hook for `GET /api/v1/search` (T40 contract, implemented by T44; design §7): one query
+ * Data hook for `GET /api/v1/search` (design §7): one query
  * per parameter set, cached under `queryKeys.search.results(query)` so a parameter change is a
  * new cache entry and a refetch of the same entry is shared. The query is disabled without a
  * non-empty `q` — the page shows the syntax help instead of searching. While another parameter
  * set loads, the previous results stay (`isPlaceholderData`).
  *
  * Any non-2xx response is thrown as `ApiRequestError` (with the HTTP status), which the page
- * turns into the degraded / 503 / generic error states.
+ * turns into the 503 / generic error states.
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -17,20 +17,17 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 import type { SearchApiParams } from "@/routes/search/search-params";
 
-export type SearchResponse = components["schemas"]["SearchResponse"];
+type SearchResponse = components["schemas"]["SearchResponse"];
 export type SearchResult = components["schemas"]["SearchResult"];
 export type SearchPassage = components["schemas"]["SearchPassage"];
 export type SnippetSegment = components["schemas"]["SnippetSegment"];
-export type SearchMatch = components["schemas"]["SearchMatch"];
-export type PassageKind = components["schemas"]["PassageKind"];
-export type AnnotationColor = components["schemas"]["AnnotationColor"];
 
 /** The generated query-parameter type of `GET /api/v1/search` (absent keys are not serialized). */
 type SearchQuery = paths["/api/v1/search"]["get"]["parameters"]["query"];
 
 /** API-level params ({@link SearchApiParams}) → the generated query object; `undefined` keys
  * are dropped by openapi-fetch. */
-export function toSearchQuery(params: SearchApiParams): SearchQuery {
+function toSearchQuery(params: SearchApiParams): SearchQuery {
   return {
     q: params.q,
     mode: params.mode,

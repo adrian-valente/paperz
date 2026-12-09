@@ -2,7 +2,8 @@
 
 Covers the contract: one non-terminal item per paper, update-instead-of-duplicate with max
 priority / min depth, reactivation of a PARKED item (``resume_after_pdf``), race safety of
-concurrent enqueues, and the ``last_completed_step`` reset on fresh inserts.
+concurrent enqueues, the ``last_completed_step`` reset on fresh inserts, the ``queue.item`` event
+on commit (rollback: ``test_queue_events.py``) and ``exploration_run_id`` on conflict.
 """
 
 import asyncio
@@ -246,38 +247,6 @@ async def test_enqueue_publishes_item_event_on_commit(
         await listener.close()
 
 
-async def test_enqueue_rolled_back_publishes_nothing(
-    committed_db: CommittedDB, settings: Settings
-) -> None:
-    """No event is delivered when the enqueue's transaction rolls back."""
-    paper = await committed_db.new_paper(title="evt-rb", doi="10.5555/evt-rb-1")
-    dsn = settings.database_url.replace("postgresql+asyncpg", "postgresql")
-    listener = await asyncpg.connect(dsn)
-    await listener.execute(f"LISTEN {EVENTS_CHANNEL}")
-    received: list[str] = []
-    await listener.add_listener(
-        EVENTS_CHANNEL, lambda conn, pid, channel, payload: received.append(payload)
-    )
-    try:
-        sm = committed_db.sm
-        async with sm() as session:
-            await PgEnqueuer(session)(
-                paper_id=paper.id,
-                kind=QueueItemKind.PROCESS,
-                priority=1,
-                depth=1,
-                exploration_run_id=None,
-                enqueued_by=None,
-            )
-            await session.rollback()
-        for _ in range(30):
-            await listener.execute("SELECT 1")
-            await asyncio.sleep(0.01)
-        assert received == []
-    finally:
-        await listener.close()
-
-
 async def test_bulk_enqueue_in_one_transaction_keeps_fifo_order(
     committed_db: CommittedDB,
 ) -> None:
@@ -313,10 +282,9 @@ async def test_bulk_enqueue_in_one_transaction_keeps_fifo_order(
 async def test_enqueue_keeps_active_run_but_replaces_dead_run(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Round-2 fix (review finding 12): on the conflict path the existing
-    ``exploration_run_id`` is kept while its run is active, but replaced by the new value
-    (including NULL) once the run is no longer active — so a paper of a cancelled run can be
-    re-added by a user and become claimable again."""
+    """On the conflict path the existing ``exploration_run_id`` is kept while its run is active,
+    but replaced by the new value (including NULL) once the run is no longer active — so a paper
+    of a cancelled run can be re-added by a user and become claimable again."""
     from paperz.contracts.domain import ExplorationRunState
     from paperz.models.queue import ExplorationRun
 

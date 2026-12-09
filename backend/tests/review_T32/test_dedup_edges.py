@@ -1,4 +1,4 @@
-"""Review tests (T32): dedup edges, the max-labels cap, and the currency/API shape.
+"""Review tests: dedup edges, the max-labels cap, and the currency/API shape.
 
 Targets from the review focus: alias/exact-name mapping of *proposed* labels, the cap with
 new-label rows (``confidence=None``), duplicate proposals in one output, merged-label names,

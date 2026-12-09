@@ -1,8 +1,8 @@
 """Ops tables (design §4.6, §6.2): external response cache, per-source rate-limit buckets and
 the runtime ``settings`` key/value store.
 
-The Postgres implementations of ``contracts.repos.CacheRepo`` / ``RateLimitRepo`` are T3's job;
-these tables are their storage.
+These tables are the storage of the Postgres ``contracts.repos.CacheRepo`` / ``RateLimitRepo``
+implementations (:mod:`paperz.core.source_repos`).
 """
 
 from datetime import datetime
@@ -19,8 +19,8 @@ from paperz.models.enums import setting_key, source_name
 
 class ExternalCache(Base):
     """design §6.2 ``external_cache``: cached HTTP response, keyed by method + URL + body hash
-    (T3 builds the key). Keys never contain secrets — in particular no S2 API key (design
-    §13.1). ``response`` holds the ``contracts.repos.CachedResponse`` shape as JSON.
+    (``paperz.core.http.cache_key``). Keys never contain secrets — in particular no S2 API key
+    (design §13.1). ``response`` holds the ``contracts.repos.CachedResponse`` shape as JSON.
 
     ``expires_at`` is indexed (migration 0009): ``PgCacheRepo.get`` filters on it and the daily
     ``evict_expired`` maintenance job deletes by it.
@@ -41,12 +41,13 @@ class ExternalCache(Base):
 
 class RateLimitBucket(Base):
     """design §6.2 ``rate_limit_buckets``: token bucket per source, one row per source, shared
-    by all worker processes (T3 updates it in one statement so the bucket is race-free).
+    by all worker processes (``PgRateLimitRepo`` updates it under a row lock, so the bucket is
+    race-free).
 
-    ``current_rate`` (T26, migration 0009) is the AIMD-adapted rate the bucket refills with:
+    ``current_rate`` (migration 0009) is the AIMD-adapted rate the bucket refills with:
     ``NULL`` means "the configured max" (the ``rate_per_s`` passed to ``acquire``), and every
     value is clamped into ``[floor, configured max]`` on read, so the configured rate — never
-    above the key's allowance, license §13.1 — stays the ceiling.
+    above the key's allowance, license §5.1, design §13.1 — stays the ceiling.
     """
 
     __tablename__ = "rate_limit_buckets"
@@ -64,8 +65,8 @@ class Setting(Base):
     """design §4.6 ``settings``: runtime-tunable key/value store (unlike ``core.settings``, which
     is process config from env vars). Migration 0002 seeds ``exploration.max_depth = 2`` and
     ``queue.concurrency = 1`` (``contracts.domain.SettingKey``); migration 0006 then sets
-    ``exploration.max_depth`` to ``1`` (the sprint-1 close decision: depth 1 is the permanent
-    default), but only where the value is still the seeded 2."""
+    ``exploration.max_depth`` to ``1`` (depth 1 is the permanent default), but only where the
+    value is still the seeded 2."""
 
     __tablename__ = "settings"
 

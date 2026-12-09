@@ -1,8 +1,8 @@
 /**
- * Search page tests (objective 4, T46; sprint 5 A8): with `GET /api/v1/search` and the
+ * Search page tests (A8): with `GET /api/v1/search` and the
  * papers/labels APIs mocked (`@/lib/api`), the page — all state in the URL — sends the right query
  * params for every URL param, debounces the query box into the URL, renders results with snippet
- * marks and reader deep links, and shows the help / loading / empty / degraded / 503 / error
+ * marks and reader deep links, and shows the help / empty / degraded / 503 / error
  * states, the one-line summary, the Refine panel (whose controls push to the URL) and
  * pagination.
  */
@@ -116,7 +116,7 @@ describe("SearchPage — query params and empty query", () => {
 describe("SearchPage — results", () => {
   it("renders one entry per result with the count, snippet marks and reader links", async () => {
     renderAt("/search?q=attention");
-    const results = await screen.findByTestId("search-results");
+    await screen.findByTestId("search-results");
     expect(screen.getByTestId("search-count")).toHaveTextContent("1 result");
     expect(screen.getByTestId("refine-summary")).toHaveTextContent("Hybrid · library · any year");
     // One page: no pagination.
@@ -131,7 +131,6 @@ describe("SearchPage — results", () => {
     expect(href).toContain("/papers/paper-1/read?");
     expect(href).toContain("page=4");
     expect(href).toContain("q=We show that attention is all you need.");
-    expect(results).toBeInTheDocument();
   });
 
   it("opening a result records the results and the search URL for J / K and the back link", async () => {

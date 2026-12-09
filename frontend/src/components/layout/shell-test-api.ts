@@ -1,8 +1,7 @@
 /**
- * Test doubles for the shell tests (sprint 5 U1): a mock of the `@/lib/api` client answering
- * the endpoints the sidebar reads (library counts, label pools and their labels, the queue),
- * and a `matchMedia` stub for the drawer and rail layouts. Wire the
- * mock in with:
+ * Test doubles for the shell tests: a mock of the `@/lib/api` client answering the endpoints the
+ * sidebar reads (library counts, label pools and their labels, the queue), and a `matchMedia`
+ * stub for the drawer and rail layouts. Wire the mock in with:
  *
  *   vi.mock("@/lib/api", async () => {
  *     const { shellApi } = await import("@/components/layout/shell-test-api");
@@ -93,7 +92,7 @@ export const IDLE_QUEUE: QueueOverview = {
   paused_sources: [],
 };
 
-export function ok(data: unknown) {
+function ok(data: unknown) {
   return {
     data,
     error: undefined,
@@ -101,7 +100,7 @@ export function ok(data: unknown) {
   };
 }
 
-export function fail(status: number, detail = "not in the shell test backend") {
+function fail(status: number, detail = "not in the shell test backend") {
   return { data: undefined, error: { detail }, response: new Response(JSON.stringify({ detail }), { status }) };
 }
 

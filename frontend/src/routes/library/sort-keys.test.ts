@@ -1,6 +1,6 @@
-/** Unit tests for the sort keys shared by the library's headings and the reference lists
- * (follow-up S1): family names, the first author of a written-out list, letter headings and the
- * comparison (Latin initials A–Z, then the others, missing last). */
+/** Unit tests for the sort keys shared by the library's headings and the reference lists:
+ * family names, the first author of a written-out list, letter headings and the comparison
+ * (Latin initials A–Z, then the others, missing last). */
 import {
   compareByAuthor,
   compareSortText,

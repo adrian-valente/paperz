@@ -1,5 +1,5 @@
 /**
- * The authenticated app shell (sprint 5, A1; slides 02, 12 and 13): the source-list sidebar
+ * The authenticated app shell (A1; slides 02, 12 and 13): the source-list sidebar
  * (232 px), folded to a 56 px rail by its collapse button (remembered) or by default between 900
  * and 1200 px and in the reader; under 900 px a drawer opened from the top bar (Esc or a click
  * outside closes it, so does picking a place). The content area turns pages with a short fade
@@ -47,9 +47,10 @@ import { SearchBox } from "@/components/search/search-box";
 import { DURATION } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-/** The narrow window's top bar, and the attribution line under a full-bleed page (rail, drawer). */
-export const TOP_BAR_HEIGHT = 52;
-export const COMPACT_FOOTER_HEIGHT = 28;
+/** Heights of the narrow window's top bar and of the attribution line under a full-bleed page
+ * (rail, drawer). */
+const TOP_BAR_HEIGHT = 52;
+const COMPACT_FOOTER_HEIGHT = 28;
 
 /**
  * Whether the window has scrolled past its top, watched with an IntersectionObserver on a 1 px

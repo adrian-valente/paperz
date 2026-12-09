@@ -156,7 +156,7 @@ export function revealPan(
   return { x: pan.x + dx, y: pan.y + dy };
 }
 
-export interface FitOptions {
+interface FitOptions {
   /** Fitting never zooms past this (small graphs keep their designed size). */
   maxZoom: number;
   /** …nor under this; then the view is centred on `focus` where the points do not fit. */
@@ -217,8 +217,8 @@ export function fitViewport(
 
 /** How much larger than designed labels are drawn (model units) at `zoom`, so they read at least
  * at their designed size on screen; rounded to 0.05 so a near-identical fit does not restyle. */
-export function labelScaleFor(zoom: number, max = MAX_LABEL_SCALE): number {
+export function labelScaleFor(zoom: number): number {
   if (!(zoom > 0)) return 1;
-  const scale = Math.min(max, Math.max(1, 1 / zoom));
+  const scale = Math.min(MAX_LABEL_SCALE, Math.max(1, 1 / zoom));
   return Math.ceil(scale * 20) / 20;
 }

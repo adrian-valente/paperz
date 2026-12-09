@@ -1,6 +1,6 @@
 /**
- * Small form building blocks for the admin editors. There is no shadcn textarea in this repo
- * yet, so `TextArea` is a native textarea styled like `ui/input.tsx`.
+ * Small form building blocks for the admin editors. There is no shadcn textarea in
+ * `components/ui`, so `TextArea` is a native textarea styled like `ui/input.tsx`.
  */
 
 import type { ReactNode } from "react";

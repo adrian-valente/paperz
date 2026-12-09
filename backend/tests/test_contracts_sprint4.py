@@ -1,5 +1,5 @@
-"""Sprint-4 contracts (T39): search vocabulary, annotation geometry, events, title-match sources,
-the ``pdf.research`` settings shape."""
+"""Search, annotation and PDF re-search contracts: search vocabulary, annotation geometry, events,
+title-match sources, the ``pdf.research`` settings shape."""
 
 import uuid
 

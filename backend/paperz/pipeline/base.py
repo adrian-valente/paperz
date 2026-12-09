@@ -1,4 +1,4 @@
-"""Pipeline runner for the frozen ``Step`` contract (design §5, §6.7; T6).
+"""Pipeline runner for the frozen ``Step`` contract (design §5, §6.7).
 
 A :class:`Pipeline` is an ordered mapping of :class:`~paperz.contracts.pipeline.StepName` to
 :class:`~paperz.contracts.pipeline.Step`. The runner executes one claimed queue item end to
@@ -25,7 +25,7 @@ Which steps run for an item: the pipeline order starting at ``item.start_step`` 
 recovery), intersected with ``item.steps`` when the item carries a subset (``reprocess``). The
 list is re-read at every step boundary, so a step may extend its own item's ``steps`` mid-run —
 the parse step does this after a re-parse to schedule the ``embed`` sub-step in the same queue
-item (T42).
+item.
 
 **Ownership (claim epoch).** Every claim sets ``queue_items.started_at = now()``, so
 ``started_at`` doubles as an epoch token: :meth:`Pipeline.run_item` captures the item's
@@ -88,7 +88,7 @@ async def terminal_paper_status(session: AsyncSession, paper: Paper) -> PaperSta
     """The status a paper gets when a run completes: ``ready`` when it has a PDF (``pdf_status``
     ``found``/``uploaded`` or a ``pdf`` artifact), else ``needs_pdf`` when ``pdf_search`` ran and
     found nothing (``pdf_status = not_found``, no ``pdf`` artifact). A run that completes without
-    a PDF — e.g. a reprocess of ``analyze`` on a parked paper (U2 backfill) — must not unpark the
+    a PDF — e.g. a reprocess of ``analyze`` on a parked paper — must not unpark the
     paper: it stays ``needs_pdf`` in the library and the Needs PDF view."""
     if paper.pdf_status in (PdfStatus.FOUND, PdfStatus.UPLOADED):
         return PaperStatus.READY
@@ -128,7 +128,7 @@ def default_retry_backoff_s(attempts: int) -> float:
 
 
 class NoopStep:
-    """Placeholder step (sprint 1): ``parse``/``analyze`` and, until T7 lands, all steps."""
+    """Placeholder step that just proceeds (used where a step is not wired up)."""
 
     def __init__(self, name: StepName) -> None:
         self.name = name
@@ -138,7 +138,7 @@ class NoopStep:
 
 
 class PermanentStepError(Exception):
-    """A step error that retrying cannot fix (F1 live-run fix): e.g. a publisher landing page
+    """A step error that retrying cannot fix: e.g. a publisher landing page
     that refuses automated access (403) and has no confident Crossref title match.
 
     Unlike a plain exception, the runner fails the item **immediately** — no retry attempt is
@@ -271,7 +271,7 @@ class Pipeline:
         The remaining steps are re-read from the item (and the paper's ``last_completed_step``)
         at **every** step boundary, not once at the start: a step may extend its own item's
         ``steps`` mid-run — the parse step does exactly that after a re-parse to schedule the
-        ``embed`` sub-step in the same queue item (T42) — and the extension then runs. Without
+        ``embed`` sub-step in the same queue item — and the extension then runs. Without
         a mid-run extension this is equivalent to computing the list once: ``last_completed_step``
         only advances past the step that just committed.
 

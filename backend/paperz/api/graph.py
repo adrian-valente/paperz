@@ -1,7 +1,6 @@
 """Local citation graph: ego graph of a paper or the whole (small) library (design §9.2).
 
-Registered by T13; schemas and route stubs by T19; implemented by T22 (query in
-:mod:`paperz.graph.local`). Do not register routers anywhere else.
+The query lives in :mod:`paperz.graph.local`.
 """
 
 from typing import Annotated

@@ -1,4 +1,4 @@
-/** Display words for the Activity page (A10): item kinds, sources, the enqueued-by audit trail. */
+/** Display words for the Activity page: item kinds, sources, the enqueued-by audit trail. */
 
 import type { ExplorationRunView, QueueItemView } from "@/components/queue/api";
 

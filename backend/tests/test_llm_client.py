@@ -1,4 +1,4 @@
-"""Tests for :class:`paperz.llm.LiteLlmClient` (T16) against respx-mocked, Mistral-shaped HTTP
+"""Tests for :class:`paperz.llm.LiteLlmClient` against respx-mocked, Mistral-shaped HTTP
 responses.
 
 LiteLLM 1.111 routes ``mistral/...`` chat calls through its httpx handler to

@@ -1,4 +1,4 @@
-"""The ``label`` analysis sub-step (design §6.5c, §4.5; planning sprint 3 T32; R3 manual pools).
+"""The ``label`` analysis sub-step (design §6.5c, §4.5).
 
 For each **active, auto-labelled (non-archived, ``auto_label = true``) pool** the sub-step makes
 one ``label_paper`` call: the prompt
@@ -23,14 +23,14 @@ labels never re-added; capped at ``max_labels_per_paper``, highest confidence fi
 ``paper_pool_labelings`` row is upserted (model, composite ``prompt_version`` incl. the basis,
 pool version, ``stale = false``).
 
-**Manual pools (R3, ``auto_label = false``, e.g. the seeded "My labels") are never labelled by
+**Manual pools** (``auto_label = false``, e.g. the seeded "My labels") are never labelled by
 the LLM:** both paths (full-text and abstract — the latter also runs from the ``pdf_search``
 hook before parking) load only the auto-labelled pools, so a manual pool gets no ``label_paper``
 call and no ``paper_pool_labelings`` row, and its labels are never candidates in any prompt.
 Its labelling is always current (see
 :func:`paperz.pipeline.steps.analyze.currency.label_pool_staleness`).
 
-**Basis (U2, same predicate as the type classification):** the full-text path
+**Basis (same predicate as the type classification):** the full-text path
 (:meth:`LabelSubstep.run`) records the plain composite ``prompt_version``; the abstract path
 (:meth:`LabelSubstep.run_from_abstract` — the ``analyze`` step's no-text/no-PDF branch and the
 ``pdf_search`` hook before parking) sends title + abstract only (no tldr/contributions) and
@@ -114,7 +114,7 @@ class LabelSubstep:
     async def is_current(self, ctx: AnalysisContext) -> bool:
         """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
         — the single implementation of "is this output current", which the API's per-output
-        staleness markers also read. Current when every active **auto-labelled** pool (R3:
+        staleness markers also read. Current when every active **auto-labelled** pool (
         manual pools are ignored — their labelling is always current) has a non-stale labelling
         with the current ``label_paper`` model, the current composite ``prompt_version`` (basis
         part included) and the pool's current version; with no auto-labelled pools, vacuously
@@ -176,7 +176,7 @@ class LabelSubstep:
     async def _run(self, ctx: AnalysisContext, basis: ClassificationBasis) -> None:
         session = ctx.session
         paper = await load_paper(session, ctx.paper_id)
-        # R3: only pools the LLM may label (``auto_label = true``). Manual pools are skipped
+        # Only pools the LLM may label (``auto_label = true``). Manual pools are skipped
         # entirely: no ``label_paper`` call, no ``paper_pool_labelings`` row — only humans put
         # their labels on papers (the ``pdf_search`` abstract hook runs this same method).
         pools = await load_auto_label_pools(session)

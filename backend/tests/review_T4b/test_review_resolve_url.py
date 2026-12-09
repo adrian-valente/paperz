@@ -1,4 +1,4 @@
-"""Adversarial review tests (T4b): resolve_unresolved_url / extract_meta_identifier edge cases.
+"""Adversarial review tests : resolve_unresolved_url / extract_meta_identifier edge cases.
 
 All HTTP goes through respx — no live network. These are mostly regression (passing) tests
 pinning down the documented behaviour of the meta-tag resolution.

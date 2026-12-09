@@ -1,4 +1,4 @@
-"""Adversarial review tests (T4b): concurrent upserts of the same paper from two sessions.
+"""Adversarial review tests : concurrent upserts of the same paper from two sessions.
 
 The task requires upsert_paper to be safe when the API and the worker insert the same paper
 concurrently — by DOI, by arXiv id, **and by title-only match**. These tests run on committed

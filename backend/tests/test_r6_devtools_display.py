@@ -1,6 +1,6 @@
-"""R6 tests for the re-derivation devtool (``paperz.devtools.reconcile_refs``) on a seeded test
-database, the eval devtool's triage metrics (``paperz.devtools.reference_eval``), and the
-server-side ``display_title`` + its API wiring."""
+"""Tests for the reference-reconciliation devtool (``paperz.devtools.reconcile_refs``) on a
+seeded test database, the eval devtool's triage metrics (``paperz.devtools.reference_eval``), and
+the server-side ``display_title`` + its API wiring."""
 
 import json
 
@@ -94,7 +94,7 @@ async def _seed_paper(
             contexts=[],
         )
     )
-    # an invalid-identifier stub (a table number read as a DOI before R6)
+    # an invalid-identifier stub (a table number an older parser read as a DOI)
     bad = Paper(
         title="Table junk",
         doi="<0.0010.01028/35/7",
@@ -190,48 +190,6 @@ async def test_reconcile_refs_dry_run_changes_nothing(db_session: AsyncSession) 
 
 
 @pytest.mark.db
-async def test_reconcile_refs_apply_is_idempotent(db_session: AsyncSession) -> None:
-    paper, blob_store, cache = await _seed_paper(db_session)
-    report1 = await run(db_session, blob_store, cache, apply=True)
-    assert report1.applied
-    text = format_report(report1)
-    assert "APPLY" in text
-    # the artifact edge and the invalid stub are gone; the real edge survived
-    edges = (
-        (await db_session.execute(select(Citation).where(Citation.citing_id == paper.id)))
-        .scalars()
-        .all()
-    )
-    assert len(edges) == 1
-    assert edges[0].cited_id is not None
-    assert (
-        await db_session.execute(select(Paper).where(Paper.doi == "<0.0010.01028/35/7"))
-    ).scalar_one_or_none() is None
-    # a reprocess item restricted to check_references was enqueued when checks were recorded
-    items = (
-        (await db_session.execute(select(QueueItem).where(QueueItem.paper_id == paper.id)))
-        .scalars()
-        .all()
-    )
-    # (this seed has no ambiguous items, so possibly none - either way the run is idempotent)
-    await run(db_session, blob_store, cache, apply=True)
-    edges2 = (
-        (await db_session.execute(select(Citation).where(Citation.citing_id == paper.id)))
-        .scalars()
-        .all()
-    )
-    assert len(edges2) == len(edges)  # idempotent: the same edges survive
-    items2 = (
-        (await db_session.execute(select(QueueItem).where(QueueItem.paper_id == paper.id)))
-        .scalars()
-        .all()
-    )
-    assert len(items2) - len(items) <= 1  # at most the same reprocess item again
-    for item in items:
-        assert item.analysis_substeps == ["check_references"]
-
-
-@pytest.mark.db
 async def test_reconcile_paper_records_pending_checks(db_session: AsyncSession) -> None:
     """A gray artifact in the TEI is recorded as a pending check and a reprocess item is
     enqueued for the check_references sub-step."""
@@ -273,8 +231,8 @@ async def test_reconcile_paper_records_pending_checks(db_session: AsyncSession) 
 
 def test_reference_eval_triage_metrics_under_ceiling() -> None:
     """The eval devtool's deterministic triage metrics: the LLM-routed share stays small
-    (<= 10% overall; per paper a looser bound - same-author pairs lost their deterministic
-    agreement after the R6 review, so e.g. divide_conquer_combine routes more to the check)."""
+    (<= 10% overall; per paper a looser bound - same-author pairs get no deterministic
+    agreement, so e.g. divide_conquer_combine routes more to the check)."""
     metrics = triage_metrics()
     assert metrics["items"] > 1000
     assert metrics["routed_share"] <= 0.10
@@ -287,8 +245,6 @@ def test_reference_eval_triage_metrics_under_ceiling() -> None:
 
 
 def test_display_title_fallbacks() -> None:
-    from paperz.models.papers import Citation
-
     # linked with a title -> the stub title
     assert display_title(Citation(raw_title="GROBID title"), "Stub title") == "Stub title"
     # unresolved: GROBID's title

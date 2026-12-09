@@ -1,8 +1,5 @@
-/** Unit tests for the library filter state → API query parameters and → URL search params.
- * R4: no status / needs-PDF / unexplored / pool state anymore; their old URL params are
- * ignored when present. Sprint 5 (U2): valid years only, the view (title and preset count),
- * the sort vocabulary. F1: the seeds are the default origin (no param), `seed=all` widens,
- * the legacy `seed=seed` reads as the default; a label's count follows the origin. */
+/** Unit tests for the library filter state → API query parameters, → URL search params, and
+ * the view (title and preset count). */
 import type { LibraryCounts } from "@/lib/use-library-counts";
 import {
   clearFilters,
@@ -85,7 +82,7 @@ describe("toLibraryFilters", () => {
     expect(toLibraryFilters(state()).label_id).toBeUndefined();
   });
 
-  it("never sends the removed controls' parameters", () => {
+  it("never sends the status, pdf_status or pool_id parameters", () => {
     const filters = toLibraryFilters(state({ q: "x" }));
     expect(filters.status).toBeUndefined();
     expect(filters.pdf_status).toBeUndefined();
@@ -137,7 +134,7 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
     expect(searchToFilters(filtersToSearch(original))).toEqual(original);
   });
 
-  it("ignores the removed controls' params when present in the URL", () => {
+  it("ignores the status, needs_pdf, show_unexplored and pool_id params in the URL", () => {
     const parsed = searchToFilters({
       status: "ready",
       needs_pdf: "true",

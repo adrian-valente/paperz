@@ -1,6 +1,6 @@
-"""Review tests (T32): the wiring driven through the REAL runner (``Dispatcher`` + ``Pipeline``).
+"""Review tests: the wiring driven through the REAL runner (``Dispatcher`` + ``Pipeline``).
 
-U2's review found a bug that only appears through the real runner (the runner commits the in-step
+A review found a bug that only appears through the real runner (the runner commits the in-step
 ``papers.status`` before the step body runs). These tests drive queue items through the real
 dispatcher to check the same for the ``label`` sub-step: ``analysis_substeps=[label]``, the
 needs_pdf abstract backfill, the ``pdf_search`` hook, and the rollback of label writes when a

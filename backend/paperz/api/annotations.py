@@ -1,12 +1,9 @@
 """Shared PDF annotations (design §4.6, §9.3).
 
-Implemented by T45 (planning/2026-12-04-sprint-4.md) on top of :mod:`paperz.annotations.service`;
-the route signatures, bodies and response models are T40's contract, the frontend codes against
-them. Every handler requires auth (``CurrentUser``); reads are team-visible, only the author
-edits an annotation (403), the author or an admin deletes it (403). Mutations commit in the route,
-so the ``paperz_events`` NOTIFY payloads of the published
-:class:`~paperz.contracts.events.AnnotationChanged` events are delivered on commit. Do not
-register routers anywhere else."""
+Built on :mod:`paperz.annotations.service`. Every handler requires auth (``CurrentUser``);
+reads are team-visible, only the author edits an annotation (403), the author or an admin deletes
+it (403). Mutations commit in the route, so the ``paperz_events`` NOTIFY payloads of the
+published :class:`~paperz.contracts.events.AnnotationChanged` events are delivered on commit."""
 
 import functools
 from collections.abc import Awaitable, Callable

@@ -5,7 +5,7 @@
  * - ego scope: the centred paper (its name opens it in the sheet, × leaves the ego graph), then
  *   1 hop / 2 hops / Library (links: the scope lives in the URL); library scope: "Library";
  * - the layout: Force (fcose) / By year;
- * - Highlight: pool → label (sprint 3, T36): papers without the label are dimmed; Clear;
+ * - Highlight: pool → label: papers without the label are dimmed; Clear;
  * - Legend: the per-citation-type edge switches (the edge filter, GR4) and the node legend.
  *
  * On a narrow canvas the capsule wraps to a second row.
@@ -232,7 +232,7 @@ export function GraphControls({
   onFilterChange: (filter: EdgeTypeFilter) => void;
   /** Every edge of the graph (unfiltered), for the legend's counts. */
   edges: readonly GraphEdge[];
-  /** Sprint 3 (T36): the pool whose label is highlighted ("all" = no highlight). */
+  /** The pool whose label is highlighted ("all" = no highlight). */
   highlightPoolId: string;
   /** The highlighted label id, or null. */
   highlightLabelId: string | null;

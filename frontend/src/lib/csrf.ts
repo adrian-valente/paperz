@@ -2,7 +2,7 @@
  * CSRF protection for mutating requests (design §13: "Sessions use HTTP-only secure cookies
  * with CSRF protection on mutating requests").
  *
- * Assumed mechanism (double-submit cookie, to be matched by T2's backend):
+ * Mechanism (double-submit cookie, mirrored by `backend/paperz/auth/sessions.py`):
  * - the API sets a readable (non-HttpOnly) cookie named `csrftoken` alongside the session cookie;
  * - every mutating request (POST/PUT/PATCH/DELETE) must echo that value in the `X-CSRF-Token`
  *   header. The session cookie itself stays HttpOnly.
@@ -10,10 +10,10 @@
  * The helpers are pure DOM reads so they can be unit-tested in jsdom.
  */
 
-/** Name of the CSRF cookie the server sets. Assumption for T2. */
+/** Name of the CSRF cookie the server sets. */
 export const CSRF_COOKIE_NAME = "csrftoken";
 
-/** Header mutating requests must send. Assumption for T2. */
+/** Header mutating requests must send. */
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
 
 /** Read the CSRF token from `document.cookie`, or `null` when absent (e.g. SSR/tests). */

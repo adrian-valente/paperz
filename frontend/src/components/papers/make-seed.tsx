@@ -1,5 +1,5 @@
 /**
- * "Make seed" (follow-up F1): the action-row button of a paper that is not a seed, and its
+ * "Make seed": the action-row button of a paper that is not a seed, and its
  * confirm dialog. Making a paper a seed does what adding it does (`POST /papers/{id}/seed`):
  * it is processed at depth 0 and its unprocessed references at depth 1; outputs already up to
  * date are not recomputed. The dialog says how many references that is

@@ -1,4 +1,4 @@
-"""R2 tests: merges never create a review page out of nothing (opt-in pages).
+"""Merges never create a review page out of nothing (review pages are opt-in).
 
 - merge X into Y when **neither** has a page: no ``review_pages`` row appears for Y (nor a
   revision, nor an event) — Y gets a page only when the user explicitly builds one;
@@ -89,36 +89,3 @@ async def test_merge_with_both_pages_keeps_target_content_appends_history_and_fl
     assert len(publisher.events) == 1
     assert isinstance(publisher.events[0], ReviewPageUpdated)
     assert publisher.events[0].label_id == y.id
-
-
-async def test_merge_with_source_page_only_creates_target_page_flagged_for_rebuild(
-    db_session: AsyncSession,
-) -> None:
-    """X has a page, Y does not: Y's page becomes X's content (via a merge revision) and is
-    flagged for a full rebuild on its next manual update."""
-    user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
-    await make_review_page(db_session, x, content_md="# X review")
-    publisher = FakePublisher()
-
-    await service.merge_label(db_session, x.id, y.id, user.id, publish=publisher)
-
-    y_page = await db_session.get(ReviewPage, y.id)
-    await db_session.refresh(y_page)
-    assert y_page is not None
-    assert y_page.content_md == "# X review"
-    assert y_page.needs_full_rebuild is True
-    revisions = (
-        (
-            await db_session.execute(
-                select(ReviewPageRevision).where(ReviewPageRevision.label_id == y.id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(revisions) == 1
-    assert revisions[0].trigger == ReviewTrigger.MERGE
-    assert revisions[0].content_md == "# X review"

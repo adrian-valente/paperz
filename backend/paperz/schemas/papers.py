@@ -1,16 +1,15 @@
 """API schemas for papers and citations (design §4, §11).
 
-This module is the API contract for the library and paper views (T10). Field names mirror the
+This module is the API contract for the library and paper views. Field names mirror the
 ``papers`` / ``authors`` / ``artifacts`` / ``citations`` tables (design §4); enums and external
 IDs are reused from ``paperz.contracts`` so the API, the pipeline and the frontend generated
 client all share one definition.
 
-Sprint 3 (T30 contract): the paper-side label projections live here too —
-:class:`PaperLabelChip` (library rows), :class:`PaperLabelOut` / :class:`PaperLabelPoolOut`
-(``PaperDetail.labels`` grouped by pool) and :class:`LabeledPaperOut` (a label's papers) — so
-:mod:`paperz.schemas.labels` can import them without a circular import (the same direction as
-:mod:`paperz.schemas.queue`). The pool/label/backfill models are in
-:mod:`paperz.schemas.labels`.
+The paper-side label projections live here too — :class:`PaperLabelChip` (library rows),
+:class:`PaperLabelOut` / :class:`PaperLabelPoolOut` (``PaperDetail.labels`` grouped by pool) and
+:class:`LabeledPaperOut` (a label's papers) — so :mod:`paperz.schemas.labels` can import them
+without a circular import (the same direction as :mod:`paperz.schemas.queue`). The
+pool/label/backfill models are in :mod:`paperz.schemas.labels`.
 """
 
 from datetime import date, datetime
@@ -182,7 +181,7 @@ class ReaderInfo(BaseModel):
     paper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)
     first, then the most recently added."""
 
-    # Field docstrings become OpenAPI descriptions (the frontend agents code against this).
+    # Field docstrings become OpenAPI descriptions (the frontend codes against this).
     model_config = ConfigDict(use_attribute_docstrings=True)
 
     artifact_id: UUID
@@ -501,8 +500,8 @@ class PdfResearchOneResponse(BaseModel):
     asking again while the search is queued just reports the skip."""
 
 
-#: R5 (follow-up round, design §4.6 ``user_paper_state.note_md``): maximum length of a human
-#: note. A ``PUT /papers/{id}/notes`` body above this is rejected with 422 by the schema.
+#: Maximum length of a human note (design §4.6 ``user_paper_state.note_md``). A
+#: ``PUT /papers/{id}/notes`` body above this is rejected with 422 by the schema.
 MAX_NOTE_MD_CHARS = 100_000
 
 

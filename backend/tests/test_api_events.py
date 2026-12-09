@@ -1,4 +1,4 @@
-"""Tests for the SSE events API (``paperz.api.events``, T8b): the ``EventHub`` LISTEN/NOTIFY
+"""Tests for the SSE events API (``paperz.api.events``): the ``EventHub`` LISTEN/NOTIFY
 fan-out (including dropping slow subscribers), the auth requirement of ``GET /events``, and an
 end-to-end test of the queued -> running -> done transition delivered as SSE frames over
 **committed** data (NOTIFY only fires on real commits).
@@ -271,7 +271,7 @@ async def test_sse_end_to_end_queued_running_done(
 async def test_stream_events_without_hub_only_sends_keep_alives(
     api_app: FastAPI, authed: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No hub on app.state (database unreachable at startup): the stream stays open and only
+    """No hub on app.state (the app runs without its lifespan): the stream stays open and only
     emits keep-alive comments."""
     api_app.state.event_hub = None
     monkeypatch.setattr("paperz.api.events.KEEP_ALIVE_INTERVAL_S", 0.05)

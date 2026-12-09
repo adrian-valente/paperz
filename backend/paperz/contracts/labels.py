@@ -1,8 +1,8 @@
-"""Labels and live review pages (design §4.5, §6.5c, §6.8, §9.5; planning/2026-11-30-sprint-3.md).
+"""Labels and live review pages (design §4.5, §6.5c, §6.8, §9.5).
 
-Shared vocabulary for T29 (schema), T30 (API), T31 (prompts), T32 (labelling sub-step), T33
-(labels service), T34 (review engine) and the frontend. The PG enum types that store these values
-are created by T29's migration from the members below (like every other contract enum, via
+Shared vocabulary for the schema, the API, the prompts, the labelling sub-step, the labels service,
+the review engine and the frontend. The PG enum types that store these values are created by
+migration 0012 from the members below (like every other contract enum, via
 ``paperz.models.enums.PG_ENUMS``).
 
 Settings shapes (:class:`ReviewSchedule`, :class:`LabelDedupThresholds`) are the values of the

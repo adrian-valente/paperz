@@ -1,9 +1,10 @@
-"""The Library view's query layer (follow-up round R4, design §9.1 Library).
+"""The Library view's query layer (design §9.1 Library).
 
 :mod:`paperz.library.query` builds the free-form ``q`` predicate of ``GET /papers``: the search
 box matches **every** term against at least one of the paper's title, an author's name, the
 year, or the name/alias of one of its effective labels (see :func:`parse_search_terms` and
-:func:`paper_search_predicate`).
+:func:`paper_search_predicate`). :mod:`paperz.library.sort` holds the list's sort orders and
+keyset cursor, :mod:`paperz.library.counts` the sidebar and paper-page counts.
 """
 
 from paperz.library.query import (

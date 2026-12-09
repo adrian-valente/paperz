@@ -1,4 +1,4 @@
-"""Tests for ``paperz.pipeline.dedup.find_existing`` (T4b, design §4.1 deduplication).
+"""Tests for ``paperz.pipeline.dedup.find_existing`` (design §4.1 deduplication).
 
 Matching order: external-ID columns (DOI → arXiv → S2 → PMID/PMCID), then ``paper_aliases``,
 then the fuzzy rule (pg_trgm similarity ≥ 0.9 + first-author surname + year ±1). The

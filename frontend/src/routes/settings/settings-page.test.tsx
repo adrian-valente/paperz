@@ -1,6 +1,6 @@
 /**
- * Settings page tests (sprint 5: disclosure rows with previews): API tokens (list, create with
- * show-once secret, revoke after a confirmation), admin-only invites and users, the account, the
+ * Settings page tests (disclosure rows with previews): API tokens (list, create with show-once
+ * secret, revoke after a confirmation), admin-only invites and users, the account, the
  * appearance switch and the Administration list. The auth API module is mocked.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

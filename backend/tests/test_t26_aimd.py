@@ -1,4 +1,4 @@
-"""T26 tests: AIMD rate adaptation for S2 and the S2 circuit-breaker default threshold, at the
+"""Tests for the AIMD rate adaptation of S2 and the S2 circuit-breaker default threshold, at the
 ``paperz.core.http`` layer. Everything runs against respx with a fake clock and a recording
 sleep — no live network, no real waiting.
 
@@ -91,7 +91,7 @@ def test_aimd_constants_and_helpers() -> None:
     assert SourceName.S2 in ADAPTIVE_RATE_SOURCES and len(ADAPTIVE_RATE_SOURCES) == 1
     assert aimd_floor(0.8) == pytest.approx(0.1)
     assert aimd_increase_step(0.8) == pytest.approx(0.04)
-    # S2's breaker default is raised (T26), other sources keep the plain threshold.
+    # S2's breaker default is raised, other sources keep the plain threshold.
     assert default_breaker_threshold(SourceName.S2) == S2_BREAKER_FAILURE_THRESHOLD == 20
     assert default_breaker_threshold(SourceName.CROSSREF) == BREAKER_FAILURE_THRESHOLD == 5
 
@@ -191,7 +191,8 @@ async def test_s2_default_threshold_20_survives_429_streaks_but_trips_on_an_outa
 
 
 async def test_explicit_breaker_threshold_still_wins_for_s2() -> None:
-    """An explicitly passed threshold is honoured (the review_B1 prefetch test relies on 2)."""
+    """An explicitly passed threshold is honoured (``review_B1/test_explore_prefetch.py`` passes
+    2)."""
     h = Harness()
     limiter = AdaptiveFakeLimiter(h.clock)
     http = SourceHttpClient(

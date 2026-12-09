@@ -1,5 +1,5 @@
-"""Mock GROBID service (T18): serve T15's recorded TEI fixtures by PDF sha256, with a
-deterministic synthetic-TEI fallback in ``--synthetic`` mode.
+"""Mock GROBID service: serve the recorded TEI fixtures by PDF sha256, with a deterministic
+synthetic-TEI fallback in ``--synthetic`` mode.
 
 Mounted by :mod:`paperz.devtools.mock_sources` under the paths the E2E stack points at
 (``PAPERZ_GROBID_URL=http://mock:8099/grobid``, so requests arrive as ``/grobid/api/...``; the
@@ -20,8 +20,6 @@ bare ``/api/...`` spelling is served too, for a base URL without the ``/grobid``
   into sections, references and citation mentions. Non-PDF input gets ``400`` like GROBID; an
   unknown PDF sha256 outside synthetic mode is a loud miss (404), so a missing fixture is easy to
   spot.
-
-This module is a dev tool: it is only mounted by :mod:`paperz.devtools.mock_sources`.
 """
 
 import hashlib
@@ -110,7 +108,7 @@ def grobid_version_of(index: dict[str, TeiEntry]) -> str:
     return DEFAULT_GROBID_VERSION
 
 
-# --- synthetic document (T18 TEI + T49 PDF, one shared model) --------------------------
+# --- synthetic document (TEI + PDF, one shared model) ------------------------------------
 #
 # The synthetic PDF and the synthetic TEI must agree, so both derive from one document model,
 # :func:`synthetic_document`, keyed on the same seed (a synthetic paper's PDF source URL). The

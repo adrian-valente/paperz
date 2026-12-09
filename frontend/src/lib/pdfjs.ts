@@ -1,11 +1,12 @@
 /**
- * pdf.js setup for the reader (sprint 4, T39). Import `Document`, `Page` and `pdfjs` from here,
- * never from `react-pdf` directly: this module sets the worker URL after `react-pdf` has set its
- * default, so the worker always comes from our own bundle.
+ * pdf.js setup for the reader. Import `Document`, `Page` and `pdfjs` from here, never from
+ * `react-pdf` directly: this module sets the worker URL after `react-pdf` has set its default, so
+ * the worker always comes from our own bundle.
  *
  * The data files (cMaps, standard fonts, wasm decoders, ICC profiles) are copied to `/pdfjs/` by
  * `vite-plugin-static-copy` (vite.config.ts) and served by Vite in dev and by Caddy in the build.
- * In vitest, mock `react-pdf` (jsdom has no canvas); real rendering is covered by E2E.
+ * In vitest, mock this module (`components/reader/pdfjs-fake.tsx`; jsdom has no canvas); real
+ * rendering is covered by E2E.
  */
 
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";

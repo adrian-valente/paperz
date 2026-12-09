@@ -88,8 +88,7 @@ function installGeometry(): () => void {
   const original = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function rect(this: HTMLElement) {
     const scroller = document.querySelector<HTMLElement>("[data-testid='scroller']");
-    const top =
-      this.dataset.testid === "list" ? HEADER - (scroller?.scrollTop ?? 0) : this.dataset.testid === "scroller" ? 0 : 0;
+    const top = this.dataset.testid === "list" ? HEADER - (scroller?.scrollTop ?? 0) : 0;
     return { top, left: 0, width: 600, height: 0, right: 600, bottom: top, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
   };
   const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");

@@ -23,9 +23,8 @@ untouched):
    ``raw_authors`` (from the recovered first author) are filled where still NULL.
 
 ``--dry-run`` prints the counts and a sample of what would change and writes nothing;
-``--apply`` writes. With ``--paper <uuid>`` only that paper's citations are considered. The
-integrator runs this on the live database after the sprint-4 merge (dry run first, then apply);
-tests run it on the test database through :func:`rederive`.
+``--apply`` writes. With ``--paper <uuid>`` only that paper's citations are considered. Run the
+dry run first, then apply; tests run it on the test database through :func:`rederive`.
 """
 
 import argparse
@@ -102,7 +101,7 @@ async def rederive(
     paper_id: UUID | None = None,
     sample_limit: int = 10,
 ) -> RecomputeReport:
-    """Recompute the raw-reference fields of existing raw citations with the sprint-4 rules (see
+    """Recompute the raw-reference fields of existing raw citations with the current rules (see
     the module docstring). With ``apply=False`` nothing is written — not even in memory: the
     planned changes are only computed. With ``apply=True`` they are set on the rows and flushed to
     ``session`` (the caller commits — the CLI commits its own transaction, tests run inside their

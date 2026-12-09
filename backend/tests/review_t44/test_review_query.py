@@ -1,4 +1,4 @@
-"""Adversarial review tests for T44 — query parsing / SQL safety.
+"""Search query parsing under hostile input (SQL safety).
 
 ``parse_tsquery`` post-processes tsquery *text* that is later bound as ``CAST(:tsq AS tsquery)``.
 These tests try to smuggle anything through the user query that is not a quoted tsquery lexeme or

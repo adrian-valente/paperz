@@ -1,4 +1,4 @@
-"""Tests for the T18 mock GROBID endpoint (:mod:`paperz.devtools.mock_grobid`).
+"""Tests for the mock GROBID endpoint (:mod:`paperz.devtools.mock_grobid`).
 
 The TEI-by-sha256 lookup is exercised against the real recorded fixtures
 (``tests/fixtures/grobid.manifest.json``) and against a throwaway fixtures dir; the synthetic

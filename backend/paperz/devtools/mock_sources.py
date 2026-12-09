@@ -15,21 +15,21 @@ Behaviour:
   params minus email/api-key params), read from the raw (still percent-encoded) ASGI path so
   e.g. Crossref's ``%2F`` in DOIs matches the recorded URLs.
 - ``POST /graph/v1/paper/batch`` whose requested ids are **all** unknown (no recorded paper
-  fixture for any of them) gets the live API's ``400 {"error": "No valid paper ids given"}``
-  (F1), not the recorded batch fixture; in ``--synthetic`` mode every id is known by
+  fixture for any of them) gets the live API's ``400 {"error": "No valid paper ids given"}``,
+  not the recorded batch fixture; in ``--synthetic`` mode every id is known by
   construction, so the per-id synthetic answers apply.
 - Requests no fixture covers whose path looks like a PDF (``/pdf/``, ``.pdf``, arXiv/PMC/
   Europe PMC render URLs such as ``?pdf=render``) get a small but **valid** generated PDF
   (> 10 KB, ``%PDF-`` header, unique content per URL so sha256 differs), served as
-  ``application/pdf`` — enough for T5's download validation and sha256 storage. URLs whose
+  ``application/pdf`` — enough for the PDF fetch step's validation and sha256 storage. URLs whose
   legacy PDF sha256 is a recorded GROBID fixture keep those exact bytes; in ``--synthetic``
   mode every other URL instead gets a realistic **multi-page** PDF
   (:func:`make_synthetic_pdf`) whose text is the same synthetic document the mock GROBID turns
-  into TEI, so the reader's text layer and the parsed chunks agree (T49).
+  into TEI, so the reader's text layer and the parsed chunks agree.
 - Any other unknown request returns 404 and is logged loudly (and listed at ``GET /misses``),
   so a missing fixture is easy to spot.
 - ``--delay-ms N`` adds latency to every response, so queue behaviour is observable in E2E.
-- ``--synthetic`` (T12b, opt-in) additionally answers otherwise-unknown lookups with
+- ``--synthetic`` (opt-in) additionally answers otherwise-unknown lookups with
   deterministic synthetic papers derived from a hash of the identifier — see
   :ref:`synthetic mode below <synthetic-mode>`. Recorded fixtures always win.
 
@@ -51,7 +51,7 @@ deterministic generator keyed on a hash of the identifier instead:
   from the synthetic generator);
 - Crossref ``/works/{doi}``, ``/works?query.bibliographic`` (always no match) and
   ``/works?filter=alternative-id:<PII>`` (exactly one synthetic work whose DOI derives from the
-  PII; U1 resolves Elsevier PII URLs through this filter), arXiv ``/api/query``, bioRxiv
+  PII; Elsevier PII URLs are resolved through this filter), arXiv ``/api/query``, bioRxiv
   ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``;
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
   :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
@@ -62,7 +62,7 @@ candidates (served by the generated-PDF route above) and some are paywalled (no 
 ``needs_pdf`` happens). Every reference list is guaranteed to contain at least one paywalled
 DOI. Everything is deterministic: the same identifier always yields the same paper.
 
-Sprint 2 (T18): the same service also mocks **GROBID** and the **LLM provider**, so the E2E stack
+The same service also mocks **GROBID** and the **LLM provider**, so the E2E stack
 runs the full parse + analyze pipeline with no real services (``docker-compose.e2e.yml`` points
 ``PAPERZ_GROBID_URL`` at ``http://mock:8099/grobid`` and ``PAPERZ_LLM_API_BASE`` at
 ``http://mock:8099/llm/v1``):
@@ -119,7 +119,8 @@ HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 # (host, method, raw path, scrubbed query params) — same shape as tests/fixture_support.py.
 FixtureKey = tuple[str, str, str, tuple[tuple[str, str], ...]]
 
-# Generated PDFs are padded to comfortably exceed T5's 10 KB minimum.
+# Generated PDFs are padded to comfortably exceed the PDF fetch step's 10 KB minimum
+# (``paperz.pipeline.pdf_fetch.MIN_PDF_BYTES``).
 PDF_MIN_BYTES = 10 * 1024
 PDF_PAD_CHARS = 12_000
 
@@ -233,7 +234,7 @@ def make_mock_pdf(url: str) -> bytes:
     return result
 
 
-# --- synthetic multi-page PDF (T49) -----------------------------------------------------
+# --- synthetic multi-page PDF -----------------------------------------------------------
 #
 # In synthetic mode, a PDF-shaped URL that no recorded TEI fixture claims gets a realistic
 # multi-page PDF whose text is the synthetic document for that URL — the very same model the
@@ -362,7 +363,7 @@ def generated_pdf_bytes(url: str, *, synthetic: bool, tei_index: dict[str, Any])
     return legacy
 
 
-# --- synthetic mode (T12b, opt-in via --synthetic) -------------------------------
+# --- synthetic mode (opt-in via --synthetic) -------------------------------------
 
 SYNTHETIC_DOI_PREFIX = "10.9999/pz-"
 SYNTHETIC_BIORXIV_DOI_PREFIX = "10.1101/pz-"
@@ -623,7 +624,7 @@ def synthetic_crossref_work(doi: str) -> dict[str, Any]:
 
 def synthetic_crossref_pii_item(pii: str) -> dict[str, Any]:
     """The single Crossref ``/works`` item a ``filter=alternative-id:<PII>`` lookup gets in
-    synthetic mode (U1): a deterministic synthetic work whose DOI derives from the PII,
+    synthetic mode: a deterministic synthetic work whose DOI derives from the PII,
     carrying the PII as its ``alternative-id`` — exactly one item, so the caller's
     unambiguity rule accepts it."""
     doi = SYNTHETIC_DOI_PREFIX + "pii-" + _synth_hash(f"pii:{pii}")[:12]
@@ -858,22 +859,18 @@ async def synthetic_dispatch(
     host: str,
     path: str,
     query: str,
-    *,
-    s2_paper_fixtures: dict[str, Any],
-    s2_refs_fixtures: dict[str, list[dict[str, Any]]],
 ) -> Response | None:
     """Answer one otherwise-unknown request from the synthetic generators, or return ``None``
-    for hosts the generators do not know (PDF-shaped URLs and landing pages are handled by the
-    caller). Only ever called in synthetic mode, after the fixture index missed."""
+    for hosts the generators do not know (the S2 batch endpoint, PDF-shaped URLs and landing
+    pages are handled by the caller). Only ever called in synthetic mode, after the fixture
+    index missed."""
     method = request.method
     params = dict(parse_qsl(query, keep_blank_values=True))
     if host == S2_HOST:
-        if method == "POST" and path == f"{S2_GRAPH_PREFIX}batch":
-            return await _synthetic_s2_batch(request, s2_paper_fixtures, s2_refs_fixtures)
         if method == "GET":
-            # The title-search match endpoint (PR "resolve unresolved references"): unknown in
-            # non-synthetic mode (a 404 there is exactly S2's "no match" answer, and recorded
-            # fixtures win via the fixture index above).
+            # The title-search match endpoint: unknown in non-synthetic mode (a 404 there is
+            # exactly S2's "no match" answer), and recorded fixtures win via the caller's
+            # fixture index.
             if path == f"{S2_GRAPH_PREFIX}search/match":
                 match = synthetic_s2_search_match(params.get("query", ""))
                 return JSONResponse({"data": [{**match, "matchScore": 100.0}]})
@@ -893,7 +890,7 @@ async def synthetic_dispatch(
     elif host == CROSSREF_HOST and path == "/works":
         filter_param = params.get("filter", "")
         if filter_param.startswith("alternative-id:"):
-            # U1: an Elsevier PII lookup (resolve_url resolves cell.com/sciencedirect.com PII
+            # An Elsevier PII lookup (resolve_url resolves cell.com/sciencedirect.com PII
             # URLs through this filter). Exactly one synthetic work, keyed on the PII.
             pii = filter_param.split(":", 1)[1]
             return JSONResponse(
@@ -957,14 +954,14 @@ def create_app(
     """Build the mock-sources ASGI app over the fixtures in ``fixtures_dir``.
 
     ``delay_ms`` is the slow mode: every response is delayed by that many milliseconds.
-    ``synthetic`` (T12b, opt-in) additionally answers otherwise-unknown lookups with
+    ``synthetic`` (opt-in) additionally answers otherwise-unknown lookups with
     deterministic synthetic papers; recorded fixtures always win.
     """
     index = build_fixture_index(fixtures_dir or DEFAULT_FIXTURES_DIR)
     misses: list[dict[str, Any]] = []
     logger.info("mock sources: %d fixtures loaded", len(index))
 
-    # T18: the recorded GROBID TEI fixtures (tests/fixtures/grobid.manifest.json), served by
+    # The recorded GROBID TEI fixtures (tests/fixtures/grobid.manifest.json), served by
     # PDF sha256 at the mock GROBID endpoints.
     tei_index = load_tei_index(fixtures_dir or DEFAULT_FIXTURES_DIR)
     logger.info("mock sources: %d recorded TEI fixtures loaded", len(tei_index))
@@ -975,7 +972,7 @@ def create_app(
             del misses[: len(misses) - MAX_MISSES_REMEMBERED]
 
     # Recorded S2 single-paper GET paths (``/graph/v1/paper/<id>``), used to reproduce S2's
-    # ``400 {"error": "No valid paper ids given"}`` for a batch whose every id is unknown (F1):
+    # ``400 {"error": "No valid paper ids given"}`` for a batch whose every id is unknown:
     # real S2 answers that 400 when none of the batch's ids is known, while unknown ids in a
     # mixed batch come back as null entries. In synthetic mode every id is known by construction.
     s2_paper_paths: set[str] = {
@@ -1017,7 +1014,7 @@ def create_app(
 
     app = FastAPI(title="paperz mock sources", docs_url=None, openapi_url=None, redoc_url=None)
 
-    # T18: mock GROBID (/grobid/api/... and /api/...) and mock LLM (/llm/v1/... etc.), mounted
+    # Mock GROBID (/grobid/api/... and /api/...) and mock LLM (/llm/v1/... etc.), mounted
     # before the catch-all below so their paths win. In synthetic mode the GROBID fallback
     # derives its reference list from the synthetic S2 generator, so the TEI's bibliography
     # matches what the synthetic paper cites.
@@ -1084,7 +1081,7 @@ def create_app(
             and request.method == "POST"
             and original_path == f"{S2_GRAPH_PREFIX}batch"
         ):
-            # Reproduce S2's all-unknown-batch answer (F1): a POST /paper/batch in which none of
+            # Reproduce S2's all-unknown-batch answer: a POST /paper/batch in which none of
             # the requested ids has a recorded paper fixture gets the same 400 the live API
             # returns — "No valid paper ids given" — instead of the recorded batch fixture.
             try:
@@ -1114,14 +1111,7 @@ def create_app(
             )
 
         if synthetic:
-            response = await synthetic_dispatch(
-                request,
-                host,
-                original_path,
-                query,
-                s2_paper_fixtures=s2_paper_fixtures,
-                s2_refs_fixtures=s2_refs_fixtures,
-            )
+            response = await synthetic_dispatch(request, host, original_path, query)
             if response is not None:
                 logger.info(
                     "mock sources: synthetic answer for %s %s%s%s",
@@ -1147,7 +1137,7 @@ def create_app(
             url = f"https://{host}{original_path}" + (f"?{query}" if query else "")
             # Recorded-fixture PDFs keep their legacy bytes (their sha256 is in the TEI index);
             # in synthetic mode the rest get the realistic multi-page synthetic PDF that
-            # matches the synthetic TEI (T49).
+            # matches the synthetic TEI.
             pdf_bytes = generated_pdf_bytes(url, synthetic=synthetic, tei_index=tei_index)
             logger.info("mock sources: generated PDF for %s (%d bytes)", url, len(pdf_bytes))
             return Response(content=pdf_bytes, media_type="application/pdf")
@@ -1165,9 +1155,7 @@ def create_app(
             "path": original_path,
             "query": scrub_params(query),
         }
-        misses.append(miss)
-        if len(misses) > MAX_MISSES_REMEMBERED:
-            del misses[: len(misses) - MAX_MISSES_REMEMBERED]
+        note_miss(miss)
         logger.warning(
             "MOCK MISS (no fixture): %s %s%s%s -> 404; record it with "
             "`python -m paperz.devtools.record_fixtures`",

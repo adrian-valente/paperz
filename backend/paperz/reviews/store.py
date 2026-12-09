@@ -1,4 +1,4 @@
-"""Write primitives for review pages and revisions (design §4.5, §6.8; planning sprint 3 T34).
+"""Write primitives for review pages and revisions (design §4.5, §6.8).
 
 Every save of a review page — LLM build, human edit, restore — writes the ``review_pages`` row
 **and** a ``review_page_revisions`` row, and publishes ``ReviewPageUpdated`` (the caller does, on
@@ -8,14 +8,13 @@ its own transaction). This module owns the row-level mechanics:
   the label has no page yet), so a human save and an in-flight LLM build serialize on the same
   row;
 - :func:`page_fingerprint` is what the LLM build reads when it starts and re-checks before saving:
-  ``(updated_at, latest revision id)`` — if a human saved in between, the fingerprint changed and
+  ``(updated_at, revision count)`` — if a human saved in between, the fingerprint changed and
   the LLM result is discarded (design §3: a human edit is never overwritten by a build);
 - :func:`write_save` performs the save itself. ``updated_at`` / revision ``created_at`` are set
   explicitly from the caller's clock (not from ``now()``), so a frozen clock in tests makes the
   ordering deterministic and the race check reliable.
 """
 
-from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
@@ -41,8 +40,6 @@ __all__ = [
     "revision_summary",
     "write_save",
 ]
-
-Clock = Callable[[], datetime]
 
 
 async def lock_page(session: AsyncSession, label_id: UUID, now: datetime) -> ReviewPage:
@@ -143,7 +140,7 @@ async def write_save(
     ``author = llm`` sets ``updated_by_llm`` (and clears the user id); ``author = user`` sets
     ``updated_by_user_id``. ``updated_at`` is set explicitly to ``now`` so concurrent saves are
     ordered by the caller's clock, not by the transaction-stable ``now()``. ``change_summary``
-    (T48) is stored on the revision for LLM builds only — human saves, restores and merges leave
+    is stored on the revision for LLM builds only — human saves, restores and merges leave
     it ``NULL``.
     """
     if page is None:
@@ -199,11 +196,10 @@ def revision_out(revision: ReviewPageRevision) -> ReviewRevisionOut:
 
 
 async def page_out(session: AsyncSession, label: Label, page: ReviewPage | None) -> ReviewPageOut:
-    """The API view of a page. A label without a page yet (R2: pages exist only when requested)
+    """The API view of a page. A label without a page yet (pages exist only when requested)
     renders as an empty page with ``has_page = false`` whose ``pending_papers`` is its paper
     count."""
-    built_through = page.built_through if page is not None else None
-    pending = await pending_paper_count(session, label.id, built_through)
+    pending = await pending_paper_count(session, label.id)
     if page is None:
         return ReviewPageOut(
             label_id=label.id,

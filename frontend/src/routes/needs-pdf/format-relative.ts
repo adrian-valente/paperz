@@ -1,7 +1,7 @@
 /**
  * Relative-time display for the needs-PDF page's "last searched" column (`pdf_searched_at`):
- * "never" for null/undefined (searched before the column existed), otherwise a compact "3 days ago"-style
- * string. `now` is injectable so tests run on a frozen clock.
+ * "never" for null/undefined (no search recorded), otherwise a compact "3 days ago"-style string.
+ * `now` is injectable so tests run on a frozen clock.
  */
 
 /** ISO datetime (or null) → relative string; "never" for null, the raw value when unparseable. */

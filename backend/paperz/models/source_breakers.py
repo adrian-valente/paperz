@@ -1,6 +1,6 @@
 """Circuit-breaker state per source (design §6.2), shared by all worker processes.
 
-Created by migration ``0004`` (T3b); the Postgres implementation of
+Created by migration ``0004``; the Postgres implementation of
 ``contracts.repos.CircuitBreakerRepo`` is :class:`paperz.core.source_repos.PgCircuitBreakerRepo`.
 One row per source: ``consecutive_failures`` counts 429/5xx responses since the last success,
 and ``open_until`` is set when the breaker trips — calls to the source stop until then.

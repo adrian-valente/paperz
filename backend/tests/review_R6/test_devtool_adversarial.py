@@ -1,6 +1,7 @@
-"""Review tests (R6): the re-derivation devtool's data safety on a live-like database —
-dry run writes nothing, --apply is idempotent and safe to re-run, invalid-identifier stubs
-cited by another paper survive, and only the check_references sub-step is enqueued.
+"""Data safety of the reference-reconciliation devtool (``paperz.devtools.reconcile_refs``) on a
+live-like database: --apply is idempotent and safe to re-run, invalid-identifier stubs cited by
+another paper survive, only the check_references sub-step is enqueued, and unparsed papers are
+skipped. (The dry run is covered by ``tests/test_r6_devtools_display.py``.)
 """
 
 import json
@@ -13,12 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.fakes import InMemoryBlobStore, InMemoryCacheRepo
 from paperz.contracts.repos import CachedResponse
 from paperz.core.http import utcnow
-from paperz.devtools.reconcile_refs import run
+from paperz.devtools.reconcile_refs import format_report, run
 from paperz.llm.defaults import ensure_defaults
 from paperz.models.analysis import PaperText
 from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
-from paperz.models.references import ReferenceCheck
 
 _TEI = """\
 <?xml version="1.0"?>
@@ -130,33 +130,11 @@ async def _edges(db_session: AsyncSession, citing_id: uuid.UUID) -> list[Citatio
 
 
 @pytest.mark.db
-async def test_dry_run_writes_nothing_even_with_pending_changes(
-    db_session: AsyncSession,
-) -> None:
-    paper, blob_store, cache = await _seed(db_session)
-    # the dry run executes the apply path inside a transaction the caller rolls back (the CLI
-    # does exactly this), so its counts are the actual changes and nothing persists
-    sp = await db_session.begin_nested()
-    report = await run(db_session, blob_store, cache, apply=False)
-    await sp.rollback()
-    assert report.artifacts_dropped >= 1 and report.invalid_stubs_deleted == 1
-    # nothing written
-    assert len(await _edges(db_session, paper.id)) == 3
-    assert (
-        await db_session.execute(select(Paper).where(Paper.doi == "<0.0010.01028/35/7"))
-    ).scalar_one_or_none() is not None
-    assert (
-        await db_session.execute(select(ReferenceCheck).where(ReferenceCheck.citing_id == paper.id))
-    ).scalars().all() == []
-    assert (
-        await db_session.execute(select(QueueItem).where(QueueItem.paper_id == paper.id))
-    ).scalars().all() == []
-
-
-@pytest.mark.db
 async def test_apply_is_idempotent_and_safe_to_rerun(db_session: AsyncSession) -> None:
     paper, blob_store, cache = await _seed(db_session)
-    await run(db_session, blob_store, cache, apply=True)
+    report = await run(db_session, blob_store, cache, apply=True)
+    assert report.applied
+    assert "APPLY" in format_report(report)
     edges1 = await _edges(db_session, paper.id)
     assert len(edges1) == 1 and edges1[0].cited_id is not None
     assert (

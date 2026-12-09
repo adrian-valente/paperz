@@ -84,13 +84,6 @@ export function playFlip(first: FlipSnapshot, options: FlipOptions = {}): Animat
   });
 }
 
-/** Resolves when every animation has finished or was cancelled. */
-export function settled(animations: readonly Animation[]): Promise<void> {
-  return Promise.all(animations.map((animation) => animation.finished.catch(() => undefined))).then(
-    () => undefined,
-  );
-}
-
 export interface Flip {
   /**
    * First: record where `elements` are now. Call right before the state change; `options`

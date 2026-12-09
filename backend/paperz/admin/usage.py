@@ -1,4 +1,4 @@
-"""LLM usage aggregation and cost statistics (design §12; T22).
+"""LLM usage aggregation and cost statistics (design §12).
 
 ``GET /admin/usage`` aggregates ``llm_usage`` by task, model or UTC day (calls, tokens, cost;
 ``cost_usd`` is ``NULL`` when the model has no known price, and a bucket's cost is ``NULL`` when

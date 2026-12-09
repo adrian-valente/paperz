@@ -1,14 +1,12 @@
 /**
- * Admin: label pools and the review build status (`/admin/labels`, design §4.5/§6.5c/§6.8, §9.5;
- * sprint 5: the page frame and tokens, slide 10's quiet lists and numbers).
+ * Admin: label pools and the review build status (`/admin/labels`, design §4.5/§6.5c/§6.8, §9.5).
  *
  * The pools as one quiet table in the admin pages' card (name and description, labels, max per
- * paper, version, status), each with Edit and a More menu: "Label existing papers…" (the backfill, estimate before
- * enqueueing; not for manual pools, R3) and "Archive…". Create pool; edit (stale warning);
- * archive. Then the review builds as four numbers (labels pending, last run, built · failed, last
- * run cost). Since R2 there is no review schedule form: reviews are built only on request.
- * The page uses the admin pages' frame (`AdminPageFrame`: back link to Settings › Administration,
- * serif title, description) and its 700 px column at every width (no horizontal overflow at 760 px).
+ * paper, version, status), each with Edit and a More menu: "Label existing papers…" (the backfill,
+ * estimate before enqueueing; not for manual pools) and "Archive…". Create pool; edit (stale
+ * warning); archive. Then the review builds as four numbers (labels pending, last run,
+ * built · failed, last run cost); there is no review schedule: reviews are built only on request.
+ * The page keeps the admin frame's 700 px column at every width (no horizontal overflow at 760 px).
  * Admin-only: the API answers 403 to members and `AdminGate` hides the editors client-side too.
  */
 
@@ -164,7 +162,7 @@ function PoolsAdmin() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-52">
-                          {/* R3: a manual pool is never labelled by the LLM, so there is no backfill. */}
+                          {/* A manual pool is never labelled by the LLM, so it has no backfill. */}
                           {pool.auto_label && (
                             <DropdownMenuItem disabled={pool.archived_at != null} onSelect={() => setBackfillFor(pool)}>
                               Label existing papers…

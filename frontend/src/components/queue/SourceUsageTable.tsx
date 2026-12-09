@@ -1,5 +1,5 @@
 /**
- * External APIs in Activity's Usage view (sprint 5 S2): one row per source with its requests,
+ * External APIs in Activity's Usage view: one row per source with its requests,
  * the share answered from the cache, errors and rate-limited answers (amber when non-zero), the
  * mean latency and a per-day sparkline; a source whose circuit breaker is open says "paused".
  * The source's name opens every outcome and the breaker state in a small card, so the row stays

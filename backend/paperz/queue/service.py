@@ -1,7 +1,7 @@
-"""Queue service for the API (T8b): overview, controls and ETA (design §6.7, §11).
+"""Queue service for the API: overview, controls and ETA (design §6.7, §11).
 
 All functions take the caller's ``AsyncSession`` and run **inside the caller's transaction**;
-T8b commits (or rolls back on error). Every state change publishes the matching
+the API route commits (or rolls back on error). Every state change publishes the matching
 ``paperz_events`` event on the same transaction, so events are delivered exactly when the
 change commits.
 
@@ -45,7 +45,7 @@ from paperz.schemas.queue import (
 #: Non-terminal item states (the partial unique index covers the same set).
 OPEN_STATES = (QueueItemState.QUEUED, QueueItemState.RUNNING, QueueItemState.PARKED)
 
-#: The external sources that have a client (and therefore a circuit breaker), from T3's rate
+#: The external sources that have a client (and therefore a circuit breaker), from the rate
 #: limit table — used to list ``paused_sources`` in the overview.
 SOURCE_CLIENTS: tuple[SourceName, ...] = tuple(RATE_LIMITS)
 
@@ -74,7 +74,7 @@ async def _db_now(session: AsyncSession) -> datetime:
 
 
 def list_item(paper: Paper, authors: list[Author], *, citing_count: int = 0) -> PaperListItem:
-    """The :class:`PaperListItem` view of one paper row (shared with the papers API, T8b)."""
+    """The :class:`PaperListItem` view of one paper row (shared with the papers API)."""
     author_outs = [
         AuthorOut(id=a.id, name=a.name, s2_author_id=a.s2_author_id, orcid=a.orcid) for a in authors
     ]
@@ -112,7 +112,7 @@ async def authors_by_paper(
 
 async def citing_counts(session: AsyncSession, paper_ids: list[UUID]) -> dict[UUID, int]:
     """How many in-library papers cite each of ``paper_ids`` (``citations.cited_id`` rows),
-    in one query — the ``citing_count`` of list items (T10's needs-PDF page sorts by it)."""
+    in one query — the ``citing_count`` of list items (the needs-PDF page sorts by it)."""
     if not paper_ids:
         return {}
     rows = await session.execute(
@@ -137,10 +137,9 @@ async def _item_view(
         paper = (await session.execute(select(Paper).where(Paper.id == item.paper_id))).scalar_one()
     if authors_map is None:
         authors_map = await authors_by_paper(session, [item.paper_id])
-    authors = authors_map
     return QueueItemView(
         id=item.id,
-        paper=list_item(paper, authors.get(item.paper_id, []), citing_count=citing_count),
+        paper=list_item(paper, authors_map.get(item.paper_id, []), citing_count=citing_count),
         kind=item.kind,
         state=item.state,
         priority=item.priority,
@@ -157,8 +156,9 @@ async def _item_view(
     )
 
 
-#: Filter shared by the overview's "next" list and the dispatcher's claim, so what the UI shows
-#: as next is what the dispatcher will pick (paused/cancelled runs and backed-off items skipped).
+#: The claimable-item filter of the dispatcher's ``CLAIM_SQL`` (keep the two in sync), so what the
+#: UI shows as next is what the dispatcher will pick (paused/cancelled runs and backed-off items
+#: skipped).
 _CLAIMABLE_QUEUED_SQL = """
     qi.state = 'queued'
       AND (qi.exploration_run_id IS NULL OR er.state = 'active')
@@ -245,7 +245,7 @@ async def _load_items(session: AsyncSession, rows: list[Any]) -> list[QueueItemV
 async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
     """The next ``limit`` claimable queued items in claim order (1-based positions), followed by
     the ``parked`` items (claim order) and the ``failed`` items (most recent first) — the queue
-    view shows the latter two in the same table, with resume/retry actions (T11).
+    view shows the latter two in the same table, with resume/retry actions.
 
     The queued part uses the same filter and order as the dispatcher's claim (design §6.7), so
     what the UI shows as "next" is what the dispatcher will pick: items of paused/cancelled
@@ -302,7 +302,7 @@ async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
 
 async def _paused_sources(breaker: CircuitBreakerRepo | None) -> list[PausedSource]:
     """Open circuit breakers (design §6.2) for every source that has a client, read through the
-    ``CircuitBreakerRepo`` (T3b's Postgres implementation stores them in its own
+    ``CircuitBreakerRepo`` (the Postgres implementation stores them in its own
     ``source_breakers`` table). ``None`` (breaker not wired) means no pauses are reported."""
     if breaker is None:
         return []
@@ -355,7 +355,6 @@ async def compute_eta_seconds(session: AsyncSession) -> float | None:
         )
     ).all()
     if not timing_rows:
-        # Fallback: 60 s per PDF paper, 3 s per no-PDF paper.
         pdf_rows = (
             await session.execute(
                 select(Paper.pdf_status, func.count())
@@ -386,8 +385,7 @@ async def compute_eta_seconds(session: AsyncSession) -> float | None:
     else:
         per_paper_ms = rate * med_needs_pdf + (1.0 - rate) * med_other
     assert per_paper_ms is not None
-    eta_s: float = pending * per_paper_ms / 1000.0
-    return eta_s
+    return pending * per_paper_ms / 1000.0
 
 
 # ---------------------------------------------------------------------------
@@ -403,8 +401,8 @@ async def get_overview(
 ) -> QueueOverview:
     """:class:`~paperz.schemas.queue.QueueOverview` for ``GET /queue``.
 
-    ``breaker`` is the ``CircuitBreakerRepo`` used to list ``paused_sources`` (T8b passes T3b's
-    Postgres implementation; ``None`` reports no pauses). ``by_state`` counts items in every
+    ``breaker`` is the ``CircuitBreakerRepo`` used to list ``paused_sources`` (the API passes
+    the Postgres implementation; ``None`` reports no pauses). ``by_state`` counts items in every
     state (the UI shows failed/done counts too); ``by_depth`` counts the non-terminal items
     (the pending work) by depth.
     """
@@ -514,11 +512,10 @@ async def bump(session: AsyncSession, item_id: UUID, *, by: UUID | None = None) 
 async def drop(session: AsyncSession, item_id: UUID, *, by: UUID | None = None) -> QueueItem:
     """Cancel a non-terminal item — **always**, including a ``running`` one.
 
-    Semantic (for T8b): drop never fails with "item is running". The runner checks the item
-    state at every step boundary and stops there, so a running item is cancelled and stops
-    after its current step. Because the step transaction no longer holds the item row lock
-    while a step executes, this call never blocks for a whole step — at most for a short
-    transition transaction.
+    Drop never fails with "item is running". The runner checks the item state at every step
+    boundary and stops there, so a running item is cancelled and stops after its current step.
+    Because the step transaction does not hold the item row lock while a step executes, this
+    call never blocks for a whole step — at most for a short transition transaction.
     """
     item = await _locked_item(session, item_id)
     if item.state.is_terminal:

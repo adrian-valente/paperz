@@ -1,4 +1,4 @@
-"""Follow-up S1: the library list's sort orders (``GET /papers?sort=``) and their keyset cursor
+"""The library list's sort orders (``GET /papers?sort=``) and their keyset cursor
 (:mod:`paperz.library.sort`).
 
 Each order is checked on a small library built for it (accents, case, punctuation, other
@@ -291,7 +291,7 @@ async def test_invalid_sort_and_cursors_are_422(
     assert (await client.get("/api/v1/papers", params={"sort": ""})).status_code == 422
     title_cursor = (await _page(client, sort="title", limit=1)).next_cursor
     assert title_cursor is not None
-    # Another sort's cursor, a pre-S1 offset cursor, garbage.
+    # Another sort's cursor, an offset cursor, garbage.
     for sort, cursor in (("author", title_cursor), ("recent", "50"), ("title", "nope")):
         response = await client.get("/api/v1/papers", params={"sort": sort, "cursor": cursor})
         assert response.status_code == 422, (sort, cursor)

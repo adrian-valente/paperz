@@ -1,17 +1,18 @@
-"""PDF annotations (design §4.6, §9.3; planning/2026-12-04-sprint-4.md T40).
+"""PDF annotations (design §4.6, §9.3).
 
-Created by T40 (migration 0016). An annotation is a highlight (optionally with a note) a user put
+Created by migration 0016. An annotation is a highlight (optionally with a note) a user put
 on one page of one stored PDF of a paper. Geometry: ``page`` (1-based) plus ``rects``, normalized
 to that page's box at rotation 0 (``x0, y0, x1, y1`` in ``[0, 1]``, origin top-left, see
 :class:`paperz.contracts.annotations.NormalizedRect`) — zoom-independent, and bound to the PDF
 ``artifact`` the highlight was made on (annotations on a replaced PDF are listed but not drawn).
 
-Visibility and editing are T45's business (the whole team sees every annotation; only the author
-edits; the author or an admin deletes); this module only defines the table. ``user_id`` is NOT
+Visibility and editing rules live in :mod:`paperz.annotations.service` (the whole team sees every
+annotation; only the author edits; the author or an admin deletes); this module only defines the
+table. ``user_id`` is NOT
 NULL — every annotation has an author — and cascades, like ``paper_id`` and ``artifact_id``.
 
 ``tsv`` is a **generated** column (``to_tsvector('english', quote || ' ' || note)``, STORED) with
-a GIN index, so annotation full-text search (T44) needs no application-side maintenance.
+a GIN index, so annotation full-text search needs no application-side maintenance.
 """
 
 import uuid
@@ -57,7 +58,8 @@ class Annotation(Base):
         CheckConstraint(
             f"note_md IS NULL OR char_length(note_md) <= {MAX_NOTE_CHARS}", name="note_length"
         ),
-        # The reader sidebar lists a paper's annotations by page; T45 groups them by artifact.
+        # The reader sidebar lists a paper's annotations by page; the service groups them by
+        # artifact.
         Index("ix_annotations_paper_page", "paper_id", "page"),
         Index("ix_annotations_artifact_id", "artifact_id"),
         # Full-text search over quote + note (generated column, see the module docstring).

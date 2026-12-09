@@ -1,4 +1,4 @@
-"""Unit tests for the ``pdf_search`` step (``paperz.pipeline.steps.pdf_search``; T7).
+"""Unit tests for the ``pdf_search`` step (``paperz.pipeline.steps.pdf_search``; ).
 
 PDF downloads are mocked with respx; the blob store is the in-memory fake. Database tests use
 the ``db_session`` fixture. No live network.

@@ -1,23 +1,24 @@
-"""Shipped default taxonomies, prompt templates and their seed (design §4.3, §4.4, §6.5, §12; T17,
-extended by P1 and by sprint 3's T31).
+"""Shipped default taxonomies, prompt templates and their seed (design §4.3, §4.4, §6.5, §12).
 
 - :data:`DEFAULT_PAPER_TYPES` / :data:`DEFAULT_CITATION_TYPES` — the active rows of
-  ``paper_types`` / ``citation_types`` (design §6.5 tables, plus P1's ``experiment`` type), with
+  ``paper_types`` / ``citation_types`` (design §6.5 tables, plus the ``experiment`` type), with
   borderline decision rules in the descriptions and per-field descriptions in the summary schemas.
   :data:`DEFAULT_PAPER_TYPES_V1` is the original six-row version-1 seed of migration 0008.
 - :data:`DEFAULT_PROMPT_TEMPLATES` — one version-1 active ``prompt_templates`` row per chat task
   (the 0008 seed), rendered (shipped rows and DB rows alike) by
   :func:`paperz.llm.prompts.render_prompt`. :data:`DEFAULT_TEMPLATE_UPGRADES` holds the higher
-  template versions later migrations add on top (P1's ``classify_type`` v2).
-  :data:`LABEL_TEMPLATES` / :data:`REVIEW_TEMPLATES` (sprint 3, T31) hold the version-1 rows of
-  the five label/review tasks seeded by migration ``0013_T31_label_review_prompts``;
+  template versions later migrations add on top (``classify_type`` v2).
+  :data:`LABEL_TEMPLATES` / :data:`REVIEW_TEMPLATES` hold the version-1 rows of
+  the five label/review tasks seeded by migration ``0013``;
   :data:`ALL_DEFAULT_TEMPLATES` / :data:`ALL_DEFAULT_TEMPLATES_BY_TASK` cover all of them.
   Each new task also ships a typed render input + render helpers (e.g.
-  :class:`LabelPaperInput`, :func:`render_label_paper`) — the variable contract for T32/T34.
+  :class:`LabelPaperInput`, :func:`render_label_paper`) — the variable contract for the
+  label/review sub-steps.
 - :func:`default_seed_rows` / :func:`label_review_seed_rows` / :func:`ensure_defaults` — the
   version-1 rows for migrations ``0008`` and ``0013`` and for tests/fixtures.
 - :func:`merged_summary_schema` — the effective summary schema of a paper (primary type's schema
-  plus the secondary types' ``secondary_fields``), used by T21a and the eval harness.
+  plus the secondary types' ``secondary_fields``), used by the summarize sub-step and the eval
+  harness.
 """
 
 from paperz.contracts.domain import LlmTask
@@ -107,7 +108,7 @@ one)."""
 ALL_DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
     t.task: t for t in ALL_DEFAULT_TEMPLATES
 }
-"""Like :data:`DEFAULT_TEMPLATES_BY_TASK`, but including the sprint-3 label/review tasks
+"""Like :data:`DEFAULT_TEMPLATES_BY_TASK`, but including the label/review tasks
 (``check_references`` ships at version 2)."""
 
 __all__ = [

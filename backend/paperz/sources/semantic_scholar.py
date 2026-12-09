@@ -6,7 +6,7 @@ a fixture or a log line. When a key is configured the client **never** falls bac
 unauthenticated requests (license §5.1): a 401/403 is a permanent :class:`SourceError`, not a
 retry.
 
-**Rate/breaker behaviour (T26).** S2's key observes a ~55-60% HTTP 429 rate *regardless of pace*
+**Rate/breaker behaviour.** S2's key observes a ~55-60% HTTP 429 rate *regardless of pace*
 (live run, 2026-11-27), so the client's bucket rate is AIMD-adapted (see
 :mod:`paperz.core.ratelimit`): every 429 halves the shared rate down to a floor, every 2xx adds a
 small step up to the configured max (:data:`~paperz.core.ratelimit.RATE_LIMITS` ``s2`` = 0.8
@@ -17,7 +17,7 @@ failures (5xx, timeouts) still open it, and an open breaker makes every call rai
 :class:`SourceUnavailable` so the pipeline defers. There is never a fallback to unauthenticated
 requests when a key is configured (license §5.1): a 401/403 stays a permanent :class:`SourceError`.
 
-**Batching (B1).** To keep the request volume low (S2 throttles hard, license §5.1), every
+**Batching.** To keep the request volume low (S2 throttles hard, license §5.1), every
 multi-id lookup goes to ``POST /paper/batch`` with the ``references.*`` sub-fields requested, so
 one batch call returns each paper *with its reference list embedded* — no separate
 ``GET /paper/{id}/references`` per paper. Requests are chunked to ``batch_size`` ids (default
@@ -27,7 +27,7 @@ parsed robustly (the live result gets ``[]``) but are **not** cached as full ent
 ``GET /paper/{id}/references`` fallback still fires for them. Unknown ids come back as ``null``
 entries and map to ``None``.
 
-**"No valid paper ids given" (F1).** ``POST /paper/batch`` answers
+**"No valid paper ids given".** ``POST /paper/batch`` answers
 ``400 {"error": "No valid paper ids given"}`` when **none** of the requested ids is known to S2
 (unknown ids in a *mixed* batch come back as ``null`` entries). That 400 is a "not found" answer
 for the whole batch, not an error: :func:`_is_no_valid_ids_error` detects it (case-insensitive
@@ -37,7 +37,7 @@ request for one of them must still be able to succeed (unlike a 404 or a ``null`
 200 response, which are definitive per-id answers and *are* negative-cached). Any other 400
 stays a permanent :class:`SourceError`; 429/5xx handling is unchanged.
 
-**Per-identifier cache (B1).** With a :class:`~paperz.contracts.repos.CacheRepo` injected, every
+**Per-identifier cache.** With a :class:`~paperz.contracts.repos.CacheRepo` injected, every
 ``SourcePaper`` obtained from S2 is stored under per-identifier keys (``s2:paper:<kind>:<value>``)
 for **all** its ids, and each of its embedded references is stored as a reference-only entry under
 the reference's own ids. ``get_paper`` / ``get_papers`` / ``get_references`` serve from that cache
@@ -89,7 +89,7 @@ PAPER_FIELDS = (
 )
 #: ``POST /paper/batch`` field list: the plain paper fields plus the embedded reference list.
 #: Citation ``contexts``/``intents`` only exist on the ``/references`` endpoint, so they are
-#: deliberately not requested here (sprint 1 stores what is available; sprint 2 gets contexts
+#: deliberately not requested here (what is available is stored; contexts
 #: from GROBID).
 BATCH_FIELDS = (
     PAPER_FIELDS + ",references.paperId,references.externalIds,references.title,"
@@ -237,7 +237,7 @@ def _entry_is_full(data: dict[str, Any], paper: SourcePaper) -> bool:
     list). ``False`` when the ``references`` field is absent, ``null`` (elided by S2), malformed,
     or clearly truncated (``len(references) < referenceCount``) — those must be stored with
     ``references=None`` so :meth:`SemanticScholarClient.get_references` falls back to the
-    ``/paper/{id}/references`` endpoint, as sprint 1 did."""
+    ``/paper/{id}/references`` endpoint."""
     if "references" not in data:
         return False
     raw = data["references"]
@@ -552,7 +552,7 @@ class SemanticScholarClient(BaseSourceClient):
             if _is_no_valid_ids_error(response):
                 # Every id in this chunk is unknown to S2: all-None results. Not cached — the
                 # 400 only states that none of the batch's ids was known, so a later request for
-                # one of them must still be able to return a paper (F1 review fix).
+                # one of them must still be able to return a paper.
                 for index in chunk_indices:
                     results[index] = None
                 continue

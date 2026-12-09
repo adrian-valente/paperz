@@ -1,5 +1,5 @@
 /**
- * Router render helper for the T25 admin-page tests. Kept separate from `admin-test-mocks.ts`
+ * Router render helper for the admin-page tests. Kept separate from `admin-test-mocks.ts`
  * because the `vi.mock("@/lib/api")` factory imports the mocks module, and importing the router
  * from there would be circular (router -> pages -> @/lib/api).
  */

@@ -1,4 +1,4 @@
-"""R8: the ``explore`` step must not re-process papers that are already processed.
+"""The ``explore`` step must not re-process papers that are already processed.
 
 Live incident 2026-12-05: two seeds at ``min_depth`` 0 citing each other were re-processed in an
 endless loop, because ``explore`` enqueued every cited ``ready`` paper with ``start_step=None``
@@ -7,11 +7,11 @@ the paper has no open item). These tests pin the fix in
 :class:`paperz.pipeline.steps.explore.ExploreStep`:
 
 - a cited paper is enqueued as a full ``process`` only when it has not been processed yet
-  (a stub, or a paper whose open item is still working through the pipeline);
+ (a stub, or a paper whose open item is still working through the pipeline);
 - a ``ready`` cited paper is enqueued only when its ``min_depth`` dropped below ``max_depth``,
-  with ``start_step=EXPLORE`` (expansion only, design §6.6) — otherwise not at all;
+ with ``start_step=EXPLORE`` (expansion only, design §6.6) — otherwise not at all;
 - the paper itself is never enqueued (self-citation edges exist in the data);
-- the B1 prefetch covers only the papers actually enqueued.
+- the S2 batch prefetch covers only the papers actually enqueued.
 
 No live network: the explore step runs without source clients (no prefetch) or with a recording
 fake, and the pipeline runner/dispatcher run against the rolled-back test database.
@@ -206,7 +206,7 @@ async def test_r8_unprocessed_cited_papers_are_still_enqueued_as_full_process(
     db_session: AsyncSession,
 ) -> None:
     """Stubs (``queued``, no item yet) and in-progress papers (an open item the enqueuer then
-    only updates) are still enqueued as full ``process`` items, exactly as before R8."""
+    only updates) are still enqueued as full ``process`` items."""
     seed = await add_paper(
         db_session,
         title="seed",
@@ -236,7 +236,7 @@ async def test_r8_unprocessed_cited_papers_are_still_enqueued_as_full_process(
     for paper_id in (stub.id, in_progress.id):
         call = enqueuer.items[paper_id]
         assert call.kind == QueueItemKind.PROCESS
-        assert call.start_step is None  # full process, as before
+        assert call.start_step is None  # a full process
         assert call.depth == 1
         assert call.priority == Priority.exploration(1)
         row = (await db_session.execute(select(Paper).where(Paper.id == paper_id))).scalar_one()

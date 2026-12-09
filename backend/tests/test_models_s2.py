@@ -1,4 +1,4 @@
-"""Model tests for the T14 sprint-2 schema (migration 0007): parsing + analysis tables,
+"""Model tests for the parsing and analysis schema (migration 0007): parsing + analysis tables,
 LLM ops tables, the new PG enums, the ``papers`` embedding columns and the seeded settings.
 
 Each test runs inside the ``db_session`` fixture's transaction, which is rolled back after the
@@ -48,8 +48,8 @@ EXPECTED_S2_TABLES = {
 
 
 @pytest.fixture(autouse=True)
-async def _clear_t17_seeded_taxonomy(db_session: AsyncSession) -> None:
-    """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
+async def _clear_seeded_taxonomy(db_session: AsyncSession) -> None:
+    """Migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
     / ``prompt_templates``. These tests create their own taxonomy rows with the same keys, so each
     test starts from empty tables (the outer transaction rolls the delete back)."""
     for table in ("prompt_templates", "citation_types", "paper_types"):

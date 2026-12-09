@@ -1,5 +1,5 @@
 /**
- * The reader's annotation wiring (planning T47; sprint 5 U5, slide 08). `useReaderAnnotations`
+ * The reader's annotation wiring (slide 08). `useReaderAnnotations`
  * produces what the viewer and the reader page need:
  *
  * - `renderPageOverlay`: the highlights on each page (and, in the narrow reader, the selected
@@ -48,10 +48,10 @@ import type {
 } from "@/components/reader/reader-types";
 
 /** How long a revealed (clicked / deep-linked) annotation pulses in the overlay. */
-export const REVEAL_FLASH_MS = 2_000;
+const REVEAL_FLASH_MS = 2_000;
 
 /** Whether the margin notes are shown (the toolbar switch), remembered per browser. */
-export const MARGIN_NOTES_KEY = "paperz.reader.margin-notes";
+const MARGIN_NOTES_KEY = "paperz.reader.margin-notes";
 
 /** Tolerance around a highlight's rects for the pointer, as a fraction of the page height. */
 const HIT_SLOP_Y = 0.003;
@@ -75,7 +75,7 @@ function selectionSpansPages(pageNumber: number): boolean {
   return Number(pageElement.getAttribute("data-reader-page")) !== pageNumber;
 }
 
-export interface ReaderAnnotationsState {
+interface ReaderAnnotationsState {
   renderPageOverlay: RenderPageOverlay;
   renderPageMargin: RenderPageMargin;
   onTextSelection: OnTextSelection;

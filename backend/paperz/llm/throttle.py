@@ -1,4 +1,4 @@
-"""In-process concurrency and rate limiting for LLM calls (design §12; T16).
+"""In-process concurrency and rate limiting for LLM calls (design §12).
 
 Two gates, both in-process:
 
@@ -9,7 +9,7 @@ Two gates, both in-process:
   cross-process version would be the Postgres bucket in :mod:`paperz.core.ratelimit`, but
   ``RateLimitRepo.acquire`` is keyed by ``SourceName`` only (the ``rate_limit_buckets.source``
   column is the ``source_name`` PG enum), so it cannot take an arbitrary bucket name like
-  ``"llm"``. Until the contract/column is widened (see the T16 HANDOFF "Requests"), this
+  ``"llm"``. Until the contract/column is widened, this
   in-process bucket enforces the RPS limit within one worker; the queue runs one paper at a time
   (§6.7), so one process is the common case.
 
@@ -145,10 +145,6 @@ class LlmThrottle:
             sleep=sleep,
         )
         self._default_max_parallel = default_max_parallel
-
-    @property
-    def bucket(self) -> TokenBucket:
-        return self._bucket
 
     def gate(self, provider: str) -> ParallelGate:
         gate = self._gates.get(provider)

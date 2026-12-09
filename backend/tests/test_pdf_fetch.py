@@ -1,4 +1,4 @@
-"""Tests for T5 PDF acquisition (design §6.3): candidate fallthrough, download validation
+"""Tests for PDF acquisition (design §6.3): candidate fallthrough, download validation
 (HTML pages, magic bytes, size), redirects, the 100 MB streamed cap, sha256 dedup, arXiv
 politeness, ``SourceUnavailable`` propagation, and the upload path.
 

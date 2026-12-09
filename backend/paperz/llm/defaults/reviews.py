@@ -1,4 +1,4 @@
-"""Default prompt templates for the review-page tasks (design §6.8, §12; planning sprint 3 T31).
+"""Default prompt templates for the review-page tasks (design §6.8, §12).
 
 Three tasks ship at version 1 (seeded by migration ``0013_T31_label_review_prompts``):
 
@@ -13,14 +13,14 @@ Three tasks ship at version 1 (seeded by migration ``0013_T31_label_review_promp
   page, so human-written text survives) → ``{content_md, change_summary}``.
 
 **Citation-key discipline** (design §6.8): the page cites papers as ``[@citation_key]`` and only
-keys of papers in the library are allowed — unknown keys are stripped and logged by T34. The
+keys of papers in the library are allowed — unknown keys are stripped and logged. The
 typed inputs therefore carry ``citation_keys`` (every key the prompt may cite, including the
 keys already present in the current page) and **validate at construction** that every paper and
 edge key is in that set, so a rendered prompt can never contain a key outside the provided ones.
 The prompts additionally instruct the model to never invent a key.
 
-**The variables are the contract with T34** (written in parallel): the template text stays
-editable in the admin UI, so T34 builds a typed input (:class:`ReviewUpdateInput` /
+**The variables are the contract with the review sub-steps**: the template text stays
+editable in the admin UI, so the sub-steps build a typed input (:class:`ReviewUpdateInput` /
 :class:`ReviewNotesInput` / :class:`ReviewRebuildInput`), calls ``input.variables()`` and renders
 through the ``render_review_*`` / ``load_and_render_review_*`` helpers. Rendering uses
 StrictUndefined.
@@ -62,12 +62,6 @@ __all__ = [
     "render_review_rebuild",
     "render_review_update",
 ]
-
-#: The default page structure of design §6.8, restated in the review prompts.
-REVIEW_DEFAULT_STRUCTURE = (
-    "Overview → Main threads → Methods landscape → Datasets & resources → "
-    "Key results & points of disagreement → Open questions → Timeline"
-)
 
 # --- review_update ---------------------------------------------------------------------------
 
@@ -254,7 +248,7 @@ REVIEW_TEMPLATES: tuple[PromptTemplate, ...] = (
 """The review-task templates at version 1 — the rows migration ``0013`` seeds."""
 
 
-# --- typed render inputs (the contract with T34) ----------------------------------------------
+# --- typed render inputs (the variable contract with the review sub-steps) -----------------------
 
 
 @dataclass(frozen=True)

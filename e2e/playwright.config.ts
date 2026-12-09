@@ -1,5 +1,5 @@
 /**
- * Playwright config for the T12b end-to-end suite (planning/2026-11-26-sprint.md).
+ * Playwright config for the end-to-end suite.
  *
  * Run it from `frontend/` (where @playwright/test is installed):
  *

@@ -16,9 +16,10 @@ limiter, with real sleeps, so we stay inside every source's published limits) an
 URLs are scrubbed of email/api-key query parameters before writing and headers (which carry the
 S2 API key) are never recorded, so fixtures cannot leak secrets (design §13.1).
 
-Semantic Scholar is used unauthenticated (no key available here); its unauthenticated limits
-are shared per IP, so the shared-IP 429s are absorbed by the normal backoff — the recorder
-raises the circuit-breaker threshold so a burst of 429s does not abort the run.
+Semantic Scholar may be used unauthenticated (the committed fixtures were recorded without a
+key); its unauthenticated limits are shared per IP, so the shared-IP 429s are absorbed by the
+normal backoff — the recorder raises the circuit-breaker threshold so a burst of 429s does not
+abort the run.
 
 Unpaywall requires a contact email: its case runs only when ``PAPERZ_CONTACT_EMAIL`` is set
 (pass it in the environment for the recording run; it is scrubbed from what gets written).
@@ -75,16 +76,11 @@ class FixtureRecorder:
             "recorded_by": "paperz.devtools.record_fixtures (live network, by hand only)",
             "cases": {},
         }
-        self._case: str | None = None
         self._files: list[str] = []
 
     def begin_case(self, name: str, description: str) -> None:
-        self._case = name
         self._files = []
         self.manifest["cases"][name] = {"description": description, "files": self._files}
-
-    def end_case(self) -> None:
-        self._case = None
 
     def hook(self, source: SourceName) -> Callable[[str, str, httpx.Response], None]:
         def on_fetch(method: str, url: str, response: httpx.Response) -> None:
@@ -328,7 +324,6 @@ async def amain(argv: list[str]) -> int:
                 await fn(clients)
 
             await patient_call(run_case, what=name)
-            recorder.end_case()
     finally:
         recorder.write_manifest(merge=bool(args.only))
         await clients.http.aclose()

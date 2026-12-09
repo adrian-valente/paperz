@@ -1,8 +1,8 @@
 /**
- * Paper type badge + override control tests (design §3, §11; planning T23): the badge color
- * comes from the shared palette; the override select offers the default type keys plus keys
- * present in the API data and calls `PATCH /papers/{id}` with `primary_type`; "LLM suggests X"
- * shows while the human value differs from the stored LLM answer; "Clear" sends
+ * Paper type badge + override control tests (design §3, §11): the badge's dot takes the type's
+ * theme token (the shared palette for a custom key); the override select offers the default type
+ * keys plus keys present in the API data and calls `PATCH /papers/{id}` with `primary_type`;
+ * "LLM suggests X" shows while the human value differs from the stored LLM answer; "Clear" sends
  * `primary_type: null`.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -68,7 +68,7 @@ describe("PaperTypeBadge", () => {
     const badge = screen.getByTitle("Paper type: method");
     expect(badge).toHaveTextContent("Method / tool / algorithm");
     expect(badge).toHaveAttribute("data-type-key", "method");
-    // Sprint 5: the dot takes the type's token (light and dark values live in index.css).
+    // The dot takes the type's token (light and dark values live in index.css).
     const dot = badge.querySelector<HTMLElement>("[data-slot='type-dot']");
     expect(dot?.style.backgroundColor).toBe("var(--color-type-method)");
   });
@@ -89,7 +89,7 @@ describe("PaperTypeBadge", () => {
 });
 
 describe("PaperTypeOverride", () => {
-  it("offers the six default types plus keys present in the API data", async () => {
+  it("offers the default types plus keys present in the API data", async () => {
     const classification: PaperClassificationOut = {
       ...HUMAN_OVERRIDE,
       llm_suggestion: {

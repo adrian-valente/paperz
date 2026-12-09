@@ -1,5 +1,5 @@
 /**
- * The PDF's outline (table of contents, R4; planning T43, restyled in sprint 5): a popover under
+ * The PDF's outline (table of contents): a popover under
  * the toolbar's outline button. Each entry shows its page (resolved once when the outline
  * opens) and the section being read is marked. Clicking an entry navigates through the viewer's
  * `onNavigate(dest)` and keeps the outline open, so the next section is one click away; Esc, a
@@ -35,7 +35,7 @@ const ENTRY = cn(
   "outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50",
 );
 
-export function OutlinePanel({
+function OutlinePanel({
   items,
   onNavigate,
   resolvePage,

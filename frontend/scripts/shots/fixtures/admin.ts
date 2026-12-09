@@ -7,7 +7,7 @@
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
-import { daysAgo, get, post, put, reply, untyped, uuid, type FixtureRoute } from "../lib/fixture.ts";
+import { daysAgo, get, post, put, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
 import { CITATION_TYPES, PAPER_TYPES } from "./sample-data.ts";
 
 type LlmTask = components["schemas"]["LlmTask"];
@@ -253,9 +253,10 @@ export const emptyUsage: FixtureRoute[] = [
   })),
 ];
 
-/** The models endpoint with a warning next to the map (the API may add `warnings`). */
+/** The models endpoint with a warning next to the map (`warnings` is outside the contract: the API
+ * may add it, and the Models table shows it when present). */
 export const modelsWithWarning: FixtureRoute[] = [
-  untyped("get", "/api/v1/admin/models", () => ({
+  get("/api/v1/admin/models", () => ({
     models: { ...MODELS, label_paper: "mistral/mistral-medium-2505" },
     warnings: ["label_paper: unknown model id mistral/mistral-medium-2505 (not in the LiteLLM price table)"],
   })),

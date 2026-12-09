@@ -1,8 +1,8 @@
-"""API tests for T2 auth (design §13). All tests run against this worktree's migrated Postgres
+"""API tests for auth (design §13). All tests run against this worktree's migrated Postgres
 (``@pytest.mark.db``); the auth tables are truncated around each test, and the in-memory login
 throttle is reset, so tests are independent.
 
-Covered (sprint acceptance): bootstrap admin, invite flow, expired/used invites, login/logout,
+Covered: bootstrap admin, invite flow, expired/used invites, login/logout,
 CSRF rejection, token auth, non-admin rejection on admin routes, hash-only secret storage.
 """
 
@@ -601,3 +601,7 @@ async def test_token_hash_stored_not_raw(
         row = (await session.execute(select(ApiToken))).scalars().one()
     assert raw_token not in row.hash
     assert row.hash.endswith(hash_secret(raw_token))
+    # The listed prefix is only a label: not enough to reconstruct the token.
+    listed = (await client.get("/api/v1/auth/tokens")).json()
+    assert listed[0]["prefix"] == raw_token[:8]
+    assert len(listed[0]["prefix"]) < len(raw_token)

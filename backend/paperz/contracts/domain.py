@@ -1,5 +1,5 @@
-"""Shared domain enums (design §4-§6). T1 maps these onto Postgres enums; every other task
-imports them from here instead of redefining string literals."""
+"""Shared domain enums (design §4-§6). ``paperz.models.enums`` maps them onto Postgres enums;
+all other code imports them from here instead of redefining string literals."""
 
 from enum import StrEnum
 
@@ -99,20 +99,20 @@ class SettingKey(StrEnum):
     LLM_PRICES = "llm.prices"
     """Optional ``{model: {"input_per_mtok": float, "output_per_mtok": float}}`` overrides for
     models missing from LiteLLM's price table."""
-    # Sprint 3 (seeded by T29's migration; shapes in :mod:`paperz.contracts.labels`).
+    # Seeded by migration 0012; shapes in :mod:`paperz.contracts.labels`.
     REVIEWS_SCHEDULE = "reviews.schedule"
     """:class:`~paperz.contracts.labels.ReviewSchedule`: nightly review build hour/timezone."""
     LABELS_DEDUP = "labels.dedup"
     """:class:`~paperz.contracts.labels.LabelDedupThresholds`: new-label dedup thresholds."""
     LABELS_TOP_K = "labels.top_k"
     """Pools with more labels than this send only the top-K candidates to the LLM (design §6.5c)."""
-    # Sprint 4 (seeded by T48's migration; shape in :mod:`paperz.contracts.sources`).
+    # Seeded by migration 0017; shape in :mod:`paperz.contracts.sources`.
     PDF_RESEARCH = "pdf.research"
     """:class:`~paperz.contracts.sources.PdfResearchSchedule`: optional periodic open-access PDF
     re-search for needs_pdf papers (off by default)."""
 
 
-# --- Sprint 2: parsing and analysis (design §4.2-§4.4, §6.4-§6.5) ---------------------------
+# --- Parsing and analysis (design §4.2-§4.4, §6.4-§6.5) -------------------------------------
 
 
 class SectionKind(StrEnum):
@@ -147,7 +147,7 @@ class LlmTask(StrEnum):
     CLASSIFY_CITATIONS = "classify_citations"
     EXTRACT_ARTIFACTS = "extract_artifacts"
     EMBED = "embed"
-    # Sprint 3 (planning/2026-11-30-sprint-3.md): labels and review pages (design §6.5c, §6.8).
+    # Labels and review pages (design §6.5c, §6.8).
     LABEL_PAPER = "label_paper"
     """Assign a paper labels from one pool and propose new labels."""
     LABEL_DEDUP = "label_dedup"
@@ -158,8 +158,8 @@ class LlmTask(StrEnum):
     """Full rebuild, map step: notes on one cluster of a label's papers."""
     REVIEW_REBUILD = "review_rebuild"
     """Full rebuild, reduce step: compose the page from the cluster notes."""
-    # R6 (follow-up round R4-R7): the LLM check of ambiguous references (analysis sub-step
-    # ``check_references``, one batched call per paper).
+    # The LLM check of ambiguous references (analysis sub-step ``check_references``, one batched
+    # call per paper).
     CHECK_REFERENCES = "check_references"
     """Decide the ambiguous reference items of one paper (same work / different work / not a
     reference); the deterministic layer already handled the clear cases."""

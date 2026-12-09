@@ -1,4 +1,4 @@
-"""T45 (sprint 4): the annotations API — every route and permission (anonymous 401, author,
+"""The annotations API — every route and permission (anonymous 401, author,
 other member, admin), validation (foreign/non-PDF/unstored artifact, page 0 and beyond the known
 page count, too many rects, inverted rect, long quote/note), null-clears-note, ordering, grouping
 by current vs replaced PDF, ``PaperDetail.reader`` / ``annotation_count``, and an upload moving
@@ -242,7 +242,7 @@ async def test_list_groups_current_vs_other_pdfs_and_orders(
     old_pdf = await _pdf(db, paper.id, created_at=datetime(2020, 1, 1, tzinfo=UTC))
     current_pdf = await _pdf(db, paper.id)  # newest non-preprint upload -> current
     author = users["author"]
-    # current group: page 2 first? no — sorted by page: page 1 (y0 0.8), page 1 (y0 0.2)...
+    # The current group is sorted by page, then the first rect's y0, then created_at.
     a_page2 = await _annotation(db, paper.id, current_pdf.id, author.id, page=2, y0=0.1)
     a_page1_high = await _annotation(db, paper.id, current_pdf.id, author.id, page=1, y0=0.8)
     a_page1_low = await _annotation(db, paper.id, current_pdf.id, author.id, page=1, y0=0.2)

@@ -1,10 +1,10 @@
 /**
- * Paper page sprint-2 integration tests (planning T23, against the T19 contract shapes), in the
- * sprint-5 disclosure stack: the Analysis row (type, override + "LLM suggests X", outputs and
- * their staleness), the type-directed Summary row (contributions first, fields in schema order,
- * "Not reported"), the Links & files row (artifacts grouped by kind), reprocess from More, and
- * the References row with citation-type chips, Change type and the context card. API mocked via
- * `@/lib/api` (the in-memory fake backend for GETs, `mockApi.PATCH/POST` for the writes).
+ * Paper page integration tests of the analysis outputs, in the disclosure stack: the Analysis
+ * row (type, override + "LLM suggests X", outputs and their staleness), the type-directed Summary
+ * row (contributions first, fields in schema order, "Not reported"), the Links & files row
+ * (artifacts grouped by kind), reprocess from More, and the References row with citation-type
+ * chips, Change type and the context card. API mocked via `@/lib/api` (the in-memory fake
+ * backend for GETs, `mockApi.PATCH/POST` for the writes).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";

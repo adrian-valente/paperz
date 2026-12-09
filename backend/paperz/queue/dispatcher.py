@@ -1,4 +1,4 @@
-"""The paper-queue dispatcher (design §6.7; T6).
+"""The paper-queue dispatcher (design §6.7).
 
 One dispatcher loop per worker process. Each iteration:
 
@@ -71,6 +71,9 @@ CLAIM_SQL = text(
     """
 )
 
+#: Recovery is non-blocking: rows locked by a live transaction (e.g. a transition of the
+#: current owner) are skipped, so a recovery never stalls other dispatchers' claims while it
+#: holds the advisory lock.
 RECLAIM_SQL = text(
     """
     UPDATE queue_items
@@ -88,19 +91,16 @@ RECLAIM_SQL = text(
     RETURNING id, paper_id, priority
     """
 )
-#: Recovery is non-blocking: rows locked by a live transaction (e.g. a transition of the
-#: current owner) are skipped, so a recovery never stalls other dispatchers' claims while it
-#: holds the advisory lock.
 
+#: The heartbeat only refreshes the item for the process that claimed it (claim epoch):
+#: a deposed owner's heartbeat task then matches 0 rows and stops, so it cannot keep a
+#: re-claimed item looking alive.
 HEARTBEAT_SQL = text(
     """
     UPDATE queue_items SET heartbeat_at = now()
     WHERE id = :item_id AND state = 'running' AND started_at = :epoch
     """
 )
-#: The heartbeat only refreshes the item for the process that claimed it (claim epoch):
-#: a deposed owner's heartbeat task then matches 0 rows and stops, so it cannot keep a
-#: re-claimed item looking alive.
 
 Clock = Callable[[], datetime]
 
@@ -173,12 +173,11 @@ class Dispatcher:
     # -- claiming ---------------------------------------------------------------
 
     async def _queue_state(self, session: AsyncSession) -> QueueState:
-        state = (
+        return (
             await session.execute(
                 select(QueueState).where(QueueState.id.is_(True)).with_for_update()
             )
         ).scalar_one()
-        return state
 
     async def _claim(self) -> tuple[UUID, datetime] | None:
         """Claim the next claimable item; returns ``(item_id, started_at)`` — the claim's

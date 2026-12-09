@@ -1,5 +1,5 @@
 /**
- * A Needs PDF row (slide 13): the library's reading-list row with this page's own meta (authors,
+ * A Needs PDF row: the library's reading-list row with this page's own meta (authors,
  * year, in-library citations, last searched, added) and its two actions at the right: Upload PDF
  * (multipart `POST /papers/{id}/pdf`; the paper resumes) and Search again (re-queues the
  * open-access search at the lowest priority). The upload's progress, success note and error

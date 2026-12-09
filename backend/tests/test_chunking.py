@@ -1,4 +1,4 @@
-"""Tests for the chunker (``paperz.pipeline.chunking``; T20, design §4.2/§6.4 step 4).
+"""Tests for the chunker (``paperz.pipeline.chunking``; design §4.2/§6.4 step 4).
 
 Pure tests cover the documented token heuristic, the section-boundary rule, the target/max
 packing and the oversized-sentence split; the ``db`` tests cover ``store_chunks`` (replace +

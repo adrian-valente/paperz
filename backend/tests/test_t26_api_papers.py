@@ -1,5 +1,5 @@
-"""T26/R4 tests: ``GET /papers`` lists only **resolved** papers by default (the resolve step
-completed at least once — :func:`paperz.search.scope.library_predicate`, follow-up round R4) and
+"""``GET /papers`` lists only **resolved** papers by default (the resolve step completed at least
+once — :func:`paperz.search.scope.library_predicate`) and
 returns the rest with ``show_unexplored=true`` — papers still waiting in the queue (``queued`` /
 ``resolving``, no resolve ``step_timings`` row) and unexplored reference stubs.
 
@@ -45,7 +45,7 @@ async def test_list_papers_lists_resolved_papers_only_by_default(
 ) -> None:
     seed = await _paper(db, "Seed paper", min_depth=0, status=PaperStatus.READY)
     await _mark_resolved(db, seed)
-    # Within max depth but never processed: hidden by default (R4: not resolved yet).
+    # Within max depth but never processed: hidden by default (not resolved yet).
     unresolved = await _paper(db, "Depth-1 reference", min_depth=1, status=PaperStatus.QUEUED)
     # Beyond max depth, never processed: hidden by default.
     unexplored = await _paper(db, "Beyond-depth stub", min_depth=5, status=PaperStatus.QUEUED)
@@ -60,7 +60,7 @@ async def test_list_papers_lists_resolved_papers_only_by_default(
     beyond_ready = await _paper(db, "Beyond-depth ready", min_depth=5, status=PaperStatus.READY)
     await _mark_resolved(db, beyond_ready)
     # Re-resolved by a reprocess: status back to ``resolving``, ``last_completed_step`` reset —
-    # but the resolve step completed once, so it stays listed (R4).
+    # but the resolve step completed once, so it stays listed.
     re_resolved = await _paper(db, "Re-resolving paper", min_depth=0, status=PaperStatus.RESOLVING)
     re_resolved.last_completed_step = None
     await _mark_resolved(db, re_resolved)

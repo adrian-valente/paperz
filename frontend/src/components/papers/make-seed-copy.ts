@@ -1,4 +1,4 @@
-/** The words of "Make seed" (follow-up F1), kept apart from the component (fast refresh). */
+/** The words of "Make seed", kept apart from the component (fast refresh). */
 
 /** What confirming does, with the server's count of unprocessed references. */
 export function makeSeedConsequence(unprocessed: number): string {

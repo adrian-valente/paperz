@@ -1,7 +1,7 @@
 """Users, invites, personal API tokens and per-user paper state (design §4.6).
 
-Password hashing, sessions and token generation are T2's job; this module only defines the
-tables.
+Password hashing, sessions and token generation live in :mod:`paperz.auth`; this module only
+defines the tables.
 """
 
 import uuid
@@ -16,7 +16,7 @@ from paperz.models.enums import ReadStatus, read_status, user_role
 
 
 class User(Base):
-    """design §4.6 ``users``. The first user (T2 bootstrap) becomes ``admin``."""
+    """design §4.6 ``users``. The first user (``POST /auth/setup``) becomes ``admin``."""
 
     __tablename__ = "users"
 
@@ -32,7 +32,8 @@ class User(Base):
 
 
 class Invite(Base):
-    """design §4.6 ``invites``. ``token`` is the secret embedded in signup URLs (T2)."""
+    """design §4.6 ``invites``. ``token`` is the SHA-256 digest of the secret embedded in signup
+    URLs (the raw token is never stored)."""
 
     __tablename__ = "invites"
 
@@ -49,7 +50,7 @@ class Invite(Base):
 
 class ApiToken(Base):
     """design §4.6 ``api_tokens``. Only the hash of the token is stored; the plaintext is shown
-    once at creation (T2). Accepted as ``Authorization: Bearer``."""
+    once at creation. Accepted as ``Authorization: Bearer``."""
 
     __tablename__ = "api_tokens"
 

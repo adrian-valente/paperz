@@ -1,11 +1,12 @@
-"""T44: the search engine — each ranked list alone, RRF fusion order, filters (each and
-combined), scope, grouping and the passage cap, snippet segments, prefix match, annotation hits,
-and the HNSW post-filter case (planning/2026-12-04-sprint-4.md T44).
+"""The search engine — each ranked list alone, RRF fusion order, filters (each and combined),
+scope, grouping and the passage cap, snippet segments, prefix match, annotation hits, and the
+HNSW post-filter case.
 
 Vectors are unit vectors, so cosine similarities (and therefore the vector-list ranks) are exact;
 the query embedding comes from :class:`~tests.test_t44_support.StaticEmbedLlm`.
 """
 
+import uuid
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.annotations import AnnotationColor
 from paperz.contracts.domain import ClassificationSource, PaperStatus
+from paperz.contracts.labels import PaperLabelSource
 from paperz.contracts.search import (
     MAX_PASSAGES_PER_PAPER,
     RRF_K,
@@ -23,6 +25,7 @@ from paperz.contracts.search import (
     SearchMode,
     SearchScope,
 )
+from paperz.models.labels import PaperLabel
 from paperz.schemas.search import SearchResponse
 from paperz.search.engine import (
     SearchParams,
@@ -323,11 +326,16 @@ async def test_passage_cap_and_ordering(db_session: AsyncSession) -> None:
     p1_result = next(r for r in response.results if r.paper.id == s.p1.id)
     assert len(p1_result.passages) == MAX_PASSAGES_PER_PAPER
     assert all(p.kind is PassageKind.CHUNK for p in p1_result.passages)
-    # Best first: the passages' fused scores are non-increasing (they come from one list, so
-    # that is the chunk rank order).
-    scores = [1 / (RRF_K + rank) for rank in range(1, len(p1_result.passages) + 1)]
-    assert scores == sorted(scores, reverse=True)
     assert len({p.chunk_id for p in p1_result.passages}) == MAX_PASSAGES_PER_PAPER
+    # Best first: every passage comes from the chunk full-text list, so the passage order is
+    # that list's rank order (restricted to p1).
+    tsq = await parse_tsquery(db_session, "attention")
+    assert tsq is not None
+    pred = await paper_predicate(db_session, params("attention"))
+    ranked = [
+        row.chunk_id for row in await _chunk_fts(db_session, pred, tsq) if row.paper_id == s.p1.id
+    ]
+    assert [p.chunk_id for p in p1_result.passages] == ranked[:MAX_PASSAGES_PER_PAPER]
 
 
 async def test_odd_query_returns_empty_results_not_an_error(db_session: AsyncSession) -> None:
@@ -412,12 +420,9 @@ async def test_rejected_label_does_not_match(db_session: AsyncSession) -> None:
     l1 = await make_label(db_session, pool, "Transformers")
     await assign_label(db_session, s.p1, l1)  # llm row
     # A human removal (rejected row) hides the label.
-    from paperz.contracts.labels import PaperLabelSource
-    from paperz.models.labels import PaperLabel
-
     db_session.add(
         PaperLabel(
-            id=__import__("uuid").uuid4(),
+            id=uuid.uuid4(),
             paper_id=s.p1.id,
             label_id=l1.id,
             source=PaperLabelSource.HUMAN,
@@ -466,7 +471,7 @@ async def test_cites_and_citation_type_filters(db_session: AsyncSession) -> None
     uses_method = await make_citation_type(db_session, "uses_method")
     builds_on = await make_citation_type(db_session, "builds_on")
     # p3 -> p1 uses_data (llm); p2 -> p1 has an llm uses_method plus a human builds_on —
-    # the human classification wins, so uses_data is not effective on that edge.
+    # the human classification wins, so uses_method is not effective on that edge.
     await classify_citation(db_session, s.edge31, uses_data, source=ClassificationSource.LLM)
     await classify_citation(db_session, s.edge21, uses_method, source=ClassificationSource.LLM)
     await classify_citation(db_session, s.edge21, builds_on, source=ClassificationSource.HUMAN)

@@ -1,4 +1,4 @@
-"""Tests for the eval harness (T17): ``paperz.devtools.llm_eval`` run with ``FakeLlmClient`` —
+"""Tests for the eval harness : ``paperz.devtools.llm_eval`` run with ``FakeLlmClient`` —
 never a real provider (AGENTS.md LLM rule). Covers fixture parsing, the regex-hit stand-in, edge
 sampling/batching, the full ``run_eval`` report (full-text and map-reduce modes), and that the real
 client is only constructed lazily inside the CLI.

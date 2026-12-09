@@ -2,17 +2,17 @@
  * Every keyboard shortcut of the app, for the keyboard help (`?`). Keep in sync with the code
  * that handles them: the shell (`use-shell-shortcuts.ts`: `/`, `?`, ⌘\), the windowed lists
  * (`primitives/use-windowed-list.ts`; Enter / R / G in `routes/library/reading-list.tsx`), the
- * disclosure rows and sheets (Esc), the paper page (J/K, sprint 5 U3), the graph's canvas walk and
- * sheet (`routes/graph/graph-canvas.tsx`, `graph-side-panel.tsx`), the note editor (⌘Enter) and
- * the reader (`components/reader/PdfViewer.tsx`: + / −, / and ⌘F; `pdf-search-panel.tsx`: Enter;
- * `components/annotations/annotation-card.tsx` and `annotation-popover.tsx`: ⌘Enter;
- * `reader-annotations.tsx`: Esc).
+ * disclosure rows and sheets (Esc), the paper page (J/K, `components/papers/paper-list-context.ts`),
+ * the graph's canvas walk and sheet (`routes/graph/graph-canvas.tsx`, `graph-side-panel.tsx`), the
+ * note editor (⌘Enter) and the reader (`components/reader/PdfViewer.tsx`: + / −, / and ⌘F;
+ * `pdf-search-panel.tsx`: Enter; `components/annotations/annotation-card.tsx` and
+ * `annotation-popover.tsx`: ⌘Enter; `reader-annotations.tsx`: Esc).
  */
 
 /** One key or chord; `mod` renders as ⌘ on Apple platforms and Ctrl elsewhere. */
 export type ShortcutKey = string;
 
-export interface Shortcut {
+interface Shortcut {
   /** Alternatives, each a chord of keys pressed together. */
   keys: ShortcutKey[][];
   label: string;

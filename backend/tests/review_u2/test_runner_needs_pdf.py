@@ -1,4 +1,4 @@
-"""Review tests (U2): the analyze-on-``needs_pdf`` backfill driven through the REAL runner.
+"""Review tests: the analyze-on-``needs_pdf`` backfill driven through the REAL runner.
 
 The U2 task says: "Make the analyze step, when it meets a ``needs_pdf`` paper (a reprocess of
 ``analyze``), run only this abstract classification ... so the user can backfill existing
@@ -10,7 +10,7 @@ runs ``_begin_step`` first, which commits ``paper.status = STEP_PAPER_STATUS[ana
 (``analyzing``) in its own transaction *before* ``_execute_step`` opens the step's transaction and
 calls ``step.run(ctx)``. So inside the real step the paper never has ``status = needs_pdf``, and the
 ``if paper.status == PaperStatus.NEEDS_PDF`` branch in ``AnalyzeStep.run`` is unreachable: the
-step falls through to the "no parsed text" branch and returns ``proceed()`` without classifying.
+step falls through to the "no parsed text" branch and returns ``proceed`` without classifying.
 
 These tests drive a reprocess item (``steps = [analyze]``) through the real ``Dispatcher`` +
 ``Pipeline`` and assert the abstract-basis classification row is written.

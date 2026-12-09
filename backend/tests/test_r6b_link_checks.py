@@ -1,5 +1,5 @@
-"""R6b tests: the written reference behind an S2 link check (``paperz.references.written``), the
-``check_references`` prompt (v3 since R6c, folded into 0018), the split semantics of
+"""Tests for the written reference behind an S2 link check (``paperz.references.written``), the
+``check_references`` prompt (v3, folded into migration 0018), the split semantics of
 ``different_work`` / ``not_a_reference`` in ``apply_verdict``, the ``--simulate-verdicts``
 rehearsal flag, and the eval's wrong_link payload assertion.
 

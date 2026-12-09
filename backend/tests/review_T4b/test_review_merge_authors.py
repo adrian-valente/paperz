@@ -1,4 +1,4 @@
-"""Adversarial review tests (T4b): paper_authors positions after merge.
+"""Adversarial review tests : paper_authors positions after merge.
 
 ``paper_authors(paper_id, author_id, position)`` is the ordered author list; position 0 is
 the first author (used for the citation key and the fuzzy-match surname). When both papers

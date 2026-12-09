@@ -1,4 +1,4 @@
-"""Tests for ``python -m paperz.worker`` (T6): the Procrastinate ``maintenance`` lane is wired
+"""Tests for ``python -m paperz.worker``: the Procrastinate ``maintenance`` lane is wired
 (migration 0005 created its schema, a deferred job runs on it with concurrency 1) and the
 worker process exits cleanly (code 0) on SIGTERM after the current step.
 """
@@ -154,8 +154,8 @@ async def test_worker_process_exits_cleanly_on_sigterm(
             await proc.wait()
         output = (await proc.stdout.read()).decode() if proc.stdout else ""
         print("".join(seen) + output)
-        # R2: the worker registers no periodic review tick, so it cannot write review_build_runs
-        # rows on its own; the delete stays as a guard in case a deferred manual job ran.
+        # The worker registers no periodic review tick, so it cannot write review_build_runs
+        # rows on its own; the delete is a guard in case a deferred manual job ran.
         async with committed_db.sm() as session, session.begin():
             await session.execute(
                 delete(ReviewBuildRun).where(ReviewBuildRun.started_at >= started_at)

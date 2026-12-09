@@ -1,21 +1,13 @@
-"""Re-review tests attacking the NEW code paths added after the first T6 review:
+"""Claim ownership and cancelled runs:
 
-- the claim-epoch ownership check in the runner,
-- the step transaction no longer holding the item row lock,
-- SKIP LOCKED recovery,
-- drop-always-cancels,
-- the cancelled-run stop in ``process_claimed``.
-
-Two suspected regressions are pinned here:
-
-1. ``HEARTBEAT_SQL`` still has no epoch condition, so the *old* owner's heartbeat task keeps
-   refreshing a ``running`` item that was reclaimed and re-claimed by another process. If the
-   new owner dies, the old owner's zombie heartbeat keeps the item looking alive (it is only
-   stopped when the old owner's ``run_item`` returns, i.e. after its current step).
-2. A running item of a cancelled exploration run is requeued (``queued``) but keeps its
-   ``exploration_run_id``; ``PgEnqueuer``'s conflict path uses ``COALESCE`` so a later manual
-   re-enqueue (``exploration_run_id=None``) does NOT clear it, and the claim filter skips items
-   of non-active runs — the paper can never be processed again.
+1. ``HEARTBEAT_SQL`` matches the claim epoch, so the *old* owner's heartbeat task cannot keep
+   refreshing a ``running`` item that was reclaimed and re-claimed by another process (if the
+   new owner died, a zombie heartbeat would keep the item looking alive until the old owner's
+   current step ends).
+2. A running item of a cancelled exploration run is requeued (``queued``) with its
+   ``exploration_run_id``; a later manual re-enqueue (``exploration_run_id=None``) must clear the
+   dead run, otherwise the claim filter (which skips items of non-active runs) would never pick
+   the paper up again.
 """
 
 import asyncio
@@ -70,9 +62,8 @@ async def test_old_owners_heartbeat_must_not_refresh_a_reclaimed_item(
     committed_db: CommittedDB,
 ) -> None:
     """A claims the item (epoch T1). The heartbeat goes stale, B reclaims and re-claims (epoch
-    T2). A's heartbeat task must then be a no-op (the item is not A's anymore); with the current
-    ``HEARTBEAT_SQL`` (no epoch condition) it keeps refreshing the row, so a dead new owner
-    would never be reclaimed while A's step runs."""
+    T2). A's heartbeat task must then be a no-op (the item is not A's anymore); if it kept
+    refreshing the row, a dead new owner would never be reclaimed while A's step runs."""
     paper = await committed_db.new_paper(**paper_kwargs("review-hb-epoch"))
     sm = committed_db.sm
     item_id = await _enqueue(sm, paper.id)

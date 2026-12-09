@@ -29,7 +29,7 @@ import { TypeTag } from "@/components/primitives/type-tag";
 import { cn } from "@/lib/utils";
 
 /** How many authors show before "+N". */
-export const SHOWN_AUTHORS = 3;
+const SHOWN_AUTHORS = 3;
 const TOAST_MS = 2400;
 /** A toast with a link stays longer (time to reach it). */
 const LINK_TOAST_MS = 6000;

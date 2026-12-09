@@ -9,7 +9,7 @@
  */
 
 export const DISCLOSURE_STORAGE_KEY = "paperz.disclosure.v1";
-export const MAX_REMEMBERED_SCOPES = 100;
+const MAX_REMEMBERED_SCOPES = 100;
 
 /** Least recently changed first. */
 type Entries = Array<[scope: string, rows: Record<string, boolean>]>;

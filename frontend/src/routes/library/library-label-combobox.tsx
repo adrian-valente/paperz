@@ -1,10 +1,10 @@
 /**
  * The Label filter's picker (slide 03, note 2): one combobox over the labels of every active
  * pool, grouped under the pool's name (manual pools marked "manual"), each label with its
- * count in the current origin (F1: its seeds by default, as the list it opens). Typing matches
- * names **and aliases** (design §9.5, the shared `labelMatches`);
- * a match found through an alias shows it. ↑/↓ move, Enter filters the list by the label,
- * ⌘/Ctrl+Enter opens the label's page. The chosen label is sent as `label_id` (R4).
+ * count in the current origin (its seeds by default, as the list it opens). Typing matches
+ * names **and aliases** (design §9.5, the shared `labelMatches`); a match found through an
+ * alias shows it. ↑/↓ move, Enter filters the list by the label, ⌘/Ctrl+Enter opens the
+ * label's page. The chosen label is sent as `label_id`.
  */
 
 import { useNavigate } from "@tanstack/react-router";

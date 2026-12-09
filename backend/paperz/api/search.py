@@ -1,18 +1,18 @@
-"""Hybrid search over papers, PDF passages and annotations (design §7; sprint-4 plan T44).
+"""Hybrid search over papers, PDF passages and annotations (design §7).
 
-``GET /search`` implements the T40 contract on top of :mod:`paperz.search`: five ranked lists
-(paper/chunk/annotation full text, paper/chunk vectors) fused with RRF and grouped by paper with
-up to ``MAX_PASSAGES_PER_PAPER`` passages and highlighted snippets, scope and filters, offset
+``GET /search`` is built on :mod:`paperz.search`: five ranked lists (paper/chunk/annotation full
+text, paper/chunk vectors) fused with RRF and grouped by paper with up to
+``MAX_PASSAGES_PER_PAPER`` passages and highlighted snippets, scope and filters, offset
 pagination, and the query embedding with its degraded fallback (``hybrid``) / 503 (``semantic``).
 
-The API has no LLM client of its own yet: :func:`get_llm_client` builds one per app (cached on
-``app.state``, like :func:`paperz.api.files.get_blob_store`) through
-:func:`paperz.llm.build_llm_client` with the app's session factory — so the query embedding goes
+:func:`get_llm_client` builds the API's LLM client once per app (cached on ``app.state``, like
+:func:`paperz.api.files.get_blob_store`) through :func:`paperz.llm.build_llm_client` with the
+app's session factory — so the query embedding goes
 through the LLM cache and usage recording (task ``embed``, no paper id) — and tests override the
 dependency with :class:`paperz.contracts.fakes.FakeLlmClient`. The litellm import stays inside the
 dependency, so the API process does not import litellm at startup.
 
-``POST /admin/search/embeddings`` (admin) is the embedding-coverage backfill (objective 5):
+``POST /admin/search/embeddings`` (admin) is the embedding-coverage backfill:
 ``estimate_only=true`` counts the library papers whose paper embedding is missing or stale (or
 that have chunks without embeddings) and estimates the cost; ``estimate_only=false`` enqueues one
 ``reprocess`` item per paper restricted to the ``embed`` sub-step.

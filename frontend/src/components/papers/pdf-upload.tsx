@@ -1,5 +1,5 @@
 /**
- * Per-paper PDF upload (needs-PDF page rows and available on the paper page): multipart
+ * Per-paper PDF upload of the paper page's Links & files row: multipart
  * `POST /api/v1/papers/{id}/pdf`. Shows progress while the request is in flight, a success
  * note when the paper resumes processing, and the API's error message on failure. The fetch
  * API has no upload-progress events, so the progress bar is indeterminate while uploading.
@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-export type PdfUploadPhase = "idle" | "uploading" | "success" | "error";
+type PdfUploadPhase = "idle" | "uploading" | "success" | "error";
 
 export function PdfUpload({ paperId, className }: { paperId: string; className?: string }) {
   const upload = useUploadPdf(paperId);

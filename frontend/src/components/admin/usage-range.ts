@@ -1,7 +1,7 @@
 /**
- * The date range of the usage views and the days their charts span (sprint 5 S2). Both usage
- * endpoints (`GET /admin/usage`, `GET /usage/sources`) take UTC days, `from` inclusive and `to`
- * exclusive, as `YYYY-MM-DD`; a `null` side is unbounded. Pure functions, no React.
+ * The date range of the usage views and the days their charts span. Both usage endpoints
+ * (`GET /admin/usage`, `GET /usage/sources`) take UTC days, `from` inclusive and `to` exclusive,
+ * as `YYYY-MM-DD`; a `null` side is unbounded. Pure functions, no React.
  */
 
 export type UsageRangePreset = "7d" | "30d" | "custom";

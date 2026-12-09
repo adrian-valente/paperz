@@ -1,5 +1,5 @@
 /**
- * Labels overview tests (`/labels`, sprint 5 slide 09): pools as disclosure groups of label rows
+ * Labels overview tests (`/labels`, slide 09): pools as disclosure groups of label rows
  * (name, aliases, paper count, the review state in one word, creator); the filter (above 20
  * labels); "Show archived" (archived pools, merged labels); the "recently created" feed with the
  * creating paper linked; the empty state when there are no pools yet (with the admin link for

@@ -1,8 +1,9 @@
 /**
- * The paper-type badge and its override control on the paper page (design §3, §11, §6.5(a);
- * planning T23). The badge's dot takes the type's theme token (`--color-type-<key>`, sprint 5;
- * custom keys fall back to `paper-type-colors.ts`, shared with the graph view). The override is a select over the paper-type keys known from the API — the six
- * defaults of design §6.5(a) plus any key present in the paper's classification — because the
+ * The paper-type badge and its override control on the paper page (design §3, §11, §6.5(a)).
+ * The badge's dot takes the type's theme token (`--color-type-<key>`; custom keys fall back to
+ * `paper-type-colors.ts`, shared with the graph view). The override is a select over the
+ * paper-type keys known from the API — the default types (`DEFAULT_PAPER_TYPES`) plus any key
+ * present in the paper's classification — because the
  * endpoint listing active types (`GET /admin/taxonomy/paper-types`) is admin-only. Saving calls
  * `PATCH /papers/{id}` with `primary_type`; a human value is never overwritten by reprocessing,
  * and the stored LLM answer is shown as "LLM suggests X" while they differ.
@@ -35,7 +36,7 @@ import {
 } from "@/components/ui/select";
 
 /**
- * The paper's type as the deck shows it (sprint 5): a dot in the type's token colour (light and
+ * The paper's type as the deck shows it: a dot in the type's token colour (light and
  * dark) and the full type name in ink; renders nothing when the paper has no type yet. Lists use
  * the shorter `TypeTag` (components/primitives/type-tag.tsx).
  */

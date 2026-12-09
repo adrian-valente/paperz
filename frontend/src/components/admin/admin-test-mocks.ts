@@ -1,6 +1,6 @@
 /**
- * Shared test doubles for the T25 admin-page tests: a mock of the `@/lib/api` client (`api`) plus
- * fixture factories for the T19 admin contract. Every test file wires the mock in with:
+ * Shared test doubles for the admin-page tests: a mock of the `@/lib/api` client (`api`) plus
+ * fixture factories for the admin API shapes. Every test file wires the mock in with:
  *
  *   vi.mock("@/lib/api", async () => {
  *     const { mockApi } = await import("@/components/admin/admin-test-mocks");
@@ -70,7 +70,7 @@ function nextId(prefix: string): string {
   return `${prefix}-${String(idCounter).padStart(4, "0")}`;
 }
 
-/** A paper type shaped like the T19 stub's `method` entry. */
+/** A paper type shaped like the default `method` paper type. */
 export function makePaperType(overrides: Partial<PaperTypeOut> = {}): PaperTypeOut {
   return {
     id: nextId("ptype"),

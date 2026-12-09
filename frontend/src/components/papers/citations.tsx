@@ -4,15 +4,15 @@
  *
  * - A segmented control filters by citation type (All, each type present with its count — for
  *   references from the detail's `reference_counts.by_type`, so the bar is right before the list
- *   arrives — and Unresolved); a menu sorts by list order, year, title or first author
- *   (follow-up S1: the linked paper's first author's family name, else the first name the paper
- *   wrote in the reference; no author last; ties by title — the library's rules, `sort-keys`).
+ *   arrives — and Unresolved); a menu sorts by list order, year, title or first author (the
+ *   linked paper's first author's family name, else the first name the paper wrote in the
+ *   reference; no author last; ties by title — the library's rules, `sort-keys`).
  * - The first ten rows, then "Show all N": the full list, windowed (`useWindowedList`, fixed
  *   56 px rows), so a paper with hundreds of references stays fast.
  * - A linked row (`library` or `stub` edge): the serif title linking to the paper page, first
  *   author, year, "In library" or "Not in library", and its context count (the quote mark opens
  *   the context card); its citation-type chips on the right open Change type.
- * - An unresolved row (R1/R6): the title as the paper wrote it (`display_title`) in italics, the
+ * - An unresolved row: the title as the paper wrote it (`display_title`) in italics, the
  *   "unresolved" tag (not found in Semantic Scholar or Crossref), "Open link" (its own URL) or
  *   "Search Scholar", and "Show raw" with the full raw string.
  * - Opening a linked paper from here records the list for J / K on that paper's page.
@@ -62,7 +62,7 @@ import { compareByAuthor, familyName, firstWrittenAuthorFamily } from "@/routes/
 /** Rows shown before "Show all N". */
 export const INITIAL_CITATION_ROWS = 10;
 /** The fixed row height of reference lists (slide 05: 56 px). */
-export const CITATION_ROW_HEIGHT = 56;
+const CITATION_ROW_HEIGHT = 56;
 
 const UNRESOLVED_TOOLTIP =
   "Not found in Semantic Scholar or Crossref; shown as written in this paper's reference list";

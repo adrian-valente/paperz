@@ -1,5 +1,5 @@
 /**
- * The Details row of the paper page (A3 Record group): the bookkeeping that used to sit in the
+ * The Details row of the paper page (A3 Record group): the bookkeeping kept out of the
  * header — citation key (with Copy), year and publication date, venue, identifiers, origin (seed,
  * or explored at depth N from the citing paper), the paper and PDF status, added and updated
  * times — each with the source that supplied it (design §13.1: `field_sources`), and the sources

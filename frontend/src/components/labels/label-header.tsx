@@ -9,7 +9,7 @@
  *   ◔ Updating the review · writing, step 2 of 3   the live status line (slot always reserved)
  *
  * The build action follows the review: "Write review" (primary) when there is none — reviews are
- * written only on request (R2) — "Rebuild review" when the label changed too much for an update,
+ * written only on request — "Rebuild review" when the label changed too much for an update,
  * "Update now · N pending" when papers were labelled since the last build, nothing ("Up to date")
  * otherwise, and nothing while a build runs. Every other tool is in the More menu: update / full
  * rebuild, edit the review, revision history, rename / describe, merge into…, the papers in the

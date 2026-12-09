@@ -1,4 +1,4 @@
-"""The reconciliation plan over GROBID's and S2's reference lists (R6).
+"""The reconciliation plan over GROBID's and S2's reference lists.
 
 :func:`plan_reconciliation` is the pure (no-database) heart of the deterministic layer: given
 the parsed references and S2's reference list, it decides every item —

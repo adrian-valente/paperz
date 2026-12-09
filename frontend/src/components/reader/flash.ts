@@ -1,5 +1,5 @@
 /**
- * Flashing a deep-linked passage on a rendered page (planning T43): `?page=N&q=<text>` wraps the
+ * Flashing a deep-linked passage on a rendered page: `?page=N&q=<text>` wraps the
  * matching spans of the page's text layer in `<mark class="passage-flash">` for a few seconds, or
  * flashes the page edge when the passage is not found. Matching goes through `passage.ts`
  * (whitespace/hyphenation-normalized, case-insensitive); this module maps the normalized match
@@ -18,7 +18,7 @@ export const FLASH_MS = 4000;
 /** The flash fades out over its last this many ms (`FLASH_FADING_CLASS`, a transition). */
 export const FLASH_FADE_MS = 400;
 /** Class put on the marks and the page edge while the flash fades out. */
-export const FLASH_FADING_CLASS = "flash-fading";
+const FLASH_FADING_CLASS = "flash-fading";
 
 interface RawChar {
   node: Text;

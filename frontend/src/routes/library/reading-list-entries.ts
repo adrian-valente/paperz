@@ -4,7 +4,7 @@
  * Every entry has the same fixed height, so the list is one index space for `useWindowedList`
  * and nothing moves when a page arrives.
  *
- * Groups follow the library's sort (follow-up S1): the day added under "Recently added"
+ * Groups follow the library's sort: the day added under "Recently added"
  * ("Today", "Saturday 5 December", the reader's local calendar days), the year under the year
  * orders ("2019", "No year"), the first letter under the alphabetical ones ("A"…"Z", "#" for
  * the others; the first author's family name, or "No author", under First author). The list
@@ -73,7 +73,7 @@ export function dayLabel(key: string, now: Date): string {
 const OTHER_INITIALS = "Other initials";
 
 /** The group of a paper under `grouping` (its heading's key and words), or null. */
-export function groupOf(
+function groupOf(
   item: PaperListItem,
   grouping: ReadingListGrouping,
   now: Date,

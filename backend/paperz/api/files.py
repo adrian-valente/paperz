@@ -1,6 +1,6 @@
-"""File download API (design §11). Owned by T5.
+"""File download API (design §11).
 
-``GET /api/v1/files/{artifact_id}`` streams a stored blob (a PDF in sprint 1) to authenticated
+``GET /api/v1/files/{artifact_id}`` streams a stored blob (a PDF) to authenticated
 users only (design §13: uploaded paywalled PDFs are shared with the team, never publicly). The
 ``Content-Disposition`` filename is built from the paper's citation key, e.g.
 ``vaswani2017attention.pdf``.

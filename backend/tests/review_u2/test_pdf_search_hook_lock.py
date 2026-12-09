@@ -1,4 +1,4 @@
-"""Review test (U2): the ``pdf_search`` hook runs while the step's transaction already holds the
+"""Review test : the ``pdf_search`` hook runs while the step's transaction already holds the
 ``papers`` row lock.
 
 The HANDOFF claims the hook "runs before the status flip, so no ``papers`` row lock is held across

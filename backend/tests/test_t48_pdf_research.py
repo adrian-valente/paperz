@@ -1,4 +1,4 @@
-"""T48: the open-access PDF re-search service (``paperz.pipeline.pdf_research``; sprint 4).
+"""the open-access PDF re-search service (``paperz.pipeline.pdf_research``; sprint 4).
 
 Covers: the eligibility query (needs_pdf papers without a queued/running item, parked items
 included, optional staleness filter and limit), the enqueue (parked item reactivated at the lowest

@@ -1,7 +1,7 @@
 /**
- * Admin-only gate for the `/admin/*` pages (T25). The admin API routes require `AdminUser` and
- * answer 403 to members; the pages also check the session client-side so a member never sees the
- * editors (nor fires their queries) at all.
+ * Admin-only gate for the `/admin/*` pages. The admin API routes require `AdminUser` and
+ * answer 403 to members; the pages also check the session client-side, so once the session is
+ * known a member sees the "not allowed" panel instead of the editors.
  */
 
 import type { ReactNode } from "react";
@@ -11,7 +11,7 @@ import { useSession } from "@/lib/auth";
 import { isForbidden } from "@/components/admin/use-admin";
 
 /** The "not allowed" state: a signed-in non-admin, or a 403 from the admin API. */
-export function AdminNotAllowed() {
+function AdminNotAllowed() {
   return (
     <div role="alert" className="flex gap-3 rounded-lg bg-surface px-5 py-4 shadow-sm">
       <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-2" />

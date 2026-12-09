@@ -1,9 +1,9 @@
 /**
- * Admin labels page tests (`/admin/labels`): the pools table (create/edit/archive rows), the
- * "Label existing papers" backfill dialog (estimate shown before enqueueing, then the enqueued
- * count), the edit dialog's stale warning when description/guidance change, the review status
- * card (pending labels, last run + cost — R2: no schedule form, pages are built on demand), and
- * the admin gate for members.
+ * Admin labels page tests (`/admin/labels`): the pools table (create/edit/archive rows; manual
+ * pools without the backfill action), the "Label existing papers" backfill dialog (estimate shown
+ * before enqueueing, then the enqueued count), the edit dialog's stale warning when
+ * description/guidance change, the review status card (pending labels, last run + cost; no
+ * schedule form, pages are built on demand), and the admin gate for members.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -45,6 +45,14 @@ beforeEach(() => {
 const POOL = makePool({ id: "pool-0001", name: "Topics", label_count: 2, version: 3 });
 const ARCHIVED_POOL = makePool({ id: "pool-0002", name: "Organisms", archived_at: "2026-12-01T00:00:00Z", label_count: 1 });
 const LABEL = makeLabel({ id: "label-0001", pool_id: POOL.id, name: "Transformers", paper_count: 2 });
+const AUTO_POOL = makePool({ id: "pool-auto", name: "Topics", auto_label: true, label_count: 2 });
+const MANUAL_POOL = makePool({
+  id: "pool-manual",
+  name: "My labels",
+  auto_label: false,
+  description: "Labels you put on papers yourself; never assigned automatically.",
+  label_count: 1,
+});
 
 function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
   return {
@@ -79,6 +87,35 @@ describe("AdminLabelsPage", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: /Label existing papers/ })).toHaveAttribute("aria-disabled", "true");
     expect(within(menu).getByRole("menuitem", { name: "Archive…" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  // A manual pool (`auto_label = false`, e.g. the seeded "My labels") is never labelled by the LLM
+  // and the backfill refuses it with 409, so its menu has no "Label existing papers…".
+  it("shows a 'manual' badge and no backfill action for a manual pool, 'active' + backfill for auto", async () => {
+    installLabelsApi(
+      makeDb({ pools: [AUTO_POOL, MANUAL_POOL], labels: [], backfill: { papers: 4, calls: 4, cost: 0.02 } }),
+    );
+    renderAt("/admin/labels");
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+    const autoRow = rows.find((row) => within(row).queryByText("Topics") != null) as HTMLElement;
+    const manualRow = rows.find((row) => within(row).queryByText("My labels") != null) as HTMLElement;
+
+    const user = userEvent.setup();
+    expect(within(autoRow).getByText("active")).toBeInTheDocument();
+    await user.click(within(autoRow).getByRole("button", { name: "More actions for Topics" }));
+    const autoMenu = await screen.findByRole("menu");
+    expect(within(autoMenu).getByRole("menuitem", { name: /Label existing papers/ })).not.toHaveAttribute("aria-disabled");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    expect(within(manualRow).getByText("manual")).toBeInTheDocument();
+    // Edit is offered; the More menu has Archive but no backfill.
+    expect(within(manualRow).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    await user.click(within(manualRow).getByRole("button", { name: "More actions for My labels" }));
+    const manualMenu = await screen.findByRole("menu");
+    expect(within(manualMenu).queryByRole("menuitem", { name: /Label existing papers/ })).toBeNull();
+    expect(within(manualMenu).getByRole("menuitem", { name: "Archive…" })).toBeInTheDocument();
   });
 
   it("'Label existing papers' shows the estimate first, then enqueues and reports the count", async () => {
@@ -167,7 +204,7 @@ describe("AdminLabelsPage", () => {
     await waitFor(() => expect(db.pools.find((p) => p.id === POOL.id)?.archived_at).not.toBeNull());
   });
 
-  it("review status card: pending labels, last run with cost, and no schedule form (R2)", async () => {
+  it("review status card: pending labels, last run with cost, and no schedule form", async () => {
     const db = makeDb();
     installLabelsApi(db);
     renderAt("/admin/labels");
@@ -180,7 +217,7 @@ describe("AdminLabelsPage", () => {
     expect(within(statusCard).getByText("manual")).toBeInTheDocument();
     expect(within(statusCard).getByText(/built only on request/i)).toBeInTheDocument();
 
-    // R2: no schedule form — no hour input, no save button, no PUT /reviews/schedule call.
+    // Reviews are built only on request: no hour input, no save button, no PUT /reviews/schedule call.
     expect(screen.queryByLabelText(/Hour/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save schedule" })).not.toBeInTheDocument();
     expect(screen.queryByText("Next run")).not.toBeInTheDocument();

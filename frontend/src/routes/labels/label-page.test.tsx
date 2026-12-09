@@ -1,5 +1,5 @@
 /**
- * Label page tests (`/labels/$labelId`, sprint 5 A7, slide 09): the header (pool, creator, serif
+ * Label page tests (`/labels/$labelId`, A7, slide 09): the header (pool, creator, serif
  * title, aliases, the quiet meta line), the build action that follows the review (Write review,
  * Rebuild review, Update now · N pending, nothing when up to date) and the More menu with every
  * other tool; the review as an article (author–year citations, unknown keys as plain text, the
@@ -181,7 +181,7 @@ describe("LabelPage", () => {
     expect(screen.queryByRole("button", { name: /Update now/ })).not.toBeInTheDocument();
   });
 
-  it("without a review: Write review is the primary action (R2: reviews only on request)", async () => {
+  it("without a review: Write review is the primary action (reviews only on request)", async () => {
     installLabelsApi(makeDb({ reviewPages: {} }));
     renderAt(`/labels/${LABEL.id}`);
     const user = userEvent.setup();

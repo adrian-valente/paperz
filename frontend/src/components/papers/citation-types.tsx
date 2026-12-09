@@ -1,6 +1,6 @@
 /**
  * Citation types and contexts on the paper page's References and Cited-by rows (slide 05; design
- * §4.3, §6.5(d), §11; planning T23, T43).
+ * §4.3, §6.5(d), §11).
  *
  * - `CitationTypeChip(s)`: one quiet tag per effective classification (`edge.types`) with a short
  *   bar in the type's colour (the theme's `--color-cite-*`, the graph's edge colours); while a
@@ -35,7 +35,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 
 /** One citation-type tag (`rr-cite`): a coloured bar and the short type word. */
-export function CitationTypeChip({
+function CitationTypeChip({
   assignment,
   muted = false,
 }: {

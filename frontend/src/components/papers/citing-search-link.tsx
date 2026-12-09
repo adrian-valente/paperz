@@ -1,8 +1,8 @@
 /**
- * The paper page's "Search papers citing this" link (objective 4, T46): goes to
- * `/search?cites=<paperId>` — the library scope, so only in-library papers citing this one show
- * up; the user can widen it to all references with the "Include references" toggle on the
- * search page (and narrow it with the citation-type select).
+ * The paper page's "Search papers citing this" link: goes to `/search?cites=<paperId>` — the
+ * library scope, so only in-library papers citing this one show up; the user can widen it to all
+ * references with the "Include references" toggle on the search page (and narrow it with the
+ * citation-type select).
  */
 
 import { Link } from "@tanstack/react-router";

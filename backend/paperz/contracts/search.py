@@ -1,8 +1,9 @@
-"""Hybrid search vocabulary (design §7; planning/2026-12-04-sprint-4.md).
+"""Hybrid search vocabulary (design §7).
 
-Shared by T40 (API contract), T44 (search engine) and T46 (search UI). The search fuses five ranked
-lists -- paper full text (``papers.search_tsv``), chunk full text, annotation full text, paper
-vectors and chunk vectors -- with reciprocal rank fusion and groups the hits by paper.
+Shared by the API contract, the search engine (``paperz.search``) and the search UI. The search
+fuses five ranked lists -- paper full text (``papers.search_tsv``), chunk full text, annotation
+full text, paper vectors and chunk vectors -- with reciprocal rank fusion and groups the hits by
+paper.
 """
 
 from enum import StrEnum

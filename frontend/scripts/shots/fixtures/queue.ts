@@ -1,47 +1,31 @@
 /**
- * The processing queue and exploration runs (Activity), and the shell's sidebar counts. Idle by
- * default (no live ring, nothing running); prepend `busyQueue` for Activity screenshots with a
- * running item, a waiting list, a failed item, exploration runs and a paused source (slide 10),
- * or `pausedQueue` for the paused state.
+ * The processing queue and exploration runs (Activity). Idle by default (no live ring, nothing
+ * running); prepend `busyQueue` for Activity screenshots with a running item, a waiting list, a
+ * failed item, exploration runs and a paused source (slide 10), or `pausedQueue` for the paused
+ * state.
  *
- * Activity's Usage view (sprint 5 S2): `GET /usage/sources` over 30 illustrative days per external
+ * Activity's Usage view: `GET /usage/sources` over 30 illustrative days per external
  * source (Semantic Scholar busy and throttled, Crossref with a bad afternoon, Unpaywall's breaker
  * open), honouring `from` / `to`; override `emptySourceUsage`. The LLM side is `admin.ts`'s usage.
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
 import { daysAgo, get, NOW, patch, post, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
-import { LABELS } from "./labels.ts";
 import { LIBRARY_ITEMS } from "./library.ts";
 import { FREEHAND_ID } from "./papers.ts";
-import { COUNTS, LIBRARY_ROWS } from "./sample-data.ts";
+import { LIBRARY_ROWS } from "./sample-data.ts";
 
 type QueueOverview = components["schemas"]["QueueOverview"];
 type QueueItemView = components["schemas"]["QueueItemView"];
 type PaperListItem = components["schemas"]["PaperListItem"];
 type ExplorationRunView = components["schemas"]["ExplorationRunView"];
-type LibraryCounts = components["schemas"]["LibraryCounts"];
 type SourceUsageBucket = components["schemas"]["SourceUsageBucket"];
 type SourceUsageResponse = components["schemas"]["SourceUsageResponse"];
 type SourceOutcomeCounts = components["schemas"]["SourceOutcomeCounts"];
 
-// --- the sidebar's library counts (`GET /papers/counts`) -------------------------------------
-
-/** The live library's presets (452 resolved papers, 41 seeds, 37 without a PDF on slide 02) and
- * the sample's labels with their counts in the 30 sample rows. */
-export const LIBRARY_COUNTS: LibraryCounts = {
-  all: COUNTS.library_resolved,
-  seeds: 41,
-  explored: COUNTS.library_resolved - 41,
-  needs_pdf: 37,
-  labels: Object.fromEntries(
-    LABELS.filter((label) => (label.paper_count ?? 0) > 0).map((label) => [label.id, label.paper_count ?? 0]),
-  ),
-};
-
 // --- the queue --------------------------------------------------------------------------------
 
-export const IDLE_QUEUE: QueueOverview = {
+const IDLE_QUEUE: QueueOverview = {
   concurrency: 2,
   paused: false,
   paused_reason: null,
@@ -116,7 +100,7 @@ function queued(index: number): QueueItemView {
   };
 }
 
-export const BUSY_QUEUE: QueueOverview = {
+const BUSY_QUEUE: QueueOverview = {
   ...IDLE_QUEUE,
   running: {
     id: uuid(0x90, 1),
@@ -145,7 +129,7 @@ export const BUSY_QUEUE: QueueOverview = {
   estimated_cost_usd: 1.9,
 };
 
-export const PAUSED_QUEUE: QueueOverview = {
+const PAUSED_QUEUE: QueueOverview = {
   ...BUSY_QUEUE,
   running: null,
   paused: true,
@@ -153,7 +137,7 @@ export const PAUSED_QUEUE: QueueOverview = {
   counts: { by_state: { queued: 11, failed: 1, done: 445, cancelled: 3 }, by_depth: { "1": 12 } },
 };
 
-export const EXPLORATION_RUNS: ExplorationRunView[] = [
+const EXPLORATION_RUNS: ExplorationRunView[] = [
   {
     id: FREEHAND_RUN_ID,
     seed_paper: { ...FREEHAND_ITEM, id: FREEHAND_ID },
@@ -308,7 +292,6 @@ function sourceUsage(from: string | null, to: string | null, empty = false): Sou
 }
 
 export const routes: FixtureRoute[] = [
-  get("/api/v1/papers/counts", () => LIBRARY_COUNTS),
   get("/api/v1/usage/sources", ({ query }) => sourceUsage(query.get("from"), query.get("to"))),
   get("/api/v1/queue", () => IDLE_QUEUE),
   get("/api/v1/exploration-runs", () => ({ items: [], next_cursor: null })),

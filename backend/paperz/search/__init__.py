@@ -1,4 +1,4 @@
-"""Hybrid search engine (design §7; planning/2026-12-04-sprint-4.md T44).
+"""Hybrid search engine (design §7).
 
 The package behind ``GET /search`` (:mod:`paperz.api.search`):
 
@@ -12,13 +12,10 @@ The package behind ``GET /search`` (:mod:`paperz.api.search`):
   grouping into results with up to ``MAX_PASSAGES_PER_PAPER`` passages, and the query embedding with
   its degraded fallback;
 - :mod:`paperz.search.snippets` — ``ts_headline`` snippets as ``[{text, match}]`` segments;
-- :mod:`paperz.search.backfill` — the embedding-coverage backfill (objective 5): the estimate and
-  the enqueue of ``reprocess`` items restricted to the ``embed`` sub-step.
+- :mod:`paperz.search.backfill` — the embedding-coverage backfill: the estimate and the enqueue
+  of ``reprocess`` items restricted to the ``embed`` sub-step.
 
-The vocabulary and limits come from the frozen :mod:`paperz.contracts.search`. Nothing in this
-package imports the LLM layer at module import time (the API process does not import litellm at
-startup); the price lookup for the backfill estimate imports :mod:`paperz.llm` lazily inside the
-function that needs it.
+The vocabulary and limits come from the frozen :mod:`paperz.contracts.search`.
 """
 
 from paperz.search.engine import SearchParams, run_search

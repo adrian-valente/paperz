@@ -1,5 +1,5 @@
-"""R5 (follow-up round, "Human notes"): the notes API on the paper page — design §4.6
-``user_paper_state.note_md``, private per user.
+"""The "Human notes" API on the paper page — design §4.6 ``user_paper_state.note_md``, private
+per user.
 
 Covers: anonymous 401; 404 for an unknown paper (GET and PUT); GET with no row; PUT create /
 update / whitespace-clears-to-null; exactly-at and above the 100 000 character limit (422);

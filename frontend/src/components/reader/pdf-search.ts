@@ -1,5 +1,5 @@
 /**
- * Search in the PDF (sprint 5, slide 08): the text of every page, read once from pdf.js
+ * Search in the PDF (slide 08): the text of every page, read once from pdf.js
  * (`page.getTextContent()`, in the worker) when the search first opens, and matched like the
  * deep-link passages (`passage.ts`: case-insensitive, whitespace and hyphenation normalized).
  *
@@ -30,7 +30,7 @@ function isTextItem(item: unknown): item is TextItemLike {
 }
 
 /** One page's searchable text. */
-export interface PageText {
+interface PageText {
   /** Items joined by `\n` (the text layer's reading). */
   raw: string;
   normalized: NormalizedText;
@@ -142,7 +142,7 @@ export interface PdfTextIndex {
 }
 
 /** How many leading pages decide whether the PDF has a text layer at all. */
-export const TEXT_PROBE_PAGES = 3;
+const TEXT_PROBE_PAGES = 3;
 
 /**
  * The searchable text of `doc`, read lazily: the first {@link TEXT_PROBE_PAGES} pages right away

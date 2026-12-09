@@ -1,4 +1,4 @@
-"""Adversarial review of F1's Crossref title-match fallback (task F1 item 2).
+"""Adversarial review of Crossref title-match fallback (task F1 item 2).
 
 Focus: can a WRONG DOI be attached to a URL-only paper by the confident-match rule
 (``match_title_candidate``), and what happens to dedup/merges when it is?

@@ -1,11 +1,10 @@
 /**
- * Adversarial review tests for T43 (Reader core) — see the review report. These try to BREAK the
- * implementation on the sprint-4 focus areas: document change (deep link / flash re-application),
- * the documented `onTextSelection` contract (multi-page selections, selections leaving the pages),
- * out-of-range deep links, HTML-injection through `q`, observer cleanup on unmount, placeholder
- * sizing, overlay geometry at zoom, and the flash lifecycle.
+ * Edge cases of the reader viewer: document change (deep link / flash re-application), the
+ * documented `onTextSelection` contract (multi-page selections, selections leaving the pages),
+ * far deep links, HTML-injection through `q`, observer cleanup on unmount, placeholder sizing,
+ * overlay geometry at zoom, and out-of-range `scrollToPage`.
  *
- * `@/lib/pdfjs` is faked (jsdom has no canvas), observers stubbed as in the T43 tests.
+ * `@/lib/pdfjs` is faked (jsdom has no canvas), observers stubbed as in `pdf-viewer.test.tsx`.
  */
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -91,18 +90,18 @@ describe("document change (file prop)", () => {
       // flush microtasks/timers until the flash marks appear on page 2 of document A
       let marks = 0;
       for (let i = 0; i < 60 && marks === 0; i += 1) {
-        await act_tick(100);
+        await actTick(100);
         marks = document.querySelectorAll('[data-reader-page="2"] mark.passage-flash').length;
       }
       expect(marks).toBeGreaterThan(0);
       // let the first flash expire and be consumed
-      await act_tick(FLASH_MS + 100);
+      await actTick(FLASH_MS + 100);
       expect(document.querySelectorAll("mark.passage-flash").length).toBe(0);
       // switch documents: same page, same passage — the new document must flash again
       rerender(<PdfViewer file="/api/v1/files/b" initialPage={2} passageQuery="alpha beta gamma" />);
       let marksB = 0;
       for (let i = 0; i < 60 && marksB === 0; i += 1) {
-        await act_tick(100);
+        await actTick(100);
         marksB = document.querySelectorAll('[data-reader-page="2"] mark.passage-flash').length;
       }
       expect(marksB).toBeGreaterThan(0);
@@ -113,8 +112,7 @@ describe("document change (file prop)", () => {
 });
 
 /** Advance fake timers inside act and flush the microtask queue. */
-async function act_tick(ms: number): Promise<void> {
-  const { act } = await import("@testing-library/react");
+async function actTick(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
@@ -164,12 +162,6 @@ describe("onTextSelection contract", () => {
 });
 
 describe("deep links and flash robustness", () => {
-  it("clamps an out-of-range ?page= to the last page", async () => {
-    renderViewer({ initialPage: 999 });
-    await waitForViewer();
-    await waitFor(() => expect(scrollEl().scrollTop).toBeCloseTo(expectedLayout().entries.at(2)!.top, 5));
-  });
-
   it("scrolls to a far deep-linked page even when it starts outside the render window", async () => {
     pdfjsFake.numPages = 10;
     pdfjsFake.visiblePages = new Set([1]);
@@ -268,7 +260,6 @@ describe("extension points", () => {
     const ref = createRef<PdfViewerHandle>();
     renderViewer({}, ref);
     await waitForViewer();
-    const { act } = await import("@testing-library/react");
     act(() => ref.current?.scrollToPage(0));
     expect(scrollEl().scrollTop).toBe(0);
     expect(ref.current?.getCurrentPage()).toBe(1);

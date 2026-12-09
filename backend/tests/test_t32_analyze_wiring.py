@@ -1,5 +1,5 @@
-"""T32 wiring tests: the ``analyze`` orchestrator and the ``pdf_search`` hook with the ``label``
-sub-step registered — planning sprint 3 T32 (design §6.5c, U2 branch).
+"""Wiring tests: the ``analyze`` orchestrator and the ``pdf_search`` hook with the ``label``
+sub-step registered — planning T32 (design §6.5c, U2 branch).
 
 Covered: ``queue_items.analysis_substeps`` restricting a run to ``[label]`` (full-text and
 needs_pdf papers); the no-text/no-PDF branch running **classify_type and label** from the

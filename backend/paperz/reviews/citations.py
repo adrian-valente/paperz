@@ -1,4 +1,4 @@
-"""Citation-key discipline for review pages (design §6.8; planning sprint 3 T34).
+"""Citation-key discipline for review pages (design §6.8).
 
 Review pages cite papers as ``[@citation_key]``; groups like ``[@a; @b]`` cite several papers at
 once. The LLM may only cite keys it was given (the prompt inputs validate that at construction —
@@ -6,7 +6,7 @@ see :mod:`paperz.llm.defaults.reviews`), but it can still invent keys, so **afte
 result** the engine keeps only the citations whose key belongs to a paper in the library and
 strips the rest, logging and counting what was stripped.
 
-When a placeholder citation key is renamed (R7), :func:`rename_citation_key` rewrites
+When a placeholder citation key is renamed, :func:`rename_citation_key` rewrites
 ``[@old]`` → ``[@new]`` in the page's Markdown, keeping groups and Pandoc locators intact.
 """
 

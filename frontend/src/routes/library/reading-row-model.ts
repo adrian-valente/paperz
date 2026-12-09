@@ -6,8 +6,8 @@
 import type { PaperListItem } from "@/components/papers/use-papers";
 import { substepNoun } from "@/routes/library/use-live-substeps";
 
-/** Authors shown before "+N" (plan objective 3). */
-export const AUTHORS_SHOWN = 3;
+/** Authors shown before "+N". */
+const AUTHORS_SHOWN = 3;
 /** Labels shown before "+N" on the meta line. */
 export const LABELS_SHOWN = 2;
 

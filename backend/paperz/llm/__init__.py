@@ -1,4 +1,4 @@
-"""LLM layer (design §12; planning/2026-11-28-sprint-2.md T16).
+"""LLM layer (design §12).
 
 One package, one provider for now (Mistral through LiteLLM):
 
@@ -42,7 +42,7 @@ LiteLLM process-wide configuration (verified against the installed litellm 1.111
   marks ``mistral/mistral-large-4`` as ``supports_response_schema``.
 
 The Postgres repos for the cache, usage and prompt tables (``PgLlmCacheRepo``, ``PgUsageRecorder``,
-``PgPromptRepo``) land once T14's tables merge; until then the client is wired with the contract
+``PgPromptRepo``) live in :mod:`paperz.llm.pg_repos`; tests wire the client with the contract
 fakes (``paperz.contracts.fakes``).
 """
 

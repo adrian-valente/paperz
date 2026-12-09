@@ -1,5 +1,5 @@
 /**
- * Appearance: Light / Dark / Auto (sprint 5, idea A11).
+ * Appearance: Light / Dark / Auto.
  *
  * - The preference is stored per browser in `localStorage` under `THEME_STORAGE_KEY`
  *   ("light" | "dark" | "auto"; anything else reads as "auto").
@@ -24,8 +24,7 @@ export type ResolvedTheme = "light" | "dark";
 
 /** Keep in sync with the pre-paint script in `index.html` (a unit test checks both agree). */
 export const THEME_STORAGE_KEY = "paperz.theme";
-export const THEME_PREFERENCES: readonly ThemePreference[] = ["light", "dark", "auto"];
-export const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
+const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
 export const THEME_SWITCHING_CLASS = "theme-switching";
 
 export interface ThemeState {

@@ -1,6 +1,6 @@
 /**
- * Shared test doubles for the T35 labels/reviews UI tests: a mock of the `@/lib/api` client
- * (`api`) plus fixture factories and a small stateful in-memory implementation of the T30
+ * Shared test doubles for the labels/reviews UI tests: a mock of the `@/lib/api` client
+ * (`api`) plus fixture factories and a small stateful in-memory implementation of the
  * labels/pools/reviews endpoints (pools CRUD, labels list/detail/create/rename/merge, the
  * recent feed, the review page + revisions + rebuild, the backfill and the status,
  * and `GET /papers/{id}` for the recent feed's creating paper). Every test file wires the mock:
@@ -74,7 +74,7 @@ export function fail(status: number, detail: unknown) {
 }
 
 let idCounter = 0;
-export function nextId(prefix: string): string {
+function nextId(prefix: string): string {
   idCounter += 1;
   return `${prefix}-${String(idCounter).padStart(4, "0")}`;
 }

@@ -1,5 +1,4 @@
-"""Tests for the T49 E2E mock changes: the realistic synthetic PDF and its agreement with the
-synthetic TEI (planning/2026-12-04-sprint-4.md, T49 "Realistic PDF for the reader").
+"""Tests for the mock sources' realistic synthetic PDF and its agreement with the synthetic TEI.
 
 In synthetic mode a PDF-shaped URL no recorded TEI fixture claims gets
 :func:`paperz.devtools.mock_sources.make_synthetic_pdf` — a deterministic multi-page PDF whose
@@ -7,18 +6,18 @@ text is the shared :func:`paperz.devtools.mock_grobid.synthetic_document` for th
 model :func:`~paperz.devtools.mock_grobid.synthetic_tei` turns into TEI. These tests pin:
 
 - the PDF is structurally valid (xref offsets point at the objects), > 10 KB, deterministic and
-  unique per URL, with at least 3 pages of several Helvetica text lines each, plain ASCII;
+ unique per URL, with at least 3 pages of several Helvetica text lines each, plain ASCII;
 - every line the PDF draws on page *p* is the document's line for page *p*, and every section
-  the parsed TEI yields sits on the page its coords say with its sentences among that page's
-  lines — so chunks' ``page_from``/``page_to`` and the reader's text layer match;
+ the parsed TEI yields sits on the page its coords say with its sentences among that page's
+ lines — so chunks' ``page_from``/``page_to`` and the reader's text layer match;
 - the data-availability section is a single sentence whose chunk text is exactly that one PDF
-  line, and it carries the only standalone 8-hex token in the PDF — the E2E full-text query word
-  (one chunk) and the exact ``mode=semantic`` query text (the mock LLM's embeddings are
-  :func:`~paperz.contracts.fakes.fake_embedding`, so a query embeds to a chunk's vector only when
-  the texts are identical);
+ line, and it carries the only standalone 8-hex token in the PDF — the E2E full-text query word
+ (one chunk) and the exact ``mode=semantic`` query text (the mock LLM's embeddings are
+ :func:`~paperz.contracts.fakes.fake_embedding`, so a query embeds to a chunk's vector only when
+ the texts are identical);
 - :func:`~paperz.devtools.mock_sources.generated_pdf_bytes` keeps the legacy one-page PDF for
-  URLs whose sha256 is a recorded TEI fixture (the recorded-fixtures path is untouched) and
-  serves the multi-page synthetic PDF for everything else in synthetic mode.
+ URLs whose sha256 is a recorded TEI fixture (the recorded-fixtures path is untouched) and
+ serves the multi-page synthetic PDF for everything else in synthetic mode.
 
 No network, no running GROBID, no real LLM.
 """

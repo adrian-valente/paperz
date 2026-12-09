@@ -1,5 +1,5 @@
 /**
- * Shared class names and small DOM helpers of the paper page (sprint 5, slides 04, 05): the
+ * Shared class names and small DOM helpers of the paper page (slides 04, 05): the
  * deck's buttons (`rr-btn`), links, chips and panel parts on the theme tokens, so every section
  * looks the same without new `components/ui` variants.
  */

@@ -1,6 +1,6 @@
-"""PDF annotation vocabulary (design §4.6, §9.3; planning/2026-12-04-sprint-4.md).
+"""PDF annotation vocabulary (design §4.6, §9.3).
 
-Shared by T40 (schema and API contract), T45 (annotations service) and T47 (annotations UI).
+Shared by the schema and API contract, the annotations service and the annotations UI.
 
 Geometry: an annotation lives on one ``page`` (1-based) of one PDF artifact. Its ``rects`` are
 normalized to that page's box at rotation 0 -- ``x0, y0, x1, y1`` in ``[0, 1]`` with the origin at

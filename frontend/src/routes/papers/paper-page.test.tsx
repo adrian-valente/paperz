@@ -1,5 +1,5 @@
 /**
- * Paper page tests (`/papers/$paperId`, sprint 5 "Reading Room", slides 04, 05): the essentials
+ * Paper page tests (`/papers/$paperId`, "Reading Room", slides 04, 05): the essentials
  * header (type eyebrow, title, three authors + "+N", year · venue below the authors, the action
  * row, the quiet status line), the disclosure stack (three groups, previews from the detail,
  * lists loaded only when opened, open rows remembered per paper), the reference rows (in
@@ -443,7 +443,7 @@ describe("PaperPage — disclosure stack (A3)", () => {
       "/papers/stub-1",
     );
     expect(within(references).getByText("Not in library")).toBeInTheDocument();
-    // R1/R6: the unresolved edge reads as written, with its tag and a Scholar search.
+    // The unresolved edge reads as written, with its tag and a Scholar search.
     const unresolvedTitle = within(references).getByText("Journal of Examples");
     expect(unresolvedTitle.className).toContain("italic");
     expect(within(references).getByText("unresolved")).toHaveAttribute("title", expect.stringMatching(/Semantic Scholar or Crossref/));

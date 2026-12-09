@@ -1,8 +1,8 @@
-"""Default paper types (design §6.5a table; T17, extended by P1).
+"""Default paper types (design §6.5a table).
 
 Seven types ship active at version 1: the six of design §6.5a (seeded by migration
-``0008_T17_seed_defaults``, kept verbatim in :data:`DEFAULT_PAPER_TYPES_V1`) plus the P1
-``experiment`` type (added by migration ``0011_P1_experiment_type``; :data:`DEFAULT_PAPER_TYPES`
+``0008``, kept verbatim in :data:`DEFAULT_PAPER_TYPES_V1`) plus the
+``experiment`` type (added by migration ``0011``; :data:`DEFAULT_PAPER_TYPES`
 is the current seven). Each row has:
 
 - ``description`` — rendered into the ``classify_type`` prompt; written as a precise definition
@@ -455,7 +455,7 @@ DEFAULT_PAPER_TYPES_V1: tuple[PaperTypeDefault, ...] = (
     REVIEW,
     OPINION,
 )
-"""The six version-1 default rows seeded by migration ``0008_T17_seed_defaults`` (T17), kept
+"""The six version-1 default rows seeded by migration ``0008``, kept
 verbatim so later migrations can tell shipped rows from user-edited ones."""
 
 DEFAULT_PAPER_TYPES: tuple[PaperTypeDefault, ...] = (
@@ -467,9 +467,9 @@ DEFAULT_PAPER_TYPES: tuple[PaperTypeDefault, ...] = (
     REVIEW,
     OPINION,
 )
-"""The seven shipped default paper types (design §6.5a plus the P1 `experiment` type), in display
+"""The seven shipped default paper types (design §6.5a plus the `experiment` type), in display
 order. The `experiment` row is added on top of :data:`DEFAULT_PAPER_TYPES_V1` by migration
-``0011_P1_experiment_type``, never by 0008."""
+``0011``, never by 0008."""
 
 PAPER_TYPES_BY_KEY: dict[str, PaperTypeDefault] = {t.key: t for t in DEFAULT_PAPER_TYPES}
 

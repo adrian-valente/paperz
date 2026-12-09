@@ -1,4 +1,4 @@
-"""Tests for the sprint-3 default prompt templates and typed render inputs (T31).
+"""Tests for the default prompt templates and typed render inputs .
 
 Covers: the five label/review template rows (tasks, version 1, unique, non-empty text); every
 template renders with StrictUndefined from its typed input through the render helpers (and fails

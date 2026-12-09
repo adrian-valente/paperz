@@ -1,4 +1,4 @@
-"""U2 tests: the ``pdf_search`` hook — abstract-basis classification right before parking.
+"""Tests for the ``pdf_search`` hook — abstract-basis classification right before parking.
 
 When no open-access PDF is found, ``pdf_search`` parks the paper as ``needs_pdf`` as before, but
 first calls the injected ``on_needs_pdf`` hook (wired in ``pipeline.steps.build_steps`` to the

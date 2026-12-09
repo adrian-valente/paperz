@@ -1,17 +1,18 @@
-"""R6 fix2 regression tests on real live cases (acceptance F of the fix2 assignment).
+"""Regression tests: on real live cases (the fix2 acceptance criteria).
 
 Three papers rehearsed on a copy of the live database exposed the fix2 bugs (lost links, GROBID
 fields attached to the wrong S2 edge, non-idempotent apply). Their real inputs — the stored TEI
-``listBibl``, S2's cached reference list and the pre-R6 citation edges — are now eval fixtures
+``listBibl``, S2's cached reference list and the pre-reconciliation citation edges — are now eval
+fixtures
 (``tests/fixtures/reference_eval/papers/{cmmlu,ancre,deepnet}.json``). These tests seed a paper
 from a fixture, run the ``reconcile_refs`` devtool's apply path on it and assert:
 
 - **links kept**: every pre-existing linked (citing, cited) pair survives the apply, except a
-  duplicate stub of the same work (the cited paper shares a DOI/arXiv/S2 id with another cited
-  paper that stays linked) or an invalid-identifier junk stub;
+ duplicate stub of the same work (the cited paper shares a DOI/arXiv/S2 id with another cited
+ paper that stays linked) or an invalid-identifier junk stub;
 - **attachments correct**: no linked edge receives a ``raw_title`` that is not essentially its
-  cited paper's own title (the fix2 "GROBID fields on the wrong S2 edge" bug — venue/boilerplate
-  and caption titles);
+ cited paper's own title (the fix2 "GROBID fields on the wrong S2 edge" bug — venue/boilerplate
+ and caption titles);
 - **idempotent**: a second apply changes nothing (zero counts, identical edge/paper snapshot);
 - the parse step shares this code path (it calls the same two functions with the same plan).
 """

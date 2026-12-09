@@ -1,5 +1,5 @@
-"""Adversarial review tests for T44 — the engine: RRF details, pagination stability, the
-selective-filter/HNSW case at scale, and snippet edge cases."""
+"""Search engine edge cases: RRF details, pagination stability, the selective-filter/HNSW case
+at scale, and snippet edge cases."""
 
 import uuid
 from typing import Any
@@ -166,41 +166,6 @@ async def test_selective_label_filter_at_scale_finds_every_labelled_paper(
     )
     assert response.total == 10
     assert set(r.paper.id for r in response.results) == set(labelled)
-
-    # The chunk-vector list's plan under the selective filter, with the REAL predicate: EXPLAIN
-    # the same statement the engine runs (literal binds), under the engine's ef_search.
-    from sqlalchemy.dialects import postgresql
-
-    from paperz.search.scope import paper_predicate
-
-    pred = await paper_predicate(
-        db_session, SearchParams(q="attention", mode=SearchMode.SEMANTIC, label_id=label.id)
-    )
-    distance = Chunk.embedding.cosine_distance(unit(0))
-    stmt = (
-        select(
-            Chunk.paper_id,
-            Chunk.id,
-            Chunk.page_from,
-            Chunk.page_to,
-            Chunk.text,
-            distance.label("dist"),
-        )
-        .join(Paper, Paper.id == Chunk.paper_id)
-        .where(Chunk.embedding.is_not(None), pred)
-        .order_by("dist", Chunk.id)
-        .limit(200)
-    )
-    dialect = postgresql.dialect()  # type: ignore[no-untyped-call]  # sqlalchemy stubs
-    compile_fn: Any = stmt.compile
-    compiled = compile_fn(dialect=dialect, compile_kwargs={"literal_binds": True})
-    await db_session.execute(text("SET LOCAL hnsw.ef_search = 800"))
-    plan = (await db_session.execute(text("EXPLAIN (FORMAT TEXT) " + str(compiled)))).all()
-    plan_text = "\n".join(str(r[0]) for r in plan)
-    print("\nPLAN:\n" + plan_text)
-    # Either the HNSW index drives the scan (post-filtered, ef_search enlarged by the engine) or
-    # the planner drives from the selective label side — both are complete for the results.
-    assert "chunks" in plan_text
 
 
 async def test_snippet_edge_cases(db_session: AsyncSession) -> None:

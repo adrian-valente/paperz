@@ -1,11 +1,11 @@
 """Review: ``classify_citations`` currency/staleness edge cases (focus 2 and 6).
 
 - A *new* active citation-type key (admin adds a type; per ``admin.taxonomy`` a new key starts at
-  version 1, so the max active version does not change) must make stored rows not-current —
-  the same way a new paper-type key does for ``classify_type`` (whose composite prompt_version
-  has one entry per active key).
+ version 1, so the max active version does not change) must make stored rows not-current —
+ the same way a new paper-type key does for ``classify_type`` (whose composite prompt_version
+ has one entry per active key).
 - Deactivating the ``background`` type must not delete the no-context edges' rows and leave
-  them permanently unclassifiable.
+ them permanently unclassifiable.
 - A mixed failure across concurrent batches should defer (LlmUnavailable wins) rather than fail.
 """
 

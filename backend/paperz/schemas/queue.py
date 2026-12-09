@@ -1,6 +1,6 @@
 """API schemas for the queue, its controls and exploration runs (design §6.7, §11).
 
-Consumed by the queue view (T11). Queue items embed a :class:`~paperz.schemas.papers.PaperListItem`
+Consumed by the queue view. Queue items embed a :class:`~paperz.schemas.papers.PaperListItem`
 so the view can render rows without a second fetch.
 """
 

@@ -1,4 +1,4 @@
-"""Account-level helpers shared by the auth and users routers (T2)."""
+"""Account-level helpers shared by the auth and users routers."""
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession

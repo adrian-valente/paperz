@@ -1,9 +1,7 @@
-"""T30 (sprint 3): the API contract is pinned into the committed ``backend/openapi.json`` and
-the new schemas are unit-tested (round-trips, validators, additive defaults).
-
-Like ``test_api_s2_contract.py`` (T19), the OpenAPI checks run against the committed file, so
-drift fails locally even before anything is committed. The route stubs themselves are exercised
-in ``test_t30_stubs.py``.
+"""The labels and reviews API contract: its endpoints and schemas are pinned into the committed
+``backend/openapi.json`` (the drift check against the app is in ``test_api_contract.py``) and
+the schemas are unit-tested (round-trips, validators, additive defaults). The routes themselves
+are exercised in ``test_t30_stubs.py``.
 """
 
 import json
@@ -93,7 +91,7 @@ EXPECTED_T30_ENDPOINTS: set[tuple[str, str]] = {
     ("/api/v1/labels/{label_id}/review/revisions/{revision_id}", "get"),
     ("/api/v1/labels/{label_id}/review/revisions/{revision_id}/restore", "post"),
     ("/api/v1/labels/{label_id}/review/rebuild", "post"),
-    # review status (R2: the schedule update route is gone)
+    # review status (there is no schedule route)
     ("/api/v1/reviews/status", "get"),
 }
 
@@ -152,12 +150,6 @@ def test_committed_openapi_contains_t30_schemas() -> None:
     assert not missing, f"missing schemas in openapi.json: {sorted(missing)}"
 
 
-def test_committed_openapi_matches_the_app() -> None:
-    """Drift check (equivalent to ``make openapi-check``, but works on an uncommitted tree)."""
-    committed = json.loads(OPENAPI_PATH.read_text())
-    assert create_app().openapi() == committed
-
-
 def test_get_papers_declares_the_sprint3_filters() -> None:
     schema = create_app().openapi()
     params = {p["name"]: p for p in schema["paths"]["/api/v1/papers"]["get"]["parameters"]}
@@ -168,8 +160,8 @@ def test_get_papers_declares_the_sprint3_filters() -> None:
 
 
 def test_t30_stub_routes_are_documented() -> None:
-    """Every new route carries a summary and a description, so the generated TS client and the
-    docs read well. All T30 routes are implemented now (labels by T33, reviews by T34)."""
+    """Every label/review route carries a summary and a description, so the generated TS client
+    and the docs read well, and none still documents a 501 stub answer."""
     schema = create_app().openapi()
     for path, method in EXPECTED_T30_ENDPOINTS:
         op = schema["paths"][path][method]
@@ -326,9 +318,8 @@ def test_labeled_paper_out_round_trip() -> None:
 
 
 def test_paper_list_item_and_detail_label_fields_default_additively() -> None:
-    """The sprint-3 additions are optional with defaults, so sprint-1/2 constructions (T8b's
-    ``_detail``, ``queue.service.list_item``) and older clients keep working until T33 fills
-    them."""
+    """The label fields are optional with defaults, so constructions that omit them
+    (``queue.service.list_item``) and older clients keep working."""
     item = PaperListItem(
         id=PAPER_ID,
         title="t",
@@ -387,7 +378,7 @@ def test_review_page_schemas_round_trip() -> None:
         pending_papers=3,
     )
     assert ReviewPageOut.model_validate(page.model_dump()) == page
-    # R2: a label whose page was never requested has has_page=false and defaults to it
+    # a label whose page was never requested has has_page=false (the default)
     empty = ReviewPageOut(
         label_id=LABEL_ID, content_md="", updated_at=NOW, updated_by=ReviewAuthor.USER
     )

@@ -1,4 +1,4 @@
-"""Shared seeding helpers for the T44 tests (search engine + API, embedding coverage).
+"""Shared seeding helpers for the search tests (search engine + API, embedding coverage).
 
 All helpers run inside the rolled-back ``db_session`` (or the API's ``db``) fixture. Vectors are
 built as unit vectors / known combinations so cosine similarities are exact and ranking tests do
@@ -42,15 +42,6 @@ def unit(dim_i: int, dim: int = EMBEDDING_DIM) -> list[float]:
     vec = [0.0] * dim
     vec[dim_i] = 1.0
     return vec
-
-
-def combine(*pairs: tuple[float, list[float]]) -> list[float]:
-    """A linear combination of vectors (cosine similarities to the inputs are then known)."""
-    out = [0.0] * EMBEDDING_DIM
-    for weight, vec in pairs:
-        for i, value in enumerate(vec):
-            out[i] += weight * value
-    return out
 
 
 class StaticEmbedLlm(FakeLlmClient):
@@ -166,7 +157,7 @@ async def make_chunk(
 
 
 async def refresh_chunk_tsv(db: AsyncSession, paper_id: UUID) -> None:
-    """Fill ``chunks.tsv`` the way T20's parse step does (one UPDATE with ``to_tsvector``)."""
+    """Fill ``chunks.tsv`` the way the parse step does (one UPDATE with ``to_tsvector``)."""
     await db.execute(
         text(
             "UPDATE chunks SET tsv = to_tsvector('english'::regconfig, text) WHERE paper_id = :id"

@@ -1,12 +1,12 @@
 /**
- * Needs-PDF page tests (objective 4): papers in `needs_pdf` are listed sorted by their
- * server-computed `citing_count` (in-library citers, from `GET /api/v1/papers` — no per-row
- * citation queries), and each row has a PDF upload that POSTs multipart to `/papers/{id}/pdf`
- * with progress, success and error states. API mocked via `@/lib/api`.
+ * Needs-PDF page tests: papers in `needs_pdf` are listed sorted by their server-computed
+ * `citing_count` (in-library citers, from `GET /api/v1/papers` — no per-row citation queries),
+ * and each row has a PDF upload that POSTs multipart to `/papers/{id}/pdf` with progress, success
+ * and error states. API mocked via `@/lib/api`.
  *
- * Sprint 5 (U2): the list is the library's reading list (rows are `listitem`s named by their
- * title); the citing count, last searched and added times are on the meta line, and the upload's
- * progress and result replace it.
+ * The list is the library's reading list (rows are `listitem`s named by their title); the citing
+ * count, last searched and added times are on the meta line, and the upload's progress and result
+ * replace it.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -83,7 +83,7 @@ function renderAt(path: string) {
 }
 
 /** Rows of the needs-PDF list, in render order. */
-async function tableRows(): Promise<HTMLElement[]> {
+async function listRows(): Promise<HTMLElement[]> {
   const list = await screen.findByRole("list", { name: "Papers without a PDF" });
   return within(list).getAllByRole("listitem");
 }
@@ -116,7 +116,7 @@ describe("NeedsPdfPage — list and sorting", () => {
     expect(screen.getByText("Beta Paywalled Paper")).toBeInTheDocument();
     expect(screen.queryByText("Attention Is All You Need")).not.toBeInTheDocument();
     // Sorting: citing_count 2 before 1.
-    const rows = await tableRows();
+    const rows = await listRows();
     expect(rows[0]).toHaveTextContent("Alpha Paywalled Paper");
     expect(rows[0]).toHaveTextContent("cited by 2 in library");
     expect(rows[1]).toHaveTextContent("Beta Paywalled Paper");
@@ -133,7 +133,7 @@ describe("NeedsPdfPage — list and sorting", () => {
   it("opening a paper records the list, most-cited first, for J / K and the back link", async () => {
     window.sessionStorage.clear();
     const router = renderAt("/needs-pdf");
-    const rows = await tableRows();
+    const rows = await listRows();
     await userEvent.click(within(rows[1]!).getByRole("link", { name: "Beta Paywalled Paper" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/papers/paywall-b"));
     expect(readPaperListContext()).toEqual({
@@ -176,7 +176,7 @@ describe("NeedsPdfPage — PDF upload", () => {
       return Promise.resolve(ok({}));
     });
     renderAt("/needs-pdf");
-    const row = (await tableRows())[0]!;
+    const row = (await listRows())[0]!;
     const fileInput = within(row).getByLabelText("Choose a PDF file");
     const file = new File(["%PDF-1.4 fake"], "paper.pdf", { type: "application/pdf" });
 
@@ -205,7 +205,7 @@ describe("NeedsPdfPage — PDF upload", () => {
       response: new Response(JSON.stringify({ detail: "not a valid PDF" }), { status: 422 }),
     });
     renderAt("/needs-pdf");
-    const row = (await tableRows())[0]!;
+    const row = (await listRows())[0]!;
     const fileInput = within(row).getByLabelText("Choose a PDF file");
     await userEvent.upload(fileInput, new File(["nope"], "broken.pdf", { type: "application/pdf" }));
     expect(await within(row).findByText(/Upload failed for broken\.pdf: not a valid PDF/)).toBeInTheDocument();
@@ -213,7 +213,7 @@ describe("NeedsPdfPage — PDF upload", () => {
   });
 });
 
-describe("NeedsPdfPage — PDF re-search (T48)", () => {
+describe("NeedsPdfPage — PDF re-search", () => {
   const THREE_DAYS_AGO = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
 
   function installResearchBackend() {
@@ -243,7 +243,7 @@ describe("NeedsPdfPage — PDF re-search (T48)", () => {
       ],
     });
     renderAt("/needs-pdf");
-    const rows = await tableRows();
+    const rows = await listRows();
     expect(within(rows[0]!).getByText("searched 3 days ago")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("never searched")).toBeInTheDocument();
     // The full timestamp stays available as the tooltip.
@@ -256,7 +256,7 @@ describe("NeedsPdfPage — PDF re-search (T48)", () => {
   it("'Search again' per row posts to /papers/{id}/pdf-research and shows the queued state", async () => {
     installResearchBackend();
     renderAt("/needs-pdf");
-    const row = (await tableRows())[0]!;
+    const row = (await listRows())[0]!;
     const button = within(row).getByRole("button", { name: "Search again" });
     await userEvent.click(button);
     await waitFor(() => {
@@ -287,7 +287,7 @@ describe("NeedsPdfPage — PDF re-search (T48)", () => {
     });
     expect(await within(dialog).findByText(/2 papers would be re-searched/)).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/found PDF.*paid LLM analysis|paid LLM analysis/i),
+      within(dialog).getByText(/paid LLM analysis/i),
     ).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Search all again" }));

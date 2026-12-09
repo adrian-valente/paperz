@@ -1,7 +1,7 @@
 /**
  * Pure mapping from the `GET /api/v1/graph/local` response to Cytoscape elements and back:
  * node color = primary paper type, node size = in-library citations, dashed border = `needs_pdf`,
- * edge color = first citation type (design §9.2), and sprint 3 (T36) label highlighting: nodes
+ * edge color = first citation type (design §9.2), and label highlighting: nodes
  * whose `label_ids` do not contain the highlighted label are `dimmed`. Everything here is
  * canvas-free so vitest can test it directly; the Cytoscape instance lives behind `adapter.ts`
  * and only consumes the element definitions produced here.
@@ -10,7 +10,7 @@
 import type { components } from "@/api/schema";
 import type cytoscape from "cytoscape";
 
-import { edgeColor, UNCLASSIFIED_EDGE_COLOR } from "@/graph/citation-type-colors";
+import { edgeColor } from "@/graph/citation-type-colors";
 import { paperTypeColor } from "@/graph/paper-type-colors";
 
 export type GraphNode = components["schemas"]["GraphNode"];
@@ -39,7 +39,7 @@ export const CENTER_NODE_DIAMETER = 72;
  * `lane-layout.ts` so the by-year lane layout keeps node boxes disjoint. */
 export const DRAWN_MIN_DIAMETER = 8;
 export const DRAWN_MAX_DIAMETER = 36;
-export const DRAWN_RING = 14;
+const DRAWN_RING = 14;
 
 /** A data diameter as drawn on the canvas, ring included (the `mapData` of `graph-style.ts`). */
 export function drawnDiameter(diameter: number): number {
@@ -97,12 +97,12 @@ export function edgeId(edge: Pick<GraphEdge, "source" | "target">): string {
   return `${edge.source}->${edge.target}`;
 }
 
-/** Whether a node carries the highlighted label (T36: `GraphNode.label_ids`). */
+/** Whether a node carries the highlighted label (`GraphNode.label_ids`). */
 export function isNodeHighlighted(node: GraphNode, highlightLabelId: string | null): boolean {
   return highlightLabelId != null && (node.label_ids ?? []).includes(highlightLabelId);
 }
 
-/** How many of the most-cited nodes keep a visible label (sprint 5 quiet labels, slide 06). */
+/** How many of the most-cited nodes keep a visible label (quiet labels, slide 06). */
 export const PROMINENT_LABEL_COUNT = 6;
 
 /** The short name of a paper for canvas labels: the part before ": " when it is a short
@@ -128,7 +128,7 @@ export function prominentNodeIds(nodes: readonly GraphNode[], count = PROMINENT_
 /** Role of an edge for its weight on the canvas: in ego scope `reference` (the centre cites it),
  * `citing` (it cites the centre) or `neighbour` (between two neighbours); `library` without a
  * centre. */
-export type EdgeRole = "reference" | "citing" | "neighbour" | "library";
+type EdgeRole = "reference" | "citing" | "neighbour" | "library";
 
 export function edgeRole(edge: Pick<GraphEdge, "source" | "target">, centerId: string | null): EdgeRole {
   if (centerId == null) return "library";
@@ -141,7 +141,7 @@ export function edgeRole(edge: Pick<GraphEdge, "source" | "target">, centerId: s
  * (`color`, `diameter`, `borderStyle`, `label`, `isCenter`, `dimmed`) so the adapter's
  * stylesheet stays static. `centerId` (ego scope) marks the center paper: larger node,
  * `isCenter` for the halo style, and an always-visible label even above the label threshold.
- * `highlightLabelId` (sprint 3 / T36) dims every node that does not carry the label —
+ * `highlightLabelId` dims every node that does not carry the label —
  * data-driven, so it applies identically in both layouts. */
 export function toElements(
   nodes: readonly GraphNode[],
@@ -160,7 +160,7 @@ export function toElements(
         id: node.id,
         kind: "node",
         label: showLabels || isCenter ? (node.title ?? "(untitled)") : "",
-        // Sprint 5: the canvas shows `shortLabel` for the centre, the most-cited (`prominent`),
+        // The canvas shows `shortLabel` for the centre, the most-cited (`prominent`),
         // the selected, hovered and keyboard-focused nodes only (the stylesheet decides).
         shortLabel: shortTitle(node.title),
         prominent: prominent.has(node.id),
@@ -216,6 +216,3 @@ export function citationTypesInGraph(edges: readonly GraphEdge[]): string[] {
 export function hasUnclassifiedEdges(edges: readonly GraphEdge[]): boolean {
   return edges.some((edge) => (edge.types ?? []).length === 0);
 }
-
-/** Color used for the "unclassified" edge filter toggle (typeless edges). */
-export const UNCLASSIFIED_TOGGLE_COLOR = UNCLASSIFIED_EDGE_COLOR;

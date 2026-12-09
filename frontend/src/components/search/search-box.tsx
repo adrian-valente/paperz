@@ -1,5 +1,5 @@
 /**
- * The global search field (G3; sprint 5 A1: at the top of the sidebar, in the rail's search
+ * The global search field (G3; A1: at the top of the sidebar, in the rail's search
  * popover, and in the narrow window's top bar). Enter navigates to `/search?q=…`; while on
  * `/search` the field shows the page's current query so the two stay in sync. The `/` shortcut
  * that focuses it lives in the app shell (`components/layout/use-shell-shortcuts.ts`), which
@@ -12,7 +12,7 @@ import { Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-export interface SearchBoxProps {
+interface SearchBoxProps {
   inputRef?: Ref<HTMLInputElement>;
   className?: string;
   autoFocus?: boolean;

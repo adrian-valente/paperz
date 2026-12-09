@@ -1,4 +1,4 @@
-"""The library list's sort orders and keyset pagination (follow-up S1, ``GET /papers?sort=``).
+"""The library list's sort orders and keyset pagination (``GET /papers?sort=``).
 
 Every order is a tuple of **sort keys** ending on ``papers.id``, so it is total: two rows never
 compare equal, and the cursor of a page is the last row's key tuple. The next page is the rows
@@ -9,7 +9,7 @@ requests does not shift the pages after it (an offset cursor would).
 The orders (:class:`~paperz.schemas.papers.PaperListSort`):
 
 ======================  ====================================================================
-``recent`` (default)    ``created_at`` descending, then ``id`` descending (the order before S1)
+``recent`` (default)    ``created_at`` descending, then ``id`` descending
 ``year_desc``           ``year`` descending, then title, then ``id``; no year last
 ``year_asc``            ``year`` ascending, then title, then ``id``; no year last
 ``title``               Latin-letter titles A to Z, then the others (digits, punctuation,

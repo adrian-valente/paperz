@@ -151,7 +151,7 @@ export function RenameLabelDialog({
 
   const nameChanged = name.trim() !== "" && name.trim() !== label.name;
   const descriptionChanged = description !== (label.description ?? "");
-  const valid = (nameChanged || descriptionChanged) && (name.trim() !== "" || !nameChanged);
+  const valid = nameChanged || descriptionChanged;
 
   const onSubmit = () => {
     update.mutate(

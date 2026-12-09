@@ -1,7 +1,7 @@
 /**
- * The paper page's "Search papers citing this" link (objective 4, T46): at the foot of the
- * References and Cited-by rows of `/papers/$paperId`, it goes to `/search?cites=<paperId>` — the
- * library scope, widened by the user with the "Include references" toggle on the search page.
+ * The paper page's "Search papers citing this" link: at the foot of the References and Cited-by
+ * rows of `/papers/$paperId`, it goes to `/search?cites=<paperId>` — the library scope, widened
+ * by the user with the "Include references" toggle on the search page.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";

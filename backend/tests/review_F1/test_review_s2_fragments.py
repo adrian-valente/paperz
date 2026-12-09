@@ -1,10 +1,10 @@
-"""Adversarial review of F1's S2 400 handling and fragment stripping.
+"""Adversarial review of S2 400 handling and fragment stripping.
 
 Focus areas from the review task:
 - S2 400 "No valid paper ids given" detection robustness (what exactly is matched) and negative
-  caching (can a valid id in a mixed batch get poisoned? does a negative entry self-heal?);
+ caching (can a valid id in a mixed batch get poisoned? does a negative entry self-heal?);
 - fragment stripping for URLs whose fragment carries id-like text (landing-page fetch, slug
-  phrase, known-host identifier parsing).
+ phrase, known-host identifier parsing).
 """
 
 from typing import Any

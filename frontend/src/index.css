@@ -13,7 +13,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Reading Room theme (sprint 5, U0a). Source of truth for the values:
+ * Reading Room theme. Source of truth for the values:
  * docs/design/2026-12-07-reading-room/A-reading-room/tokens.css (the deck's `.theme-dark` set is
  * `.dark` here, toggled on <html> by src/lib/theme.ts and the pre-paint script in index.html).
  *

@@ -1,7 +1,6 @@
 /**
- * `/admin/usage` (T25): LLM usage moved into Activity's Usage view with the external API usage
- * (sprint 5 S2), so the old URL redirects to `/queue?view=usage` (replacing the history entry).
- * The route itself stays in the frozen route table.
+ * `/admin/usage`: LLM usage lives in Activity's Usage view, next to the external API usage, so
+ * this URL redirects to `/queue?view=usage` (replacing the history entry).
  */
 
 import { Navigate } from "@tanstack/react-router";

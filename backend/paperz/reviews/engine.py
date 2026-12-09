@@ -1,25 +1,25 @@
-"""The review page build engine (design §6.8, §9.5; planning/2026-11-30-sprint-3.md T34, R2).
+"""The review page build engine (design §6.8, §9.5).
 
 The engine runs in the worker's ``maintenance`` lane (see :mod:`paperz.reviews.jobs` and
-:mod:`paperz.worker`). Since R2, review pages are built **only on explicit request**: the API's
+:mod:`paperz.worker`). Review pages are built **only on explicit request**: the API's
 ``POST .../rebuild`` defers one :data:`~paperz.reviews.jobs.REVIEW_BUILD_TASK` job per button press
 ("Create review page" / "Update now" / "Full rebuild"), and :meth:`ReviewEngine.run_manual_run`
-executes it. There is no periodic nightly tick anymore. Each build runs with the shared LLM
-client — and so the provider throttle — one label at a time.
+executes it; nothing builds periodically. Each build runs with the shared LLM client — and so the
+provider throttle — one label at a time.
 
 A build of one label is three phases (kept separate so tests can interleave a human save between
 them — the human-edit race):
 
 1. :meth:`ReviewEngine.plan_build` — read the label, its page, the pending papers, the typed
-   citation edges and the clusters, and record the page *fingerprint* (``updated_at`` + latest
-   revision id);
+   citation edges and the clusters, and record the page *fingerprint* (``updated_at`` + revision
+   count);
 2. :meth:`ReviewEngine.run_llm` — the LLM calls (``review_update``, or ``review_notes`` per
    cluster + ``review_rebuild``), every call with ``label_id`` set so the ``llm_usage`` rows are
    attributed; after every result, unknown ``[@key]`` citations are stripped and logged;
 3. :meth:`ReviewEngine.apply_build` — re-check the fingerprint under the page row's ``FOR UPDATE``
    lock: if a human saved the page after the plan was made, the LLM result is **discarded** (no
    revision, state ``skipped``, the label stays pending); otherwise the save writes the page and a
-   revision (carrying the LLM's ``change_summary``, T48), advances ``built_through`` (only on a
+   revision (carrying the LLM's ``change_summary``), advances ``built_through`` (only on a
    successful LLM save) and publishes ``ReviewPageUpdated`` / ``ReviewBuildChanged``.
 
 The **full rebuild when the label doubled** rule (paper count at least twice
@@ -30,7 +30,7 @@ manual build.
 
 Run bookkeeping: one ``review_build_runs`` row per manual run with the labels built / failed, the
 total cost of the calls and the run-level error. ``LlmUnavailable`` marks the run failed and the
-label stays pending (the runner defers); a permanent ``LlmError`` on the label likewise.
+label stays pending; a permanent ``LlmError`` on the label likewise.
 
 A full rebuild always runs the map/reduce pair — one ``review_notes`` call per cluster, then one
 ``review_rebuild`` composing the page from the notes (even for a single cluster: the estimate's
@@ -144,8 +144,8 @@ class LabelBuildPlan:
 
     label: Label
     trigger: ReviewTrigger
-    """The run-level trigger (``manual``; existing rows may still carry ``nightly``). The
-    revision trigger may be ``auto_full`` when the doubling rule fired."""
+    """The run-level trigger (``manual``). The revision trigger may be ``auto_full`` when the
+    doubling rule fired."""
     mode: ReviewBuildMode
     revision_trigger: ReviewTrigger
     page: ReviewPage | None
@@ -211,7 +211,7 @@ def resolve_build_mode(
 ) -> tuple[ReviewBuildMode, bool]:
     """The effective build mode and whether the full-rebuild-on-doubling rule fired.
 
-    Called for manual builds only (R2: nothing builds automatically). Full when: the merge flag is
+    Called for manual builds only (nothing builds automatically). Full when: the merge flag is
     set; the label's paper count is at least twice ``papers_at_full_build`` and at least 4 (the
     doubling rule — it fires when the user presses "Update now", design §6.8, and the estimate
     shows the effective mode); or an incremental build would have more than
@@ -391,15 +391,14 @@ class ReviewEngine:
         run = (
             await session.execute(select(ReviewBuildRun).where(ReviewBuildRun.id == run_id))
         ).scalar_one()
-        assert run is not None
         return run
 
     async def run_manual_run(self, run_id: UUID, label_id: UUID, mode: ReviewBuildMode) -> None:
         """One manual build job (the label page's create/update/rebuild button): build the label
         (the run row was created by the API route; re-created defensively here — race-free — if
         that transaction is not visible yet). ``LlmUnavailable`` marks the run failed and the
-        label stays pending (the runner defers); any other unexpected failure also finishes the
-        run row with the error."""
+        label stays pending; any other unexpected failure also finishes the run row with the
+        error."""
         async with self._sessionmaker.begin() as session:
             await self._get_or_insert_run(session, run_id, trigger=ReviewTrigger.MANUAL)
             await self._emit(

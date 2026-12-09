@@ -1,16 +1,16 @@
-"""Pydantic output models for the sprint-3 LLM tasks: labelling and review pages (design §6.5c,
-§6.8, §12; planning/2026-11-30-sprint-3.md T31).
+"""Pydantic output models for the labelling and review-page LLM tasks (design §6.5c, §6.8, §12).
 
 Same strict-mode rules as :mod:`paperz.schemas.llm_outputs`: ``extra="forbid"`` everywhere and
 **no field defaults** — every property is required, "nothing applies" is an explicit empty list,
-never an omitted key. Consumers: T16 (sends ``model_json_schema()`` as the response format),
-T32 (labelling sub-step), T34 (review engine), T31's eval harness; dispatched by
+never an omitted key. Consumers: the LLM client (sends ``model_json_schema()`` as the response
+format), the labelling sub-step, the review engine and the eval harness; dispatched by
 :func:`paperz.schemas.llm_outputs.output_model_for`.
 
 The models are static (no per-call enum): label names are validated against the pool's
-candidates by the caller (T32 resolves them through aliases and ``merged_into``), and citation
-keys in the review Markdown are validated against the label's papers by T34 (unknown keys are
-stripped and logged) — the prompts forbid inventing them.
+candidates by the caller (the labelling sub-step resolves them through aliases and
+``merged_into``), and citation keys in the review Markdown are validated against the label's
+papers by the review engine (unknown keys are stripped and logged) — the prompts forbid
+inventing them.
 """
 
 from pydantic import BaseModel, ConfigDict, Field

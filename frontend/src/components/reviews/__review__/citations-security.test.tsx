@@ -1,9 +1,9 @@
 /**
- * Adversarial review tests (T35, focus (a)): the Markdown XSS surface of the review-page
- * renderer. react-markdown must not render raw HTML, `javascript:` URLs must not survive as
- * hrefs, a citation-shaped HTML payload must stay inert text, and a citation inside a link's
- * text must not become a nested anchor. Known/unknown/grouped keys are covered by
- * `../citations.test.tsx`; these tests attack the renderer.
+ * Adversarial tests of the review-page renderer's Markdown XSS surface. react-markdown must not
+ * render raw HTML, `javascript:` URLs must not survive as hrefs, a citation-shaped HTML payload
+ * must stay inert text, and a citation inside a link's text must not become a nested anchor.
+ * Known/unknown/grouped keys are covered by `../citations.test.tsx`; these tests attack the
+ * renderer.
  */
 import { screen } from "@testing-library/react";
 

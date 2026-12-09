@@ -1,5 +1,5 @@
-"""T33 service tests: label pools, labels, merges, paper labels, library filters and the
-labelling backfill (planning/2026-11-30-sprint-3.md T33).
+"""Labels service tests: label pools, labels, merges, paper labels, library filters and the
+labelling backfill.
 
 Each test runs inside the ``db_session`` fixture's transaction, rolled back after the test.
 """
@@ -245,7 +245,7 @@ async def test_archived_pool_frees_its_name(db_session: AsyncSession) -> None:
 
 
 async def test_list_pools_active_first_then_archived_by_name(db_session: AsyncSession) -> None:
-    # R3: migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
+    # Migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
     # this test's rolled-back transaction so the exact-list assertions below stay meaningful.
     await db_session.execute(delete(LabelPool).where(LabelPool.name == "My labels"))
     zeta = await make_pool(db_session, name="Zeta")
@@ -606,7 +606,7 @@ async def test_merge_human_rows_win_over_rejected(db_session: AsyncSession) -> N
 async def test_merge_source_page_becomes_target_page_when_target_has_none(
     db_session: AsyncSession,
 ) -> None:
-    """R2: when X had a review page and Y has none, the merge gives Y X's content as its page via
+    """When X had a review page and Y has none, the merge gives Y X's content as its page via
     a `merge` revision, flagged for a full rebuild on Y's next manual update."""
     user = await make_user(db_session)
     pool = await make_pool(db_session)

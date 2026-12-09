@@ -1,5 +1,5 @@
 /**
- * Selection geometry → normalized annotation rects (planning T47; contracts/annotations.py).
+ * Selection geometry → normalized annotation rects (contracts/annotations.py).
  *
  * The viewer reports a text selection as `clientRects` in CSS pixels of the *zoomed* page plus
  * the page's bounding rect (`TextSelectionInfo` in `components/reader/reader-types.ts`). An
@@ -33,7 +33,7 @@ export interface PageRectLike {
 }
 
 /** One rectangle as fractions of the page box (the API's `NormalizedRect`). */
-export interface NormalizedRect {
+interface NormalizedRect {
   x0: number;
   y0: number;
   x1: number;

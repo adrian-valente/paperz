@@ -1,6 +1,6 @@
 /**
- * The PDF viewer of the reader (`/papers/$paperId/read`, design §9.3; planning T43, sprint 5 U5,
- * slide 08). Lazily loaded by `ReaderPage` so pdf.js stays out of the main bundle. Features:
+ * The PDF viewer of the reader (`/papers/$paperId/read`, design §9.3, slide 08). Lazily loaded
+ * by `ReaderPage` so pdf.js stays out of the main bundle. Features:
  *
  * - the thin toolbar (`reader-toolbar.tsx`) floating over the document: the way back, the
  *   outline (a popover), the page n / N with a jump input, the search in the PDF (a popover,
@@ -87,7 +87,7 @@ import {
 } from "@/components/reader/zoom";
 
 /** Pages rendered around each visible page (±). */
-export const VISIBLE_MARGIN = 2;
+const VISIBLE_MARGIN = 2;
 /** Gap between pages at fit-width scale; it scales with the zoom like the pages. */
 export const GAP_BASE = 16;
 /** A pinch / ⌘-wheel gesture is applied once it rests this long. */

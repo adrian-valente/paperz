@@ -1,4 +1,4 @@
-"""The search engine: five ranked lists, RRF fusion, grouping, passages (design §7; T44).
+"""The search engine: five ranked lists, RRF fusion, grouping, passages (design §7).
 
 Each mode runs a subset of the five ranked lists — paper full text (``papers.search_tsv``,
 ``ts_rank_cd``), chunk full text (``chunks.tsv``), annotation full text (``annotations.tsv``),

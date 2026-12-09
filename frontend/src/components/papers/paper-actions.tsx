@@ -1,7 +1,7 @@
 /**
  * The action row of the paper header (A2, slide 04): Read (filled; disabled with its reason when
  * there is no PDF), Graph (the ego graph, `OpenGraphLink`), Note (unfolds and focuses the Notes
- * row), Make seed (follow-up F1: only on a paper that is not a seed, with its confirm) and More:
+ * row), Make seed (only on a paper that is not a seed, with its confirm) and More:
  * reprocess (all steps or one), upload a PDF, copy the citation key, and the paper's external
  * pages (DOI, arXiv, PubMed, Semantic Scholar). The row wraps on a narrow window (slide 13);
  * every button keeps its icon and its label.

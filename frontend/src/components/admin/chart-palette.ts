@@ -1,7 +1,7 @@
 /**
- * Colours of the usage charts, from the theme tokens (sprint 5; as the graph does,
- * `graph/graph-palette.ts`). Recharts draws SVG with colour attributes, which cannot resolve
- * `var()`: {@link readChartPalette} reads the resolved token values from `<html>`, and
+ * Colours of the usage charts, from the theme tokens (as the graph does, `graph/graph-palette.ts`).
+ * Recharts draws SVG with colour attributes, which cannot resolve `var()`:
+ * {@link readChartPalette} reads the resolved token values from `<html>`, and
  * {@link useChartPalette} reads them again whenever the resolved theme changes. The series cycle
  * through the paper-type colours, which are legible on both themes' surfaces.
  */

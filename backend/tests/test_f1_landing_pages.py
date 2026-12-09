@@ -1,4 +1,4 @@
-"""F1 live-run fixes, part 2: landing pages that block automated access.
+"""live-run fixes, part 2: landing pages that block automated access.
 
 Tests for the Crossref bibliographic fallback in ``paperz.pipeline.resolve_url`` (slug parsing,
 confident-match rule, refusal/bot-challenge detection, fragment stripping), the Crossref client's

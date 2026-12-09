@@ -5,7 +5,7 @@ the publication year, and the first *significant* (non-stopword) word of the tit
 key is already taken by another paper, a letter suffix is appended: ``smith2021graph``,
 ``smith2021grapha``, ``smith2021graphb``, ...
 
-**When a paper gets a key (R7).** A paper added by identifier has no metadata yet, and assigning
+**When a paper gets a key.** A paper added by identifier has no metadata yet, and assigning
 it a key then would make the add request wait on the citation-key unique index whenever another
 transaction (e.g. the worker's long parse transaction) holds an uncommitted key — the 2026-12-05
 live hang. So a paper carries a key only once its metadata allows one: at least a title or a

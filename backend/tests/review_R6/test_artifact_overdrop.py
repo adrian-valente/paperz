@@ -1,4 +1,4 @@
-"""Review tests (R6): the artifact filter must not drop genuine references, and the
+"""Review tests: the artifact filter must not drop genuine references, and the
 re-parse cleanup of artifact edges must not delete genuine raw edges by containment.
 
 The task spec asks to look at short real titles ("Attention is all you need", "GPT-4

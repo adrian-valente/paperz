@@ -1,5 +1,5 @@
 /**
- * The global search field (G3; sprint 5: at the top of the sidebar): the `/` shortcut focuses it
+ * The global search field (G3: at the top of the sidebar): the `/` shortcut focuses it
  * from anywhere but not while typing in an input/textarea/select/contenteditable (or with a
  * modifier), Enter navigates to `/search?q=…`, and on `/search` the field shows the page's
  * current query. Rendered through the real app router (the field lives in the shell), with the

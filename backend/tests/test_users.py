@@ -1,4 +1,4 @@
-"""API tests for T2's users router (``GET /api/v1/users``, ``PATCH /api/v1/users/{id}``).
+"""API tests for the users router (``GET /api/v1/users``, ``PATCH /api/v1/users/{id}``).
 
 Runs against this worktree's migrated Postgres; auth tables are truncated per test (see
 ``test_auth.py`` for the fixtures' rationale).

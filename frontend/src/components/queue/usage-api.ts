@@ -1,5 +1,5 @@
 /**
- * Data for Activity's Usage view (sprint 5 S2): `GET /usage/sources?group=source&from=&to=`, the
+ * Data for Activity's Usage view: `GET /usage/sources?group=source&from=&to=`, the
  * external metadata APIs per source (requests, cache hits, errors, rate limits, mean latency,
  * the days of the range and the breaker state). Admin only, like `GET /admin/usage`; errors are
  * `AdminApiError`s so a 403 renders the "not allowed" panel. The key sits under the admin
@@ -18,7 +18,7 @@ export type SourceUsageBucket = components["schemas"]["SourceUsageBucket"];
 export type SourceUsageDay = components["schemas"]["SourceUsageDay"];
 export type SourceOutcomeCounts = components["schemas"]["SourceOutcomeCounts"];
 
-export const sourceUsageKey = (range: UsageRange) => ["admin", "usage", "sources", range] as const;
+const sourceUsageKey = (range: UsageRange) => ["admin", "usage", "sources", range] as const;
 
 export function useSourceUsage(range: UsageRange) {
   return useQuery({

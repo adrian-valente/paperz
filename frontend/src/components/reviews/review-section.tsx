@@ -1,6 +1,6 @@
 /**
- * The review area of the label page (A7, slide 09; R2: reviews are written only when the user
- * asks — "Write review" in the label's action row). One of:
+ * The review area of the label page (A7, slide 09; reviews are written only when the user asks
+ * — "Write review" in the label's action row). One of:
  *
  * - the review as an article (`ReviewArticle`): the essay with author–year citations and their
  *   cards, swapped in place when a new revision lands;

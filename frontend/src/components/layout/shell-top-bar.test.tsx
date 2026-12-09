@@ -1,5 +1,5 @@
 /**
- * The narrow window's top bar (sprint 5 W2, slide 13): it sticks to the top of a scrolling page,
+ * The narrow window's top bar (slide 13): it sticks to the top of a scrolling page,
  * with the offsets the sticky disclosure headers and the windowed lists need; under a full-bleed
  * page the attribution line's height is published for the sheets; and the reader's toolbar takes
  * the top bar's place (one bar), starting with the sidebar button.

@@ -1,5 +1,5 @@
-"""Storage-side interfaces for T3's HTTP layer, so T3 can start before T1's tables exist.
-T3 ships the Postgres implementations once T1 merges; the in-memory fakes live in ``fakes``."""
+"""Storage-side interfaces of the source HTTP layer (``paperz.core.http``). The Postgres
+implementations are in ``paperz.core.source_repos``; the in-memory fakes live in ``fakes``."""
 
 from dataclasses import dataclass
 from datetime import datetime

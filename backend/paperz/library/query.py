@@ -1,4 +1,4 @@
-"""Free-form library search over title, author, year and effective labels (R4; design §9.1).
+"""Free-form library search over title, author, year and effective labels (design §9.1).
 
 The Library's search box (``GET /papers?q=…``) is one free-form query: ``q`` is split into
 **terms** — whitespace-separated, double-quoted phrases stay one term, at most

@@ -1,7 +1,7 @@
 /**
- * Login page (`/login`). Submits to `POST /api/v1/auth/login` via `lib/auth-api.ts`, then goes
- * to the library. Already-signed-in users are forwarded to `/library`, and while no admin
- * exists yet everyone is forwarded to `/setup`.
+ * Login page (`/login`). Submits to `POST /api/v1/auth/login` via `useLogin` (`lib/auth.ts`),
+ * then goes to the library. Already-signed-in users are forwarded to `/library`, and while no
+ * admin exists yet everyone is forwarded to `/setup`.
  */
 
 import { useNavigate } from "@tanstack/react-router";

@@ -136,7 +136,7 @@ describe("RevisionsPanel", () => {
   });
 });
 
-describe("RevisionsPanel — change summary (T48)", () => {
+describe("RevisionsPanel — change summary", () => {
   it("shows the LLM build's change summary as a muted line under the revision header", async () => {
     const db = makeDb();
     const llmRevision = db.revisions[LABEL.id]![0]!;

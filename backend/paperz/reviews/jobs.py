@@ -1,20 +1,18 @@
-"""Procrastinate plumbing for the review engine (design §6.7 "Other work", §6.8;
-planning/2026-11-30-sprint-3.md T34, R2).
+"""Procrastinate plumbing for the review engine (design §6.7 "Other work", §6.8).
 
 Two processes touch the ``maintenance`` Procrastinate lane for review builds:
 
 - the **worker** (``paperz.worker``) registers and runs the :data:`REVIEW_BUILD_TASK` (one manual
   "create/update/rebuild" job, deferred by the API) — review pages are built **only on explicit
-  request** (R2: no periodic nightly tick anymore);
+  request**, never periodically;
 - the **API** (``POST /labels/{label_id}/review/rebuild``) only *defers* a
   :data:`REVIEW_BUILD_TASK` job through :class:`PgReviewJobDeferrer` — the job row lives in
   Postgres, so the worker picks it up like any other maintenance job.
 
 This module owns the small shared pieces both need — the Procrastinate schema name, the DSN
 conversion (the connector speaks psycopg, not asyncpg) and the task name — so
-:mod:`paperz.worker` imports them from here (and re-exports ``procrastinate_dsn`` for the
-existing worker tests) instead of the review modules importing the worker (which would be a
-circular import: the worker imports the review engine).
+:mod:`paperz.worker` imports them from here instead of the review modules importing the worker
+(which would be a circular import: the worker imports the review engine).
 """
 
 from typing import Protocol

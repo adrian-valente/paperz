@@ -1,4 +1,4 @@
-"""Shared helpers and fixtures for the T6 queue tests.
+"""Shared helpers and fixtures for the queue tests.
 
 Imported by the ``test_queue_*.py`` modules (fixtures are picked up when imported into a test
 module's namespace).
@@ -29,11 +29,10 @@ from paperz.contracts.pipeline import StepName
 from paperz.core.settings import Settings
 from paperz.models.papers import Paper
 from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
+from paperz.queue.dispatcher import DispatcherConfig
 
 # Dispatcher config for in-process tests: heartbeat effectively disabled (the db_sm fixture
 # shares one connection, which cannot run the heartbeat task concurrently with a step).
-from paperz.queue.dispatcher import DispatcherConfig
-
 TEST_POLL = DispatcherConfig(
     poll_interval_s=0.05,
     heartbeat_interval_s=3600.0,

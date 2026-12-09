@@ -1,9 +1,10 @@
 /**
- * The compact label chips of a library row (`PaperListItem.labels`, T30 contract): quiet tags
- * (sprint 5 deck: sunken surface, muted ink, 5 px radius) with a small pool-coloured dot (the
- * colour comes from the pool id, see `label-colors.ts`), truncated with a "+N" tag past `max`.
- * Used by the library list and search results. `priorityLabelId` (the library's active label
+ * The compact label chips of a paper (`PaperListItem.labels`): quiet tags (sunken surface, muted
+ * ink, 5 px radius) with a small pool-coloured dot (the colour comes from the pool id, see
+ * `label-colors.ts`), truncated with a "+N" tag past `max`. `priorityLabelId` (an active label
  * filter) is shown first, so the label a list is filtered by is never hidden behind "+N".
+ * Rendered by the component gallery (`scripts/shots/gallery`); the library row draws its own
+ * inline variant (`MetaLabels` in `routes/library/paper-row.tsx`).
  */
 
 import { poolColor } from "@/components/papers/label-colors";

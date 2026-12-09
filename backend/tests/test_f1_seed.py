@@ -1,4 +1,4 @@
-"""Follow-up F1 (seeds-first library, "Make seed").
+"""Seeds-first library: "Make seed" and the seed counts.
 
 Covers ``POST /papers/{id}/seed`` (:func:`paperz.api.papers.seed_paper`, sharing
 ``_make_seed`` with ``POST /papers``): an explored paper becomes a seed at depth 0 with an
@@ -55,7 +55,7 @@ async def _paper(
     resolved: bool = True,
     added_by: UUID | None = None,
 ) -> Paper:
-    """A paper; ``resolved`` adds the resolve timing that puts it in the library (R4)."""
+    """A paper; ``resolved`` adds the resolve timing that puts it in the library."""
     paper = Paper(
         title=title,
         status=status,

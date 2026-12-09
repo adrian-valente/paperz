@@ -43,19 +43,6 @@ export const waitFor =
     await page.locator(selector).first().waitFor({ state: "visible" });
   };
 
-/** Scrolls the element matching `selector` (or the page) to `top` px. */
-export const scrollTo =
-  (top: number, selector?: string): Action =>
-  async (page) => {
-    if (selector === undefined) {
-      await page.evaluate((y) => window.scrollTo(0, y), top);
-      return;
-    }
-    await page.locator(selector).first().evaluate((element, y) => {
-      element.scrollTop = y;
-    }, top);
-  };
-
 /** Waits a fixed time (prefer `waitFor`). */
 export const sleep =
   (ms: number): Action =>

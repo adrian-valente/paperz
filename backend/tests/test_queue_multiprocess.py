@@ -1,4 +1,4 @@
-"""Multi-process tests for the dispatcher (T6, XL acceptance criteria).
+"""Multi-process tests for the dispatcher.
 
 Runs **real OS processes** (``python -m tests.test_queue_mp_child``) against this worktree's test
 database with **committed** data, so several dispatcher processes share the queue for real:

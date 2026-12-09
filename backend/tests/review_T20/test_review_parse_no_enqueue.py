@@ -1,4 +1,4 @@
-"""Review tests (T20): the parse step must never enqueue anything.
+"""Review tests: the parse step must never enqueue anything.
 
 The task spec: "the explore step enqueues it if depth allows; do not enqueue here". Stubs created
 from GROBID references are discovered with ``min_depth = depth + 1`` and picked up by explore when

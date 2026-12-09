@@ -1,6 +1,6 @@
-"""Review test (T32): concurrent label creation by two workers on TWO REAL connections.
+"""Concurrent label creation by two workers on TWO REAL connections.
 
-The task's own concurrency test simulates the race inside one transaction. This test runs the
+The labelling sub-step tests simulate the race inside one transaction. This test runs the
 ``ON CONFLICT DO NOTHING`` path for real: worker A inserts the label in an open transaction,
 worker B (its own connection) calls :func:`paperz.labels.dedup.create_label` with the same
 normalized name and blocks on A's uncommitted unique-index entry; when A commits, B's insert is

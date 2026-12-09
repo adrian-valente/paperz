@@ -1,4 +1,4 @@
-"""Exploration-run progress counts (design §4.6, §6.6; T7, C1).
+"""Exploration-run progress counts (design §4.6, §6.6).
 
 An :class:`~paperz.models.queue.ExplorationRun` tracks how far the exploration of one seed got.
 ``exploration_runs.counts`` holds ``discovered`` / ``queued`` / ``ready`` / ``needs_pdf`` /
@@ -9,13 +9,13 @@ An :class:`~paperz.models.queue.ExplorationRun` tracks how far the exploration o
   bucketed by current ``status``: ``ready``, ``needs_pdf``, ``failed``, ``queued`` for
   everything still in flight, and ``unexplored`` for the reference stubs discovered **beyond the
   current max depth**, which have no queue item and will not get one at that depth (they were
-  the "998 queued papers that will never be processed" on the live run; C1 moved them out of
-  ``queued`` so the progress bar can reach 100%).
+  the "998 queued papers that will never be processed" on the live run, so they count as
+  ``unexplored`` for the progress bar to reach 100%).
 - :func:`refresh_run` stores the counts on the run, marks the run ``done`` once it has no open
   (queued/running/parked) items left, and publishes ``ExplorationRunChanged`` on the caller's
   transaction. The explore step calls it at its end and the pdf_search step when it parks a
-  paper, so the counts never go stale while the queue drains; T8b calls the same helper when it
-  lists runs.
+  paper, so the counts never go stale while the queue drains; the runs API calls the same helper
+  when it lists runs.
 
 Both run **inside the caller's transaction** (like every pipeline/queue write) and never commit.
 """

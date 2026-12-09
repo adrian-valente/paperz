@@ -12,8 +12,8 @@
  * fcose and "by year" (a non-overlapping lane layout, one column per year, see
  * `src/graph/lane-layout.ts`). Colours come from the theme tokens and follow the theme without a
  * new layout. In ego mode the center paper is unmistakable (larger node with an accent halo and
- * the only serif label) and the initial viewport centers on it. Sprint 3 (T36): "Highlight"
- * (pool → label) dims every node that does not carry the label, in both layouts. The Cytoscape
+ * the only serif label) and the initial viewport centers on it. "Highlight" (pool → label) dims
+ * every node that does not carry the label, in both layouts. The Cytoscape
  * instance lives behind `src/graph/adapter.ts` (loaded lazily) so the mapping and filters are
  * unit-testable without a canvas.
  */
@@ -125,7 +125,7 @@ export function GraphPage() {
 
   const [layout, setLayout] = useState<GraphLayoutName>("fcose");
   const [filter, setFilter] = useState<EdgeTypeFilter>(defaultEdgeTypeFilter());
-  // Sprint 3 (T36): the highlighted label (pool → label in the controls); nodes carrying it keep
+  // The highlighted label (pool → label in the controls); nodes carrying it keep
   // full opacity, the others are dimmed (in both layouts — it is element data, not layout state).
   const [highlight, setHighlight] = useState<{ poolId: string; labelId: string | null }>({
     poolId: "all",

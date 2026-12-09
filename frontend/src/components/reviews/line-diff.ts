@@ -9,17 +9,17 @@
  *    back to a linear line-set (multiset) diff and reports `simplified: true`, so `DiffView` can
  *    show a notice instead of freezing the tab.
  *
- * The result shape matches `admin/diff.ts`'s `DiffLine` so the renderer is unchanged.
+ * The result shape matches `admin/diff.ts`'s `DiffLine`.
  */
 
-export type DiffLineKind = "add" | "remove" | "same";
+type DiffLineKind = "add" | "remove" | "same";
 
 export interface DiffLine {
   kind: DiffLineKind;
   text: string;
 }
 
-export interface ReviewDiff {
+interface ReviewDiff {
   lines: DiffLine[];
   /** True when the exact LCS was skipped (input too large) and a line-set diff was used. */
   simplified: boolean;
@@ -129,14 +129,14 @@ const CONTEXT = 2;
 /** Shorter unchanged runs stay unfolded. */
 const MIN_FOLD = 4;
 
-export type DiffRow = { kind: "line"; line: DiffLine } | { kind: "fold"; start: number; lines: DiffLine[] };
+type DiffRow = { kind: "line"; line: DiffLine } | { kind: "fold"; start: number; lines: DiffLine[] };
 
 /** The rows to show: changed lines with their context, longer unchanged runs folded (pure). */
-export function foldUnchanged(lines: readonly DiffLine[], context = CONTEXT, minFold = MIN_FOLD): DiffRow[] {
+export function foldUnchanged(lines: readonly DiffLine[]): DiffRow[] {
   const changed = lines.map((line) => line.kind !== "same");
   if (!changed.some(Boolean)) return lines.map((line) => ({ kind: "line", line }));
   const near = lines.map((_, index) => {
-    for (let offset = -context; offset <= context; offset += 1) if (changed[index + offset] === true) return true;
+    for (let offset = -CONTEXT; offset <= CONTEXT; offset += 1) if (changed[index + offset] === true) return true;
     return false;
   });
   const rows: DiffRow[] = [];
@@ -150,7 +150,7 @@ export function foldUnchanged(lines: readonly DiffLine[], context = CONTEXT, min
     let end = index;
     while (end < lines.length && near[end] !== true) end += 1;
     const run = lines.slice(index, end);
-    if (run.length >= minFold) rows.push({ kind: "fold", start: index, lines: run });
+    if (run.length >= MIN_FOLD) rows.push({ kind: "fold", start: index, lines: run });
     else for (const line of run) rows.push({ kind: "line", line });
     index = end;
   }

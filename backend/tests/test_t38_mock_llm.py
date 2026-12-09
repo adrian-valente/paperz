@@ -1,4 +1,4 @@
-"""Tests for the T38 sprint-3 mock LLM answerers (:mod:`paperz.devtools.mock_llm`).
+"""Tests for the mock LLM's semantic answerers (:mod:`paperz.devtools.mock_llm`).
 
 Each answerer is exercised through :func:`complete_from_request` with a request body built the
 way :mod:`paperz.llm.client` builds it: the **real default prompt template rendered with the
@@ -7,13 +7,13 @@ model's JSON schema as ``response_format``, and the model class name as ``json_s
 The answers must validate against the Pydantic output models and behave as documented:
 
 - ``label_paper`` proposes new Title-Case labels from the title's content words on an empty
-  pool, prefers existing candidates (matched through names *and* aliases) that share a word
-  with the title/tldr, respects the prompt's ``max_labels`` cap, and reports confidence in
-  [0.5, 0.95];
+ pool, prefers existing candidates (matched through names *and* aliases) that share a word
+ with the title/tldr, respects the prompt's ``max_labels`` cap, and reports confidence in
+ [0.5, 0.95];
 - ``label_dedup`` answers ``same`` exactly when the two names share their first word;
 - ``review_update`` / ``review_rebuild`` write the default Markdown sections citing only the
-  allowed ``[@key]``s parsed from the prompt, plus one invented key (:data:`INVENTED_CITATION_KEY`)
-  that the engine strips;
+ allowed ``[@key]``s parsed from the prompt, plus one invented key (:data:`INVENTED_CITATION_KEY`)
+ that the engine strips;
 - ``review_notes`` answers short notes plus themes.
 
 No network, no real provider: the mock answers in-process.
@@ -350,7 +350,7 @@ def test_all_sprint3_models_have_answerers() -> None:
         "ReviewUpdateOutput",
         "ReviewNotesOutput",
         "ReviewRebuildOutput",
-        "CheckReferencesOutput",  # R6 (0018)
+        "CheckReferencesOutput",
     }
 
 

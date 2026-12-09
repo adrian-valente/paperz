@@ -1,7 +1,7 @@
 /**
  * The sidebar's "here" (A1): from the URL, and on a paper page (or its reader) from the list the
- * paper was opened from (slide 04 keeps the library raised under BERT). F1: one Library entry
- * for every origin; a label view keeps its label.
+ * paper was opened from (slide 04 keeps the library raised under BERT). One Library entry for
+ * every origin; a label view keeps its label.
  */
 import { rememberPaperList } from "@/components/papers/paper-list-context";
 import { paperListLocation, shellLocation } from "@/components/layout/shell-place";

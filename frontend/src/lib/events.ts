@@ -1,14 +1,12 @@
 /**
  * Live-event types. These mirror `backend/paperz/contracts/events.py` field-for-field
- * (snake_case names, string UUIDs, ISO-8601 datetimes as strings) until the generated client
- * from T8a's `schemas/events.py` replaces them — same shape, so `useEvents` and its consumers
- * keep working.
+ * (snake_case names, string UUIDs, ISO-8601 datetimes as strings).
  *
- * Wire format assumption for `GET /api/v1/events` (SSE, T8b bridges Postgres NOTIFY
- * `paperz_events`): each event is sent as a named SSE event whose `event:` field is the event
- * `type` (e.g. `queue.item`) and whose `data:` is the JSON payload of the full event object
- * (including its `type`). Plain unnamed `message` events whose data carries a `type` field are
- * accepted too.
+ * Wire format of `GET /api/v1/events` (SSE bridged from the Postgres NOTIFY channel
+ * `paperz_events`, see `backend/paperz/schemas/events.py`): each event is sent as a named SSE
+ * event whose `event:` field is the event `type` (e.g. `queue.item`) and whose `data:` is the
+ * JSON payload of the full event object (including its `type`). Plain unnamed `message` events
+ * whose data carries a `type` field are accepted too.
  */
 
 import { queryKeys } from "@/lib/query-keys";
@@ -99,7 +97,7 @@ export interface SourcePausedEvent {
   until: string | null;
 }
 
-/** Sprint 3: a label was created (by the LLM while labelling, or by a user). */
+/** A label was created (by the LLM while labelling, or by a user). */
 export interface LabelCreatedEvent {
   type: "label.created";
   label_id: string;
@@ -108,7 +106,7 @@ export interface LabelCreatedEvent {
   created_by: "llm" | "user";
 }
 
-/** Sprint 3: a label's review page got a new revision. */
+/** A label's review page got a new revision. */
 export interface ReviewPageUpdatedEvent {
   type: "review.updated";
   label_id: string;
@@ -116,7 +114,7 @@ export interface ReviewPageUpdatedEvent {
   author: "llm" | "user";
 }
 
-/** Sprint 3: progress of a review build (`label_id` null for the run as a whole). */
+/** Progress of a review build (`label_id` null for the run as a whole). */
 export interface ReviewBuildChangedEvent {
   type: "review.build";
   run_id: string;
@@ -124,7 +122,7 @@ export interface ReviewBuildChangedEvent {
   state: "queued" | "running" | "done" | "skipped" | "failed";
 }
 
-/** Sprint 4: an annotation on a paper's PDF was created, edited or deleted. */
+/** An annotation on a paper's PDF was created, edited or deleted. */
 export interface AnnotationChangedEvent {
   type: "annotation.changed";
   paper_id: string;
@@ -187,11 +185,11 @@ export function parseEvent(data: string): PaperzEvent | null {
  * `analysis.substep` refreshes the affected paper's detail (the paper page shows live
  * progress and the refreshed classification/summary/artifacts when the sub-step lands);
  * exploration-run events refresh the runs and the queue; source events refresh source state.
- * Sprint 3: a new label refreshes every labels query (pools, lists, the recent feed); a new
- * review revision refreshes that label's page, revisions and detail; a build event refreshes the
- * review status (and the label's page when the event is about one label).
- * Sprint 4: an annotation change refreshes that paper's annotations and its detail (the
- * annotation count); search results are left alone (re-running a search costs an embedding call).
+ * A new label refreshes every labels query (pools, lists, the recent feed); a new review revision
+ * refreshes that label's page, revisions and detail; a build event refreshes the review status
+ * (and the label's page when the event is about one label). An annotation change refreshes that
+ * paper's annotations and its detail (the annotation count); search results are left alone
+ * (re-running a search costs an embedding call).
  */
 export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknown[])[] {
   switch (event.type) {

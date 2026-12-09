@@ -1,5 +1,5 @@
 /**
- * The body of one annotation wherever the reader shows it (sprint 5, A6): its note (Markdown, no
+ * The body of one annotation wherever the reader shows it (A6): its note (Markdown, no
  * raw HTML), author and relative time, and — for its author — edit (colour and note, ⌘Enter
  * saves, Esc cancels) and delete with a confirm; an admin may delete; anyone else reads only.
  * Used by the margin cards (`margin-notes.tsx`), the per-page list (`annotation-sidebar.tsx`) and
@@ -35,7 +35,7 @@ const DANGER_SMALL =
 /** The note's text, at the card's 13/19 rhythm. */
 const NOTE_TEXT = "text-[0.8125rem] leading-[19px] text-ink [&_li]:leading-[19px] [&_p]:leading-[19px]";
 
-export interface AnnotationCardProps {
+interface AnnotationCardProps {
   paperId: string;
   annotation: AnnotationOut;
   /** Prefix of the test ids (`sidebar`, `margin`, `peek`). */

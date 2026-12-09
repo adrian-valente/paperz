@@ -1,9 +1,9 @@
 """The model per LLM task (``SettingKey.LLM_MODELS`` in the runtime ``settings`` table; design
-§12; T22).
+§12).
 
 The setting maps each :class:`~paperz.contracts.domain.LlmTask` to a LiteLLM model id
-(sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
-for ``embed``, seeded by migration 0007). Reads merge the stored value over
+(default: ``DEFAULT_LLM_MODEL`` for every chat task, ``DEFAULT_EMBED_MODEL`` for ``embed``,
+seeded by migration 0007). Reads merge the stored value over
 :data:`DEFAULT_MODELS` so a missing row or a missing task falls back to the default (same
 pattern as ``paperz.pipeline.max_depth.exploration_max_depth``). Writes upsert the settings
 row; the routes commit.
@@ -91,11 +91,11 @@ def model_price_warning(
 ) -> str | None:
     """A warning for the ``PUT /admin/models/{task}`` response when the model has no known price.
 
-    The check runs only when ``paperz.llm`` (T16's LiteLLM client) is importable — until then
-    LiteLLM is not wired into this deployment and the warning is skipped. A model listed in the
-    ``llm.prices`` settings override never warns."""
+    ``paperz.llm`` (the LiteLLM-backed client) is imported first so its process-wide LiteLLM
+    configuration is in place before ``litellm`` is loaded; when it cannot be imported, the
+    warning is skipped. A model listed in the ``llm.prices`` settings override never warns."""
     try:
-        importlib.import_module("paperz.llm")  # T16 lands the LiteLLM-backed client
+        importlib.import_module("paperz.llm")
     except ImportError:
         return None
     if llm_prices and model in llm_prices:

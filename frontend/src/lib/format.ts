@@ -1,4 +1,4 @@
-/** Small display helpers shared by the settings sections. */
+/** Display helpers shared across pages. */
 
 /** ISO datetime (or null) → localized string; `—` for null, raw value when unparseable. */
 export function formatDateTime(iso: string | null): string {

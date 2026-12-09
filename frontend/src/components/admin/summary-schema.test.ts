@@ -5,7 +5,6 @@ import {
   fieldsToSchema,
   jsonSchemaToFieldType,
   schemaToFields,
-  validateFields,
 } from "@/components/admin/summary-schema";
 
 describe("schemaToFields", () => {
@@ -86,10 +85,10 @@ describe("fieldsToSchema", () => {
   });
 });
 
-describe("validateFields", () => {
+describe("fieldProblems", () => {
   it("accepts a valid list", () => {
     expect(
-      validateFields([
+      fieldProblems([
         { name: "problem", description: "", type: "text" },
         { name: "key_idea", description: "", type: "list" },
       ]),
@@ -97,20 +96,19 @@ describe("validateFields", () => {
   });
 
   it("rejects empty, malformed and duplicate names", () => {
-    const errors = validateFields([
+    const problems = fieldProblems([
       { name: "", description: "", type: "text" },
       { name: "Bad Name", description: "", type: "text" },
       { name: "ok", description: "", type: "text" },
       { name: "ok", description: "", type: "number" },
     ]);
-    expect(errors).toHaveLength(3);
-    expect(errors.join("\n")).toMatch(/name is empty/);
-    expect(errors.join("\n")).toMatch(/must match/);
-    expect(errors.join("\n")).toMatch(/duplicate name "ok"/);
+    expect(problems).toHaveLength(3);
+    const messages = problems.map((problem) => problem.message).join("\n");
+    expect(messages).toMatch(/name is empty/);
+    expect(messages).toMatch(/must match/);
+    expect(messages).toMatch(/duplicate name "ok"/);
   });
-});
 
-describe("fieldProblems", () => {
   it("points each problem at its field (the editor shows it under that field)", () => {
     expect(
       fieldProblems([

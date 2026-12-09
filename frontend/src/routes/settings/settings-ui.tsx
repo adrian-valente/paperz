@@ -1,7 +1,7 @@
 /**
- * Small building blocks of the settings page (sprint 5): the "admins only" tag, the panel's
- * quiet list, the show-once secret callout, the confirm dialog of destructive actions and the
- * panel error with a retry.
+ * Small building blocks of the settings page: the "admins only" tag, the panel's quiet list, the
+ * show-once secret callout, the confirm dialog of destructive actions and the panel error with a
+ * retry.
  */
 
 import { Check, Copy } from "lucide-react";
@@ -19,7 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-/** The small outlined tag next to an admin-only group label (as U1's Administration list). */
+/** The small outlined tag next to an admin-only group label (as on the Administration list). */
 export function AdminsOnlyTag() {
   return (
     <span className="rounded-xs px-1.5 text-[0.65625rem] leading-[18px] font-semibold tracking-normal text-ink-2 normal-case shadow-[inset_0_0_0_1px_var(--color-line-strong)]">

@@ -1,4 +1,4 @@
-"""T37: summary staleness keyed on the paper's own types (sprint 3, design §6.5b).
+"""summary staleness keyed on the paper's own types (sprint 3, design §6.5b).
 
 The ``summarize`` prompt renders only the paper's effective primary type's
 ``summary_instructions`` / ``summary_schema`` plus its secondary types' ``secondary_fields`` —

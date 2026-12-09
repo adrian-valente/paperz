@@ -1,8 +1,8 @@
-# Primitives (sprint 5, Reading Room)
+# Primitives (Reading Room)
 
-The building blocks every sprint-5 screen uses, on the theme in `src/index.css`. Each one is
-typed, unit-tested next to its file, works in light and dark, and honours
-`prefers-reduced-motion`. See them all, in both themes, with the screenshot harness:
+The building blocks every screen uses, on the theme in `src/index.css`. Each one is typed,
+unit-tested next to its file, works in light and dark, and honours `prefers-reduced-motion`. See
+them all, in both themes, with the screenshot harness:
 `node frontend/scripts/shots/shoot.mjs --port 5191 --routes primitives,primitives-sheet`
 (`frontend/scripts/shots/README.md`).
 
@@ -157,9 +157,9 @@ its word. `paperTypeTokenColor(key)` and `shortPaperTypeLabel(key, name)` are ex
 ## Skeletons — `./skeletons`
 
 `SkeletonList rows label`, `SkeletonListRow`, `SkeletonPaperHeader`, `SkeletonDisclosureGroup
-rows`, `SkeletonDisclosureRow`, `SkeletonBlock`. Each reserves the final layout's height (60 px
-list rows, 52 px disclosure rows, the A2 header) so nothing shifts when data arrives; one opacity
-pulse per skeleton, off under reduced motion; a `status` region named "Loading …".
+rows`, `SkeletonBlock`. Each reserves the final layout's height (60 px list rows, 52 px disclosure
+rows, the A2 header) so nothing shifts when data arrives; one opacity pulse per skeleton, off under
+reduced motion; a `status` region named "Loading …".
 
 ## SideSheet — `./side-sheet` (on shadcn `components/ui/sheet`)
 
@@ -198,8 +198,9 @@ Fixed row height, overscan (default 6), inside any scroll container (auto-detect
 `scrollElement`), even below other content. Keyboard: rows are a roving tab stop; ↑/↓, Home/End,
 PageUp/PageDown move focus and scroll the row into view (`scrollPaddingTop` keeps it clear of a
 sticky header; the scroll container's own `scroll-padding-top` is added, which is how the narrow
-window's sticky top bar is cleared). `scrollToIndex(i, { align })`, `focusIndex(i)`. Rows must keep the given `style`
-(absolute top/height). Pure helpers `computeRange` and `scrollDeltaForRow` are exported.
+window's sticky top bar is cleared). `scrollToIndex(i, { align })`, `focusIndex(i)`. Rows must
+keep the given `style` (absolute top/height). Pure helpers `computeRange` and `scrollDeltaForRow`
+are exported.
 
 ## useFlip — `./use-flip` (and `./dom`)
 

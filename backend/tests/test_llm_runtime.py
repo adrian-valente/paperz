@@ -1,4 +1,4 @@
-"""Tests for the non-HTTP parts of ``paperz.llm`` (T16): prompt rendering, cache keys, cost,
+"""Tests for the non-HTTP parts of ``paperz.llm``: prompt rendering, cache keys, cost,
 redaction, the in-process throttle, and the ``settings``-table reader.
 
 No live network, no real LLM key, no real waiting: the throttle and clocks use the fake

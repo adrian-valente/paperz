@@ -1,4 +1,4 @@
-"""R1 tests: the citations API's ``raw_*`` fields (``GET /papers/{id}/citations``) — the stored
+"""The citations API's ``raw_*`` fields (``GET /papers/{id}/citations``) — the stored
 ``citations.raw_*`` columns, and the read-time fallback that parses title/year/first author out
 of ``raw_reference`` when the columns are NULL (rows not yet backfilled / re-parsed), so the API
 is consistent for old rows too.

@@ -1,14 +1,11 @@
 """Admin: model per LLM task and bulk reprocess with a cost estimate (design §6.7, §12).
 
-Registered by T13; schemas and route stubs by T19; implemented by T22 (services in
-:mod:`paperz.admin.models` and :mod:`paperz.admin.reprocess`). Do not register routers
-anywhere else.
+Services live in :mod:`paperz.admin.models` and :mod:`paperz.admin.reprocess`.
 
 - ``GET /admin/models`` / ``PUT /admin/models/{task}`` read and write the ``llm.models``
-  settings value (sprint-2 default: ``mistral/mistral-large-4`` for every chat task,
+  settings value (default: ``mistral/mistral-large-4`` for every chat task,
   ``mistral/mistral-embed`` for ``embed``), so models change without code changes. ``PUT``
-  answers with a ``warning`` when LiteLLM has no price for the submitted model id (computed only
-  when ``paperz.llm`` — T16 — is importable).
+  answers with a ``warning`` when LiteLLM has no price for the submitted model id.
 - ``POST /admin/reprocess/estimate`` returns the cost estimate shown before a bulk reprocess
   (papers x median cost per analyzed paper from ``llm_usage``, with a documented fallback
   constant before any data exists); ``POST /admin/reprocess`` enqueues the matching papers as

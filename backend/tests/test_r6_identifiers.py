@@ -1,4 +1,4 @@
-"""R6 unit tests: identifier validation and the TEI parser dropping invalid identifiers
+"""Unit tests: identifier validation and the TEI parser dropping invalid identifiers
 (``paperz.references.identifiers``, ``paperz.parsing.tei``)."""
 
 import pytest

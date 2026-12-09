@@ -1,8 +1,8 @@
 /**
  * The graph canvas (slide 06): owns the {@link GraphAdapter} lifecycle, the zoom stack in the
- * bottom-left corner and the keyboard walk. The Cytoscape instance stays behind the adapter so
- * tests can inject a fake (`adapterFactory`) and never render a real canvas; by default the
- * Cytoscape adapter is loaded lazily (`loadCytoscapeAdapter`, its own chunk).
+ * bottom-left corner and the keyboard walk. The Cytoscape instance stays behind the adapter,
+ * loaded lazily (`loadCytoscapeAdapter`, its own chunk), so tests can mock that module with a fake
+ * and never render a real canvas.
  *
  * - Updates are batched through the adapter: new elements replace the old ones and the layout
  *   runs in the same effect, with animation disabled above `ANIMATE_NODE_THRESHOLD` nodes.
@@ -60,7 +60,6 @@ export function GraphCanvas({
   selectedId,
   centerId,
   onSelectNode,
-  adapterFactory,
   large = false,
   covers = NO_COVERS,
   footer,
@@ -75,9 +74,6 @@ export function GraphCanvas({
   /** Ego center paper id: the layout centers the initial viewport on it. */
   centerId?: string | null;
   onSelectNode: (nodeId: string | null) => void;
-  /** Injectable so tests can pass a fake adapter instead of rendering a canvas; default: the
-   * lazily loaded Cytoscape adapter. */
-  adapterFactory?: GraphAdapterFactory;
   /** Many nodes: the adapter pans over a static texture. Read when the adapter is created. */
   large?: boolean;
   /** What floats over the canvas (the control capsule, the open sheet); keep the array stable. */
@@ -112,18 +108,16 @@ export function GraphCanvas({
       disposeTap = created.onTapNode((nodeId) => handlerRef.current(nodeId));
       setAdapter(created);
     };
-    if (adapterFactory != null) mount(adapterFactory);
-    else
-      loadCytoscapeAdapter().then(mount, () => {
-        if (!disposed) setLoadFailed(true);
-      });
+    loadCytoscapeAdapter().then(mount, () => {
+      if (!disposed) setLoadFailed(true);
+    });
     return () => {
       disposed = true;
       disposeTap?.();
       created?.destroy();
       setAdapter(null);
     };
-  }, [adapterFactory]);
+  }, []);
 
   // The theme's colours, read once the `dark` class matches the resolved theme.
   useEffect(() => {

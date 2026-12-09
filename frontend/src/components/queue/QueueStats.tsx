@@ -1,5 +1,5 @@
 /**
- * Four numbers, not a table (A10, slide 10): items up next (with the busiest depth), the time
+ * Four numbers, not a table: items up next (with the busiest depth), the time
  * until the queue is empty (`eta_seconds`), the estimated LLM cost remaining and how many items
  * run at once. The first number opens the counts by state and by depth (design §6.7).
  */

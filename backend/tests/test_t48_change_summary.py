@@ -1,5 +1,5 @@
-"""T48: the review LLM's ``change_summary`` is stored on the revision and exposed by the API
-(design §6.8; sprint 4 T48, migration 0017).
+"""The review LLM's ``change_summary`` is stored on the revision and exposed by the API
+(design §6.8).
 
 ``review_page_revisions.change_summary`` carries the ``review_update`` / ``review_rebuild``
 output's own summary of what the build changed, for LLM saves only — human saves, restores and

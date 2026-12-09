@@ -1,5 +1,5 @@
 /**
- * Reprocess menu tests (design §11; planning T23): the Processing row's Reprocess menu calls
+ * Reprocess menu tests (design §11): the Processing row's Reprocess menu calls
  * `POST /api/v1/papers/{id}/reprocess` — "All steps" with `steps: null`, a single step with
  * `steps: [step]` — and surfaces a 409 (open queue item) as the menu's error.
  */

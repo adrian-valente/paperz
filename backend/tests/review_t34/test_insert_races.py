@@ -1,17 +1,16 @@
-"""Review findings: insert races on the page row and the run row (real connections, real commits).
+"""Insert races on the review page row and the run row (real connections, real commits).
 
-``store.lock_page`` does SELECT ... FOR UPDATE, then INSERT when no row exists, then re-selects.
-Under READ COMMITTED, two concurrent transactions that both miss the row both INSERT: the second
-blocks on the first's uncommitted unique index entry and then fails with a unique violation when
-the first commits — instead of waiting for the row and proceeding. The same pattern is in
-``ReviewEngine.run_manual_run``'s defensive re-creation of the ``review_build_runs`` row: the API
-defers the job on a separate connection BEFORE committing the run row, so the worker can pick the
-job up while the API's insert is still uncommitted -> IntegrityError -> the procrastinate task
-fails (default: no retry) -> the manual rebuild is silently lost.
+Two concurrent transactions that both miss the row both INSERT it: the second blocks on the
+first's uncommitted unique index entry and, once the first commits, must reuse that row instead of
+failing with a unique violation. This holds for ``store.lock_page`` (a human save racing a build's
+first save) and for ``ReviewEngine.run_manual_run``'s defensive re-creation of the
+``review_build_runs`` row (the worker picking the job up while the API's run-row insert is still
+uncommitted; an IntegrityError there would fail the Procrastinate task and silently lose the
+manual rebuild).
 
-These tests reproduce both on two real connections (the advisory/unique semantics only exist
-across connections). Everything committed here is deleted again in the fixture's teardown, because
-real commits persist in the per-worktree test database.
+These tests run both races on two real connections (the unique-index semantics only exist across
+connections). Everything committed here is deleted again in the fixture's teardown, because real
+commits persist in the per-worktree test database.
 """
 
 import asyncio
@@ -168,7 +167,7 @@ async def test_concurrent_first_save_does_not_crash_with_unique_violation(
     await tx1.commit()  # connection 1 commits -> connection 2's INSERT hits the unique index
     await conn1.close()
 
-    await asyncio.wait_for(task, 10)  # raises IntegrityError on the current implementation
+    await asyncio.wait_for(task, 10)
 
     async with real_dbs.sms[0]() as s:
         page = await s.get(ReviewPage, label_id)
@@ -179,9 +178,9 @@ async def test_concurrent_first_save_does_not_crash_with_unique_violation(
 async def test_run_manual_run_survives_the_api_row_committing_after_the_defer(
     real_dbs: RealDbs,
 ) -> None:
-    """The API defers the review-build job BEFORE committing the run row; the worker may therefore
-    see no run row and try to insert it while the API's insert is uncommitted. That must not raise
-    (the job has no retry): the worker should use the row once the API commits."""
+    """The worker may see no run row and try to insert it while the API's insert is still
+    uncommitted. That must not raise (the job would be lost): the worker uses the row once the
+    API commits."""
     label_id = await real_dbs.commit_setup()
     run_id = uuid4()
 
@@ -198,7 +197,7 @@ async def test_run_manual_run_survives_the_api_row_committing_after_the_defer(
     await tx1.commit()  # the API commits
     await conn1.close()
 
-    await asyncio.wait_for(task, 15)  # raises IntegrityError on the current implementation
+    await asyncio.wait_for(task, 15)
 
     async with real_dbs.sms[0]() as s:
         run = await s.get(ReviewBuildRun, run_id)

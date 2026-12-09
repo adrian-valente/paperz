@@ -1,8 +1,8 @@
-"""Search scope and filters (design §7; planning/2026-12-04-sprint-4.md T44).
+"""Search scope and filters (design §7).
 
 ``scope=library`` uses the **Library list's resolved-only predicate** — the Library lists only
-papers whose resolve step completed at least once (follow-up round R4), and unresolved papers
-waiting in the queue or unexplored reference stubs are excluded. :func:`library_predicate` is
+papers whose resolve step completed at least once, and unresolved papers waiting in the queue or
+unexplored reference stubs are excluded. :func:`library_predicate` is
 the single implementation; ``GET /papers`` (:mod:`paperz.api.papers`) calls it too, so the
 library list and the default search scope can never drift apart.
 
@@ -42,7 +42,7 @@ __all__ = [
 
 
 async def library_predicate(session: AsyncSession) -> ColumnElement[bool]:
-    """The Library list's **resolved-only** predicate on ``papers`` (R4): keep a paper whose
+    """The Library list's **resolved-only** predicate on ``papers``: keep a paper whose
     **resolve step completed at least once**, or whose status has already moved past the
     queue. Shared by ``GET /papers`` (``show_unexplored=false``, the default) and
     ``GET /search`` (``scope=library``).
@@ -60,8 +60,7 @@ async def library_predicate(session: AsyncSession) -> ColumnElement[bool]:
     ``queued``/``resolving`` for the first time have neither and are hidden, like the
     unexplored reference stubs.
 
-    ``session`` is kept for the callers' signature (the predicate itself needs no runtime
-    setting anymore — the old stub-hiding rule read ``exploration.max_depth`` here)."""
+    ``session`` is currently unused: the predicate reads no runtime setting."""
     resolve_done = (
         select(StepTiming.id)
         .where(StepTiming.paper_id == Paper.id, StepTiming.step == StepName.RESOLVE)

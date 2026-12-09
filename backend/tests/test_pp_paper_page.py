@@ -65,7 +65,7 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture(autouse=True)
-async def _clear_t17_seeded_taxonomy(db: AsyncSession) -> None:
+async def _clear_seeded_taxonomy(db: AsyncSession) -> None:
     """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
     / ``prompt_templates``. These tests create their own rows, so each test starts from empty
     tables (the outer transaction rolls the delete back)."""

@@ -1,12 +1,12 @@
-"""R1 tests: the structured fields stored on raw (unresolved) citations —
+"""Tests for the structured fields stored on raw (unresolved) citations —
 ``citations.raw_title`` / ``raw_year`` / ``raw_authors`` / ``raw_venue`` / ``raw_url``.
 
 - a GROBID reference that stays raw stores its parsed fields
-  (:func:`paperz.pipeline.references.apply_grobid_references`), and updates an existing raw edge
-  it matches (by raw string or title containment);
+ (:func:`paperz.pipeline.references.apply_grobid_references`), and updates an existing raw edge
+ it matches (by raw string or title containment);
 - an id-less S2 reference stores title / year / authors (the resolve step's id-less branch);
 - :func:`paperz.pipeline.reference_resolution.resolve_raw_references` keeps the fields of a raw
-  citation that stays raw and fills the still-NULL ones from the raw string / parsed document.
+ citation that stays raw and fills the still-NULL ones from the raw string / parsed document.
 
 db tests; no network, no real LLM (the resolve step runs against the contract fake).
 """

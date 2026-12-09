@@ -1,16 +1,16 @@
-"""New-label dedup for the labelling sub-step (T32; design §6.5c; planning sprint 3 T32).
+"""New-label dedup for the labelling sub-step (design §6.5c).
 
 A proposed new label is first matched **exactly** (case/whitespace-insensitive) against the
 pool's names and aliases. Otherwise its ``name + description`` is embedded and compared by cosine
 similarity to the pool's label embeddings (lazily (re)embedded when NULL or produced by another
-model — T33 nulls the embedding on create/rename/describe):
+model — the labels service nulls the embedding on create/rename/describe):
 
 - ``>= auto_merge`` (``settings['labels.dedup']``) → the existing label;
 - ``>= ask_llm`` → a ``label_dedup`` call (two labels with name, description and up to three
   example paper titles each) decides; ``same = true`` → the existing label;
 - below ``ask_llm`` → the label is **created** (``created_by = llm``, ``created_from_paper_id``,
-  embedding stored, :class:`~paperz.contracts.events.LabelCreated` published after the row
-  exists).
+  embedding stored); the sub-step publishes
+  :class:`~paperz.contracts.events.LabelCreated` once the row exists.
 
 Two workers may create the same name concurrently: :func:`create_label` inserts with
 ``ON CONFLICT DO NOTHING`` on the partial unique index (``(pool_id, lower(name)) WHERE
@@ -177,9 +177,10 @@ async def ensure_label_embeddings(
     session: AsyncSession, llm: LlmClient, labels: Sequence[Label], *, embed_model: str
 ) -> None:
     """Lazily (re)embed the labels whose ``embedding`` is NULL or was produced by a different
-    model than the current ``embed`` task model (T33 nulls the embedding on create / rename /
-    describe, so an edited label is re-embedded on first use). One batched ``llm.embed`` call;
-    the rows are updated in place and flushed."""
+    model than the current ``embed`` task model (the labels service nulls the embedding on
+    create / rename / describe, so an edited label is re-embedded on first use). One batched
+    ``llm.embed`` call; the rows are updated in place, not flushed (see the comment at the
+    end)."""
     stale = [
         label for label in labels if label.embedding is None or label.embedding_model != embed_model
     ]

@@ -24,7 +24,7 @@ export function resultCountText(total: number): string {
 }
 
 /** Display names of the ids in the URL, when the page knows them. */
-export interface SummaryNames {
+interface SummaryNames {
   type?: string | null;
   label?: string | null;
   pool?: string | null;

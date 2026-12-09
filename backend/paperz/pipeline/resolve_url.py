@@ -1,14 +1,14 @@
 """Publisher-URL resolution (design §6.1, "Paste ... URL" → ``UnresolvedUrl``).
 
-T4a's :func:`~paperz.pipeline.identifiers.parse_identifier` maps the known hosts directly;
+:func:`~paperz.pipeline.identifiers.parse_identifier` maps the known hosts directly;
 any other URL lands here as :class:`~paperz.contracts.sources.UnresolvedUrl`. This module
 fetches the page (fragment stripped, bounded size and time, through the shared HTTP client
-factory from T3) and reads the Highwire/Google-Scholar ``citation_*`` meta tags and
+factory) and reads the Highwire/Google-Scholar ``citation_*`` meta tags and
 ``dc.identifier``, then normalizes the value with ``parse_identifier``.
 
 Priority: ``citation_doi`` → ``citation_arxiv_id`` → ``citation_pmid`` → ``dc.identifier``.
 
-**Blocked landing pages (F1).** Some publishers refuse automated access (401/403/429 or a
+**Blocked landing pages.** Some publishers refuse automated access (401/403/429 or a
 bot-challenge interstitial; the live run hit a 403 from ``www.cureus.com``). When the fetch is
 refused **or** yields no identifier, :func:`resolve_landing_page` falls back to a Crossref
 bibliographic search (``GET /works?query.bibliographic=...&rows=5``, through the existing
@@ -23,7 +23,7 @@ continues with the found DOI. The caller (:func:`~paperz.pipeline.steps.resolve.
 turns a refused-and-unmatched page into a permanent, user-facing failure — retrying a 403
 cannot help.
 
-**URL-derived identifiers (U1).** Before any page fetch, :func:`resolve_landing_page` tries to read
+**URL-derived identifiers.** Before any page fetch, :func:`resolve_landing_page` tries to read
 the identifier straight out of the pasted URL — many publishers sit behind Cloudflare bot
 protection and answer automated fetches with ``403`` + ``cf-mitigated: challenge``, but the URL
 itself often identifies the paper:
@@ -51,15 +51,16 @@ SSRF note: only a parsed :class:`Identifier` is ever returned, never page conten
 :func:`is_fetchable_url` rejects non-http(s) schemes, ``localhost`` and IP literals outside the
 global range. **Residual risk (accepted):** a *hostname* that resolves to a private/loopback IP
 (DNS rebinding or a hostile record) is not detected, because the check runs on the URL string
-before any DNS lookup; when ``settings.http_mock_url`` is set (T12a mock sources), the mock
+before any DNS lookup; when ``settings.http_mock_url`` is set (mock sources), the mock
 transport rewrites the request and the guard applies to the original pasted URL only.
 
-**Outages vs. refusals (T26).** A landing-page *outage* — the fetch fails at the transport level
+**Outages vs. refusals.** A landing-page *outage* — the fetch fails at the transport level
 (timeout, connection error) or answers 5xx — raises :class:`SourceUnavailable` from
 :func:`resolve_landing_page`, so the resolve step's runner **defers** the queue item (design
 §6.7) instead of failing the paper after its retries. A *refusal* (401/403/429 or a
-bot-challenge page) is different: retrying cannot help, so it keeps F1's behaviour (the Crossref
-title fallback, then a permanent failure when nothing matches). A ``SourceUnavailable`` raised by
+bot-challenge page) is different: retrying cannot help, so it keeps the fallback-then-
+permanent-failure behaviour (the Crossref title fallback, then a permanent failure when nothing
+matches). A ``SourceUnavailable`` raised by
 the fallback searcher itself (its circuit breaker open) propagates the same way.
 """
 
@@ -129,7 +130,7 @@ _META_NAMES = ("citation_doi", "citation_arxiv_id", "citation_pmid", "dc.identif
 
 _HTML_CONTENT_HINTS = ("html", "xml")
 
-# --- blocked-landing-page fallback (F1) -------------------------------------------
+# --- blocked-landing-page fallback -------------------------------------------
 
 #: How many Crossref works a bibliographic title search returns (``rows=5``).
 SEARCH_ROWS = 5
@@ -214,7 +215,7 @@ class BibliographicSearcher(Protocol):
     ) -> list[SourcePaper]: ...
 
 
-# --- URL-derived identifiers (U1): no page fetch needed --------------------------
+# --- URL-derived identifiers: no page fetch needed --------------------------
 
 #: A DOI embedded in a URL: ``10.`` + 4-9 registrant digits + ``/`` + suffix. Stricter than the
 #: bare-DOI syntax (2-9 digits) on purpose: inside a random URL path, a 4+ digit registrant is
@@ -701,7 +702,7 @@ async def resolve_landing_page(
 ) -> LandingPageResolution:
     """Resolve a publisher landing page to an :class:`Identifier`.
 
-    **First, without any page fetch (U1):** the identifier may be embedded in the URL itself —
+    **First, without any page fetch:** the identifier may be embedded in the URL itself —
     a DOI in the path or a ``doi=`` query parameter (:func:`doi_from_url`), a
     ``nature.com/articles/<id>`` URL (:func:`nature_article_doi`), or an Elsevier PII resolved
     through Crossref's ``alternative-id`` filter (:func:`elsevier_pii_from_url`, needs
@@ -722,8 +723,8 @@ async def resolve_landing_page(
     mocked publisher URLs keep working.
 
     Raises :class:`SourceUnavailable` when the page fetch is an **outage** (transport error or
-    timeout, HTTP 5xx) — the resolve step's runner turns that into a defer, not a failure (T26).
-    Refusals (401/403/429, bot-challenge pages) do not raise; they keep F1's fallback-then-
+    timeout, HTTP 5xx) — the resolve step's runner turns that into a defer, not a failure.
+    Refusals (401/403/429, bot-challenge pages) do not raise; they keep the fallback-then-
     permanent-failure behaviour.
     """
     host = (urlsplit(target.url).hostname or "").lower()
@@ -735,7 +736,7 @@ async def resolve_landing_page(
     # keeps mocked-URL matching in tests exact).
     parts = urlsplit(target.url)
     url = urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
-    # U1: an identifier derived from the URL itself needs no fetch at all.
+    # An identifier derived from the URL itself needs no fetch at all.
     identifier = doi_from_url(target.url) or nature_article_doi(target.url)
     if identifier is None:
         pii = elsevier_pii_from_url(target.url)
@@ -753,7 +754,7 @@ async def resolve_landing_page(
         if own_client:
             await http.aclose()
     if status is None or status >= 500:
-        # Outage (T26): the site is down or too slow — defer, don't fail the paper. The source
+        # Outage: the site is down or too slow — defer, don't fail the paper. The source
         # label is ``human`` because the URL was pasted by a user; there is no SourceName for
         # arbitrary publisher pages.
         reason = f"HTTP {status}" if status is not None else "connection error or timeout"
@@ -785,12 +786,12 @@ async def resolve_unresolved_url(
     client: httpx.AsyncClient | None = None,
 ) -> Identifier | None:
     """Best-effort variant of :func:`resolve_landing_page`: returns the identifier — including
-    one derived from the URL itself (U1: DOI in the path, nature.com article, ...), which needs
+    one derived from the URL itself (DOI in the path, nature.com article, ...), which needs
     no fetch — or ``None`` when the page has no usable meta tag, cannot be fetched, or the URL
     is rejected by :func:`is_fetchable_url`.
 
     Unlike :func:`resolve_landing_page` (which the resolve *step* calls and which raises
-    :class:`SourceUnavailable` on a landing-page outage so the queue item defers, T26), this
+    :class:`SourceUnavailable` on a landing-page outage so the queue item defers), this
     helper never raises for an outage — "cannot be fetched" simply yields ``None``, its
     documented contract.
     """

@@ -1,4 +1,4 @@
-"""The local graph query: ego graph by recursive CTE, library scope (design §9.2; T22).
+"""The local graph query: ego graph by recursive CTE, library scope (design §9.2).
 
 The ego query walks ``citations`` in **both directions** (a node's outgoing references and the
 in-library papers citing it) up to ``hops`` hops, restricted to in-library papers (see
@@ -6,9 +6,9 @@ in-library papers citing it) up to ``hops`` hops, restricted to in-library paper
 node set (ordered by hop distance, then id); edges are all ``citations`` rows between the
 included nodes.
 
-Sprint 3 (T36): each node also carries its effective label ids (``GraphNode.label_ids``, one
-query per graph request, merged labels resolved, rejected rows excluded) so the graph view can
-highlight one label's papers.
+Each node also carries its effective label ids (``GraphNode.label_ids``, one query per graph
+request, merged labels resolved, rejected rows excluded) so the graph view can highlight one
+label's papers.
 """
 
 from uuid import UUID
@@ -62,8 +62,7 @@ ORDER BY hop, paper_id
 LIMIT :limit
 """
 
-#: The library scope: all papers with status ``ready`` / ``needs_pdf`` (the task's definition),
-#: newest first, capped.
+#: The library scope: all papers with status ``ready`` / ``needs_pdf``, newest first, capped.
 _LIBRARY_NODES_SQL = """
 SELECT p.id
 FROM papers p
@@ -93,11 +92,11 @@ async def _node_ids(
 async def _effective_label_ids(
     session: AsyncSession, paper_ids: list[UUID]
 ) -> dict[UUID, list[UUID]]:
-    """Sprint 3 (T36): each paper's effective label ids — one query for all ``paper_labels`` rows
-    of ``paper_ids``, no N+1.
+    """Each paper's effective label ids — one query for all ``paper_labels`` rows of
+    ``paper_ids``, no N+1.
 
     "Effective" (design §3 human overrides win, §9.5 merges) is the shared rule of
-    :mod:`paperz.labels.effective` (T48): a row with ``rejected = true`` (a human removal) removes
+    :mod:`paperz.labels.effective`: a row with ``rejected = true`` (a human removal) removes
     the label from the paper's set, and a label merged into another (``labels.merged_into``) is
     reported under the target's id.
     """

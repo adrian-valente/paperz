@@ -1,38 +1,4 @@
-import { formatCost, formatDuration, formatEta } from "@/components/queue/format";
-
-describe("formatDuration", () => {
-  it.each([
-    [0, "0s"],
-    [7, "7s"],
-    [59, "59s"],
-    [60, "1m"],
-    [65, "1m 05s"],
-    [188, "3m 08s"],
-    [3599, "59m 59s"],
-    [3600, "1h"],
-    [3661, "1h 01m"],
-    [36_610, "10h 10m"],
-    [-5, "0s"],
-    [Number.NaN, "0s"],
-    [65.4, "1m 05s"],
-    [187.5, "3m 08s"],
-  ])("formats %s seconds as %s", (input, expected) => {
-    expect(formatDuration(input)).toBe(expected);
-  });
-});
-
-describe("formatEta", () => {
-  it("formats a known ETA", () => {
-    expect(formatEta(187.5)).toBe("3m 08s");
-    expect(formatEta(45)).toBe("45s");
-  });
-
-  it("says unknown when there is no estimate", () => {
-    expect(formatEta(null)).toBe("unknown");
-    expect(formatEta(undefined)).toBe("unknown");
-    expect(formatEta(Number.NaN)).toBe("unknown");
-  });
-});
+import { formatApproxDuration, formatClock, formatCost, formatUntil } from "@/components/queue/format";
 
 describe("formatCost", () => {
   it("formats dollars with cents, tiny amounts and the unknown case", () => {
@@ -41,5 +7,38 @@ describe("formatCost", () => {
     expect(formatCost(0.004)).toBe("< $0.01");
     expect(formatCost(null)).toBe("—");
     expect(formatCost(undefined)).toBe("—");
+  });
+});
+
+describe("formatClock", () => {
+  it.each([
+    [0, "0:00"],
+    [21, "0:21"],
+    [102, "1:42"],
+    [3723, "1:02:03"],
+    [-4, "0:00"],
+    [Number.NaN, "0:00"],
+  ])("%s s → %s", (seconds, expected) => {
+    expect(formatClock(seconds)).toBe(expected);
+  });
+});
+
+describe("formatApproxDuration", () => {
+  it.each([
+    [null, null],
+    [undefined, null],
+    [20, "< 1 min"],
+    [187.5, "≈ 3 min"],
+    [1080, "≈ 18 min"],
+    [3600, "≈ 1 h"],
+    [7500, "≈ 2 h 05 min"],
+  ])("%s s → %s", (seconds, expected) => {
+    expect(formatApproxDuration(seconds)).toBe(expected);
+  });
+
+  it("says when a paused source retries", () => {
+    const now = Date.parse("2026-12-07T10:30:00Z");
+    expect(formatUntil("2026-12-07T10:34:00Z", now)).toBe("in 4 min");
+    expect(formatUntil("2026-12-07T10:30:20Z", now)).toBe("any moment now");
   });
 });

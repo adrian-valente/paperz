@@ -1,6 +1,5 @@
 /**
- * Adversarial review tests for T43 (second review pass) — gaps not covered by the implementer's
- * tests or the first review pass:
+ * Viewer dynamics:
  *
  * - virtualization dynamics: a page entering the ±2 window gets its canvas, a page leaving it
  *   releases the canvas (placeholder instead), with a manually fired IntersectionObserver;
@@ -9,7 +8,7 @@
  *   flash must not move to the new page nor leave stale `<mark>`s on the old one;
  * - zoom anchoring keeps the current-page indicator (not just scrollTop).
  *
- * `@/lib/pdfjs` is faked as in the T43 tests; the IntersectionObserver is replaced with a
+ * `@/lib/pdfjs` is faked as in `pdf-viewer.test.tsx`; the IntersectionObserver is replaced with a
  * controllable stub so visibility changes can be fired explicitly.
  */
 

@@ -1,7 +1,7 @@
 /**
- * Tests for the reader's annotation sidebar (`annotation-sidebar.tsx`, planning T47): grouping
- * by page, quote/note/author/time display, click → reveal, permissions (author edits and deletes
- * with a confirm, admin deletes, others read-only), the "On another PDF" group (listed, not
+ * Tests for the reader's annotation sidebar (`annotation-sidebar.tsx`): grouping by page,
+ * quote/note/author/time display, click → reveal, permissions (author edits and deletes with a
+ * confirm, admin deletes, others read-only), the "On another PDF" group (listed, not
  * scrollable), and the empty state.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -193,6 +193,7 @@ describe("AnnotationSidebar", () => {
 
   it("shows a loading skeleton and an error alert", () => {
     renderSidebar(undefined, { isLoading: true });
+    expect(screen.getByRole("status", { name: "Loading annotations" })).toBeInTheDocument();
     expect(screen.queryByText(/No annotations yet/)).not.toBeInTheDocument();
     renderSidebar(undefined, { isLoading: false, isError: true, error: new Error("boom") });
     expect(screen.getByText(/Could not load annotations: boom/)).toBeInTheDocument();

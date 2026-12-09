@@ -1,5 +1,5 @@
 /**
- * The pipeline as the Activity page shows it (A10): five steps in order, the analyze sub-steps
+ * The pipeline as the Activity page shows it: five steps in order, the analyze sub-steps
  * in order (mirrors the backend's `contracts.pipeline.PIPELINE_ORDER` and
  * `contracts.analysis.ANALYSIS_ORDER`), and the line that says where the running item is.
  */
@@ -12,7 +12,7 @@ export const PIPELINE_STEPS = [
   { key: "explore", label: "Explore" },
 ] as const;
 
-export const ANALYSIS_SUBSTEP_ORDER = [
+const ANALYSIS_SUBSTEP_ORDER = [
   { key: "classify_type", label: "classify type" },
   { key: "summarize", label: "summarize" },
   { key: "label", label: "label" },
@@ -27,7 +27,7 @@ export function stepIndex(step: string | null | undefined): number {
   return PIPELINE_STEPS.findIndex((candidate) => candidate.key === step);
 }
 
-export function substepIndex(substep: string | null | undefined): number {
+function substepIndex(substep: string | null | undefined): number {
   return ANALYSIS_SUBSTEP_ORDER.findIndex((candidate) => candidate.key === substep);
 }
 

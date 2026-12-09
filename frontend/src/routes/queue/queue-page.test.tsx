@@ -1,7 +1,7 @@
 /**
- * Activity page tests (`/queue`; T11, sprint 5 A10). The generated client (`@/lib/api`) and the
- * auth module (`@/api/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
- * `ExplorationRunView` fixtures, as T8a's stub routes would return them.
+ * Activity page tests (`/queue`). The generated client (`@/lib/api`) and the auth module
+ * (`@/api/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
+ * `ExplorationRunView` fixtures.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -125,7 +125,7 @@ const RUN: ExplorationRunView = {
   state: "active",
   started_at: "2026-11-26T09:30:00Z",
   // 4 of the 16 discovered papers are beyond the max depth (unexplored): the progress bar
-  // uses (ready + needs_pdf + failed) / (discovered - unexplored) = 10 / 12 (C1).
+  // uses (ready + needs_pdf + failed) / (discovered - unexplored) = 10 / 12.
   counts: { discovered: 16, queued: 2, ready: 8, needs_pdf: 1, failed: 1, unexplored: 4 },
 };
 
@@ -608,8 +608,8 @@ describe("Activity — live updates", () => {
         running: { ...RUNNING_ITEM, started_at: "2026-11-26T11:58:55Z" },
       });
       renderAt("/queue");
-      // Flush the query promises; the fake clock tick also runs TanStack Query's queued
-      // microtask notifications (queueMicrotask is faked along with the timers).
+      // Flush the query promises; the fake clock tick also runs TanStack Query's batched
+      // notifications, which it schedules with `setTimeout(0)`.
       for (let i = 0; i < 10; i++) {
         await act(async () => {
           await Promise.resolve();

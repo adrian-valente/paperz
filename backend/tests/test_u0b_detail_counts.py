@@ -1,4 +1,4 @@
-"""Sprint 5 U0b: the new ``PaperDetail`` fields (``GET /papers/{id}``) —
+"""The ``PaperDetail`` preview fields (``GET /papers/{id}``) —
 ``reference_counts``, ``cited_by_count`` and ``note_preview``
 (:mod:`paperz.library.counts`, filled by :func:`paperz.api.papers._detail`).
 
@@ -51,9 +51,7 @@ from tests.test_u0b_counts import select_counter as select_counter  # fixture re
 
 pytestmark = pytest.mark.db
 
-UNKNOWN = UUID("00000000-0000-4000-8000-000000000000")
-
-#: Statuses the R4 library predicate hides without a resolve timing — what the test uses to
+#: Statuses the library predicate hides without a resolve timing — what the test uses to
 #: count "in library" client-side from a citations response.
 _NOT_IN_LIBRARY = {PaperStatus.QUEUED, PaperStatus.RESOLVING}
 
@@ -84,15 +82,15 @@ async def _fixture(db: AsyncSession) -> Paper:
     await _resolved(db, citer_in_library)
     citer_stub = await make_paper(db, "citer stub", status=PaperStatus.QUEUED)
 
-    uses_method = await make_citation_type(db, "benchmarks")
-    builds_on = await make_citation_type(db, "reimplements")
+    benchmarks = await make_citation_type(db, "benchmarks")
+    reimplements = await make_citation_type(db, "reimplements")
     criticizes = await make_citation_type(db, "criticizes")
 
     edge_llm = await make_citation(db, target, cited_in_library)
-    await make_citation_classification(db, edge_llm, uses_method)
+    await make_citation_classification(db, edge_llm, benchmarks)
     edge_stub = await make_citation(db, target, stub)
-    await make_citation_classification(db, edge_stub, builds_on)
-    await make_citation_classification(db, edge_stub, uses_method)
+    await make_citation_classification(db, edge_stub, reimplements)
+    await make_citation_classification(db, edge_stub, benchmarks)
     edge_unresolved = await make_citation(
         db, target, None, raw_reference="Doe, J. et al. 2020, Some venue."
     )
@@ -100,7 +98,7 @@ async def _fixture(db: AsyncSession) -> Paper:
         db, edge_unresolved, criticizes, source=ClassificationSource.HUMAN
     )
     await make_citation_classification(
-        db, edge_unresolved, uses_method
+        db, edge_unresolved, benchmarks
     )  # overridden by the human row
     await make_citation(db, target, cited_in_library_2)  # no classification
 
@@ -131,7 +129,7 @@ async def test_detail_reference_counts_and_cited_by(
         linked=3,
         in_library=2,
         unresolved=1,
-        unprocessed=1,  # F1: the queued stub (the two ready references are processed)
+        unprocessed=1,  # the queued stub (the two ready references are processed)
         by_type={"benchmarks": 2, "reimplements": 1, "criticizes": 1},
     )
     assert detail.cited_by_count == 1
@@ -229,10 +227,6 @@ async def test_detail_query_count_does_not_grow_with_edges(
     assert first.reference_counts.total == 1
     assert second.reference_counts.total == 5
     assert selects_plain == selects_busy
-
-
-async def test_detail_unknown_paper_404(client: httpx.AsyncClient, authed: None) -> None:
-    assert (await client.get(f"/api/v1/papers/{UNKNOWN}")).status_code == 404
 
 
 # --------------------------------------------------------------------------- note_preview

@@ -1,5 +1,5 @@
-"""Applying one pool's labelling result to ``paper_labels`` / ``paper_pool_labelings`` (T32;
-design §4.5, §6.5c, §3 "human overrides win"; planning sprint 3 T32).
+"""Applying one pool's labelling result to ``paper_labels`` / ``paper_pool_labelings`` (design
+§4.5, §6.5c, §3 "human overrides win").
 
 Per (paper, pool) run of the ``label`` sub-step:
 
@@ -69,7 +69,8 @@ async def apply_pool_labelling(
 ) -> PaperPoolLabeling:
     """Replace the paper's LLM ``paper_labels`` rows of ``pool`` with ``assignments`` (capped,
     human-rejected labels excluded) and upsert the ``paper_pool_labelings`` row. Human rows are
-    never touched. Flushes; the caller's transaction owns the commit."""
+    never touched. No explicit flush (see the comment at the end); the caller's transaction owns
+    the commit."""
     rejected = await human_rejected_label_ids(session, paper_id)
     # Delete the pool's current LLM rows of this paper (labels no longer returned disappear).
     await session.execute(

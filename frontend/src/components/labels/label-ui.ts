@@ -1,5 +1,5 @@
 /**
- * Shared class names of the labels and review pages (sprint 5, slide 09), on the theme tokens:
+ * Shared class names of the labels and review pages (slide 09), on the theme tokens:
  * the deck's outlined tag (`rr-tag`) and its soft-green button (`rr-btn soft`, "Update now").
  * The other buttons come from `components/papers/paper-ui.ts`.
  */

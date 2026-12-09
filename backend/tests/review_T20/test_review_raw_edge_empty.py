@@ -1,4 +1,4 @@
-"""Review tests (T20): an existing unresolved (raw) citation edge with an empty/NULL
+"""Review tests: an existing unresolved (raw) citation edge with an empty/NULL
 ``raw_reference`` must not swallow every unmatched titled GROBID reference.
 
 ``_match_raw_edge`` computes ``hay = normalize_title(raw)`` and then tests

@@ -1,4 +1,4 @@
-"""Review tests (T20): chunking invariants.
+"""Review tests: chunking invariants.
 
 The module documents: "a chunk never exceeds :data:`CHUNK_MAX_TOKENS` estimated tokens
 (oversized single sentences are split on word boundaries)". ``_split_oversized`` splits on spaces

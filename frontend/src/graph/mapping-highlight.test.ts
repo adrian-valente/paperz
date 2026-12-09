@@ -1,8 +1,8 @@
 /**
- * Unit tests for the sprint-3 (T36) label highlight in the graph mapping: `toElements` marks
+ * Unit tests for the label highlight in the graph mapping: `toElements` marks
  * nodes carrying the highlighted label (`label_ids` on the node payload) as not dimmed and all
  * others as `dimmed`; without a highlight nothing is dimmed. The dimming itself is a
- * data-driven stylesheet rule in `cytoscape-adapter.ts` (`node[?dimmed]`), so it applies
+ * data-driven stylesheet rule in `graph-style.ts` (`node[?dimmed]`), so it applies
  * identically in the fcose and by-year layouts.
  */
 

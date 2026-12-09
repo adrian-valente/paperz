@@ -1,12 +1,10 @@
 """Shared plumbing for the ``SourceClient`` implementations (design §6.1-§6.3)."""
 
-from typing import Any
-
 from lxml import etree
 
 from paperz.contracts.domain import SourceName
 from paperz.contracts.sources import Identifier, SourceError, SourcePaper, SourceRef
-from paperz.core.http import SourceHttpClient, scrub_url
+from paperz.core.http import SourceHttpClient
 
 
 def element_text(node: etree._Element) -> str:
@@ -45,21 +43,3 @@ class BaseSourceClient:
             raise SourceError(
                 self.name, f"unsupported identifier {identifier.kind}:{identifier.value}"
             )
-
-    async def _get_json(self, url: str, *, params: dict[str, str] | None = None) -> dict[str, Any]:
-        """GET ``url`` and return the parsed body; ``{}`` on 404."""
-        response = await self._http.request("GET", url, params=params)
-        if response.status_code == 404:
-            return {}
-        if not 200 <= response.status_code < 300:
-            raise SourceError(
-                self.name,
-                f"GET {scrub_url(url)} -> HTTP {response.status_code}: {response.text[:200]}",
-            )
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise SourceError(self.name, f"GET {scrub_url(url)}: invalid JSON ({exc})") from exc
-        if not isinstance(data, dict):
-            raise SourceError(self.name, f"GET {scrub_url(url)}: expected a JSON object")
-        return data

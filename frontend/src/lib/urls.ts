@@ -1,4 +1,4 @@
-/** URL builders for frontend routes (the route table itself is frozen in `src/router.tsx`). */
+/** URL builders for frontend routes (the route table itself is in `src/router.tsx`). */
 
 /** Absolute invite link for a token, as shown to the admin right after creation. */
 export function inviteUrl(token: string): string {

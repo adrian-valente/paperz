@@ -1,5 +1,5 @@
-"""Manual (and optional periodic) re-search of open-access PDFs for ``needs_pdf`` papers (sprint 4
-T48; planning/2026-12-04-sprint-4.md, design §6.3/§6.7).
+"""Manual (and optional periodic) re-search of open-access PDFs for ``needs_pdf`` papers (design
+§6.3/§6.7).
 
 A ``needs_pdf`` paper's queue item is **parked** when the ``pdf_search`` step finds no PDF. This
 module re-queues that search work: :func:`enqueue_pdf_research` reactivates the parked item (or

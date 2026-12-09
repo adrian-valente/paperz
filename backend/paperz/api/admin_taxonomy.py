@@ -1,7 +1,6 @@
 """Admin: paper types and citation types, versioned (design §4.3, §4.4, §9.1).
 
-Registered by T13; schemas and route stubs by T19; implemented by T22 (versioning in
-:mod:`paperz.admin.taxonomy`). Do not register routers anywhere else.
+Versioning lives in :mod:`paperz.admin.taxonomy`.
 
 Versioning contract: taxonomies are never edited in place — ``PUT`` creates ``version + 1`` of
 the key (version 1 when the key is new), copying the fields the request leaves unspecified from

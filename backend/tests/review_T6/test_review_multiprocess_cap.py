@@ -1,5 +1,5 @@
-"""Review test: the cross-process concurrency cap at ``queue_state.concurrency = 3`` with three
-real dispatcher OS processes (the shipped tests only cover concurrency=1 with two processes).
+"""The cross-process concurrency cap at ``queue_state.concurrency = 3`` with three real
+dispatcher OS processes (``test_queue_multiprocess.py`` covers concurrency 1 with two processes).
 
 A monitor polls ``count(*) where state = 'running'`` and must never see more than 3; every item
 must end ``done`` and every step must have run exactly once per paper (no double-runs).

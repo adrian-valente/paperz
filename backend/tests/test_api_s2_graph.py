@@ -1,4 +1,4 @@
-"""T22: the local citation graph (GET /graph/local) — ego scope (recursive CTE, both
+"""The local citation graph (GET /graph/local) — ego scope (recursive CTE, both
 directions, in-library papers only) and the library scope, node cap / truncation, edge types,
 node fields. Also unit tests of the cap at the service level.
 
@@ -34,8 +34,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture(autouse=True)
-async def _clear_t17_seeded_taxonomy(db: AsyncSession) -> None:
-    """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
+async def _clear_seeded_taxonomy(db: AsyncSession) -> None:
+    """Migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
     / ``prompt_templates``. These tests create their own taxonomy rows with the same keys, so each
     test starts from empty tables (the outer transaction rolls the delete back)."""
     for table in ("prompt_templates", "citation_types", "paper_types"):

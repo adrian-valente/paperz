@@ -1,5 +1,5 @@
 """Applying the reconciliation plan to the database, and loading S2's reference list without
-the network (R6).
+the network.
 
 The parse step calls :func:`reconcile_s2_edges` after
 :func:`~paperz.pipeline.references.apply_grobid_references`: the GROBID side is applied there
@@ -264,7 +264,7 @@ async def reconcile_s2_edges(
     """Apply the S2 side of the reconciliation plan (see the module docstring). Idempotent:
     existing edges are matched, never duplicated.
 
-    R6b: the pending checks' payloads are built by the shared production builder
+    The pending checks' payloads are built by the shared production builder
     (:func:`paperz.references.written.s2_check_payloads`) - a ``link_check`` carries the best
     **written** reference(s) of the paper, not the S2 entry itself."""
     stats = ReconciliationStats(s2_items=len(s2_refs))
@@ -395,7 +395,7 @@ async def reconcile_s2_edges(
                 and item.check is ReferenceCheckKind.LINK_CHECK
                 and check_citation_id is not None
             ):
-                # R6 review decision: beyond MAX_PENDING_CHECKS_PER_PAPER a LINK_CHECK item
+                # Beyond MAX_PENDING_CHECKS_PER_PAPER a LINK_CHECK item
                 # must not stay linked silently - leave the edge unlinked (raw, title shown)
                 # and log a warning with the pending count
                 pending_count = (
@@ -489,7 +489,7 @@ async def reconcile_s2_edges(
             # Id-ful pair: ONE edge = S2's link + GROBID's raw fields and contexts. Several S2
             # entries may share the pair (S2 lists the same work more than once).
             #
-            # Live-data safety (R6 rehearsal): a GROBID reference that already has its OWN
+            # Live-data safety: a GROBID reference that already has its OWN
             # linked edge from a previous parse owns that edge - it is the canonical edge for
             # the written reference and is never merged away or deleted. Edges are folded in
             # only when they are raw (unresolved) or point at the SAME cited paper; two linked

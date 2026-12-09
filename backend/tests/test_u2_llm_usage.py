@@ -1,4 +1,4 @@
-"""U2 test: abstract-basis classification calls are recorded in ``llm_usage`` like any other
+"""test: abstract-basis classification calls are recorded in ``llm_usage`` like any other
 ``classify_type`` call.
 
 The pdf_search hook's LLM call goes through the production :class:`~paperz.llm.LiteLlmClient`

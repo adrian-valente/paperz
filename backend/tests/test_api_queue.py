@@ -1,4 +1,4 @@
-"""Tests for the queue and exploration-run API (``paperz.api.queue``, T8b): auth, the overview
+"""Tests for the queue and exploration-run API (``paperz.api.queue``): auth, the overview
 (running item, counts, next items including parked/failed, ETA, paused sources), the global
 controls, ``PATCH /queue/items/{id}`` (bump/drop/retry with 404/409 mapping) and the
 exploration-run list and controls. All against the per-worktree Postgres, rolled back per test.
@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import (
@@ -392,6 +392,5 @@ async def test_exploration_run_controls(
 
 async def test_queue_state_is_seeded_singleton(db: AsyncSession) -> None:
     """Sanity: migration 0002 seeded the singleton row the routes read."""
-    await db.execute(text("SELECT 1"))  # keep the session warm
     qs = (await db.execute(select(QueueState))).scalar_one()
     assert qs.id is True and qs.paused is False and qs.concurrency == 1

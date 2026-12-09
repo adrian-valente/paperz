@@ -24,17 +24,15 @@ rolled back afterwards, so its counts are the ACTUAL database changes the apply 
 enqueues one ``reprocess`` item restricted to the ``check_references`` sub-step
 (``steps=[analyze]``, ``analysis_substeps=[check_references]``) for every affected paper, after
 printing the count and a cost estimate of the ``check_references`` LLM calls themselves (pending
-items x prompt size x the task model's price — not the full-analysis median). The integrator
-runs this on the live database (dry run first, then apply); tests run it on the test database
-through :func:`run`.
+items x prompt size x the task model's price — not the full-analysis median). Run the dry run
+first, then apply; tests run it on the test database through :func:`run`.
 
 Rehearsal flag (never in production): ``--simulate-verdicts VERDICT [--simulate-basis BASIS]``
 applies one fake verdict to every pending check through the production
-:func:`paperz.references.apply.apply_verdict` path (no LLM). R6c: a simulated ``different_work``
+:func:`paperz.references.apply.apply_verdict` path (no LLM). A simulated ``different_work``
 states the fake ``basis`` (default ``contradicting_written_entry`` - the basis the deterministic
 guard limits; ``--simulate-basis implausible_candidate`` gives the unlink ceiling), and the report
 counts how many simulated verdicts kept the link because the basis did not allow unlinking.
-
 """
 
 import argparse
@@ -51,6 +49,7 @@ from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import QueueItemKind
 from paperz.contracts.pipeline import StepName
+from paperz.contracts.references import DifferentWorkBasis, ReferenceCheckVerdict
 from paperz.contracts.repos import CacheRepo
 from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
@@ -60,11 +59,11 @@ from paperz.models.analysis import PaperText
 from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
 from paperz.models.references import ReferenceCheck
-from paperz.parsing.tei import parse_tei
-from paperz.pipeline.references import apply_grobid_references
+from paperz.parsing.tei import looks_like_table_row, parse_tei
+from paperz.pipeline.references import apply_grobid_references, created_edge_ids
 from paperz.queue.service import OPEN_STATES
-from paperz.references.apply import maybe_delete_stub
-from paperz.references.checks import supersede_stale_pending_checks
+from paperz.references.apply import apply_verdict, maybe_delete_stub
+from paperz.references.checks import pending_checks, supersede_stale_pending_checks
 from paperz.references.identifiers import is_valid_arxiv_id, is_valid_doi
 from paperz.references.reconcile import load_s2_refs, reconcile_s2_edges
 from paperz.references.triage import plan_reconciliation
@@ -103,24 +102,21 @@ class ReconciliationReport:
     invalid_stubs_deleted: int = 0
     enqueued: int = 0
     verdicts_simulated: int = 0
-    """R6b: fake verdicts applied through ``apply_verdict`` (``--simulate-verdicts``)."""
+    """Fake verdicts applied through ``apply_verdict`` (``--simulate-verdicts``)."""
     verdicts_link_kept: int = 0
-    """R6c: simulated ``different_work`` verdicts whose basis did not allow unlinking - the S2
+    """Simulated ``different_work`` verdicts whose basis did not allow unlinking - the S2
     link stayed (recorded only)."""
     estimated_cost_usd: float = 0.0
     estimate_basis: str = ""
     samples: list[str] = field(default_factory=list)
 
 
-async def _invalid_identifier_stubs(
-    session: AsyncSession, citing_id: UUID, *, apply: bool
-) -> list[Paper]:
-    """Stub papers whose stored DOI/arXiv id is invalid (created before R6 from a table number
-    read as a DOI). In apply mode the artifact edges from this citing paper to the stub are
-    deleted first, then the stub goes through the same deletion rule as a verdict application
-    (:func:`paperz.references.apply.maybe_delete_stub`): never processed, not a seed, no other
-    citing edge, not added by a user. In dry-run mode nothing is written — the candidates are
-    only counted."""
+async def _invalid_identifier_stubs(session: AsyncSession, citing_id: UUID) -> list[Paper]:
+    """Delete the stub papers whose stored DOI/arXiv id is invalid (created by an older parser
+    from a table number read as a DOI) and return them. The artifact edges from this citing
+    paper to the stub are deleted first, then the stub goes through the same deletion rule as a
+    verdict application (:func:`paperz.references.apply.maybe_delete_stub`): never processed,
+    not a seed, no other citing edge, not added by a user."""
     rows = (
         (
             await session.execute(
@@ -135,11 +131,10 @@ async def _invalid_identifier_stubs(
     )
     out: list[Paper] = []
     for stub in rows:
-        if (stub.doi is not None and not is_valid_doi(stub.doi)) or (
+        has_invalid_id = (stub.doi is not None and not is_valid_doi(stub.doi)) or (
             stub.arxiv_id is not None and not is_valid_arxiv_id(stub.arxiv_id)
-        ):
-            pass  # an invalid identifier is present: a pre-R6 junk-id stub
-        else:
+        )
+        if not has_invalid_id:
             continue
         if stub.is_seed or stub.added_by is not None:
             continue
@@ -154,25 +149,22 @@ async def _invalid_identifier_stubs(
         ).scalar_one()
         if other_edges > 0:
             continue
-        if apply:
-            # the artifact edges from this paper to the invalid-identifier stub go first
-            edges = (
-                (
-                    await session.execute(
-                        select(Citation).where(
-                            Citation.citing_id == citing_id, Citation.cited_id == stub.id
-                        )
+        # the artifact edges from this paper to the invalid-identifier stub go first
+        edges = (
+            (
+                await session.execute(
+                    select(Citation).where(
+                        Citation.citing_id == citing_id, Citation.cited_id == stub.id
                     )
                 )
-                .scalars()
-                .all()
             )
-            for edge in edges:
-                await session.delete(edge)
-            await session.flush()
-            if await maybe_delete_stub(session, stub.id, citing_id=citing_id):
-                out.append(stub)
-        else:
+            .scalars()
+            .all()
+        )
+        for edge in edges:
+            await session.delete(edge)
+        await session.flush()
+        if await maybe_delete_stub(session, stub.id, citing_id=citing_id):
             out.append(stub)
     return out
 
@@ -180,8 +172,6 @@ async def _invalid_identifier_stubs(
 async def _delete_stored_artifact_edges(session: AsyncSession, citing_id: UUID) -> int:
     """Delete raw edges of a previous parse that are stored parsing artifacts (a table row with
     no authors/year/URL — the parser drops them now, so their old edges are cleaned here)."""
-    from paperz.parsing.tei import looks_like_table_row
-
     edges = (
         (
             await session.execute(
@@ -191,8 +181,6 @@ async def _delete_stored_artifact_edges(session: AsyncSession, citing_id: UUID) 
         .scalars()
         .all()
     )
-    from paperz.pipeline.references import created_edge_ids
-
     deleted = 0
     for edge in edges:
         text = edge.raw_reference or edge.raw_title or ""
@@ -277,7 +265,7 @@ async def reconcile_paper(
     report.checks_recorded = ref_stats.checks_recorded + s2_stats.checks_recorded
     report.s2_merged = s2_stats.merged_into_grobid + s2_stats.duplicate_edges_merged
     report.s2_noise_dropped = s2_stats.noise_dropped
-    deleted = await _invalid_identifier_stubs(session, paper.id, apply=True)
+    deleted = await _invalid_identifier_stubs(session, paper.id)
     report.invalid_stubs_deleted = len(deleted)
     pending = (
         await session.execute(
@@ -323,7 +311,7 @@ async def run(
 ) -> ReconciliationReport:
     """The whole pass over every parsed library paper (see the module docstring). The apply
     path always runs (the caller commits or rolls back); the report counts the actual changes.
-    ``apply`` only labels the report. ``simulate_basis`` (R6c) is the fake ``basis`` the
+    ``apply`` only labels the report. ``simulate_basis`` is the fake ``basis`` the
     simulated ``different_work`` verdicts state (default: ``contradicting_written_entry`` -
     the basis the deterministic guard limits)."""
     report = ReconciliationReport(applied=apply)
@@ -375,18 +363,11 @@ async def _simulate_verdicts(
     session: AsyncSession, paper_ids: list[UUID], verdict_name: str, basis_name: str | None = None
 ) -> tuple[int, int]:
     """Apply one fake verdict to every pending check of the given papers through the production
-    :func:`paperz.references.apply.apply_verdict` path (rehearsal only - no LLM). R6c:
+    :func:`paperz.references.apply.apply_verdict` path (rehearsal only - no LLM).
     ``basis_name`` is the fake ``basis`` a ``different_work`` states (default
     ``contradicting_written_entry``, the basis the deterministic guard limits; pass
     ``implausible_candidate`` for the ceiling). Returns ``(verdicts applied, link kept)`` - the
     simulated ``different_work`` verdicts whose basis did not allow unlinking the link_check."""
-    from paperz.contracts.references import (
-        DifferentWorkBasis,
-        ReferenceCheckVerdict,
-    )
-    from paperz.references.apply import apply_verdict
-    from paperz.references.checks import pending_checks
-
     try:
         verdict = ReferenceCheckVerdict(verdict_name)
     except ValueError as exc:
@@ -443,6 +424,7 @@ async def _estimate_check_call_cost(session: AsyncSession, pending_items: int) -
     from paperz.contracts.domain import LlmTask, SettingKey
     from paperz.contracts.llm import DEFAULT_LLM_MODEL
     from paperz.llm.cost import cost_usd
+    from paperz.llm.settings import ModelPrice
     from paperz.models.ops import Setting
 
     if pending_items == 0:
@@ -456,8 +438,6 @@ async def _estimate_check_call_cost(session: AsyncSession, pending_items: int) -
     prices_row = (
         await session.execute(select(Setting.value).where(Setting.key == SettingKey.LLM_PRICES))
     ).scalar_one_or_none()
-    from paperz.llm.settings import ModelPrice
-
     prices = (
         {
             str(k): ModelPrice(

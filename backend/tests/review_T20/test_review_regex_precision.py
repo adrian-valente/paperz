@@ -1,17 +1,17 @@
-"""Review tests (T20): regex artifact precision.
+"""Review tests: regex artifact precision.
 
 Three precision defects in ``paperz.pipeline.artifacts_regex``, all demonstrable on plain text:
 
 1. **Look-alike hosts.** The repo-URL regexes are not anchored on the left, so
-   ``https://evilgithub.com/a/b`` or ``https://my-gitlab.com/x/y`` match the ``github.com`` /
-   ``gitlab.com`` pattern inside the host and store a *wrong* URL (``https://github.com/a/b``)
-   that points at a different repository than the text names.
+ ``https://evilgithub.com/a/b`` or ``https://my-gitlab.com/x/y`` match the ``github.com`` /
+ ``gitlab.com`` pattern inside the host and store a *wrong* URL (``https://github.com/a/b``)
+ that points at a different repository than the text names.
 2. **PDB "ids" that are years.** ``\b([1-9][A-Za-z0-9]{3})\b`` matches any 4-char digit-led token
-   within 60 chars of "pdb"/"protein data bank" — including a publication year: "deposited in the
-   Protein Data Bank (2019)" yields a bogus ``rcsb.org/structure/2019`` artifact.
+ within 60 chars of "pdb"/"protein data bank" — including a publication year: "deposited in the
+ Protein Data Bank (2019)" yields a bogus ``rcsb.org/structure/2019`` artifact.
 3. **Case-sensitive dedup of accessions.** GEO/SRA/ENA accessions are case-insensitive, but the hit
-   URL keeps the matched case, so ``GSE147492`` and ``gse147492`` in one paper produce two
-   artifact rows for the same dataset instead of deduping by ``(paper_id, url)``.
+ URL keeps the matched case, so ``GSE147492`` and ``gse147492`` in one paper produce two
+ artifact rows for the same dataset instead of deduping by ``(paper_id, url)``.
 
 Expected to FAIL against the current implementation (1-3); the true-positive tests PASS
 (regression coverage). The 7 recorded GROBID fixtures produce no false positives with the current

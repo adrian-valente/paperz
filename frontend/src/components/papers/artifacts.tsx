@@ -1,7 +1,7 @@
 /**
  * Artifact links of the Links & files row (design §4.1): landing pages, datasets and code open
  * externally; stored files (PDFs found by the pipeline or uploaded by a user) are downloaded from
- * the files route, which serves them by artifact id (`/api/v1/files/{id}`, T5). Each row names
+ * the files route, which serves them by artifact id (`/api/v1/files/{id}`). Each row names
  * the source that supplied the link and, for stored files, the start of the sha256.
  */
 

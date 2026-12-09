@@ -1,4 +1,4 @@
-"""T40 (sprint 4): ``papers.search_tsv`` and its database triggers (migration 0016, design §7).
+"""``papers.search_tsv`` and its database triggers (migration 0016, design §7).
 
 Each test runs inside the ``db_session`` fixture's transaction, rolled back after the test, so
 nothing persists. The triggers were created by the migration on the worktree's test database.

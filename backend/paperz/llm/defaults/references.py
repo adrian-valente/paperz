@@ -1,9 +1,8 @@
-"""Default prompt template for the R6 ``check_references`` task (design §6.4 step 3, §6.5, §12;
-planning/2026-12-04-sprint-4.md "Follow-up round R4-R7", row References).
+"""Default prompt template for the ``check_references`` task (design §6.4 step 3, §6.5, §12).
 
-The task ships at version 3 (seeded active by migration ``0018_R6_reference_checks`` and by
-:func:`paperz.llm.defaults.seed.ensure_defaults`; R6b: v2 compared the written reference with
-the candidate field by field and read the new payload fields; R6c: v3 requires a
+The task ships at version 3 (seeded active by migration ``0018`` and by
+:func:`paperz.llm.defaults.seed.ensure_defaults`; v2 compared the written reference with
+the candidate field by field and read the new payload fields; v3 requires a
 ``different_work`` to state its positive-evidence ``basis`` and warns that the written entries
 are only the nearest ones). It is called **only for the
 ambiguous
@@ -27,10 +26,10 @@ Template variables (all mappings are plain dicts built by ``variables()``):
   ``{title, authors, year, venue, url, ids, source}`` - ``authors`` a list of names,
   ``ids`` a mapping like ``{"doi": "10.48550/arxiv.1611.01989"}`` (empty when none),
   ``source`` the origin of the side (``"grobid"`` / ``"s2"`` / ``"crossref"`` / ...).
-  R6b (version 2): ``reference`` additionally carries ``written_candidates`` (other written
+  Version 2: ``reference`` additionally carries ``written_candidates`` (other written
   entries of the same paper the link may stand for, same shape), ``contexts`` (in-text
   citation sentences) and ``no_written_evidence`` (a link check with no plausible written
-  entry behind it). R6c (version 3): ``reference`` also carries ``strong_written_match`` (its
+  entry behind it). Version 3: ``reference`` also carries ``strong_written_match`` (its
   title is equivalent or near-equivalent to the candidate's - the only written entry that can
   contradict the candidate).
 
@@ -195,10 +194,10 @@ Candidate ({{ item.candidate.source or "link" }}):
 {% endfor %}
 """
 
-#: The ``check_references`` template, shipped at **version 3** (R6c: v3 requires a
+#: The ``check_references`` template, shipped at **version 3** (v3 requires a
 #: ``different_work`` to state its positive-evidence ``basis`` and warns that the written
 #: entries are only the nearest entries of the reference list, which may be unrelated;
-#: R6b: v2 compared the reference as written with the candidate field by field and read the
+#: v2 compared the reference as written with the candidate field by field and read the
 #: written candidates, in-text contexts and the no-written-evidence marker; seeded active by
 #: migration ``0018``, which was never deployed at v1/v2 so no upgrade row is needed).
 CHECK_REFERENCES_TEMPLATE = PromptTemplate(
@@ -209,7 +208,7 @@ CHECK_REFERENCES_TEMPLATE = PromptTemplate(
 )
 
 REFERENCE_TEMPLATES: tuple[PromptTemplate, ...] = (CHECK_REFERENCES_TEMPLATE,)
-"""The R6 ``check_references`` task template at version 3 - the row migration ``0018`` seeds."""
+"""The ``check_references`` task template at version 3 - the row migration ``0018`` seeds."""
 
 
 # --- typed render inputs (the contract with the sub-step) -------------------------------
@@ -219,10 +218,10 @@ REFERENCE_TEMPLATES: tuple[PromptTemplate, ...] = (CHECK_REFERENCES_TEMPLATE,)
 class ReferenceView:
     """One side of a check item: the reference as written, or the candidate.
 
-    R6b additions (all optional, rendered by the version-2 template): ``written_candidates``
+    Version-2 additions (all optional, rendered by the version-2 template): ``written_candidates``
     are the other written entries of the citing paper that the link may stand for,
     ``contexts`` the in-text citation sentences, and ``no_written_evidence`` marks a link check
-    with no plausible written entry at all. R6c (version 3): ``strong_written_match`` marks a
+    with no plausible written entry at all. Version 3: ``strong_written_match`` marks a
     written entry whose title is equivalent or near-equivalent to the candidate's - the only
     written entry that can contradict the candidate (``basis=contradicting_written_entry``)."""
 

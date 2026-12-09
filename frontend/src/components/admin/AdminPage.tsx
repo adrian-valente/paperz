@@ -1,9 +1,8 @@
 /**
- * The frame of the admin pages (sprint 5, the look of slide 10): a back link to Settings ›
- * Administration (`PageBackBar`, where the paper page has its "‹ All papers"), the serif title
- * with its one-line description, and the page's content in the 700 px column, or a wider one for
- * the master–detail editors (taxonomy, prompts). `AdminSection` is a `caps`-labelled group inside
- * it.
+ * The frame of the admin pages: a back link to Settings › Administration (`PageBackBar`, where
+ * the paper page has its "‹ All papers"), the serif title with its one-line description, and the
+ * page's content in the 700 px column, or a wider one for the master–detail editors (taxonomy,
+ * prompts). `AdminSection` is a `caps`-labelled group inside it.
  */
 
 import { Link } from "@tanstack/react-router";

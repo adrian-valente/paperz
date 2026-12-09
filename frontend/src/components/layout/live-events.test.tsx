@@ -1,8 +1,7 @@
 /**
- * The app's one SSE stream (sprint 5, W1): the root layout opens a single `EventSource` per tab
- * and publishes its events; the views that need the events themselves (the library's live
- * sub-step, the paper page's status line) subscribe with `useLiveEvent` instead of opening their
- * own stream.
+ * The app's one SSE stream: the root layout opens a single `EventSource` per tab and publishes
+ * its events; the views that need the events themselves (the library's live sub-step, the paper
+ * page's status line) subscribe with `useLiveEvent` instead of opening their own stream.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -135,7 +134,7 @@ describe("useLiveEvent", () => {
 
 describe("one live-event stream per tab", () => {
   it("feeds the library's live sub-step and the paper page's status line from the root's stream", async () => {
-    // Every origin (F1: the default lists the seeds only; this paper was explored).
+    // Every origin: the default view lists the seeds only, and this paper is not a seed.
     renderAt("/library?seed=all");
     const row = await findRow("Deep Residual Learning");
     await waitFor(() => expect(openStreams()).toHaveLength(1));

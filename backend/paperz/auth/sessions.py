@@ -32,7 +32,7 @@ CSRF_COOKIE_TTL = timedelta(days=365)
 
 
 def cookie_secure(settings: Settings) -> bool:
-    """``Secure`` attribute unless we are in dev/test (design §13, task T2)."""
+    """``Secure`` attribute unless we are in dev/test (design §13)."""
     return settings.env not in ("dev", "test")
 
 

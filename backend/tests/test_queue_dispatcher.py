@@ -56,20 +56,9 @@ def make_dispatcher(
     return Dispatcher(db_sm, pipeline or Pipeline(fake_steps()), config)
 
 
-def make_dispatcher_committed(sm: async_sessionmaker[AsyncSession], **cfg: float) -> Dispatcher:
-    config = DispatcherConfig(
-        poll_interval_s=0.02,
-        heartbeat_interval_s=cfg.get("heartbeat_interval_s", 3600.0),
-        stale_heartbeat_s=cfg.get("stale_heartbeat_s", 30.0),
-        recover_interval_s=cfg.get("recover_interval_s", 3600.0),
-    )
-    return Dispatcher(sm, Pipeline(fake_steps()), config)
-
-
 #: Generous safety deadline for condition waits below. The tests pass as soon as the *condition*
-#: holds, never after a fixed delay, so a loaded CI machine cannot flake them — the deadline only
-#: bounds a genuinely stuck loop (T42: this file used to fail intermittently in CI because it
-#: slept on real time and asserted on wall-clock freshness).
+#: holds, never after a fixed delay or on wall-clock freshness, so a loaded CI machine cannot
+#: flake them — the deadline only bounds a genuinely stuck loop.
 CONDITION_TIMEOUT_S = 30.0
 
 
@@ -247,45 +236,32 @@ async def test_recover_stale_running_resets_only_stale_items(
         p_stale = await make_paper(session, title="stale")
         p_fresh = await make_paper(session, title="fresh")
         p_null = await make_paper(session, title="null-hb")
-        await make_item(
+        stale = await make_item(
             session,
             p_stale,
             state=QueueItemState.RUNNING,
             current_step=StepName.PARSE,
             heartbeat_at=datetime.now(UTC) - timedelta(seconds=120),
         )
-        await make_item(
+        fresh = await make_item(
             session,
             p_fresh,
             state=QueueItemState.RUNNING,
             current_step=StepName.PARSE,
             heartbeat_at=datetime.now(UTC),
         )
-        await make_item(session, p_null, state=QueueItemState.RUNNING, heartbeat_at=None)
+        null_hb = await make_item(session, p_null, state=QueueItemState.RUNNING, heartbeat_at=None)
     dispatcher = make_dispatcher(db_sm, stale_heartbeat_s=30.0)
     reclaimed = await dispatcher.recover_stale_running()
     assert reclaimed == 2
     async with db_sm() as session:
-        items = (await session.execute(select(QueueItem))).scalars().all()
-    by_title = {i.paper_id: i for i in items}
-    async with db_sm() as session:
-        papers = (await session.execute(select(Paper))).scalars().all()
-    title_by_id = {p.id: p.title for p in papers}
-    assert (
-        by_title[next(pid for pid, t in title_by_id.items() if t == "stale")].state
-        is QueueItemState.QUEUED
-    )
-    assert (
-        by_title[next(pid for pid, t in title_by_id.items() if t == "stale")].current_step is None
-    )
-    assert (
-        by_title[next(pid for pid, t in title_by_id.items() if t == "fresh")].state
-        is QueueItemState.RUNNING
-    )
-    assert (
-        by_title[next(pid for pid, t in title_by_id.items() if t == "null-hb")].state
-        is QueueItemState.QUEUED
-    )
+        stale_item = await get_item(session, stale.id)
+        fresh_item = await get_item(session, fresh.id)
+        null_hb_item = await get_item(session, null_hb.id)
+    assert stale_item.state is QueueItemState.QUEUED
+    assert stale_item.current_step is None
+    assert fresh_item.state is QueueItemState.RUNNING
+    assert null_hb_item.state is QueueItemState.QUEUED
 
 
 async def test_heartbeat_loop_updates_heartbeat_until_item_leaves_running(
@@ -294,9 +270,9 @@ async def test_heartbeat_loop_updates_heartbeat_until_item_leaves_running(
     """The heartbeat loop refreshes ``heartbeat_at`` while the item is ``running`` and stops by
     itself (rowcount 0) once the item leaves ``running``.
 
-    Deterministic (T42): the test waits on *conditions* (the heartbeat actually changed; the loop
-    task actually finished), never on a fixed sleep or a wall-clock freshness window — under CI
-    load the old ``sleep(0.2)`` + "fresh within 10 s" + ``wait_for(task, 2)`` flaked.
+    Deterministic: the test waits on *conditions* (the heartbeat actually changed; the loop task
+    actually finished), never on a fixed sleep or a wall-clock freshness window, which flaked
+    under CI load.
     """
     paper = await committed_db.new_paper(**paper_kwargs("heartbeat"))
     sm = committed_db.sm
@@ -315,7 +291,7 @@ async def test_heartbeat_loop_updates_heartbeat_until_item_leaves_running(
         item_id = item.id
         old_heartbeat = item.heartbeat_at
         assert old_heartbeat is not None
-    dispatcher = make_dispatcher_committed(sm, heartbeat_interval_s=0.01)
+    dispatcher = make_dispatcher(sm, heartbeat_interval_s=0.01)
     stop = asyncio.Event()
     async with sm() as session:
         epoch = (
@@ -430,7 +406,7 @@ async def test_pause_mid_item_requeues_after_current_step(
     await wait_for(lambda item: item.state is QueueItemState.QUEUED)
     # While paused no claim can happen at all (``claim_next`` returns None — see
     # test_paused_queue_claims_nothing), so these states are monotone: they cannot flip later,
-    # and asserting them right away cannot race the dispatcher (T42: no fixed sleep here).
+    # and asserting them right away cannot race the dispatcher (no fixed sleep here).
     ran = [c.step for step in steps.values() for c in step.calls]
     assert ran == [StepName.RESOLVE]  # only the current step ran
     async with sm() as session:
@@ -480,12 +456,8 @@ async def test_resume_after_pause_claims_again(db_sm: async_sessionmaker[AsyncSe
 async def test_cancelled_exploration_run_stops_the_running_item_after_current_step(
     committed_db: CommittedDB,
 ) -> None:
-    """Nit 9: ``should_continue`` also stops a running item whose exploration run was
-    cancelled — after the current step, the item goes back to queued."""
-    import asyncio
-
-    from paperz.contracts.pipeline import StepContext, StepResult
-
+    """``should_continue`` also stops a running item whose exploration run was cancelled —
+    after the current step, the item goes back to queued."""
     seed = await committed_db.new_paper(**paper_kwargs("cancel-run-seed", is_seed=True))
     paper = await committed_db.new_paper(**paper_kwargs("cancel-run-paper"))
     sm = committed_db.sm

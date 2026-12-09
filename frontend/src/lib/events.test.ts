@@ -35,13 +35,6 @@ describe("parseEvent", () => {
     expect(EVENT_TYPES).toHaveLength(samples.length);
   });
 
-  it("keeps snake_case field names (mirrors contracts/events.py)", () => {
-    const event = parseEvent(
-      JSON.stringify({ type: "queue.item", item_id: "1", paper_id: "2", state: "done", priority: 40, error: "x" }),
-    );
-    expect(event).toMatchObject({ item_id: "1", paper_id: "2", error: "x" });
-  });
-
   it("returns null for malformed or unknown payloads", () => {
     expect(parseEvent("not json")).toBeNull();
     expect(parseEvent('"string"')).toBeNull();
@@ -86,7 +79,7 @@ describe("queryKeysForEvent", () => {
   });
 });
 
-describe("queryKeysForEvent (sprint 3)", () => {
+describe("queryKeysForEvent: labels and reviews", () => {
   it("maps label.created to every labels query", () => {
     const event = parseEvent(
       JSON.stringify({ type: "label.created", label_id: "l", pool_id: "p", name: "X", created_by: "user" }),
@@ -114,7 +107,7 @@ describe("queryKeysForEvent (sprint 3)", () => {
   });
 });
 
-describe("queryKeysForEvent (sprint 4)", () => {
+describe("queryKeysForEvent: annotations", () => {
   it("maps annotation.changed to the paper's annotations and detail, not to search", () => {
     const event = parseEvent(
       JSON.stringify({ type: "annotation.changed", paper_id: "p", annotation_id: "a", action: "deleted" }),

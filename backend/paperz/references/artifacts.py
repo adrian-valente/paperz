@@ -1,6 +1,6 @@
-"""The parsing-artifact triage of GROBID references (R6, design §6.4 step 3).
+"""The parsing-artifact triage of GROBID references (design §6.4 step 3).
 
-Extends T42's table-fragment rule. The live failures this round found: results-table rows
+Extends the table-fragment rule. Live failures found while building this: results-table rows
 (``† Codex, +5``, ``Claude Opus 5.5 Claude Code † +4``, model names like ``Qwen3-VL-Emb-8B``,
 ``Llava-Hr-X-13b ( Luo``), appendix prompt text ("Do not mention DataAgentBench…", "Keep the
 instruction block between 120 and 450 words"), section text ("4 Controlled Ablations and the
@@ -251,7 +251,7 @@ def triage_grobid_reference(ref: ParsedReference) -> ArtifactDecision:
         return ArtifactDecision.DROP
     if looks_like_contribution_list(title):
         # an appendix author-contribution list ("Yiyou Sun 1 , Xinyang Han 1 , …") - a bare
-        # author list without superscripts is a T42 reference (names move to authors), kept
+        # author list without superscripts is a reference (names move to authors), kept
         return ArtifactDecision.DROP
     if not has_authors and not has_year:
         if looks_like_instruction_text(title):

@@ -1,13 +1,13 @@
-"""Adversarial review of F1's ``PermanentStepError`` runner path (task F1 item 2 / base.py).
+"""Adversarial tests of the runner's ``PermanentStepError`` path (``paperz.pipeline.base``).
 
 Checks:
 - a permanent step error in ANY step fails the item immediately (attempts stay 0, no backoff);
 - the ownership guard: a reclaim mid-step must leave the item alone (not failed by the stale
   owner);
-- no regressions in the existing retry/defer semantics (plain exception -> attempts + backoff,
-  ``SourceUnavailable`` -> defer without an attempt);
+- no regression in the plain-exception retry path (attempts + the default backoff); the
+  ``SourceUnavailable`` defer path is covered by ``tests/test_queue_runner.py``;
 - a permanently failed item can still be re-enqueued manually (retry), i.e. the terminal state
-  is consistent with the queue service.
+ is consistent with the queue service.
 """
 
 from datetime import UTC, datetime
@@ -15,9 +15,8 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from paperz.contracts.domain import PaperStatus, QueueItemState, SourceName
+from paperz.contracts.domain import PaperStatus, QueueItemState
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
-from paperz.contracts.sources import SourceUnavailable
 from paperz.pipeline.base import PermanentStepError, Pipeline
 from paperz.queue.dispatcher import Dispatcher
 from paperz.queue.fakes import fake_steps
@@ -67,30 +66,6 @@ async def test_generic_exception_still_retries_with_backoff_then_fails(
             row = await get_item(s2, item.id)
             row.state = QueueItemState.RUNNING
             row.started_at = datetime.now(UTC)
-
-
-@pytest.mark.db
-async def test_source_unavailable_still_defers_without_consuming_attempt(
-    db_sm: async_sessionmaker[AsyncSession],
-) -> None:
-    """No regression: SourceUnavailable defers (queued, not_before set, attempts stay 0)."""
-    async with db_sm() as session, session.begin():
-        paper = await make_paper(session)
-        item = await make_item(session, paper, state=QueueItemState.RUNNING)
-
-    async def unavailable(ctx: StepContext) -> StepResult:
-        raise SourceUnavailable(SourceName.S2, 30, "rate limited")
-
-    pipeline = Pipeline(fake_steps(resolve=unavailable))
-    state = await pipeline.run_item(db_sm, item.id)
-    assert state is QueueItemState.QUEUED
-    async with db_sm() as session:
-        fresh = await get_item(session, item.id)
-        assert fresh.state is QueueItemState.QUEUED
-        assert fresh.attempts == 0
-        assert fresh.not_before is not None
-        paper_row = await get_paper(session, paper.id)
-        assert paper_row.status is PaperStatus.QUEUED
 
 
 @pytest.mark.db

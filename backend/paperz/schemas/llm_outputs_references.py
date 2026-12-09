@@ -1,5 +1,4 @@
-"""Pydantic output models for the R6 ``check_references`` LLM task (design §6.4 step 3, §6.5,
-§12; planning/2026-12-04-sprint-4.md "Follow-up round R4-R7", row References).
+"""Pydantic output models for the ``check_references`` LLM task (design §6.4 step 3, §6.5, §12).
 
 Same strict-mode rules as :mod:`paperz.schemas.llm_outputs`: ``extra="forbid"`` everywhere and
 **no field defaults** - every property is required. The verdict and work-kind enums are the

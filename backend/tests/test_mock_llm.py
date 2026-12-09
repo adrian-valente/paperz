@@ -1,13 +1,12 @@
-"""Tests for the T18 mock LLM endpoint (:mod:`paperz.devtools.mock_llm`).
+"""Tests for the mock LLM endpoint (:mod:`paperz.devtools.mock_llm`).
 
-The JSON-schema generator is checked against representative schemas (and, when T17's
-``paperz.schemas.llm_outputs`` is present, against every output model's JSON schema), a small
-validator in this file asserts the generated values are schema-valid, and the HTTP routes are
-exercised in-process through ``httpx.ASGITransport`` — no network, no real provider.
+The JSON-schema generator is checked against representative schemas and against every output
+model's JSON schema in ``paperz.schemas.llm_outputs``, a small validator in this file asserts
+the generated values are schema-valid, and the HTTP routes are exercised in-process through
+``httpx.ASGITransport`` — no network, no real provider.
 """
 
 import hashlib
-import importlib
 import json
 import math
 from typing import Any
@@ -27,13 +26,7 @@ from paperz.devtools.mock_llm import (
     generate_from_schema,
 )
 from paperz.devtools.mock_sources import create_app
-
-# T17's output models, when merged: every one must accept the mock's answer.
-try:
-    _llm_outputs: Any = importlib.import_module("paperz.schemas.llm_outputs")
-except ImportError:
-    _llm_outputs = None
-
+from paperz.schemas import llm_outputs
 
 # --- a small JSON-Schema validator (the subset the generator supports) ------------
 
@@ -334,13 +327,12 @@ def test_generator_strings_derive_from_field_name_and_seed() -> None:
     assert other["rationale"] != value["rationale"]
 
 
-@pytest.mark.skipif(_llm_outputs is None, reason="T17 paperz.schemas.llm_outputs not merged yet")
 def test_generator_against_all_t17_output_models() -> None:
     models = [
         obj
-        for name in dir(_llm_outputs)
+        for name in dir(llm_outputs)
         if not name.startswith("_")
-        for obj in [getattr(_llm_outputs, name)]
+        for obj in [getattr(llm_outputs, name)]
         if isinstance(obj, type) and issubclass(obj, BaseModel) and obj is not BaseModel
     ]
     assert models, "no output models found in paperz.schemas.llm_outputs"

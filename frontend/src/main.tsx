@@ -1,4 +1,3 @@
-/** App entry. Owned by T9 after T0. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";

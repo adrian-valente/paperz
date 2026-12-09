@@ -1,5 +1,5 @@
 """Annotations service: CRUD, permissions, grouping and events for PDF highlights (design §4.6,
-§9.3; planning/2026-12-04-sprint-4.md T45).
+§9.3).
 
 All functions run in the caller's transaction and never commit — the API routes commit, so the
 ``paperz_events`` NOTIFY payloads of published :class:`~paperz.contracts.events.AnnotationChanged`

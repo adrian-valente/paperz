@@ -1,5 +1,5 @@
-"""T26 tests: the worker's maintenance lane — the daily ``evict_expired`` Procrastinate periodic
-task (registration + execution) — and the ``build_steps`` shutdown hook
+"""The worker's maintenance lane — the daily ``evict-expired-cache`` Procrastinate periodic task
+(registration + execution) — and the ``build_steps`` shutdown hook
 (:class:`~paperz.pipeline.steps.StepRegistry`).
 
 The registration/execution tests need the migrated test database (``make test``), so they are

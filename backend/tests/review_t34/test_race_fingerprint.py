@@ -1,16 +1,13 @@
-"""Review finding: the human-edit race guard under a frozen clock.
+"""The human-edit race guard under a frozen clock, when the page already exists at plan time.
 
-``store.latest_revision`` orders by ``created_at DESC, id DESC``, but ``review_page_revisions.id``
-is ``gen_random_uuid()`` — random, not insertion-ordered. Under a frozen clock every save shares
-``created_at``, so the tiebreak picks a RANDOM revision: when the page already had a revision at
-plan time and a human saves during the build, ``apply_build`` can read back the OLD revision id,
-see an unchanged fingerprint, and overwrite the human edit — exactly what design §3 forbids and
-what the task's acceptance demands ("an LLM result never overwrites a human save made after the
-build started", tested with a frozen clock).
+Under a frozen clock every save shares ``created_at`` and ``updated_at``, and revision ids are
+random UUIDs, so neither can tell which revision is the newest. An LLM result must still never
+overwrite a human save made after the build started (design §3): the page fingerprint counts the
+revisions (:func:`paperz.reviews.store.page_fingerprint`).
 
-The existing T34 race test only covers a page that did not exist at plan time (single revision, so
-no tie). This test covers the existing-page case and loops, because each iteration is a coin flip
-(~50% miss) with random uuids.
+The race test in ``test_t34_engine.py`` covers a page that did not exist at plan time (a single
+revision, so no tie). This test covers the existing-page case and loops, because an
+order-dependent tiebreak on random ids would only fail some of the iterations.
 """
 
 import pytest
@@ -89,9 +86,9 @@ async def test_human_save_during_build_with_existing_page_is_always_discarded(
             user_id=user_id,
             now=clock.now,
         )
-        run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+        run = await make_run(db_session, ReviewTrigger.MANUAL)
         plan = await engine.plan_build(
-            label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+            label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
         )
         assert plan is not None
         outputs = await engine.run_llm(plan)
@@ -121,10 +118,9 @@ async def test_human_save_during_build_with_existing_page_is_always_discarded(
         )
 
     _expire_pages(db_session)
-    revisions = (await db_session.execute(select(ReviewPage))).scalars().all()
-    assert len(revisions) == ITERATIONS
+    pages = (await db_session.execute(select(ReviewPage))).scalars().all()
+    assert len(pages) == ITERATIONS
     assert overwritten == 0, (
         f"{overwritten}/{ITERATIONS} builds overwrote a concurrent human save "
-        "(fingerprint missed the change because latest_revision's id tiebreak is random "
-        "under a frozen clock)"
+        "(the fingerprint missed the change under a frozen clock)"
     )

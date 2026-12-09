@@ -1,5 +1,5 @@
 /**
- * "Make seed" (follow-up F1) on the paper page: the action-row button only on a paper that is not
+ * "Make seed" on the paper page: the action-row button only on a paper that is not
  * a seed; its confirm states the server's count of unprocessed references; confirming posts
  * `POST /papers/{id}/seed`, then the Seed mark appears, the button goes, a toast links to
  * Activity, and the library's lists and counts are refreshed. Cancel sends nothing; a failure

@@ -1,4 +1,4 @@
-"""Model tests for the T29 sprint-3 schema (migration 0012): label/review tables, constraints,
+"""Model tests for the label and review schema (migration 0012): label/review tables, constraints,
 cascades, the ``queue_items.analysis_substeps`` column and the ``llm_usage.label_id`` FK.
 
 Each test runs inside the ``db_session`` fixture's transaction, which is rolled back after the
@@ -362,7 +362,7 @@ async def test_pool_name_unique_among_non_archived(db_session: AsyncSession) -> 
     with pytest.raises(IntegrityError):
         async with db_session.begin_nested():
             await make_pool(db_session, name="topics")
-    # Archiving frees the name. (R3: migration 0015 seeds a "My labels" pool, so select by name.)
+    # Archiving frees the name. (Migration 0015 seeds a "My labels" pool, so select by name.)
     pool = (
         (await db_session.execute(select(LabelPool).where(LabelPool.name == "Topics")))
         .scalars()

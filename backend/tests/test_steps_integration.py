@@ -1,4 +1,4 @@
-"""Integration test for the T7 pipeline steps with the REAL queue machinery (T6).
+"""Integration test for the T7 pipeline steps with the REAL queue machinery .
 
 Runs the actual :class:`~paperz.queue.dispatcher.Dispatcher` and
 :class:`~paperz.pipeline.base.Pipeline`
@@ -7,17 +7,17 @@ against **committed** data (own engine, real commits) with the steps built by
 references, one of them paywalled (no OA PDF). PDF downloads are mocked with respx; the blob
 store is in-memory. No live network.
 
-Verified (the sprint-1 acceptance for exploration, design §6.6):
+Verified (the acceptance for exploration, design §6.6):
 
 - the seed produces 45 depth-1 queue items and 2 depth-2 items, and **no depth-3** item;
 - the paywalled reference is parked as ``needs_pdf`` and is **not** expanded (no queue items
-  for papers discovered from it);
+ for papers discovered from it);
 - the exploration run's counts are kept up to date and the run is not ``done`` while a parked
-  item is open;
+ item is open;
 - re-adding an explored paper as a seed (depth 0) re-runs it and triggers its expansion
-  (its references are re-enqueued at depth 1 with ``start_step=explore``, and *their*
-  references at depth 2 — still nothing deeper), and resolve stays idempotent (no duplicate
-  citations).
+ (its references are re-enqueued at depth 1 with ``start_step=explore``, and *their*
+ references at depth 2 — still nothing deeper), and resolve stays idempotent (no duplicate
+ citations).
 
 All committed rows (papers, stubs, citations, queue items, step timings, runs, authors) are
 deleted again after the test.

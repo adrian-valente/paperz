@@ -1,11 +1,10 @@
 /**
- * Admin pool dialogs (design §4.5/§6.5c, sprint-3 decisions; R3 manual pools): create/edit a
- * label pool — including the "Labelled automatically by the LLM" switch (off = manual pool: the
- * LLM never labels it, only humans put its labels on papers; editing description or guidance of
- * an auto-labelled pool bumps the pool version and marks its labellings stale — the dialog
- * warns) — archive a pool with a confirm, and "Label existing papers" (the labelling backfill,
- * never offered for a manual pool) with the cost estimate shown before anything is enqueued,
- * then a success note with the number enqueued.
+ * Admin pool dialogs (design §4.5/§6.5c): create/edit a label pool — including the "Labelled
+ * automatically by the LLM" switch (off = manual pool: the LLM never labels it, only humans put
+ * its labels on papers; editing description or guidance of an auto-labelled pool bumps the pool
+ * version and marks its labellings stale — the dialog warns) — archive a pool with a confirm,
+ * and "Label existing papers" (the labelling backfill, never offered for a manual pool) with the
+ * cost estimate shown before anything is enqueued, then a success note with the number enqueued.
  */
 
 import { useEffect, useState } from "react";
@@ -45,7 +44,7 @@ function MutationError({ error, fallback }: { error: unknown; fallback: string }
  * Create (`pool == null`) or edit a pool. The stale warning shows when the edit changes the
  * description or guidance of a pool that stays LLM-labelled (the API then bumps `version` and
  * marks the pool's labellings stale). Unchecking "Labelled automatically by the LLM" makes the
- * pool manual (R3): the LLM never labels it and "Label existing papers" is not offered.
+ * pool manual: the LLM never labels it and "Label existing papers" is not offered.
  */
 export function PoolDialog({
   open,
@@ -109,7 +108,7 @@ export function PoolDialog({
       auto_label: autoLabel,
       max_labels_per_paper: maxNumber,
     };
-    if (pool != null && update != null) {
+    if (pool != null) {
       update.mutate(
         {
           name: body.name !== pool.name ? body.name : undefined,

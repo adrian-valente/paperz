@@ -1,4 +1,4 @@
-"""Regex artifact pass over the parsed full text (design §6.4 step 5a; T20).
+"""Regex artifact pass over the parsed full text (design §6.4 step 5a).
 
 The first of the two artifact passes: precise regexes over every section's text (and the raw
 strings of the reference list) find **dataset DOIs** (Zenodo, Figshare, Dryad, OSF), **accession
@@ -10,8 +10,8 @@ Hits are stored directly as ``artifacts`` rows with ``source = regex_extracted``
 (:class:`~paperz.contracts.domain.SourceName.REGEX_EXTRACTED`), ``label`` = the matched text plus
 the section kind it was found in (``references`` for hits in the reference list, so a cited tool's
 repository is recognisable as such), and a first-guess ``kind`` (``dataset``/``code``). There is no
-separate candidates table (T14 schema decision, see ``paperz.models.papers.Artifact``): the T21b
-LLM pass confirms/relabels/drops these rows, writing ``source = llm_extracted`` rows deduplicated
+separate candidates table (the ``Artifact`` model has no candidates table): the LLM
+pass confirms/relabels/drops these rows, writing ``source = llm_extracted`` rows deduplicated
 by ``(paper_id, url)``.
 
 :func:`store_regex_artifacts` is idempotent: it deletes the paper's ``regex_extracted`` rows and

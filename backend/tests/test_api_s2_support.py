@@ -1,7 +1,7 @@
-"""Shared seed helpers for the T22 sprint-2 API tests (test_api_s2_*.py).
+"""Shared seed helpers for the analysis and admin API tests (``test_api_s2_*.py`` and others).
 
-Same fixture pattern as ``test_api_support.py``: ``api_app`` / ``authed`` / ``client`` / ``db``
-are re-exported there; these helpers insert rows directly through the ``db`` session.
+The tests take the ``api_app`` / ``authed`` / ``client`` / ``db`` fixtures from
+``test_api_support.py``; these helpers insert rows directly through the ``db`` session.
 """
 
 from datetime import UTC, datetime
@@ -19,7 +19,6 @@ from paperz.contracts.domain import (
     QueueItemKind,
     QueueItemState,
     SectionKind,
-    SourceName,
 )
 from paperz.contracts.pipeline import StepName
 from paperz.models.analysis import (
@@ -293,7 +292,6 @@ async def make_llm_usage(
 
 __all__ = [
     "DEFAULT_SCHEMA",
-    "SourceName",
     "make_artifact",
     "make_citation",
     "make_citation_classification",

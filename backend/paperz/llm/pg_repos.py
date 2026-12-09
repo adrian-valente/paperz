@@ -1,4 +1,4 @@
-"""Postgres implementations of the LLM storage contracts (design §4.6/§12; T14's models in
+"""Postgres implementations of the LLM storage contracts (design §4.6/§12; models in
 ``paperz.models.llm``).
 
 Like :mod:`paperz.core.source_repos`, every repo takes an ``async_sessionmaker`` and runs **its

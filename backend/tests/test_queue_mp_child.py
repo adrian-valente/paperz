@@ -1,4 +1,4 @@
-"""Child-process entry point for the multi-process dispatcher tests (T6).
+"""Child-process entry point for the multi-process dispatcher tests.
 
 Run as a module from the ``backend/`` directory with ``PAPERZ_DATABASE_URL`` set::
 

@@ -1,8 +1,7 @@
-"""Analysis sub-step contract (design §6.5; planning/2026-11-28-sprint-2.md T21a/T21b).
+"""Analysis sub-step contract (design §6.5).
 
-The ``analyze`` pipeline step is an orchestrator (T21a) that runs ``AnalysisSubstep``s in
-``ANALYSIS_ORDER``. T21a implements classify_type, summarize and embed; T21b implements
-classify_citations and extract_artifacts; sprint 3's T32 implements label. All code against this
+The ``analyze`` pipeline step is an orchestrator that runs ``AnalysisSubstep``s in
+``ANALYSIS_ORDER``; the sub-steps live in ``paperz.pipeline.steps.analyze`` and code against this
 module only. The orchestrator skips names with no registered sub-step.
 
 Rules:
@@ -47,8 +46,8 @@ ANALYSIS_ORDER: tuple[AnalysisSubstepName, ...] = (
 )
 """Order matters: the summary uses the effective type; labelling uses the summary's tldr and
 contributions (design §5: type → summary → labels → citation types → embeddings); citation
-classification and the paper embedding use the summary's tldr. R6 places ``check_references``
-right before ``classify_citations``: citation types are classified on the cleaned reference list,
+classification and the paper embedding use the summary's tldr. ``check_references`` runs right
+before ``classify_citations``: citation types are classified on the cleaned reference list,
 and the sub-step runs before ``explore``, so a wrong link is never explored."""
 
 

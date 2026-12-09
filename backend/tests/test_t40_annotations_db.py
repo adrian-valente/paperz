@@ -1,4 +1,4 @@
-"""T40 (sprint 4): the ``annotations`` table (migration 0016, design §4.6/§9.3) — constraints,
+"""The ``annotations`` table (migration 0016, design §4.6/§9.3) — constraints,
 cascades and the generated ``tsv``.
 
 Each test runs inside the ``db_session`` fixture's transaction, rolled back after the test.

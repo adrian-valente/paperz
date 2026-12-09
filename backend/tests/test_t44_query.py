@@ -1,5 +1,5 @@
-"""T44: query parsing — ``websearch_to_tsquery`` semantics plus prefix on the last term, never
-raising on odd input (planning/2026-12-04-sprint-4.md T44).
+"""Search query parsing — ``websearch_to_tsquery`` semantics plus prefix on the last term, never
+raising on odd input.
 
 ``parse_tsquery`` returns the tsquery text form; ``None`` means "nothing parseable" (the engine
 then answers with empty results, not a 500). The prefix is visible in the text form as ``:*``

@@ -1,10 +1,10 @@
 /**
  * The way into the admin pages (A10, slide 10 right): a short list inside Settings, admins
  * only, one row per admin page with what it holds. The admin routes keep their URLs; the
- * sidebar no longer lists them. Each row is a link named by the page, described by its line, with
+ * sidebar does not list them. Each row is a link named by the page, described by its line, with
  * the same geometry and type as the Settings rows above it (`DisclosureRow`: 52 px, icon, title,
  * preview, chevron), so the page reads as one set of lists. Usage opens Activity's Usage view
- * (`/queue?view=usage`, sprint 5 S2), where the LLM and external API usage live.
+ * (`/queue?view=usage`), where the LLM and external API usage live.
  */
 
 import { Link } from "@tanstack/react-router";

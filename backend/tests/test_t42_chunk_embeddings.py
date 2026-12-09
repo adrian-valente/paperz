@@ -1,18 +1,18 @@
-"""T42 tests: a re-parse keeps chunk embeddings, and the embed sub-step is scheduled when only
+"""Tests for a re-parse keeps chunk embeddings, and the embed sub-step is scheduled when only
 ``parse`` runs.
 
 Two halves:
 
 - :func:`paperz.pipeline.chunking.store_chunks` replaces all chunk rows but carries over
-  ``embedding``/``embedding_model`` for every new chunk whose text is identical to an old chunk
-  of the same paper (matched by :func:`~paperz.pipeline.chunking.chunk_text_hash`, a sha256 of the
-  whitespace-normalized text);
+ ``embedding``/``embedding_model`` for every new chunk whose text is identical to an old chunk
+ of the same paper (matched by :func:`~paperz.pipeline.chunking.chunk_text_hash`, a sha256 of the
+ whitespace-normalized text);
 - the parse step (``paperz.pipeline.steps.parse``) schedules the ``embed`` sub-step **in the same
-  queue item** when a reprocess with ``steps=[parse]`` leaves chunks unembedded: it appends
-  ``analyze`` to ``queue_items.steps`` and ``embed`` to ``queue_items.analysis_substeps``, and the
-  runner (``paperz.pipeline.base.Pipeline.run_item``) re-reads the item's step set at every step
-  boundary, so ``analyze`` runs restricted to ``embed``. When every chunk's text is unchanged, no
-  scheduling happens and ``analyze`` does not run at all.
+ queue item** when a reprocess with ``steps=[parse]`` leaves chunks unembedded: it appends
+ ``analyze`` to ``queue_items.steps`` and ``embed`` to ``queue_items.analysis_substeps``, and the
+ runner (``paperz.pipeline.base.Pipeline.run_item``) re-reads the item's step set at every step
+ boundary, so ``analyze`` runs restricted to ``embed``. When every chunk's text is unchanged, no
+ scheduling happens and ``analyze`` does not run at all.
 
 Driven through the real dispatcher + runner with the recorded GROBID fixture and the LLM fake —
 no network, no real LLM.

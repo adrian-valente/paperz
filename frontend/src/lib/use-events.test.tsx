@@ -10,7 +10,6 @@ class MockEventSource {
   static instances: MockEventSource[] = [];
 
   readonly url: string;
-  readyState = 0;
   closed = false;
   onopen: ((ev: Event) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
@@ -28,19 +27,13 @@ class MockEventSource {
     this.listeners.set(type, set);
   }
 
-  removeEventListener(type: string, callback: (ev: MessageEvent) => void): void {
-    this.listeners.get(type)?.delete(callback);
-  }
-
   close(): void {
     this.closed = true;
-    this.readyState = 2;
   }
 
   // --- test helpers ---------------------------------------------------------------
 
   emitOpen(): void {
-    this.readyState = 1;
     this.onopen?.(new Event("open"));
   }
 

@@ -1,4 +1,4 @@
-"""R1 tests: migration 0014 (``citations.raw_*`` columns + backfill of existing raw rows).
+"""Migration 0014 tests (``citations.raw_*`` columns + backfill of existing raw rows).
 
 Runs upgrade/downgrade steps against a throwaway database (created and dropped here), like
 ``test_migrations.py``: the database is brought to 0013, raw citation rows are inserted with

@@ -1,4 +1,4 @@
-"""R1 tests: reference URL extraction from GROBID TEI (``paperz.parsing.tei``) and the
+"""Tests for reference URL extraction from GROBID TEI (``paperz.parsing.tei``) and the
 ``raw_authors`` display form (``paperz.pipeline.references.display_authors``).
 
 The URL of a ``biblStruct`` is the first http(s) URL of the element in document order: the

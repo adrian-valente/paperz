@@ -1,4 +1,4 @@
-"""R7 tests for ``paperz.pipeline.citation_keys``: no placeholder key at add time (NULL while a
+"""tests for ``paperz.pipeline.citation_keys``: no placeholder key at add time (NULL while a
 paper has neither title nor first author), recomputation of placeholder keys once metadata
 lands, and the ``[@old]`` -> ``[@new]`` rewrite of review pages on a rename."""
 

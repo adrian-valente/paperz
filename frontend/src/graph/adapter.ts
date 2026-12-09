@@ -5,8 +5,6 @@
  * (`load-adapter.ts`) so Cytoscape stays out of the initial bundle.
  */
 
-import type cytoscape from "cytoscape";
-
 import type { GraphPalette } from "@/graph/graph-palette";
 import type { GraphElement } from "@/graph/mapping";
 import type { Insets } from "@/graph/viewport";
@@ -55,8 +53,5 @@ export interface GraphAdapterOptions {
   large?: boolean;
 }
 
-/** Creates an adapter on a container; the canvas component injects this so tests can pass a fake. */
+/** Creates an adapter on a container (`createCytoscapeAdapter`; tests mock it with a fake). */
 export type GraphAdapterFactory = (container: HTMLElement, options: GraphAdapterOptions) => GraphAdapter;
-
-/** Re-exported so callers can type element arrays without importing cytoscape themselves. */
-export type { cytoscape };

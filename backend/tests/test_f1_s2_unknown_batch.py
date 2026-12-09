@@ -1,9 +1,9 @@
-"""F1 live-run fixes, part 1: S2's ``400 {"error": "No valid paper ids given"}`` means *none* of
+"""live-run fixes, part 1: S2's ``400 {"error": "No valid paper ids given"}`` means *none* of
 the batch's ids is known — a "not found" answer, not an error.
 
 Tests cover the S2 client (all-unknown batch -> all-``None`` results, *not* negative-cached so a
 later request can succeed; per-id ``null`` entries of 200 batches still are; other 400s stay
-permanent errors), the T12a mock (same 400 for an all-unknown batch), and the
+permanent errors), the mock (same 400 for an all-unknown batch), and the
 ``resolve``/``explore`` steps (an S2 400 for a bioRxiv DOI is filled in by bioRxiv/Crossref; a
 permanent S2 error does not fail the step while another source yields metadata).
 """

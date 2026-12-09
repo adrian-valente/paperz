@@ -1,16 +1,13 @@
 /**
- * The library's filter bar (slides 02, 03): the free-form filter ("Filter this list", still
- * named "Library search" as in R4: title, author, year, label — sent as `q`), then the pills
- * Type, Label, Origin and Year,
- * and the sort menu at the right. An active filter is a green removable pill; every value lives
- * in the URL (`type`, `label_id`, `seed`, `year_from`, `year_to`, `q`). On a narrow window the
- * bar stays one line and scrolls sideways.
+ * The library's filter bar (design deck slides 02, 03): the free-form filter (placeholder
+ * "Filter this list", accessible name "Library search": title, author, year, label, sent as
+ * `q`), then the pills Type, Label, Origin and Year, and the sort menu at the right. An active
+ * filter is a green removable pill; every value lives in the URL (`type`, `label_id`, `seed`,
+ * `year_from`, `year_to`, `q`, `sort`). On a narrow window the bar stays one line and scrolls
+ * sideways.
  *
- * Follow-up F1: Origin always shows its value. "Origin: Seeds" is the default (green, no ×);
- * Explored or All papers show a × that returns to the seeds.
- *
- * R4 removed the Status select, the "Needs PDF only" and "Show unexplored references"
- * checkboxes and the Pool select; Needs PDF is its own page.
+ * Origin always shows its value: "Origin: Seeds" is the default (green, no ×); Explored or
+ * All papers show a × that returns to the seeds.
  */
 
 import { ArrowDownUp, Search } from "lucide-react";

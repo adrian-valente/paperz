@@ -1,10 +1,9 @@
-"""Adversarial review tests for T3b's Postgres repos (``paperz.core.source_repos``).
+"""Cross-process stress tests for the Postgres repos (``paperz.core.source_repos``).
 
-Goal: try to break cross-process correctness that the task's own tests may have missed —
-over-granting of rate-limit tokens on a fresh bucket under a first-use race, exactness of
-the breaker's failure counter under concurrent processes, cache upsert races and TTL
-overwrite semantics. Like the task's tests, these commit real rows, so they clean the ops
-tables themselves and cannot use the rolled-back ``db_session`` fixture.
+They target over-granting of rate-limit tokens on a fresh bucket under a first-use race, the
+exactness of the breaker's failure counter under concurrent processes, cache upsert races and
+TTL overwrite semantics. Like ``test_source_repos.py``, these commit real rows, so they clean
+the ops tables themselves and cannot use the rolled-back ``db_session`` fixture.
 """
 
 import asyncio

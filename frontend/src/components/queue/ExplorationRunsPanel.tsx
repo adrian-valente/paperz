@@ -1,5 +1,5 @@
 /**
- * Exploration runs (A10, slide 10): one row per seed paper's run with its progress, pause /
+ * Exploration runs: one row per seed paper's run with its progress, pause /
  * resume and cancel (`POST /exploration-runs/{id}/…`), and its full counts one click away
  * (the row's Details disclosure: discovered, queued, ready, needs PDF, failed, beyond the max
  * depth, the max depth and when it started).
@@ -32,7 +32,7 @@ const ZERO_COUNTS: ExplorationRunCounts = {
 const ICON_BUTTON =
   "grid size-7 shrink-0 place-items-center rounded-sm text-ink-2 outline-none transition-colors duration-(--duration-fast) hover:bg-ink/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
 
-/** Processed and explorable papers of a run (C1): papers beyond the max depth are not pending
+/** Processed and explorable papers of a run: papers beyond the max depth are not pending
  * work, so they leave the denominator and the bar can reach 100 %. */
 function runProgress(counts: ExplorationRunCounts | null | undefined) {
   const c = counts ?? ZERO_COUNTS;

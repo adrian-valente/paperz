@@ -1,6 +1,6 @@
 /**
- * Which pages the shell lays out full-bleed: the graph's canvas and the reader (sprint 5, slides
- * 06 and 08); every other page keeps the padded, scrolling layout.
+ * Which pages the shell lays out full-bleed: the graph's canvas and the reader (slides 06 and 08);
+ * every other page keeps the padded, scrolling layout.
  */
 
 import { shellLayoutFor } from "@/components/layout/shell-layout";

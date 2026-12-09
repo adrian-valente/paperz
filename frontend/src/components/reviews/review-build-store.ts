@@ -1,5 +1,5 @@
 /**
- * Review builds in flight, as this browser knows them (A7 live status, sprint 5).
+ * Review builds in flight, as this browser knows them (A7 live status).
  *
  * A build starts when the user confirms a rebuild dialog (`POST …/review/rebuild` answers with
  * the run id) and then moves through three steps the stream reports (`review.build` events, see
@@ -23,8 +23,8 @@ import { useSyncExternalStore } from "react";
 import { useLiveEvent } from "@/components/layout/live-events";
 import type { PaperzEvent } from "@/lib/events";
 
-export type ReviewBuildPhase = "queued" | "running" | "saving" | "failed" | "skipped";
-export type ReviewBuildKind = "write" | "update" | "rebuild";
+type ReviewBuildPhase = "queued" | "running" | "saving" | "failed" | "skipped";
+type ReviewBuildKind = "write" | "update" | "rebuild";
 
 export interface ReviewBuild {
   labelId: string;

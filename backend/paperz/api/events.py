@@ -1,6 +1,6 @@
-"""Live events stream (design §9.4, §11). Owned by T8a/T8b.
+"""Live events stream (design §9.4, §11).
 
-T8b bridges Postgres ``LISTEN paperz_events`` to SSE. One shared asyncpg connection per app
+Bridges Postgres ``LISTEN paperz_events`` to SSE. One shared asyncpg connection per app
 (:class:`EventHub`, started in the lifespan — see ``paperz.main``) fans every NOTIFY payload out
 to per-client bounded queues; slow clients are dropped (their ``EventSource`` reconnects and
 re-fetches state). The frame format is the contract: an
@@ -186,8 +186,8 @@ async def stream_events(request: Request, _user: CurrentUser) -> EventSourceResp
 
     async def stream() -> AsyncIterator[dict[str, str]]:
         if hub is None:
-            # No listener (the database was unreachable at startup): keep the connection open
-            # with keep-alives only.
+            # No hub on ``app.state`` (the app runs without its lifespan): keep the connection
+            # open with keep-alives only.
             while True:
                 await asyncio.sleep(KEEP_ALIVE_INTERVAL_S)
                 yield {"comment": "keep-alive"}

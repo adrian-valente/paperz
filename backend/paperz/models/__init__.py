@@ -1,4 +1,4 @@
-"""SQLAlchemy models. Owned by T1; T0 only provides the declarative base.
+"""SQLAlchemy models.
 
 Every model module must be imported here so that Alembic autogenerate sees it.
 """

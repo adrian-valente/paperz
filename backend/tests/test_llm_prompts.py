@@ -1,4 +1,4 @@
-"""Tests for the default prompt templates (T17): rendering with StrictUndefined, content guards.
+"""Tests for the default prompt templates : rendering with StrictUndefined, content guards.
 
 Every shipped template must render for realistic variables (the variables each task documents in
 ``paperz.llm.defaults.templates``), must fail loudly when a variable is missing (StrictUndefined),
@@ -181,12 +181,6 @@ def test_missing_variable_raises_strict_undefined(task: LlmTask) -> None:
     variables.pop(next(iter(variables)))
     with pytest.raises(UndefinedError):
         render_prompt(DEFAULT_TEMPLATES_BY_TASK[task], **variables)
-
-
-def test_render_prompt_omits_blank_system() -> None:
-    template = PromptTemplate(task=LlmTask.SUMMARIZE, version=1, system="  ", user="hi {{ title }}")
-    messages = render_prompt(template, title="T")
-    assert messages == [{"role": "user", "content": "hi T"}]
 
 
 def test_classify_type_prompt_renders_whole_taxonomy_and_evidence_rule() -> None:

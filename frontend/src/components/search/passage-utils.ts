@@ -15,7 +15,7 @@ export const ANNOTATION_COLOR_CSS: Record<string, string> = {
 };
 
 /** Display label of a `matched_by` entry: `fulltext` → "text", `semantic` → "meaning". */
-export const MATCHED_BY_LABELS: Record<string, string> = {
+const MATCHED_BY_LABELS: Record<string, string> = {
   fulltext: "text",
   semantic: "meaning",
 };

@@ -1,8 +1,8 @@
 /**
  * The paper page's label picker and the labels pages share the label-pool endpoints but cache
  * them in different shapes (the picker keeps the whole response under `labels.list(poolId)`, the
- * labels pages the `items` under their own key, sprint 5 U6). Going paper page → labels → label
- * page → paper page in one session must show fresh, correct data everywhere and never crash.
+ * labels pages the `items` under their own key). Going paper page → labels → label page → paper
+ * page in one session must show fresh, correct data everywhere and never crash.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -110,7 +110,7 @@ describe("label caches across the paper page and the labels pages", () => {
     await waitFor(() => expect(within(popover).getByRole("button", { name: /Neural operators/ })).toBeInTheDocument());
     expect(screen.queryByText(/Something went wrong/i)).not.toBeInTheDocument();
 
-    // Every pool-labels response was read by the shape that asked for it: no request failed.
+    // Each cache shape fetched the pool labels itself instead of reading the other's entry.
     const poolCalls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/label-pools/{pool_id}/labels");
     expect(poolCalls.length).toBeGreaterThan(1);
   });

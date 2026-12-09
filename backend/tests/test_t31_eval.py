@@ -1,4 +1,4 @@
-"""Tests for the labels-and-reviews section of the eval harness (T31).
+"""Tests for the labels-and-reviews section of the eval harness.
 
 ``paperz.devtools.llm_eval.run_eval`` with ``labels_reviews=True`` runs the shipped label/review
 prompts over the eval papers with ``FakeLlmClient`` (never a real provider): ``label_paper`` per

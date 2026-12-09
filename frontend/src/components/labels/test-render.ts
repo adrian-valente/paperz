@@ -1,5 +1,5 @@
 /**
- * Render helpers for the T35 labels/reviews tests. `renderAt` mounts the real app router at a
+ * Render helpers for the labels/reviews tests. `renderAt` mounts the real app router at a
  * path (like the admin tests); `renderWithProviders` mounts a bare element inside a minimal
  * router + QueryClient so components that use `Link` (citation cards, label links) work in
  * isolated component tests. Kept separate from `test-mocks.ts` because the `vi.mock("@/lib/api")`
@@ -22,7 +22,7 @@ import { render } from "@testing-library/react";
 
 import { createAppRouter } from "@/router";
 
-export function makeQueryClient(): QueryClient {
+function makeQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 

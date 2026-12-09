@@ -1,7 +1,7 @@
 /**
  * The one-line previews of the paper page's disclosure rows (A3, slides 04, 05): what each
- * collapsed row says about its content, computed from the paper detail alone (U0b's
- * `reference_counts`, `cited_by_count`, `note_preview`, `annotation_count`), so nothing has to load
+ * collapsed row says about its content, computed from the paper detail alone
+ * (`reference_counts`, `cited_by_count`, `note_preview`, `annotation_count`), so nothing has to load
  * before a row is opened. Pure functions, kept out of the component files.
  */
 
@@ -29,14 +29,14 @@ export function joinList(items: readonly (string | number)[]): string {
 }
 
 /** "5 Dec" (this year) or "5 Dec 2025". */
-export function formatShortDate(iso: string | null | undefined, now: Date = new Date()): string {
+function formatShortDate(iso: string | null | undefined): string {
   if (iso == null) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
   });
 }
 

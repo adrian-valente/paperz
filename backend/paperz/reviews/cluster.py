@@ -1,8 +1,8 @@
-"""Greedy embedding clustering for full review rebuilds (design §6.8; planning sprint 3 T34).
+"""Greedy embedding clustering for full review rebuilds (design §6.8).
 
 A full rebuild of a large label groups the label's papers into clusters of at most
-:data:`~paperz.contracts.labels.REVIEW_CLUSTER_MAX_PAPERS` papers, purely in Python (no new
-dependency — the sprint-3 decision defers Leiden to the global-graph milestone): each paper with
+:data:`~paperz.contracts.labels.REVIEW_CLUSTER_MAX_PAPERS` papers, purely in Python (no extra
+dependency; Leiden clustering is deferred to the global-graph milestone): each paper with
 an embedding joins the cluster it is most similar to (max cosine similarity to a cluster member)
 when that similarity is positive, and otherwise starts a new cluster; clusters never exceed the
 maximum size.

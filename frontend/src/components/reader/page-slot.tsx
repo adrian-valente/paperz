@@ -1,5 +1,5 @@
 /**
- * One page of the reader's scroll stack (planning T43; sprint 5 U5). Memoized so scrolling does
+ * One page of the reader's scroll stack. Memoized so scrolling does
  * not re-render every page: only pages within ±2 of the viewport are rendered at all (`render`),
  * the others are blank pages of the right size so the scrollbar is stable. A rendered page
  * carries pdf.js's text and annotation layers (selectable text, working links), the per-page
@@ -27,11 +27,11 @@ import { NOTE_CARD_WIDTH } from "@/components/reader/reader-geometry";
 import type { RenderPageMargin, RenderPageOverlay } from "@/components/reader/reader-types";
 import type { PageLayoutEntry } from "@/components/reader/zoom";
 
-/** How often the passage flash retries while the text layer is still empty, and the delay. */
-export const FLASH_RETRY_MS = 50;
-export const FLASH_MAX_RETRIES = 40;
+/** The delay between passage-flash retries while the text layer is still empty, and how many. */
+const FLASH_RETRY_MS = 50;
+const FLASH_MAX_RETRIES = 40;
 
-export interface PageSlotProps {
+interface PageSlotProps {
   /** 1-based page number. */
   pageNumber: number;
   entry: PageLayoutEntry;

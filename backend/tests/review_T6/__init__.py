@@ -1,4 +1,2 @@
-"""Adversarial review tests for T6 (paper queue and dispatcher).
-
-Written by the independent reviewer; these try to break the implementation, not to extend it.
-"""
+"""Adversarial tests for the paper queue and dispatcher: races, crash recovery and the
+cross-process concurrency cap."""

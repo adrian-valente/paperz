@@ -1,8 +1,8 @@
 /**
- * The References / Cited-by panel (`CitationsPanel`, slide 05; R1, R6): unresolved references
- * shown as written (italic title, "unresolved" tag, Open link or Search Scholar, Show raw), linked
+ * The References / Cited-by panel (`CitationsPanel`, slide 05): unresolved references shown as
+ * written (italic title, "unresolved" tag, Open link or Search Scholar, Show raw), linked
  * references (in library / not in library, linked to their page), the citation-type segments with
- * Unresolved, the first ten rows then "Show all N" (windowed), sorting (S1: by first author, for
+ * Unresolved, the first ten rows then "Show all N" (windowed), sorting (by first author, for
  * linked and unresolved rows alike), the list recorded for J / K when a paper is opened, and the
  * loading / empty states.
  */
@@ -61,7 +61,7 @@ async function waitForRows() {
   await waitFor(() => expect(screen.getAllByRole("listitem").length).toBeGreaterThan(0));
 }
 
-describe("CitationsPanel — unresolved references as written (R1, R6)", () => {
+describe("CitationsPanel — unresolved references as written", () => {
   it("shows the title in italics with the unresolved tag, Open link, the meta line and Show raw", async () => {
     installFakeBackend({
       papers: [CITING],
@@ -115,7 +115,7 @@ describe("CitationsPanel — unresolved references as written (R1, R6)", () => {
     );
   });
 
-  it("R6: shows the raw text as the title when the edge has nothing better, never 'Unresolved reference'", async () => {
+  it("shows the raw text as the title when the edge has nothing better, never 'Unresolved reference'", async () => {
     installFakeBackend({
       papers: [CITING],
       citations: [["paper-1", null, { raw_reference: "Doe J. Journal of Examples 42, 2019.", raw_title: null }]],
@@ -126,7 +126,7 @@ describe("CitationsPanel — unresolved references as written (R1, R6)", () => {
     expect(screen.queryByText("Unresolved reference")).not.toBeInTheDocument();
   });
 
-  it("R6: prefers the server-side display_title", async () => {
+  it("prefers the server-side display_title", async () => {
     installFakeBackend({
       papers: [CITING],
       citations: [["paper-1", null, { display_title: "Attention Is All You Need", raw_title: null, raw_reference: "[12] Vaswani et al." }]],
@@ -249,7 +249,7 @@ describe("CitationsPanel — segments, Show all, sort", () => {
   });
 });
 
-describe("CitationsPanel — sort by first author (S1)", () => {
+describe("CitationsPanel — sort by first author", () => {
   const titles = () =>
     screen.getAllByRole("listitem").map((item) => within(item).getAllByText(/./)[0]?.textContent ?? "");
 

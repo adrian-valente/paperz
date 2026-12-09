@@ -1,19 +1,16 @@
 /**
  * The library list (`GET /papers`): the 30 real sample rows, newest first, with the list filters
- * of the library page applied (seed, status, PDF, type, label, year, text). `libraryItems(n)`
- * repeats them for scale tests (virtualization).
+ * of the library page applied (seed, status, PDF, type, label, year, text) and its `sort`
+ * (recently added, year either way, title, first author) ordered by the API's rules through the
+ * app's own sort keys. `largeLibrary` repeats the rows for scale (virtualization).
  *
- * Sprint 5 (U2): `GET /papers/counts` (the header and sidebar counts of slide 02), the two live
- * rows of slide 02 added today (`LIVE_ITEMS`, illustrative, as on the slide) with the stream
- * event that names the running sub-step, an empty library, and "last searched" on the needs-PDF
- * rows.
+ * Also `GET /papers/counts` (the header and sidebar counts of slide 02), the two live rows of
+ * slide 02 added today (`LIVE_ITEMS`, illustrative, as on the slide) with the stream event that
+ * names the running sub-step, an empty library, and "last searched" on the needs-PDF rows.
  *
- * F1: the library lists the seeds by default, so today's two live rows are seeds you just added
+ * The library lists the seeds by default, so today's two live rows are seeds you just added
  * (still processing); the counts carry `label_seeds` (the sample's seeds per label), and
  * `NO_SEED_LABEL_ID` is a label only explored papers carry (its seeds view is empty).
- *
- * Follow-up S1: `GET /papers` honours `sort` (recently added, year either way, title, first
- * author) with the API's rules, through the app's own sort keys.
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
@@ -37,7 +34,7 @@ function addedAt(day: string, index: number): string {
   return `${day}T${String(Math.max(0, hour)).padStart(2, "0")}:${String((index * 7) % 60).padStart(2, "0")}:00Z`;
 }
 
-export function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): PaperListItem {
+function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): PaperListItem {
   const [title, year, venue, authors, authorCount, type, seed, status, pdf, labels, added, citedBy] = row;
   // The API lists every author; the sample kept the first three names, the rest get placeholders
   // (only the count shows: "+366").
@@ -70,7 +67,7 @@ export function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 
 export const LIBRARY_ITEMS: PaperListItem[] = LIBRARY_ROWS.map((row, index) => listItem(row, index));
 
 /** `count` rows (the sample repeated with distinct ids), for scale and scrolling shots. */
-export function libraryItems(count: number): PaperListItem[] {
+function libraryItems(count: number): PaperListItem[] {
   return Array.from({ length: count }, (_, index) => {
     const row = LIBRARY_ROWS[index % LIBRARY_ROWS.length]!;
     return listItem(row, index, uuid(0xb1, index + 1));
@@ -125,7 +122,7 @@ function compareItems(sort: string | null): (a: PaperListItem, b: PaperListItem)
 }
 
 /** `GET /papers` over `items` with the page's filters, its sort and cursor paging. */
-export function listRoute(items: readonly PaperListItem[]): FixtureRoute {
+function listRoute(items: readonly PaperListItem[]): FixtureRoute {
   return get("/api/v1/papers", ({ query }) => {
     const filtered = items.filter((item) => matches(item, query)).sort(compareItems(query.get("sort")));
     const offset = Number(query.get("cursor") ?? 0);
@@ -137,10 +134,10 @@ export function listRoute(items: readonly PaperListItem[]): FixtureRoute {
 }
 
 /** Slide 02's two live rows (illustrative): added today, one analyzing, one searching its PDF. */
-export const SWE_AGENT_ID = uuid(0xb2, 1);
-export const OPENHANDS_ID = uuid(0xb2, 2);
+const SWE_AGENT_ID = uuid(0xb2, 1);
+const OPENHANDS_ID = uuid(0xb2, 2);
 
-export const LIVE_ITEMS: PaperListItem[] = [
+const LIVE_ITEMS: PaperListItem[] = [
   {
     id: SWE_AGENT_ID,
     title: "SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering",
@@ -198,7 +195,7 @@ function labelCounts(items: readonly PaperListItem[]): Record<string, number> {
   return counts;
 }
 
-/** The sample's labels with their seed counts (F1: 0 for a label only explored papers carry). */
+/** The sample's labels with their seed counts (0 for a label only explored papers carry). */
 function labelSeedCounts(items: readonly PaperListItem[]): Record<string, number> {
   const all = labelCounts(items);
   const seeds = labelCounts(items.filter((item) => item.is_seed));
@@ -218,7 +215,7 @@ export const NO_SEED_LABEL_ID: string = (() => {
 
 /** `GET /papers/counts`: the live library's preset counts (slide 02), the sample's label counts
  * (all papers, and the seeds among them). */
-export const countsRoute: FixtureRoute = get("/api/v1/papers/counts", () => ({
+const countsRoute: FixtureRoute = get("/api/v1/papers/counts", () => ({
   all: 452,
   seeds: 41,
   explored: 411,
@@ -241,8 +238,8 @@ export const routes: FixtureRoute[] = [listRoute(LIBRARY_ITEMS), countsRoute];
 /** The live library's size (slide 02), for the scroll measurement. */
 export const largeLibrary: FixtureRoute[] = [listRoute(libraryItems(452))];
 
-/** Sprint 5 (U8, objective 7): wheels through the whole reading list (the next pages load on the
- * way) and prints the frame times and long tasks seen meanwhile (`library-perf`, opt-in). */
+/** Wheels through the whole reading list (the next pages load on the way) and prints the frame
+ * times and long tasks seen meanwhile (`library-perf`, opt-in). */
 export const measureLibraryScroll: Action = async (page) => {
   await page.evaluate(() => {
     const perf = { longTasks: [] as number[], frames: [] as number[], running: true };

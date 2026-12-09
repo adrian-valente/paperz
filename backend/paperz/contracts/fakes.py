@@ -271,7 +271,7 @@ def make_source_paper(
     )
 
 
-# --- Sprint 2: parsing and LLM fakes ----------------------------------------------------------
+# --- Parsing and LLM fakes -------------------------------------------------------------------
 
 
 class FakeGrobidClient:

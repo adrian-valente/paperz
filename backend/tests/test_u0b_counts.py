@@ -1,4 +1,4 @@
-"""Sprint 5 U0b: ``GET /papers/counts`` (``paperz.api.papers.get_library_counts`` and
+"""``GET /papers/counts`` (``paperz.api.papers.get_library_counts`` and
 :mod:`paperz.library.counts.library_counts`).
 
 Covers: auth (same as ``GET /papers``), the route order (declared before
@@ -45,7 +45,7 @@ async def _paper(
     resolved: bool = True,
 ) -> Paper:
     """A paper; ``resolved`` adds the ``step_timings`` row the runner writes on every resolve
-    commit (the R4 library predicate's signal). A QUEUED paper without it is an unexplored
+    commit (the library predicate's signal). A QUEUED paper without it is an unexplored
     reference stub — not in the library."""
     paper = Paper(
         title=title, status=status, pdf_status=PdfStatus.FOUND, is_seed=is_seed, min_depth=0

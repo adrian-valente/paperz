@@ -1,8 +1,8 @@
 /**
- * Data hooks for label pools, labels and the recently-created feed (T35; T30 contract,
- * design §4.5/§9.5). Every HTTP call goes through `api` from `@/lib/api` and every cache entry
- * uses a key from `@/lib/query-keys`, so the SSE stream (`label.created` invalidates
- * `["labels"]`) refreshes these views live.
+ * Data hooks for label pools, labels and the recently-created feed (design §4.5/§9.5). Every
+ * HTTP call goes through `api` from `@/lib/api` and every cache entry uses a key from
+ * `@/lib/query-keys`, so the SSE stream (`label.created` invalidates `["labels"]`) refreshes
+ * these views live.
  */
 
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,36 +11,27 @@ import { useEffect, useMemo } from "react";
 import type { components } from "@/api/schema";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
-import { ApiRequestError } from "@/components/papers/use-papers";
+import { unwrap } from "@/components/papers/use-papers";
 
 export type LabelPoolOut = components["schemas"]["LabelPoolOut"];
-export type LabelPoolCreate = components["schemas"]["LabelPoolCreate"];
-export type LabelPoolUpdate = components["schemas"]["LabelPoolUpdate"];
+type LabelPoolCreate = components["schemas"]["LabelPoolCreate"];
+type LabelPoolUpdate = components["schemas"]["LabelPoolUpdate"];
 export type LabelOut = components["schemas"]["LabelOut"];
-export type LabelCreate = components["schemas"]["LabelCreate"];
-export type LabelUpdate = components["schemas"]["LabelUpdate"];
-export type LabelDetail = components["schemas"]["LabelDetail"];
-export type LabeledPaperOut = components["schemas"]["LabeledPaperOut"];
-export type LabelListResponse = components["schemas"]["LabelListResponse"];
-export type LabelPoolListResponse = components["schemas"]["LabelPoolListResponse"];
-export type LabelPapersRequest = components["schemas"]["LabelPapersRequest"];
+type LabelCreate = components["schemas"]["LabelCreate"];
+type LabelUpdate = components["schemas"]["LabelUpdate"];
+type LabelDetail = components["schemas"]["LabelDetail"];
+type LabeledPaperOut = components["schemas"]["LabeledPaperOut"];
+type LabelListResponse = components["schemas"]["LabelListResponse"];
+type LabelPoolListResponse = components["schemas"]["LabelPoolListResponse"];
+type LabelPapersRequest = components["schemas"]["LabelPapersRequest"];
 export type LabelPapersResponse = components["schemas"]["LabelPapersResponse"];
-export type LabelCreatedBy = components["schemas"]["LabelCreatedBy"];
-export type PaperLabelSource = components["schemas"]["PaperLabelSource"];
-export type ClassificationBasis = components["schemas"]["ClassificationBasis"];
-export type PaperListItem = components["schemas"]["PaperListItem"];
+type PaperListItem = components["schemas"]["PaperListItem"];
 
 /** Page size for the label detail's papers (the API's maximum) and the recent feed. */
-export const LABEL_PAPERS_PAGE_SIZE = 200;
-export const RECENT_LABELS_PAGE_SIZE = 20;
+const LABEL_PAPERS_PAGE_SIZE = 200;
+const RECENT_LABELS_PAGE_SIZE = 20;
 /** The label page loads at most this many pages of papers on its own (2,000 papers). */
-export const LABEL_PAPERS_MAX_PAGES = 10;
-
-async function unwrap<T>(result: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
-  const { data, error, response } = await result;
-  if (error !== undefined || data === undefined) throw new ApiRequestError(error, response.status);
-  return data;
-}
+const LABEL_PAPERS_MAX_PAGES = 10;
 
 /** `GET /api/v1/label-pools` — all pools, active first then archived, each with its label count. */
 export function useLabelPools(includeArchived = false) {

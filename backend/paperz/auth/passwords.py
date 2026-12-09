@@ -36,11 +36,3 @@ def verify_password(password: str, password_hash: str) -> bool:
         return _hasher.verify(password_hash, password)
     except (VerificationError, InvalidHashError):
         return False
-
-
-def needs_rehash(password_hash: str) -> bool:
-    """True when the hash uses parameters other than the current policy (for future upgrades)."""
-    try:
-        return _hasher.check_needs_rehash(password_hash)
-    except (VerificationError, InvalidHashError):
-        return False

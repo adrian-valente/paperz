@@ -1,11 +1,11 @@
 """Papers, identity, authors, artifacts and citations (design §4.1, §4.3).
 
-Dedup/upsert/merge logic is T4b's job; this module only defines the tables. The sprint-2
-addition (T14, migration 0007) is ``papers.embedding`` / ``papers.embedding_model``
-(design §4.1): the paper-level pgvector embedding of title + abstract + tldr, with an HNSW
-index using ``vector_cosine_ops``. The sprint-4 addition (T40, migration 0016) is
-``papers.search_tsv``: the paper-level full-text index of design §7, maintained by database
-triggers (the sprint-1 ILIKE + pg_trgm title search stays for the library list).
+Dedup/upsert/merge logic lives in :mod:`paperz.pipeline` (``dedup``, ``upsert``); this module only
+defines the tables. ``papers.embedding`` / ``papers.embedding_model`` (design §4.1, migration
+0007) are the paper-level pgvector embedding of title + abstract + tldr, with an HNSW index using
+``vector_cosine_ops``. ``papers.search_tsv`` (migration 0016) is the paper-level full-text index
+of design §7, maintained by database triggers (the ILIKE + pg_trgm title search stays for the
+library list).
 """
 
 import uuid
@@ -45,7 +45,7 @@ from paperz.models.enums import (
 
 
 class Paper(Base):
-    """design §4.1 ``papers`` plus the T6 column ``last_completed_step`` (crash recovery:
+    """design §4.1 ``papers`` plus the column ``last_completed_step`` (crash recovery:
     the pipeline resumes from the paper's last completed step, design §6.7).
 
     ``field_sources`` records the provenance of each filled field (design §13.1), e.g.
@@ -71,25 +71,25 @@ class Paper(Base):
             unique=True,
             postgresql_where=text("citation_key IS NOT NULL"),
         ),
-        # Fuzzy title search (design §7): sprint 1 uses ILIKE + pg_trgm similarity.
+        # Fuzzy title search (design §7): ILIKE + pg_trgm similarity.
         Index(
             "ix_papers_title_trgm",
             func.lower(text("title")).label("title_lower"),
             postgresql_using="gin",
             postgresql_ops={"title_lower": "gin_trgm_ops"},
         ),
-        # T14 (sprint 2, design §4.1/§6.5e): paper embedding (title + abstract + tldr), HNSW
-        # with cosine ops. ``embedding_model`` records the producing model; changing it to
-        # another dimension needs a migration and a re-embed.
+        # Paper embedding (title + abstract + tldr, design §4.1/§6.5e), HNSW with cosine ops.
+        # ``embedding_model`` records the producing model; changing it to another dimension needs
+        # a migration and a re-embed.
         Index(
             "ix_papers_embedding",
             "embedding",
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
-        # T40 (sprint 4, design §7): paper-level full-text index over title (A), authors and the
-        # current summary's tldr (B), abstract and the current summary's contributions (C),
-        # maintained by database triggers (migration 0016), never by application code.
+        # Paper-level full-text index (design §7) over title (A), authors and the current
+        # summary's tldr (B), abstract and the current summary's contributions (C), maintained by
+        # database triggers (migration 0016), never by application code.
         Index("ix_papers_search_tsv", "search_tsv", postgresql_using="gin"),
     )
 
@@ -119,24 +119,24 @@ class Paper(Base):
     pdf_status: Mapped[PdfStatus] = mapped_column(
         pdf_status, server_default=PdfStatus.UNKNOWN.value
     )
-    # T48 (sprint 4, migration 0017): when the ``pdf_search`` step last ran a search for this
+    # Migration 0017: when the ``pdf_search`` step last ran a search for this
     # paper (set on every search, found or not; ``NULL`` = searched before the column existed).
     pdf_searched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     field_sources: Mapped[FieldSources | None] = mapped_column(JSONB)
     last_completed_step: Mapped[StepName | None] = mapped_column(step_name)
-    # T14 (sprint 2): paper embedding of title + abstract + tldr (design §6.5e), NULL until the
-    # analyze step embeds the paper. Dimension is EMBEDDING_DIM (mistral-embed, 1024).
+    # Paper embedding of title + abstract + tldr (design §6.5e), NULL until the analyze step
+    # embeds the paper. Dimension is EMBEDDING_DIM (mistral-embed, 1024).
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     embedding_model: Mapped[str | None] = mapped_column(Text)
-    # T21a (migration 0010): which ``summaries`` version the paper embedding was computed from, so
+    # Migration 0010: which ``summaries`` version the paper embedding was computed from, so
     # the embed sub-step can tell an outdated embedding (new tldr after a re-summarize) from a
     # current one without anyone writing ``papers`` before the last LLM call of the step.
     embedding_summary_version: Mapped[int | None] = mapped_column(Integer)
-    # T40 (sprint 4, migration 0016, design §7): the paper's full-text search vector (title A;
-    # authors + current summary tldr B; abstract + current summary contributions C). NULL until
-    # the 0016 backfill/trigger runs; kept current by triggers on papers, paper_authors, authors
-    # and summaries, so no code path can forget it. TSVECTOR has no Python type, hence
-    # Mapped[Any] like Chunk.tsv. The sprint-1 ILIKE + pg_trgm title search stays as it is.
+    # The paper's full-text search vector (migration 0016, design §7: title A; authors + current
+    # summary tldr B; abstract + current summary contributions C). NULL until the 0016
+    # backfill/trigger runs; kept current by triggers on papers, paper_authors, authors and
+    # summaries, so no code path can forget it. TSVECTOR has no Python type, hence Mapped[Any]
+    # like Chunk.tsv. The ILIKE + pg_trgm title search stays as it is.
     search_tsv: Mapped[Any] = mapped_column(TSVECTOR, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -145,7 +145,7 @@ class Paper(Base):
 
 
 class PaperAlias(Base):
-    """T4b merge bookkeeping (design §4.1): when two paper rows are merged, the dropped row's
+    """Merge bookkeeping (design §4.1): when two paper rows are merged, the dropped row's
     external IDs are kept here so lookups still resolve to the kept ``paper_id``."""
 
     __tablename__ = "paper_aliases"
@@ -165,7 +165,7 @@ class PaperAlias(Base):
 
 
 class Author(Base):
-    """design §4.1 ``authors``. ``s2_author_id``/``orcid`` are unique when present, so T4b can
+    """design §4.1 ``authors``. ``s2_author_id``/``orcid`` are unique when present, so dedup can
     merge author rows instead of duplicating them."""
 
     __tablename__ = "authors"
@@ -211,13 +211,14 @@ class Artifact(Base):
     """design §4.1 ``artifacts``: landing URLs, PDFs (``storage_key`` into the blob store,
     deduplicated by ``sha256``), datasets, code, ...
 
-    Sprint-2 artifact extraction (design §6.4, T14 schema decision): there is **no separate
-    candidates table** — T20's regex pass stores its hits directly as rows with
-    ``source = regex_extracted`` (``SourceName.REGEX_EXTRACTED``) and the matched string as
-    ``label``, and T21b's LLM pass writes its verdicts as rows with ``source = llm_extracted``,
-    deduplicated by ``(paper_id, url)``; a hit the LLM classifies irrelevant is deleted again
-    (a re-parse re-runs the regex pass). The two passes stay distinguishable by ``source``, so
-    no extra ``confidence``/``status`` columns are needed on this table.
+    Artifact extraction (design §6.4): there is **no separate candidates table** — the parse
+    step's regex pass stores its hits directly as rows with ``source = regex_extracted``
+    (``SourceName.REGEX_EXTRACTED``) and the matched string as ``label``, and the
+    ``extract_artifacts`` analysis sub-step writes its verdicts as rows with
+    ``source = llm_extracted``, deduplicated by ``(paper_id, url)``; a hit the LLM classifies
+    irrelevant is deleted again (a re-parse re-runs the regex pass). The two passes stay
+    distinguishable by ``source``, so no extra ``confidence``/``status`` columns are needed on
+    this table.
     """
 
     __tablename__ = "artifacts"
@@ -247,12 +248,12 @@ class Citation(Base):
     ``cited_id`` is NULL while the reference is unresolved (``raw_reference`` then holds the raw
     string). ``contexts`` is JSONB holding the in-text citation contexts as a **list** of elements
     ``{"sentence": str, "section_kind": SectionKind value, "page": int | null, "source": str}``
-    (one per mention; GROBID mentions from T20's parse step, S2 contexts later — ``source``
-    says which, and duplicates are merged on ``sentence``). The sprint-1 column default is the
-    empty object ``{}``; once contexts land the value is a list. ``sources`` is a text[] of
+    (one per mention; GROBID mentions from the parse step, S2 contexts — ``source`` says
+    which, and duplicates are merged on ``sentence``). The column default is the empty object
+    ``{}``; once contexts are written the value is a list. ``sources`` is a text[] of
     ``SourceName`` values, per design §4.3.
 
-    The ``raw_*`` columns (R1, migration 0014) are the structured fields of a **raw** (unresolved)
+    The ``raw_*`` columns (migration 0014) are the structured fields of a **raw** (unresolved)
     reference: ``raw_title`` / ``raw_year`` / ``raw_authors`` (a short display form such as
     ``"A. Radford, J. W. Kim et al."``) / ``raw_venue`` / ``raw_url`` (the reference's http(s)
     URL). They are filled when a raw citation is created or updated (GROBID parse, id-less S2
@@ -279,15 +280,15 @@ class Citation(Base):
     citing_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
     cited_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("papers.id", ondelete="SET NULL"))
     raw_reference: Mapped[str | None] = mapped_column(Text)
-    # R1 (migration 0014): structured fields of the raw reference, see the class docstring.
+    # Migration 0014: structured fields of the raw reference, see the class docstring.
     raw_title: Mapped[str | None] = mapped_column(Text)
     raw_year: Mapped[int | None] = mapped_column(Integer)
     raw_authors: Mapped[str | None] = mapped_column(Text)
     raw_venue: Mapped[str | None] = mapped_column(Text)
     raw_url: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'::text[]"))
-    # jsonb: the sprint-1 default is the empty object ``{}``; once contexts land (T20's parse
-    # step, S2) the value is a list of elements, see the class docstring. Typed ``Any`` because
+    # jsonb: the default is the empty object ``{}``; once contexts are written (parse step, S2)
+    # the value is a list of elements, see the class docstring. Typed ``Any`` because
     # both shapes occur.
     contexts: Mapped[Any] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

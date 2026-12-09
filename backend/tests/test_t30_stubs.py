@@ -1,9 +1,8 @@
-"""T30 (sprint 3): contract-level tests for the stub routes — every new route exists, requires
-auth (``CurrentUser``), the admin ones reject members (``AdminUser`` 403), and that none of them
-is a 501 stub any more: the label routes and the ``GET /papers`` label/pool/type filters are
-implemented by T33 (see ``test_t33_api.py``), the review routes by T34 (see ``test_t34_api.py``).
-Same fixtures as ``test_api_s2_contract_stubs.py`` (the app's
-lifespan needs the per-worktree Postgres).
+"""Contract-level tests for the label and review routes: every route exists, requires auth
+(``CurrentUser``), the admin ones reject members (``AdminUser`` 403), and none of them is a 501
+stub. The label routes and the ``GET /papers`` label/pool/type filters are tested in depth in
+``test_t33_api.py``, the review routes in ``test_t34_api.py``. Same fixtures as
+``test_api_s2_contract_stubs.py`` (the app's lifespan needs the per-worktree Postgres).
 """
 
 import uuid
@@ -47,7 +46,7 @@ def member(api_app: FastAPI) -> Iterator[None]:
     api_app.dependency_overrides.pop(current_user, None)
 
 
-#: Every T30 route: (method, path, json body). Bodies are schema-valid minimal requests.
+#: Every label route: (method, path, json body). Bodies are schema-valid minimal requests.
 LABEL_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("get", "/api/v1/label-pools", None),
     ("post", "/api/v1/label-pools", {"name": "Topics"}),
@@ -74,16 +73,8 @@ REVIEW_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("get", "/api/v1/reviews/status", None),
 ]
 
-#: The admin-only T30 routes (pools create/update/archive; R2 removed the review schedule
-#: update route, so it is no longer listed here).
+#: The admin-only routes (pools create/update/archive).
 ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
-    ("post", "/api/v1/label-pools", {"name": "Topics"}),
-    ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
-    ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
-]
-
-#: The pool admin routes (implemented by T33).
-POOL_ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("post", "/api/v1/label-pools", {"name": "Topics"}),
     ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
     ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
@@ -108,42 +99,24 @@ async def test_t30_admin_routes_reject_members(client: httpx.AsyncClient, member
         assert response.status_code == 403, f"{method.upper()} {path}: {response.status_code}"
 
 
-async def test_t30_admin_routes_accept_admin(
-    client: httpx.AsyncClient, authed: None, db: AsyncSession
-) -> None:
-    # The pool routes are implemented by T33: no 501 (the random ids answer 404, a create 200).
-    # The ``db`` fixture wraps the session in a savepoint, so the create is rolled back.
-    for method, path, body in POOL_ADMIN_ROUTES:
-        response = await client.request(method, path, json=body)
-        assert response.status_code != 501, (
-            f"{method.upper()} {path}: {response.status_code} {response.text}"
-        )
-    # R2: the review schedule route is gone (404, not 501/200).
-    response = await client.put(
-        "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
-    )
-    assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------- stubs answer 501
+# --------------------------------------------------------------------------- no 501 stubs
 # ---------------------------------------------------------------------------
 
 
 async def test_t30_review_routes_are_implemented_by_t34(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    """The review routes no longer answer 501: T34 implemented them (asserted in
-    ``test_t34_api.py``). Here we only check they are not stubs anymore: an unknown label gives
-    404 (not 501), and the status route answers 200."""
+    """The review routes are implemented (their behaviour is asserted in ``test_t34_api.py``):
+    an unknown label gives 404 (not a 501 stub), the status route answers 200, and there is no
+    schedule route."""
     skip = {"/api/v1/reviews/status"}  # checked below
     for method, path, body in REVIEW_ROUTES:
         if path in skip:
             continue
         response = await client.request(method, path, json=body)
-        assert response.status_code != 501, f"{method.upper()} {path}: {response.status_code}"
         assert response.status_code == 404, f"{method.upper()} {path}: {response.status_code}"
     assert (await client.get("/api/v1/reviews/status")).status_code == 200
-    # R2: PUT /reviews/schedule no longer exists.
+    # No schedule route: pages are built only on explicit request.
     assert (
         await client.put(
             "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
@@ -154,8 +127,8 @@ async def test_t30_review_routes_are_implemented_by_t34(
 async def test_t30_label_routes_are_implemented(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    """T33 implemented the label routes: they no longer answer 501 (unknown ids answer 404).
-    The ``db`` fixture rolls the writes back."""
+    """The label routes (the admin pool routes included, called as an admin) are implemented:
+    none answers 501 (unknown ids answer 404). The ``db`` fixture rolls the writes back."""
     for method, path, body in LABEL_ROUTES:
         response = await client.request(method, path, json=body)
         assert response.status_code != 501, f"{method.upper()} {path}: {response.status_code}"
@@ -164,7 +137,7 @@ async def test_t30_label_routes_are_implemented(
 async def test_t30_stubs_reject_invalid_bodies_with_422(
     client: httpx.AsyncClient, authed: None
 ) -> None:
-    """The request models are enforced before the 501: the contract validates."""
+    """The request models are enforced: invalid bodies are 422."""
     assert (await client.post("/api/v1/label-pools", json={"name": ""})).status_code == 422
     assert (await client.post("/api/v1/labels", json={"pool_id": str(POOL_ID)})).status_code == 422
     assert (await client.post(f"/api/v1/papers/{PAPER_ID}/labels", json={})).status_code == 422
@@ -195,15 +168,15 @@ async def test_papers_list_without_the_s3_filters_still_works(
     response = await client.get("/api/v1/papers")
     assert response.status_code == 200
     assert len(response.json()["items"]) == 1
-    # the additive label chips default to empty until T33 fills them
+    # a paper without labels has no label chips
     assert response.json()["items"][0]["labels"] == []
 
 
 async def test_papers_list_s3_filters_work_now(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    """T33 implemented the label/pool/type filters: they filter server-side; unknown ids match
-    nothing (200 with an empty page, no 501)."""
+    """The label/pool/type filters filter server-side; unknown ids match nothing (200 with an
+    empty page)."""
     db.add(Paper(title="A paper", status=PaperStatus.READY))
     await db.flush()
     for params in (

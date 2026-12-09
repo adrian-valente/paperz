@@ -1,4 +1,4 @@
-"""Review tests (T20): fuzzy-title matching must not attach a GROBID reference's mentions to the
+"""Review tests: fuzzy-title matching must not attach a GROBID reference's mentions to the
 WRONG citation edge.
 
 ``title_similarity`` used to be a Dice coefficient over *sets* of normalized word tokens, so it

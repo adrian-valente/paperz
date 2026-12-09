@@ -1,7 +1,7 @@
 /**
  * Version history with a line diff, shared by the taxonomy editors (paper types, citation types)
- * and the prompt editor (T25; sprint 5 restyle). `versions` are newest-first; selecting a version
- * diffs it against the next older one. Non-active versions get an "Activate" button wired to the
+ * and the prompt editor. The versions are listed newest first; selecting a version diffs it
+ * against the next older one. Non-active versions get an "Activate" button wired to the
  * `POST .../activate` endpoint. A `caps`-labelled card under the editor: the versions as quiet
  * rows, then the diff on the sunken surface (added lines green, removed lines red, both marked).
  */

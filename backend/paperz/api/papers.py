@@ -1,18 +1,17 @@
-"""Papers and citations API (design §11). Owned by T8a/T8b (planning/2026-11-26-sprint.md).
+"""Papers and citations API (design §11).
 
-T8b implements the T8a contract for real: every route requires auth (``CurrentUser``; CSRF is
-enforced inside ``current_user``), reads/writes Postgres through the request session, and
-**commits in the route** for mutations (so the ``paperz_events`` NOTIFY payloads of the enqueue
-and queue-service changes are delivered on commit). Paths, request/response models and status
-codes are the contract.
+Every route requires auth (``CurrentUser``; CSRF is enforced inside ``current_user``),
+reads/writes Postgres through the request session, and **commits in the route** for mutations
+(so the ``paperz_events`` NOTIFY payloads of the enqueue and queue-service changes are delivered
+on commit). Paths, request/response models and status codes are the contract.
 
 ``POST /papers`` never makes a synchronous external call (design §6.1): a known identifier is
-deduplicated with T4b's ``find_existing`` and created race-safely through ``upsert_paper`` with a
+deduplicated with ``find_existing`` and created race-safely through ``upsert_paper`` with a
 minimal ``SourcePaper`` (source ``human``); an unresolved publisher URL becomes a placeholder
-paper whose ``landing_url`` artifact T7's resolve step resolves in the worker. Either way the
+paper whose ``landing_url`` artifact the resolve step resolves in the worker. Either way the
 paper becomes a seed at depth 0, an ``exploration_runs`` row is created and the paper is
-enqueued at ``Priority.USER_ADDED``. ``POST /papers/{id}/seed`` (follow-up F1, "Make seed")
-does the same for a paper already in the database, through the same helper.
+enqueued at ``Priority.USER_ADDED``. ``POST /papers/{id}/seed`` ("Make seed") does the same for
+a paper already in the database, through the same helper.
 """
 
 from typing import Annotated
@@ -119,7 +118,7 @@ router = APIRouter(tags=["papers"])
 
 
 def _parse_cursor(cursor: str | None) -> int:
-    """The list endpoints use an opaque offset cursor (the T8a contract); invalid -> 422."""
+    """The citations list uses an opaque offset cursor; invalid -> 422."""
     if cursor is None:
         return 0
     try:
@@ -148,24 +147,11 @@ def _artifact_out(artifact: Artifact) -> ArtifactOut:
     )
 
 
-async def _max_depth(session: AsyncSession) -> int:
-    """``exploration.max_depth`` from the runtime ``settings`` table (design §4.6; the shared
-    reader in :mod:`paperz.pipeline.max_depth` owns the fallback)."""
-    return await exploration_max_depth(session)
-
-
 async def _advisory_lock(session: AsyncSession, key: str) -> None:
     """Take a transaction-scoped advisory lock (released at commit/rollback). The keys are the
     same ones ``upsert_paper`` takes, so a route lock and the upsert's lock compose re-entrantly
     in one transaction and serialize concurrent adds of the same paper across requests."""
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
-
-
-async def _existing_by_landing_url(session: AsyncSession, url: str) -> Paper | None:
-    """The paper that already carries ``url`` as a landing artifact (dedup for publisher URLs,
-    which carry no identifier until T7's resolve step fetches the page). The URL is normalized
-    first, so equivalent spellings (case, default port, trailing slash, fragment) match."""
-    return await paper_by_landing_url(session, url)
 
 
 async def _active_run_for_seed(session: AsyncSession, paper_id: UUID) -> ExplorationRun | None:
@@ -231,7 +217,7 @@ async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus
 async def _classification_basis(
     session: AsyncSession, paper_id: UUID
 ) -> ClassificationBasis | None:
-    """U2: the basis of the paper's *effective* classification (human row when overridden, else
+    """The basis of the paper's *effective* classification (human row when overridden, else
     the ``llm`` row), parsed from the row's composite ``prompt_version`` (``...|basis=abstract``
     for a type classified from the title + abstract of a paper without a PDF). ``None`` for
     human overrides — their rows carry no prompt version. The import is lazy because the analyze
@@ -248,12 +234,11 @@ async def _classification_basis(
 
 async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDetail:
     """The full paper page: authors, artifacts (flat and grouped by kind), live queue status,
-    provenance, and the sprint-2 analysis outputs (effective classification with the LLM
-    suggestion, latest summary rendered with the type schema, section outline, analysis
-    status) — all read from the T14 tables by :mod:`paperz.admin.outputs`. Sprint 4 (T45) adds
-    the reader info (the stored PDF the reader opens) and the annotation count. Sprint 5 (U0b)
-    adds the collapsed-row previews: the reference/cited-by aggregate counts and the caller's
-    note preview (all aggregate queries in :mod:`paperz.library.counts`, no N+1)."""
+    provenance, the analysis outputs (effective classification with the LLM suggestion, latest
+    summary rendered with the type schema, section outline, analysis status; read by
+    :mod:`paperz.admin.outputs`), the reader info (the stored PDF the reader opens), the
+    annotation count, and the collapsed-row previews: the reference/cited-by aggregate counts
+    and the caller's note preview (aggregate queries in :mod:`paperz.library.counts`, no N+1)."""
     authors = await authors_by_paper(session, [paper.id])
     artifacts = (
         (
@@ -311,12 +296,12 @@ async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDe
         added_by=paper.added_by,
         created_at=paper.created_at,
         updated_at=paper.updated_at,
-        # Sprint 4 (T45): the stored PDF the reader opens (None without one) and the paper's
-        # annotation count, across all its PDFs.
+        # The stored PDF the reader opens (None without one) and the paper's annotation count,
+        # across all its PDFs.
         reader=await annotation_service.reader_info(session, paper.id),
         annotation_count=await annotation_service.annotation_count(session, paper.id),
-        # Sprint 5 (U0b): the collapsed-row previews — reference/cited-by counts and the
-        # caller's own note preview (:mod:`paperz.library.counts`).
+        # The collapsed-row previews: reference/cited-by counts and the caller's own note
+        # preview (:mod:`paperz.library.counts`).
         reference_counts=await paper_reference_counts(session, paper.id),
         cited_by_count=await paper_cited_by_count(session, paper.id),
         note_preview=await paper_note_preview(session, paper.id, user_id),
@@ -355,7 +340,7 @@ async def add_paper(
         # gets stored as the landing artifact.
         url = normalize_url(parsed.url)
         await _advisory_lock(session, landing_url_lock_key(url))
-        paper = await _existing_by_landing_url(session, url)
+        paper = await paper_by_landing_url(session, url)
         if paper is None:
             result = await upsert_paper(
                 session,
@@ -410,7 +395,7 @@ async def _make_seed(session: AsyncSession, paper: Paper, user_id: UUID) -> None
         paper.added_by = user_id
     run = await _active_run_for_seed(session, paper.id)
     if run is None:
-        run = ExplorationRun(seed_paper_id=paper.id, max_depth=await _max_depth(session))
+        run = ExplorationRun(seed_paper_id=paper.id, max_depth=await exploration_max_depth(session))
         session.add(run)
         await session.flush()
     await PgEnqueuer(session)(
@@ -548,7 +533,7 @@ async def list_papers(
     if year_to is not None:
         stmt = stmt.where(Paper.year <= year_to)
     if q is not None:
-        # R4: the free-form search predicate (title/author/year/effective-label terms) in one
+        # The free-form search predicate (title/author/year/effective-label terms) in one
         # SQL query — :mod:`paperz.library.query`.
         stmt = stmt.where(await library_search_predicate(session, q))
     if label_id is not None:
@@ -558,7 +543,7 @@ async def list_papers(
     if type is not None:
         stmt = stmt.where(label_service.papers_type_filter(type))
     if not show_unexplored:
-        # R4: the Library lists resolved papers only (the resolve step completed at least
+        # The Library lists resolved papers only (the resolve step completed at least
         # once) — the same predicate the search's ``scope=library`` applies, so the two can
         # never drift; see :func:`paperz.search.scope.library_predicate`.
         stmt = stmt.where(await library_predicate(session))
@@ -568,9 +553,9 @@ async def list_papers(
     authors = await authors_by_paper(session, [p.id for p in page])
     counts = await citing_counts(session, [p.id for p in page])
     items = [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in page]
-    # Sprint 2: the effective primary type of each row, resolved in one batched query (no N+1).
+    # The effective primary type of each row, resolved in one batched query (no N+1).
     items = await analysis.attach_primary_types(session, items)
-    # Sprint 3 (T33): the label chips of each row, in one batched query (no N+1).
+    # The label chips of each row, in one batched query (no N+1).
     items = await label_service.attach_label_chips(session, items)
     next_cursor = encode_cursor(order, tuple(rows[limit - 1][1:])) if has_more else None
     return PaperListResponse(items=items, next_cursor=next_cursor)
@@ -689,7 +674,7 @@ async def list_citations(
 
 
 def _fill_raw_reference_fields(item: CitationEdge, row: Citation) -> None:
-    """R1: fill the edge's raw-reference fields from the row's ``raw_*`` columns. When the columns
+    """Fill the edge's raw-reference fields from the row's ``raw_*`` columns. When the columns
     are NULL (the row predates migration 0014 or was not re-parsed since), compute title / year /
     first author from ``raw_reference`` at read time with the same parser the pipeline uses, so
     the API is consistent for old rows too."""
@@ -698,7 +683,7 @@ def _fill_raw_reference_fields(item: CitationEdge, row: Citation) -> None:
     item.raw_authors = row.raw_authors
     item.raw_venue = row.raw_venue
     item.raw_url = row.raw_url
-    # R6: the server-side display title — what the paper wrote (linked title, else the raw
+    # The server-side display title: what the paper wrote (linked title, else the raw
     # fields above, else authors/year, else the URL's host and path).
     item.display_title = display_title(row, item.cited.title if item.cited is not None else None)
     if row.raw_reference is None:
@@ -787,7 +772,7 @@ async def upload_pdf(
 
 
 # ---------------------------------------------------------------------------
-# Sprint 4 (T48): re-search open-access PDFs for needs_pdf papers
+# Re-search open-access PDFs for needs_pdf papers
 # ---------------------------------------------------------------------------
 
 
@@ -838,7 +823,7 @@ async def pdf_research_one(
 
 
 # ---------------------------------------------------------------------------
-# Sprint 2 (T19 contract, implemented by T22): human overrides and reprocess
+# Human overrides and reprocess
 # ---------------------------------------------------------------------------
 
 
@@ -982,7 +967,7 @@ async def reprocess_paper(
 
 
 # ---------------------------------------------------------------------------
-# Follow-up round R5: human notes on the paper page (design §4.6 user_paper_state.note_md)
+# Human notes on the paper page (design §4.6 user_paper_state.note_md)
 # ---------------------------------------------------------------------------
 
 

@@ -1,5 +1,5 @@
 """Matching of GROBID's parsed references to the paper's existing ``citations`` (design §4.3,
-§6.4 step 3; T20 — the core of the parse step).
+§6.4 step 3 — the core of the parse step).
 
 For every :class:`~paperz.contracts.parsing.ParsedReference` of the parsed document, in GROBID's
 bibliography order:
@@ -18,8 +18,8 @@ bibliography order:
    containment in an existing *unresolved* edge's ``raw_reference``. A match merges the
    reference's in-text mentions into ``citations.contexts`` (deduplicated by sentence, each
    element carrying ``{"sentence", "section_kind", "page", "source": "grobid"}``) and adds
-   ``grobid`` to ``citations.sources``. Existing S2 contexts are kept (the legacy sprint-1 dict
-   shape is converted to the list shape, preserving intents/is_influential).
+   ``grobid`` to ``citations.sources``. Existing S2 contexts are kept (a legacy dict shape is
+   converted to the list shape, preserving intents/is_influential).
 2. **no matching edge**: resolve the reference to a paper with
    :func:`~paperz.pipeline.dedup.find_existing` (ID match, aliases, fuzzy title). If a paper is
    found (and is not the citing paper itself — self-citations are skipped), create the edge to
@@ -33,17 +33,17 @@ bibliography order:
    deduplicated against existing raw edges by the raw string (and by title containment). The raw
    citation also stores the reference's structured fields — ``raw_title`` / ``raw_year`` /
    ``raw_authors`` (a short display form, :func:`display_authors`) / ``raw_venue`` / ``raw_url``
-   (R1, migration 0014) — filled on creation and on update, so the API can show a title and a link
+   (migration 0014) — filled on creation and on update, so the API can show a title and a link
    for an unresolved reference.
 
 Re-running is idempotent: existing edges are matched (never duplicated — the unique index on
 ``(citing_id, cited_id)`` is respected by checking first), mentions are deduplicated by sentence,
 and stubs are found again by :func:`find_existing`.
 
-**``contexts`` shape.** The canonical sprint-2 shape (``paperz.models.papers.Citation``,
+**``contexts`` shape.** The canonical shape (``paperz.models.papers.Citation``,
 ``paperz.admin.outputs``) is a JSONB **list** of elements
 ``{"sentence": str, "section_kind": SectionKind value | null, "page": int | null, "source": str}``.
-The sprint-1 resolve step wrote a legacy dict ``{source: {"contexts": [...], "intents": [...]}}``;
+An earlier resolve step wrote a legacy dict ``{source: {"contexts": [...], "intents": [...]}}``;
 :func:`context_elements` normalizes that dict to the list shape (source-level extras such as
 ``intents``/``is_influential`` are carried on each converted element) so nothing is lost.
 
@@ -327,7 +327,7 @@ def _name_chunks(text: str) -> list[str] | None:
 
 
 def looks_like_author_list(text: str) -> bool:
-    """Whether ``text`` is an **author list** rather than a title — the sprint-4 follow-up: S2
+    """Whether ``text`` is an **author list** rather than a title: S2
     reference entries (and GROBID monograph titles) sometimes carry the author names where the
     title should be ("Bradley Efron, Robert J Tibshirani" for the book *An Introduction to the
     Bootstrap*), and such a string must never become a reference's title or the title-search
@@ -400,12 +400,12 @@ def created_edge_ids(session: AsyncSession) -> set[UUID]:
     """The ids of the citation edges created in the current transaction (a transient registry
     on :attr:`AsyncSession.info`). The reconciliation counts only NET changes: an edge created
     and merged away again in the same run is not a change of the stored state."""
-    registry: set[UUID] = session.info.setdefault("r6_created_edge_ids", set())
+    registry: set[UUID] = session.info.setdefault("created_edge_ids", set())
     return registry
 
 
 def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
-    """R1: store the parsed reference's structured fields on a raw (unresolved) citation
+    """Store the parsed reference's structured fields on a raw (unresolved) citation
     (``citations.raw_*``), filling only the columns still NULL — an earlier source row (e.g. an
     id-less S2 reference) may already carry some of them. Called when a raw citation is created or
     updated by a GROBID parse; ignored for resolved rows (``cited_id`` set). An author list in
@@ -429,7 +429,7 @@ def context_elements(raw: Any) -> list[dict[str, Any]]:
     ``{"sentence", "section_kind", "page", "source"}``.
 
     Accepts the canonical list (dict elements kept as-is, plain strings wrapped), the legacy
-    sprint-1 dict ``{source: {"contexts": [...], ...}}`` (each context sentence becomes an
+    dict ``{source: {"contexts": [...], ...}}`` (each context sentence becomes an
     element with that ``source``; source-level extras like ``intents``/``is_influential`` are
     carried on the converted elements), and the empty-object default. Anything else yields [].
     """
@@ -503,7 +503,8 @@ class ReferenceMatchStats:
     mentions_merged: int = 0
     self_citations_skipped: int = 0
     unmatched: list[str] = field(default_factory=list)
-    # R6: the deterministic reconciliation layer's counts.
+    # Counts from the reconciliation plan: artifacts dropped, checks recorded, pending checks
+    # superseded.
     artifacts_dropped: int = 0
     """Clear parsing artifacts (table rows, appendix text, contribution lists): no edge, and
     an existing artifact edge of a previous parse is deleted."""
@@ -512,14 +513,6 @@ class ReferenceMatchStats:
     pairs) for the ``check_references`` sub-step."""
     pending_superseded: int = 0
     """Pending checks of the paper deleted at the start (a re-parse supersedes them)."""
-
-
-def _title_is_plausible(title: str) -> bool:
-    """Lazily-imported :func:`paperz.pipeline.reference_resolution.is_plausible_reference_title`
-    (that module imports this one, so a module-level import would be circular)."""
-    from paperz.pipeline.reference_resolution import is_plausible_reference_title
-
-    return is_plausible_reference_title(title)
 
 
 def _ref_ids(ref: ParsedReference) -> ExternalIds:
@@ -531,7 +524,7 @@ def _ref_source_paper(ref: ParsedReference) -> SourcePaper:
     (frozen enum, no ``grobid`` member): ``REGEX_EXTRACTED`` is the closest — the stub's metadata
     was machine-extracted from the PDF text. The citation *edge* carries the literal ``grobid``.
 
-    R6 backstop: the identifiers are sanitized first (:func:`paperz.references.identifiers.
+    Backstop: the identifiers are sanitized first (:func:`paperz.references.identifiers.
     sanitize_external_ids`) — a stub paper is never created from an invalid identifier (e.g. a
     table number GROBID read as a DOI); with no valid id left the reference takes the raw path.
     """
@@ -570,7 +563,7 @@ def _match_edge_by_title(
     requires the winner to be **unique** — ties mean the reference cannot be attributed
     confidently, so no edge is matched rather than an arbitrary one.
 
-    Years are **weak evidence** (R6): GROBID often reads an arXiv id as the year (1909 for
+    Years are **weak evidence**: GROBID often reads an arXiv id as the year (1909 for
     ALBERT, 2006 for CLIP) and published versions differ from preprints (RoFormer 2021/2024),
     so a year mismatch no longer blocks a title match — a year-compatible candidate only wins
     a tie.
@@ -724,7 +717,7 @@ async def apply_grobid_references(
 
     ``depth`` is the queue item's depth, used for newly created stubs' ``min_depth``.
 
-    R6: ``plan`` is the reconciliation plan of the document's references against S2's list
+    ``plan`` is the reconciliation plan of the document's references against S2's list
     (:func:`paperz.references.triage.plan_reconciliation`; computed from the document alone
     when not given). The plan drives three deviations from the plain matching: clear parsing
     artifacts are dropped (and an artifact edge of a previous parse is deleted), gray artifacts
@@ -794,7 +787,7 @@ async def apply_grobid_references(
         ref = normalize_parsed_reference(raw_ref)
         mentions = mentions_by_key.get(ref.key, [])
         item = plan_by_key.get(ref.key)
-        # R6: a clear parsing artifact produces no edge; an artifact edge of a previous parse
+        # A clear parsing artifact produces no edge; an artifact edge of a previous parse
         # (same raw text) is deleted so a re-parse cleans up.
         if item is not None and item.drop:
             artifact_text = ref.raw or synthesize_raw_reference(ref) or ref.title or ""
@@ -817,7 +810,7 @@ async def apply_grobid_references(
                     raw_edges.remove(existing)
                     stats.artifacts_dropped += 1  # count only actual deletions
             continue
-        # R6: a gray artifact becomes a raw edge as written plus a pending check; a mismatch
+        # A gray artifact becomes a raw edge as written plus a pending check; a mismatch
         # pair also becomes a raw edge as written (the check is recorded by the S2 side, which
         # points at the linked edge); the candidate link is NOT attached until the LLM decides.
         if item is not None and item.check is not None:
@@ -881,15 +874,13 @@ async def apply_grobid_references(
         if edge is None:
             edge = _match_raw_edge(ref, raw_edges)
         if edge is not None:
-            # R1/R6: the matched edge gets the reference's structured fields (filled where NULL,
+            # The matched edge gets the reference's structured fields (filled where NULL,
             # so a linked edge also carries the reference as written as its fallback display).
             # A title is never filled onto a LINKED edge unless it is essentially the cited
             # paper's own title: GROBID attaches a real DOI to table-caption biblStructs and
             # venue/boilerplate entries pair through their authors, and such a title belongs to
             # a different work than the edge's link — attaching it would mislabel the edge (the
             # linked paper's title is the display title anyway).
-            # R1/R6: the matched edge gets the reference's structured fields as written
-            # (filled where NULL, so a linked edge also carries the reference as written)
             fill_raw_reference_fields(edge, ref)
             if edge.raw_reference is None and ref.raw:
                 edge.raw_reference = ref.raw
@@ -942,7 +933,7 @@ async def apply_grobid_references(
             session.add(new_edge)
             await session.flush()
             created_edge_ids(session).add(new_edge.id)
-            # R6: the linked edge also carries the reference as written (fallback display)
+            # The linked edge also carries the reference as written (fallback display)
             fill_raw_reference_fields(new_edge, ref)
             edge_by_cited_id[cited.id] = new_edge
             stats.mentions_merged += _merge_into_edge(new_edge, mentions)
@@ -958,7 +949,7 @@ async def apply_grobid_references(
         if existing_raw_edge is None:
             existing_raw_edge = _match_raw_edge(ref, raw_edges)
         if existing_raw_edge is not None:
-            # R1: update the existing raw citation with the reference's structured fields.
+            # Update the existing raw citation with the reference's structured fields.
             fill_raw_reference_fields(existing_raw_edge, ref)
             stats.mentions_merged += _merge_into_edge(existing_raw_edge, mentions)
             stats.matched_edges += 1
@@ -969,7 +960,7 @@ async def apply_grobid_references(
             raw_reference=raw_text,
             sources=[GROBID_SOURCE],
             contexts=[],
-            # R1: the structured fields of the raw citation (title, year, authors, venue, URL).
+            # The structured fields of the raw citation (title, year, authors, venue, URL).
             raw_title=ref.title,
             raw_year=ref.year,
             raw_authors=display_authors(ref.authors),

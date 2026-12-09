@@ -1,4 +1,4 @@
-/** A thin labelled progress bar (A10 `.rr-bar`); the fill moves with `transform: scaleX` only. */
+/** A thin labelled progress bar; the fill moves with `transform: scaleX` only. */
 
 import { cn } from "@/lib/utils";
 

@@ -1,9 +1,9 @@
-"""API schemas for hybrid search (design §7; planning/2026-12-04-sprint-4.md).
+"""API schemas for hybrid search (design §7).
 
-The API contract for T40; T44 implements ``GET /search``. Vocabulary and limits come from the
-frozen ``paperz.contracts.search`` (``SearchMode``, ``SearchScope``, ``SearchMatch``,
-``PassageKind``, ``RRF_K``, page sizes, ``MAX_QUERY_CHARS``, ``MAX_PASSAGES_PER_PAPER``) so the
-API, the engine and the frontend generated client share one definition. The paper part of a
+Vocabulary and limits come from the frozen ``paperz.contracts.search`` (``SearchMode``,
+``SearchScope``, ``SearchMatch``, ``PassageKind``, ``RRF_K``, page sizes, ``MAX_QUERY_CHARS``,
+``MAX_PASSAGES_PER_PAPER``) so the API, the engine and the frontend generated client share one
+definition. The paper part of a
 result reuses :class:`paperz.schemas.papers.PaperListItem` (the library row shape).
 """
 
@@ -31,7 +31,7 @@ __all__ = [
     "SnippetSegment",
 ]
 
-#: Field docstrings become OpenAPI descriptions (the frontend agents code against this contract).
+#: Field docstrings become OpenAPI descriptions (the frontend codes against this contract).
 _DOCSTRINGS_AS_DESCRIPTIONS = ConfigDict(use_attribute_docstrings=True)
 
 

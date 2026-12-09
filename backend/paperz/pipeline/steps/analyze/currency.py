@@ -21,11 +21,11 @@ moved (prompt / taxonomy / model / inputs / missing).
 
 Callers can override how the "current" model and composite prompt version are produced:
 ``models`` (default: the ``llm.models`` setting) and ``prompt_version_for`` (default: read from
-the session's active ``prompt_templates`` row, with the shipped T17 default as fallback — the
-same fallback the T21b sub-steps use). The T21a sub-steps pass their injected ``PromptRepo`` /
+the session's active ``prompt_templates`` row, with the shipped default as fallback). The
+sub-steps pass their injected ``PromptRepo`` /
 ``SettingsReader`` through, so the worker and the API compute the identical version strings.
 
-**Classification basis (U2):** a paper parked as ``needs_pdf`` is classified from its title +
+**Classification basis:** a paper parked as ``needs_pdf`` is classified from its title +
 abstract only; the basis rides in the composite ``prompt_version`` as a ``|basis=abstract`` part
 (:func:`with_basis` / :func:`basis_of_prompt_version`), so no migration is needed.
 :func:`expected_classification_basis` is the single rule for which basis a current
@@ -34,18 +34,18 @@ expects it — so an abstract-basis row is current for a ``needs_pdf`` paper, an
 (reason "classified from abstract") for a paper that is not parked (once its PDF is parsed, the
 next ``analyze`` run re-classifies from the full text). Human rows are never touched.
 
-**Embedding basis (T44, sprint 4):** the paper embedding also runs on the abstract basis while
+**Embedding basis:** the paper embedding also runs on the abstract basis while
 the paper has no parsed text and no PDF; the basis rides on ``papers.embedding_model`` as a
 ``|basis=abstract`` suffix (:func:`embedding_model_with_basis` / :func:`split_embedding_model`),
 and :func:`expected_embedding_basis` is the single rule the EMBED entry below expects — so an
 abstract-basis embedding is current for a parked paper and out of date (reason "embedded from
 abstract") once the paper is parsed, when the next ``analyze`` run re-embeds from the full text.
 
-**Labelling currency (T32, R3 manual pools):** the LABEL entry is current when **every active
+**Labelling currency:** the LABEL entry is current when **every active
 auto-labelled pool** (``auto_label = true``; a manual pool is ignored — the LLM never labels it,
 so its labelling is always current) has a non-stale ``paper_pool_labelings`` row with the current
 ``label_paper`` model, the current composite ``prompt_version`` (the basis part included —
-abstract only while the paper has no parsed text and no PDF, the same U2 predicate
+abstract only while the paper has no parsed text and no PDF, the same predicate
 :func:`expected_label_basis` implements), the pool's current ``version`` and the expected basis.
 :func:`label_pool_staleness` is the per-pool
 rule (with a reason per pool — ``"pool Topics v1 → v2"``, ``"labelled from abstract"``, ``"never
@@ -54,7 +54,7 @@ skip already-current pools inside a run, and the API's staleness markers read th
 the two can never disagree. With no active pools the LABEL output is vacuously current (and the
 sub-step makes no LLM call at all).
 
-**Summary currency keyed on the paper's own types (T37):** the ``summarize`` prompt renders only
+**Summary currency keyed on the paper's own types:** the ``summarize`` prompt renders only
 the paper's effective primary type's ``summary_instructions`` / ``summary_schema`` plus its
 secondary types' ``secondary_fields`` — never the rest of the taxonomy — so a summary goes stale
 only when the summarize prompt template, the model, or the version of one of *its own* types
@@ -189,9 +189,8 @@ class OutputStaleness:
 
 async def session_active_template(session: AsyncSession, task: LlmTask) -> ContractPromptTemplate:
     """The active ``prompt_templates`` row for ``task`` as a contract template, read from
-    ``session``; the shipped T17 default when the table has no active row — the same fallback
-    the T21b sub-steps' session-based template loaders use (migration 0008 always seeds an active
-    row, so the fallback only matters on a wiped table)."""
+    ``session``; the shipped default when the table has no active row (migration 0008 always seeds
+    an active row, so the fallback only matters on a wiped table)."""
     row = (
         await session.execute(
             select(PromptTemplate).where(
@@ -259,7 +258,7 @@ def summary_relevant_type_versions(
     secondary_type_versions: Mapping[str, int],
 ) -> dict[str, int]:
     """The paper-type versions a stored ``summaries`` row was built with, keyed by entry name
-    (``paper_types:<key>``) — **only the entries the summary depends on** (T37): its own primary
+    (``paper_types:<key>``) — **only the entries the summary depends on**: its own primary
     type plus the secondary types of the effective classification.
 
     Each version is read from the stored composite ``prompt_version`` when the string carries
@@ -283,7 +282,7 @@ def summary_relevant_type_versions(
     return out
 
 
-# --------------------------------------------------------------------- classification basis (U2)
+# --------------------------------------------------------------------- classification basis
 # ---------------------------------------------------------------------
 
 #: The ``basis=...`` part appended to a composite ``prompt_version`` when the classification was
@@ -320,7 +319,7 @@ def basis_of_prompt_version(value: str | None) -> ClassificationBasis | None:
 
 
 async def expected_classification_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
-    """The basis a *current* ``classify_type`` row of ``paper`` must have been made on (U2):
+    """The basis a *current* ``classify_type`` row of ``paper`` must have been made on:
     :attr:`ClassificationBasis.ABSTRACT` when the paper is parked as ``needs_pdf`` (classified
     from title + abstract — ``pdf_search`` runs the hook before parking, and a reprocess of
     ``analyze`` re-runs it), :attr:`ClassificationBasis.FULL_TEXT` otherwise. This is the single
@@ -333,8 +332,8 @@ async def expected_classification_basis(session: AsyncSession, paper: Paper) -> 
 
 
 async def expected_label_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
-    """The basis a *current* labelling of ``paper`` must have been made on (T32): the same "no
-    parsed text and no PDF" predicate as the ``analyze`` step's abstract-only branch (U2, see
+    """The basis a *current* labelling of ``paper`` must have been made on: the same "no
+    parsed text and no PDF" predicate as the ``analyze`` step's abstract-only branch (see
     :func:`paperz.pipeline.steps.analyze.common.has_parsed_text` /
     :func:`~paperz.pipeline.steps.analyze.common.has_pdf`) — :attr:`ClassificationBasis.ABSTRACT`
     while the paper has neither, :attr:`ClassificationBasis.FULL_TEXT` otherwise. Keyed on the
@@ -346,10 +345,10 @@ async def expected_label_basis(session: AsyncSession, paper: Paper) -> Classific
 
 
 async def expected_embedding_basis(session: AsyncSession, paper: Paper) -> ClassificationBasis:
-    """The basis a *current* paper embedding of ``paper`` must have been computed on (T44,
-    objective 5): the same "no parsed text and no PDF" predicate as :func:`expected_label_basis`
+    """The basis a *current* paper embedding of ``paper`` must have been computed on:
+    the same "no parsed text and no PDF" predicate as :func:`expected_label_basis`
     — :attr:`ClassificationBasis.ABSTRACT` while the paper has neither (the ``embed`` sub-step
-    then embeds title + abstract only, like the U2/T32 abstract-basis classification and
+    then embeds title + abstract only, like the abstract-basis classification and
     labelling), :attr:`ClassificationBasis.FULL_TEXT` otherwise, so an abstract-basis embedding
     is redone from the full text once the paper is parsed."""
     return await _expected_text_basis(session, paper)
@@ -391,7 +390,7 @@ def split_embedding_model(value: str | None) -> tuple[str | None, Classification
 
 @dataclass(frozen=True)
 class LabelPoolStaleness:
-    """The read-side state of one active pool's labelling of a paper (T32).
+    """The read-side state of one active pool's labelling of a paper.
 
     ``current`` is "this pool's ``paper_pool_labelings`` row exists, is not stale, and was
     produced with the current ``label_paper`` model, the current composite ``prompt_version``
@@ -414,14 +413,14 @@ async def label_pool_staleness(
     base_prompt_version: str,
     pools: Sequence[LabelPool] | None = None,
 ) -> list[LabelPoolStaleness]:
-    """Per-pool labelling staleness of ``paper`` (T32) — the rule behind the LABEL entry of
+    """Per-pool labelling staleness of ``paper`` — the rule behind the LABEL entry of
     :func:`analysis_output_staleness` and behind the ``label`` sub-step's per-pool skip, so the
     two always agree. ``base_prompt_version`` is the current composite ``prompt_version`` of
     ``label_paper`` *without* the basis part; the expected version gets the basis from
     :func:`expected_label_basis`. New labels created in a pool do not appear here — they do not
     change the pool's ``version``, so other papers' labellings stay current.
 
-    R3: ``pools`` defaults to the **auto-labelled** pools only — a manual pool
+    ``pools`` defaults to the **auto-labelled** pools only — a manual pool
     (``auto_label = false``) is never listed here, so its labelling is always current (it gets no
     ``paper_pool_labelings`` row from the LLM at all)."""
     expected = with_basis(base_prompt_version, await expected_label_basis(session, paper))
@@ -562,7 +561,7 @@ def _summary_version_changes(
     stored_model: str | None,
     current_model: str,
 ) -> tuple[tuple[OutputChange, ...], str | None]:
-    """Decompose why a stored ``summaries`` row is no longer current (T37): the summarize
+    """Decompose why a stored ``summaries`` row is no longer current: the summarize
     prompt-template version, the versions of the paper's **own** types — the relevant entries
     of the composite ``prompt_version``, ``stored_types``, against their active versions — and
     the model. Unrelated taxonomy entries in the stored string are not looked at, so adding or
@@ -606,14 +605,14 @@ AVAILABILITY_KINDS = (SectionKind.DATA_AVAILABILITY, SectionKind.CODE_AVAILABILI
 
 
 def resolver_url(reference: str) -> str | None:
-    """Map a raw reference string to a usable, normalized link, reusing T20's regex-pass URL
+    """Map a raw reference string to a usable, normalized link, reusing the regex-pass URL
     builders (:func:`paperz.pipeline.artifacts_regex.extract_artifact_hits` over the single
     reference as a one-line section).
 
     When the whole reference is one regex hit (a bare DOI, an accession, a repository URL with
     its scheme), the hit's normalized URL is returned: dataset DOIs become ``https://doi.org/...``,
     accessions become their resolver URLs (GEO/SRA/ENA/ArrayExpress/ProteomeXchange/PDB), and
-    repository URLs are normalized the same way T20's pass normalizes them (``.git``/``www.``
+    repository URLs are normalized the same way the regex pass normalizes them (``.git``/``www.``
     stripped), so a verdict echoing ``https://github.com/o/r.git`` maps to the same link as a
     candidate stored as ``https://github.com/o/r``. Any other ``http(s)`` URL passes through
     unchanged; anything unrecognized returns ``None`` (the caller then keeps the raw string)."""
@@ -690,7 +689,7 @@ async def _availability_inputs(session: AsyncSession, paper_id: UUID) -> list[di
 
 
 async def _regex_candidates(session: AsyncSession, paper_id: UUID) -> list[Artifact]:
-    """T20's regex-pass hits for this paper (``source = regex_extracted``), stable order."""
+    """The regex-pass hits for this paper (``source = regex_extracted``), stable order."""
     return list(
         (
             await session.execute(
@@ -735,8 +734,7 @@ async def analysis_output_staleness(
     :data:`~paperz.contracts.analysis.ANALYSIS_ORDER` order — one entry per sub-step in
     ``substeps`` (all of them **except** ``label`` by default; the label entry is produced when
     ``substeps`` explicitly asks for it, which the ``label`` sub-step's ``is_current`` does —
-    the API's ``analysis_outputs`` list keeps its sprint-2 shape of one entry per output, T33
-    adds the labels entry there).
+    the API's ``analysis_outputs`` list has one entry per output, plus the labels entry).
 
     This is the shared currency rule: each sub-step's ``is_current`` delegates here (passing its
     own sub-step, model and prompt-version source), and the API's per-output stale markers read
@@ -779,7 +777,7 @@ async def analysis_output_staleness(
     # --- classify_type -------------------------------------------------------------
     if AnalysisSubstepName.CLASSIFY_TYPE in wanted:
         expected_full = await _pv(LlmTask.CLASSIFY_TYPE, pt_versions)
-        # U2: the expected basis follows the paper's status — a parked (needs_pdf) paper is
+        # The expected basis follows the paper's status — a parked (needs_pdf) paper is
         # classified from title + abstract, so its abstract-basis row is current; any other
         # paper expects the full-text composite, so an abstract-basis row is out of date
         # (re-classified from the full text on the next analyze run, e.g. after a PDF upload).
@@ -840,7 +838,7 @@ async def analysis_output_staleness(
             )
 
     # --- summarize -----------------------------------------------------------------
-    # T37: the summarize prompt renders only the paper's own primary type's instructions and
+    # The summarize prompt renders only the paper's own primary type's instructions and
     # schema plus its secondary types' secondary_fields, so the summary's currency keys on the
     # relevant entries of its composite prompt_version (its primary type + the effective
     # classification's secondary types), never on the whole taxonomy map: adding or editing an
@@ -945,11 +943,11 @@ async def analysis_output_staleness(
                 )
             )
 
-    # --- label (T32, sprint 3; R3 manual pools) ----------------------------------------
+    # --- label ---------------------------------------------------------------------
     # Current when every active **auto-labelled** pool has a non-stale labelling with the current
     # label_paper model, the current composite prompt version (basis part included — abstract
-    # only while the paper has no text and no PDF, the U2 predicate), the pool's version and the
-    # expected basis. Manual pools (auto_label = false, R3) are not listed at all: the LLM never
+    # only while the paper has no text and no PDF), the pool's version and the
+    # expected basis. Manual pools (auto_label = false) are not listed at all: the LLM never
     # labels them, so their labelling is always current and they never make this entry stale. No
     # auto-labelled pools: vacuously current (the sub-step then makes no call at all), and the
     # prompt version is not even computed. New labels created in a pool do not make other
@@ -987,7 +985,7 @@ async def analysis_output_staleness(
                 )
             )
 
-    # --- check_references (R6) ----------------------------------------------------------
+    # --- check_references -----------------------------------------------------------
     # Current when the paper has no pending reference_checks row (papers without a parse
     # produce no checks, so they are vacuously current); a decided row is history, not
     # currency.
@@ -1180,7 +1178,7 @@ async def analysis_output_staleness(
             )
 
     # --- embed -----------------------------------------------------------------------
-    # T44 (objective 5): the paper embedding also runs on the abstract basis while the paper has
+    # The paper embedding also runs on the abstract basis while the paper has
     # no parsed text and no PDF; the basis rides on ``embedding_model`` as a ``|basis=abstract``
     # suffix (split_embedding_model), so an abstract-basis embedding is out of date (reason
     # "embedded from abstract") once the paper is parsed and the next analyze run re-embeds from

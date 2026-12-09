@@ -1,15 +1,14 @@
-"""Review tests for crash recovery vs. a merely slow owner (T6).
+"""Crash recovery vs. a merely slow owner.
 
-The scenario the task asks about: a dispatcher's heartbeat goes stale while the process is
-still alive (long step, blocked heartbeat task, event-loop hiccup). Another process reclaims the
-``running`` item and re-claims it. Can the original owner then keep running steps of an item it
-no longer owns — i.e. can a step run twice?
+A dispatcher's heartbeat can go stale while its process is still alive (long step, blocked
+heartbeat task, event-loop hiccup); another process then reclaims and re-claims the ``running``
+item. These tests pin that:
 
-Also: the heartbeat is supposed to prove liveness every 10 s (design §6.7), but the step
-transaction holds ``FOR UPDATE`` on the item row for the whole step, so the heartbeat task's
-``UPDATE`` blocks for the duration of the step. These tests show a step longer than
-``stale_heartbeat_s`` makes a live worker look dead, and that recovery then stalls all claiming
-(because the blocked recovery holds the claim advisory lock).
+- the original owner notices it no longer owns the item and stops, so no step runs twice;
+- the heartbeat (proof of liveness every 10 s, design §6.7) is refreshed while a step runs, so a
+  step longer than ``stale_heartbeat_s`` does not make a live worker look dead;
+- a recovery that meets a row locked by a live step transaction does not block while holding the
+  claim advisory lock, so it never stalls the other dispatchers' claims.
 """
 
 import asyncio
@@ -128,8 +127,8 @@ async def test_heartbeat_is_refreshed_while_a_step_is_running(
     committed_db: CommittedDB,
 ) -> None:
     """Design §6.7: the heartbeat column is updated every 10 s to prove the worker is alive.
-    While a step runs (its transaction holds ``FOR UPDATE`` on the item row), the heartbeat
-    task must still be able to refresh ``heartbeat_at`` — otherwise any step longer than
+    While a step runs, the heartbeat task must still be able to refresh ``heartbeat_at`` (the
+    step must not hold a lock on the item row) — otherwise any step longer than
     ``stale_heartbeat_s`` (30 s; LLM steps routinely take that long) makes a live worker look
     dead and its item gets reclaimed."""
     paper = await committed_db.new_paper(**paper_kwargs("review-heartbeat"))
@@ -176,8 +175,9 @@ async def test_blocked_recovery_must_not_stall_claiming_in_other_processes(
     committed_db: CommittedDB,
 ) -> None:
     """Recovery takes the claim advisory lock and then UPDATEs stale ``running`` rows. If one
-    of those rows is locked by a live step transaction, the recovery blocks **while holding the
-    advisory lock**, so every other dispatcher's ``claim_next`` stalls behind it."""
+    of those rows is locked by a live step transaction, the recovery must skip it rather than
+    block **while holding the advisory lock**, which would stall every other dispatcher's
+    ``claim_next`` behind it."""
     papers = [await committed_db.new_paper(**paper_kwargs(f"review-stall-{i}")) for i in range(2)]
     sm = committed_db.sm
     async with sm() as session, session.begin():

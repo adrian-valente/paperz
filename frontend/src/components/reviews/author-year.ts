@@ -79,7 +79,7 @@ export function citationLabels(papers: ReadonlyMap<string, PaperListItem>): Map<
   return labels;
 }
 
-export interface ParsedCitationKey {
+interface ParsedCitationKey {
   /** Lowercase, ASCII-folded surname as stored in the key ("olovsson"). */
   surname: string;
   year: number;

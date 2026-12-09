@@ -44,11 +44,6 @@ NO_BACKOFF = DispatcherConfig(
 )
 
 
-async def claim(db_sm: async_sessionmaker[AsyncSession]) -> object:
-    dispatcher = Dispatcher(db_sm, Pipeline(fake_steps()), NO_BACKOFF)
-    return await dispatcher.claim_next()
-
-
 async def claim_and_run(
     db_sm: async_sessionmaker[AsyncSession],
     pipeline: Pipeline,
@@ -240,7 +235,7 @@ async def test_source_unavailable_defers_without_consuming_an_attempt(
 async def test_any_service_unavailable_defers_without_consuming_an_attempt(
     db_sm: async_sessionmaker[AsyncSession], error: ServiceUnavailable
 ) -> None:
-    # Sprint 2: GROBID and the LLM provider go through the same defer path as sources.
+    # GROBID and the LLM provider go through the same defer path as sources.
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
         item = await make_item(session, paper)

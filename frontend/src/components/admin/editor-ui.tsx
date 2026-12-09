@@ -1,8 +1,8 @@
 /**
- * Building blocks of the admin editors (taxonomy, prompts; sprint 5): the master list next to
- * the editor (a quiet source list, the selected item raised as in the sidebar), the editor card
- * with its header, `caps`-labelled groups that break long forms, fields with their error inline,
- * and the save bar.
+ * Building blocks of the admin editors (taxonomy, prompts): the master list next to the editor
+ * (a quiet source list, the selected item raised as in the sidebar), the editor card with its
+ * header, `caps`-labelled groups that break long forms, fields with their error inline, and the
+ * save bar.
  */
 
 import { Check } from "lucide-react";

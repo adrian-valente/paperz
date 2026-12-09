@@ -1,4 +1,4 @@
-"""PDF parsing: the GROBID client and the TEI parser (design §4.2, §6.4; sprint-2 task T15).
+"""PDF parsing: the GROBID client and the TEI parser (design §4.2, §6.4).
 
 - :mod:`paperz.parsing.client` — :class:`~paperz.parsing.client.GrobidHttpClient`, the async
   implementation of ``contracts.parsing.GrobidClient`` (httpx against ``settings.grobid_url``,

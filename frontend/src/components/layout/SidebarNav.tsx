@@ -1,13 +1,14 @@
 /**
  * The source list (A1, slide 02): places, not features. Top: the app name and the collapse
- * button, then the search field (`/` focuses it). LIBRARY: Library (the seeds, its default view;
- * follow-up F1) and Needs PDF with their counts (`GET /papers/counts`); the library's Origin
- * pill widens to explored or all papers. LABELS: one disclosure group per active pool,
- * then All labels. EXPLORE: Graph, and Activity with a live ring while the queue works. Foot:
- * Settings, the user menu and the attribution. The active place follows the URL. The route
- * table itself (`src/router.tsx`) is frozen; this only links to it.
+ * button, then the search field (`/` focuses it). LIBRARY: Library (the seeds, its default view)
+ * and Needs PDF with their counts (`GET /papers/counts`); the library's Origin pill widens to
+ * explored or all papers. LABELS: one disclosure group per active pool, then All labels. EXPLORE:
+ * Graph, and Activity with a live ring while the queue works. Foot: Settings, the user menu and
+ * the attribution. The active place follows the URL. The routes are defined in `src/router.tsx`;
+ * this only links to them.
  *
- * The admin pages moved into Settings (its Administration list, admins only).
+ * The admin pages have no entry here: they are reached from Settings (its Administration list,
+ * admins only).
  */
 
 import { useNavigate } from "@tanstack/react-router";
@@ -55,7 +56,7 @@ function NavSection({ label, children }: { label: string; children: ReactNode })
  * The app name with its mark, linking to the library. A plain anchor (not the router's `Link`)
  * so it is never marked as the current page next to "Library".
  */
-export function Brand({ onNavigate }: { onNavigate?: () => void }) {
+function Brand({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate();
   return (
     <a

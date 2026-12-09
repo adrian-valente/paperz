@@ -1,5 +1,5 @@
 /**
- * R3 tests for the labels line of the paper header (`labels-section.tsx`): a manual pool
+ * Manual pools in the labels line of the paper header (`labels-section.tsx`): a manual pool
  * (`auto_label = false`, e.g. "My labels") is offered by "+ Add" like any pool (pick existing or
  * create a new label), and its chips carry **no LLM markers** (no spark, no "suggested by the
  * LLM") — the LLM never labels a manual pool.
@@ -109,7 +109,7 @@ beforeEach(() => {
   });
 });
 
-describe("PaperLabelsRow — manual pools (R3)", () => {
+describe("PaperLabelsRow — manual pools", () => {
   it("shows no LLM markers on a manual pool's chips", async () => {
     await renderSection();
     const mineRow = await screen.findByTestId(`pool-row-${POOL_MINE.id}`);

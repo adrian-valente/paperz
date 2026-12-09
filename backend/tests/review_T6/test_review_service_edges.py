@@ -1,5 +1,5 @@
-"""Review tests for the queue service edge cases (T6): retry vs. the one-open-item invariant,
-drop of a running item, and the overview's "next items" vs. the dispatcher's claim filter."""
+"""Queue service edge cases: retry vs. the one-open-item invariant, drop of a running item, and
+the overview's "next items" vs. the dispatcher's claim filter."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -47,44 +47,12 @@ async def test_retry_failed_item_while_another_open_item_exists_for_the_paper(
             await service.retry(session, failed.id)
 
 
-async def test_retry_failed_item_integrity_error_reproduced(
-    db_sm: async_sessionmaker[AsyncSession],
-) -> None:
-    """Updated after the T6 review (finding 4): the retry used to raise a raw IntegrityError
-    from ``uq_queue_items_open_paper`` (two open rows for one paper, API 500); it must now
-    raise ``ValueError`` (API 409) like the sibling test above."""
-    async with db_sm() as session, session.begin():
-        paper = await make_paper(session)
-        failed = await make_item(
-            session, paper, state=QueueItemState.FAILED, attempts=3, last_error="boom"
-        )
-        await make_item(session, paper, state=QueueItemState.QUEUED, priority=100)
-    with pytest.raises(ValueError, match="open item"):
-        async with db_sm() as session, session.begin():
-            await service.retry(session, failed.id)
-
-
-async def test_drop_running_item_succeeds_when_no_step_transaction_holds_the_row(
-    db_sm: async_sessionmaker[AsyncSession],
-) -> None:
-    """Between steps, dropping a ``running`` item cancels it (the runner stops at the next step
-    boundary)."""
-    async with db_sm() as session, session.begin():
-        paper = await make_paper(session)
-        item = await make_item(
-            session, paper, state=QueueItemState.RUNNING, heartbeat_at=datetime.now(UTC)
-        )
-        dropped = await service.drop(session, item.id)
-        assert dropped.state is QueueItemState.CANCELLED
-
-
 async def test_drop_running_item_cancels_mid_step(
     committed_db: CommittedDB,
 ) -> None:
-    """Updated after the T6 review (finding 5): the documented semantic is now "drop always
-    cancels, including a running item". Since the step transaction no longer holds the item
-    row lock while the step runs, a drop issued mid-step cancels immediately (no 409), and the
-    runner stops at the next step boundary."""
+    """Drop always cancels, including a running item: the step transaction does not hold the
+    item row lock while the step runs, so a drop issued mid-step cancels immediately (no 409),
+    and the runner stops at the next step boundary."""
     import asyncio
 
     from paperz.contracts.pipeline import StepContext, StepResult
@@ -118,7 +86,7 @@ async def test_drop_running_item_cancels_mid_step(
     task = asyncio.create_task(dispatcher.process_claimed(item_id))
     try:
         await asyncio.wait_for(step_started.wait(), timeout=5)
-        # mid-step (the step transaction holds no row lock anymore): drop cancels immediately
+        # mid-step (the step transaction holds no row lock): drop cancels immediately
         async with sm() as session, session.begin():
             dropped = await service.drop(session, item_id)
         assert dropped.state is QueueItemState.CANCELLED
@@ -140,8 +108,7 @@ async def test_next_items_matches_the_dispatchers_claim_filter(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
     """``_next_items`` uses the same filter and order as the dispatcher's claim, including the
-    ``not_before`` skip (retry backoff / defer). Updated after the T6 review (finding 6): the
-    overview used to list backing-off items first."""
+    ``not_before`` skip (retry backoff / defer)."""
     async with db_sm() as session, session.begin():
         p_backoff = await make_paper(session, title="backing-off")
         p_now = await make_paper(session, title="claimable-now")

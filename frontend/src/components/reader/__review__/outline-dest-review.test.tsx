@@ -1,9 +1,9 @@
 /**
- * Adversarial review test for the T43 outline navigation: pdf.js outline nodes have
+ * Outline navigation: pdf.js outline nodes have
  * `dest: string | Array<any> | null` (pdfjs-dist `OutlineNode`), and `getDestination(id)` rejects
  * non-string ids ("Invalid destination request", pdf.mjs). Entries with an *explicit* destination
- * (array `dest` — common in real PDFs) must still navigate (via `getPageIndex(dest[0])`); the
- * viewer's `goToDestination` only handles named (string) destinations.
+ * (array `dest` — common in real PDFs) must still navigate (via `getPageIndex`), not only named
+ * (string) destinations.
  *
  * This file uses its own minimal `@/lib/pdfjs` mock that is faithful to pdf.js on this point
  * (non-string `getDestination` rejects), unlike the shared fake which accepts anything.

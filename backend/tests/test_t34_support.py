@@ -1,10 +1,9 @@
-"""Shared fixtures and factories for the T34 (review engine) tests.
+"""Shared fixtures and factories for the review engine and review API tests.
 
-Imported by the ``test_t34_*.py`` modules. Database tests use the ``db_session`` fixture from
-``conftest.py`` (one rolled-back outer transaction); ``db_sm`` binds a sessionmaker to the same
-connection with ``create_savepoint`` so the engine's own short transactions
-(``sessionmaker.begin()``) stay inside that outer transaction — the same pattern as
-``tests/test_queue_support.py``'s ``db_sm``.
+Database tests use the ``db_session`` fixture from ``conftest.py`` (one rolled-back outer
+transaction); ``db_sm`` binds a sessionmaker to the same connection with ``create_savepoint`` so
+the engine's own short transactions (``sessionmaker.begin()``) stay inside that outer transaction
+— the same pattern as ``tests/test_queue_support.py``'s ``db_sm``.
 
 No test touches the network or a real LLM: the engine gets a
 :class:`~paperz.contracts.fakes.FakeLlmClient` and an
@@ -36,7 +35,6 @@ from paperz.llm.defaults.reviews import REVIEW_TEMPLATES
 from paperz.models.analysis import (
     CitationClassification,
     CitationType,
-    PaperClassification,
     PaperType,
     Summary,
 )
@@ -52,7 +50,7 @@ from paperz.schemas.llm_outputs_labels import (
 
 pytestmark = pytest.mark.db
 
-#: A frozen "now" for the tests (Europe/Paris 04:00 on 2026-12-02 == 03:00 UTC).
+#: A frozen "now" for the tests.
 FROZEN_NOW = datetime(2026, 12, 2, 3, 0, tzinfo=UTC)
 
 
@@ -274,23 +272,6 @@ async def make_summary(
     session.add(summary)
     await session.flush()
     return summary
-
-
-async def make_classification(
-    session: AsyncSession,
-    paper: Paper,
-    *,
-    type_key: str = "method",
-    source: ClassificationSource = ClassificationSource.LLM,
-) -> PaperClassification:
-    row = PaperClassification(
-        paper_id=paper.id,
-        primary_type_id=await paper_type_id(session, type_key),
-        source=source,
-    )
-    session.add(row)
-    await session.flush()
-    return row
 
 
 async def make_edge(

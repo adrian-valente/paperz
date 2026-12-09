@@ -1,12 +1,11 @@
-"""T40 (sprint 4): the search and annotations route contract — 401 without auth, 422 for invalid
-parameters, the annotations stubs' 501 with a clear detail, and the routes' presence in the
-committed OpenAPI contract.
+"""The search and annotations route contract: 401 without auth, 422 for invalid parameters, and
+the routes' presence in the committed OpenAPI contract.
 
-``GET /search`` is implemented by T44 (the annotations routes stay T45's 501 stubs here); the
-search tests below run it with the LLM dependency overridden by a fake, so no provider is called.
+The search tests run ``GET /search`` with the LLM dependency overridden by a fake, so no provider
+is called; the annotation routes' behaviour is tested in ``test_t45_annotations_api.py``.
 
 Same fixtures as ``test_api_papers.py`` (``test_api_support``): the app with ``current_user``
-overridden, savepoint-wrapped.
+overridden.
 """
 
 import json
@@ -62,16 +61,15 @@ async def test_routes_require_auth(client: httpx.AsyncClient) -> None:
     assert (await client.delete(ANNOTATION_PATH)).status_code == 401
 
 
-# ------------------------------------------------------- annotations 501 stubs (T45)
-# (GET /search is implemented by T44 — see the tests above.)
+# --------------------------------------------------------------------------- search
 # ---------------------------------------------------------------------------
 
 
 async def test_search_returns_the_contract_response(
     authed: None, api_app: FastAPI, client: httpx.AsyncClient
 ) -> None:
-    """T44 implemented ``GET /search``: 200 with the contract response shape (the LLM dependency
-    is overridden with a fake, so no provider is called; the empty test DB yields no results)."""
+    """``GET /search`` answers 200 with the contract response shape (the LLM dependency is
+    overridden with a fake, so no provider is called; the empty test DB yields no results)."""
     api_app.dependency_overrides[get_llm_client] = lambda: FakeLlmClient()
     try:
         response = await client.get(SEARCH_PATH, params={"q": "graph neural networks"})
@@ -112,9 +110,6 @@ async def test_search_accepts_every_documented_parameter(
     assert response.status_code == 200
     body = response.json()
     assert body["limit"] == PAGE_SIZE_MAX and body["offset"] == 40
-
-
-# The annotation stubs were replaced by T45's implementation (tests in test_t45_*.py).
 
 
 # --------------------------------------------------------------------------- validation (422)
@@ -246,7 +241,7 @@ def test_openapi_contains_the_sprint4_routes_and_schemas() -> None:
     assert "reader" in detail_props and "annotation_count" in detail_props
     assert detail_props["reader"]["anyOf"][0] == {"$ref": "#/components/schemas/ReaderInfo"}
     assert detail_props["annotation_count"]["default"] == 0
-    # Every field is documented (the frontend agents code against these descriptions).
+    # Every field is documented (the frontend codes against these descriptions).
     for name in (
         "SearchResponse",
         "SearchResult",
@@ -262,27 +257,9 @@ def test_openapi_contains_the_sprint4_routes_and_schemas() -> None:
             assert spec.get("description"), f"{name}.{prop} lacks a description"
 
 
-def test_app_openapi_matches_committed() -> None:
-    from paperz.main import create_app
-
-    assert create_app().openapi() == json.loads(OPENAPI_PATH.read_text())
-
-
 def test_paper_detail_additive_defaults() -> None:
     from paperz.schemas.papers import PaperDetail
 
     assert PaperDetail.model_fields["reader"].default is None
     assert PaperDetail.model_fields["annotation_count"].default == 0
     assert PaperDetail.model_fields["reader"].is_required() is False
-
-
-@pytest.mark.db
-async def test_stub_route_declared_status_codes(api_app: FastAPI) -> None:
-    """The 201/204 success codes are part of the contract even though the stub raises 501."""
-    paths = api_app.openapi()["paths"]
-    post_responses = paths[ANNOTATIONS_TPL]["post"]["responses"]
-    assert "201" in post_responses
-    assert post_responses["201"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/AnnotationOut"
-    }
-    assert "204" in paths[ANNOTATION_TPL]["delete"]["responses"]

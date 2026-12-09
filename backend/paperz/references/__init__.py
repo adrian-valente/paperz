@@ -1,7 +1,6 @@
-"""Reference reconciliation and the LLM check of ambiguous references (R6).
+"""Reference reconciliation and the LLM check of ambiguous references (design §6.2-§6.4).
 
-Design §6.2-§6.4; planning/2026-12-04-sprint-4.md, "Follow-up round R4-R7" (rows References and
-Reference display). The package is the deterministic layer plus the application of the LLM
+The package is the deterministic layer plus the application of the LLM
 verdicts. The submodules are imported directly (``paperz.references.triage`` etc.), not
 through this package, to keep the import graph acyclic (``paperz.parsing.tei`` and
 ``paperz.pipeline.references`` import from here):

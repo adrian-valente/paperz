@@ -1,4 +1,4 @@
-"""Sprint-3 contracts (T28): label/review vocabulary, settings shapes, events, analysis order."""
+"""Label and review contracts: vocabulary, settings shapes, events, analysis order."""
 
 import uuid
 
@@ -28,7 +28,7 @@ def test_label_substep_runs_after_summary_and_before_citation_types() -> None:
     order = list(ANALYSIS_ORDER)
     label = order.index(AnalysisSubstepName.LABEL)
     assert order[label - 1] is AnalysisSubstepName.SUMMARIZE
-    # R6: check_references sits right before classify_citations (citation types are classified
+    # check_references sits right before classify_citations (citation types are classified
     # on the cleaned list, and the sub-step runs before explore)
     assert order[label + 1] is AnalysisSubstepName.CHECK_REFERENCES
     check = order.index(AnalysisSubstepName.CHECK_REFERENCES)

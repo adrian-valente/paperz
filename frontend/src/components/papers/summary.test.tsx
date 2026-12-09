@@ -1,11 +1,10 @@
 /**
- * Summary row tests (design §6.5(b), planning T23, sprint 5 slide 05): every default paper type's
- * summary layout — contributions first (three, then "N more"), then the fields in the order the
- * API sends them with the schema's label (its description as the tooltip), `null` values as "Not
- * reported", list-typed values as lists, objects as labelled lines; the footer with the model,
- * prompt and versions, Expand all and Collapse; the stale note. The six type keys and their
- * fields are the defaults of design §6.5(a) (`DEFAULT_PAPER_TYPES`). (The TL;DR is in the
- * header.)
+ * Summary row tests (design §6.5(b), slide 05): every default paper type's summary layout —
+ * contributions first (three, then "N more"), then the fields in the order the API sends them
+ * with the schema's label (its description as the tooltip), `null` values as "Not reported",
+ * list-typed values as lists, objects as labelled lines; the footer with the model, prompt and
+ * versions, Expand all and Collapse; the stale note. The six type keys and their fields are the
+ * defaults of design §6.5(a) (`DEFAULT_PAPER_TYPES`). (The TL;DR is in the header.)
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";

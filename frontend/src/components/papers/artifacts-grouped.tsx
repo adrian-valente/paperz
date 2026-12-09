@@ -1,5 +1,5 @@
 /**
- * The Links & files row of the paper page (A3 Record group; design §4.1, §6.4; planning T23):
+ * The Links & files row of the paper page (A3 Record group; design §4.1, §6.4):
  * the paper's artifacts grouped by kind in a fixed order — PDF, landing page, datasets, code,
  * supplementary, other — from the API's `artifacts_by_kind` (falling back to grouping the flat
  * `artifacts` list client-side, `artifact-groups.ts`), then its external pages (DOI, arXiv,

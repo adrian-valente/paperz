@@ -1,9 +1,9 @@
-"""Tests for the output models of the sprint-3 label/review LLM tasks (T31).
+"""Tests for the output models of the labelling and review-page LLM tasks.
 
 Each model validates good payloads and rejects bad ones (missing/extra keys, empty rationale,
 confidence out of range, wrong types), the JSON schemas are strict-mode friendly (closed objects,
 all properties required, no unconstrained schema), and
-:func:`paperz.schemas.llm_outputs.output_model_for` dispatches the five new tasks.
+:func:`paperz.schemas.llm_outputs.output_model_for` dispatches their five tasks.
 """
 
 from typing import Any

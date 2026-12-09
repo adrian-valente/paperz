@@ -1,5 +1,5 @@
 /**
- * Passage flash on the text layer (planning T43): `highlightPassage` maps the normalized match
+ * Passage flash on the text layer: `highlightPassage` maps the normalized match
  * from `passage.ts` back onto the text layer's DOM text nodes and wraps it in `<mark
  * class="passage-flash">`; `clearPassageFlash` unwraps it again. `flashClass` adds a class for a
  * while (the page-edge flash when the passage is not found).

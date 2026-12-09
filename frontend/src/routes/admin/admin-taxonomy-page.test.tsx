@@ -1,5 +1,5 @@
 /**
- * Admin taxonomy page tests (T25): the paper-type editor (description, summary schema as an
+ * Admin taxonomy page tests: the paper-type editor (description, summary schema as an
  * ordered field list, instructions, secondary fields), save -> new version, version history with
  * diff + activate, the citation-type editor, and the admin gate (member session, API 403).
  */
@@ -169,7 +169,6 @@ describe("AdminTaxonomyPage — paper-type editor", () => {
     expect(within(history).getByText("v1")).toBeInTheDocument();
     // The diff of v1 -> v2 shows the renamed name as an added line.
     const diff = within(history).getByLabelText("Diff of v1 to v2");
-    // The renamed name appears as an added line in the diff.
     expect(within(diff).getByText(/"name": "Method \/ tool",/)).toBeInTheDocument();
   });
 

@@ -3,37 +3,30 @@
  * and its round-trip through the URL search params (`/library?label_id=…&type=…`).
  * Kept separate from the filter components so those only export components.
  *
- * Sprint 2 (T23): the paper-type filter was applied client-side over the loaded pages.
- * Sprint 3 (T36): the `type` and `label_id` filters are sent to the API (T30 contract,
- * implemented by T33) — only the "Not classified" (`unanalyzed`) type value stays client-side,
- * because the API's `type` parameter takes a type key.
- * R4 (follow-up round): the Status select, the "Needs PDF only" and "Show unexplored
- * references" checkboxes and the Pool select are gone. The Label filter is one combobox over
- * the labels of every active pool. The old URL params (`status`, `needs_pdf`,
- * `show_unexplored`, `pool_id`) are ignored when present. The search box is the free-form
- * `q` (title, author, year, label) sent as-is.
- * Sprint 5 (U2, Reading Room): the filters are pills (Type, Label, Origin, Year) over the same
- * URL params; the view helpers below name the page ("All papers", "Seeds", a label…) and tell
- * which preset count of `GET /papers/counts` applies. The year range only accepts the years the
- * API validates (1000–3000), so a half-typed year never reaches it. The sort vocabulary lists
- * the orders `GET /papers` supports.
- * Follow-up F1: the library shows **seeds by default**, everywhere (label views, the free-form
- * filter, type and year): no `seed` param = seeds, `seed=explored`, `seed=all`. The old
- * `seed=seed` URLs still read as seeds (the page rewrites them to no param).
- * Follow-up S1: the API sorts (`sort`: recently added, year either way, title, first author)
- * with a keyset cursor, so every order pages correctly; `sort` is in the URL (the default
- * omitted) and each order names the headings the reading list groups its rows under.
+ * The filters are pills over the URL params; the API takes the same params except where noted:
+ * - Origin (`seed`, sent as `is_seed`): the library lists **seeds by default**, everywhere (no
+ *   param); `seed=explored` and `seed=all` widen it. The legacy `seed=seed` reads as the
+ *   default (the page rewrites it to no param).
+ * - Type (`type`): a paper-type key. "Not classified" (`unanalyzed`) is filtered client-side
+ *   instead, because the API's `type` parameter takes a type key.
+ * - Label (`label_id`): one combobox over the labels of every active pool.
+ * - Year (`year_from` / `year_to`): only the years the API validates (1000–3000), so a
+ *   half-typed year never reaches it.
+ * The search box is the free-form `q` (title, author, year, label), sent as-is. The API sorts
+ * (`sort`) with a keyset cursor, so every order pages correctly; each order names the headings
+ * the reading list groups its rows under. The view helpers name the page ("All papers",
+ * "Seeds", a label…) and tell which preset count of `GET /papers/counts` applies.
  */
 
 import type { components } from "@/api/schema";
-import type { LibraryFilters, PaperListItem, PaperStatus } from "@/components/papers/use-papers";
+import type { LibraryFilters, PaperListItem } from "@/components/papers/use-papers";
 import type { LibraryCounts } from "@/lib/use-library-counts";
 import type { ReadingListGrouping } from "@/routes/library/reading-list-entries";
 
 /** The Origin filter: seeds (the default), explored papers, or every library paper. */
 export type SeedFilter = "seed" | "explored" | "all";
 
-/** F1: the library's default origin, everywhere — what `/library` with no `seed` param lists. */
+/** The library's default origin, everywhere: what `/library` with no `seed` param lists. */
 export const DEFAULT_SEED: SeedFilter = "seed";
 
 /** The Origin pill's words for each value. */
@@ -51,11 +44,11 @@ export const TYPE_FILTER_UNANALYZED = "unanalyzed";
 export const LABEL_FILTER_ALL = "all";
 
 /** The year range the API accepts (`year_from` / `year_to`, 1000–3000). */
-export const YEAR_MIN = 1000;
-export const YEAR_MAX = 3000;
+const YEAR_MIN = 1000;
+const YEAR_MAX = 3000;
 
 /**
- * The list orders of `GET /api/v1/papers` (`sort`, follow-up S1), sorted server-side over the
+ * The list orders of `GET /api/v1/papers` (`sort`), sorted server-side over the
  * whole library: a cursor-paginated list cannot be sorted on the client. Each order groups the
  * reading list its own way (`grouping`): by the day added, the year, or the first letter of the
  * title or of the first author's family name.
@@ -77,28 +70,12 @@ export const LIBRARY_SORTS: readonly LibrarySortOption[] = [
   { value: "author", label: "First author (A–Z)", description: "By family name, then title", grouping: "author" },
 ];
 
-export const DEFAULT_SORT: LibrarySort = "recent";
+const DEFAULT_SORT: LibrarySort = "recent";
 
 /** The reading list's headings under an order. */
 export function sortGrouping(sort: LibrarySort): ReadingListGrouping {
   return LIBRARY_SORTS.find((option) => option.value === sort)?.grouping ?? "none";
 }
-
-/**
- * Human-readable status labels. R4: the Library view no longer has a Status select, but the
- * search page's status filter (`components/search/search-filters.tsx`) reuses this map.
- */
-export const STATUS_LABELS: Record<PaperStatus, string> = {
-  queued: "Queued",
-  resolving: "Resolving",
-  pdf_search: "PDF search",
-  needs_pdf: "Needs PDF",
-  parsing: "Parsing",
-  analyzing: "Analyzing",
-  exploring: "Exploring",
-  ready: "Ready",
-  failed: "Failed",
-};
 
 export interface LibraryFilterState {
   q: string;
@@ -131,11 +108,11 @@ export function parseYear(value: string): number | undefined {
 }
 
 /**
- * The `GET /api/v1/papers` query parameters the library sends. R4: the API's default scope is
- * resolved papers only (the resolve step completed at least once), so no scope parameter is
- * sent; `status` / `pdf_status` / `show_unexplored` / `pool_id` stay available for other
- * callers (the Needs-PDF page uses `status=needs_pdf`) but the Library view does not use them.
- * S1: plus `sort` (omitted for the default); `usePaperList` sends every field it is given.
+ * The `GET /api/v1/papers` query parameters the library sends: `LibraryFilters` plus `sort`
+ * (omitted for the default); `usePaperList` sends every field it is given. No scope parameter
+ * is sent: the API's default scope is resolved papers only (the resolve step completed at least
+ * once). `status` / `pdf_status` / `pool_id` are for other callers (the Needs-PDF page uses
+ * `status=needs_pdf`).
  */
 export type LibraryQueryFilters = LibraryFilters & { sort?: LibrarySort };
 
@@ -157,12 +134,12 @@ export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters
 }
 
 /**
- * Whether a library row matches the type filter when it cannot be sent to the API — only the
- * "Not classified" (`unanalyzed`) value is filtered client-side now (T36); real type keys are
- * filtered server-side via the `type` parameter.
+ * Whether a library row matches the type filter where the API cannot apply it: only the
+ * "Not classified" (`unanalyzed`) value is filtered client-side; type keys are filtered
+ * server-side via the `type` parameter.
  */
 export function matchesTypeFilter(paper: PaperListItem, filter: string): boolean {
-  if (filter === TYPE_FILTER_ALL || filter !== TYPE_FILTER_UNANALYZED) return true;
+  if (filter !== TYPE_FILTER_UNANALYZED) return true;
   return paper.primary_type == null;
 }
 
@@ -200,7 +177,7 @@ export function yearRangeLabel(yearFrom: string, yearTo: string): string | null 
 // --- the view: page title and its preset count -------------------------------------------
 
 /** Which `LibraryCounts` field counts the current view, when one does. A label's count follows
- * the origin (F1): its seeds (`label_seeds`), all its papers (`labels`), or the difference. */
+ * the origin: its seeds (`label_seeds`), all its papers (`labels`), or the difference. */
 export type LibraryPresetCount =
   | { kind: "all" }
   | { kind: "seeds" }
@@ -250,11 +227,10 @@ export function presetCountValue(counts: LibraryCounts, preset: LibraryPresetCou
 
 // --- URL round-trip ---------------------------------------------------------------
 //
-// The library route has no `validateSearch` in the frozen route table, so the search params
+// The library route declares no `validateSearch` (`src/router.tsx`), so the search params
 // are read loosely (`useSearch({ strict: false })`) and written through `navigate`; only
-// non-default values are serialized, so `/library` stays clean. R4: the removed controls'
-// params (`status`, `needs_pdf`, `show_unexplored`, `pool_id`) are deliberately not read.
-// F1: the seeds are the default, so `seed` is written only as `explored` or `all`; the legacy
+// non-default values are serialized, so `/library` stays clean, and other params are ignored.
+// The seeds are the default, so `seed` is written only as `explored` or `all`; the legacy
 // `seed=seed` reads as the default (`isLegacySeedSearch` tells the page to drop it).
 
 const SEARCH_KEYS = {
@@ -296,7 +272,7 @@ export function filtersToSearch(state: LibraryFilterState): Record<string, strin
 }
 
 /** URL search params → UI filter state (merged over the initial state; unknown values fall
- * back, and the removed controls' params are ignored). */
+ * back, and other params are ignored). */
 export function searchToFilters(search: Record<string, unknown>): LibraryFilterState {
   const state = { ...INITIAL_FILTERS };
   const q = nonEmptyString(search[SEARCH_KEYS.q], { numbers: true });
@@ -316,7 +292,7 @@ export function searchToFilters(search: Record<string, unknown>): LibraryFilterS
   return state;
 }
 
-/** Whether the URL still carries the pre-F1 `seed=seed` (now the default: no param). */
+/** Whether the URL carries the legacy `seed=seed` (the default, written as no param). */
 export function isLegacySeedSearch(search: Record<string, unknown>): boolean {
   return search[SEARCH_KEYS.seed] === DEFAULT_SEED;
 }

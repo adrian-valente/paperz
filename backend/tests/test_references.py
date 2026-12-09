@@ -1,4 +1,4 @@
-"""Tests for GROBID reference matching (``paperz.pipeline.references``; T20, design §4.3/§6.4).
+"""Tests for GROBID reference matching (``paperz.pipeline.references``; design §4.3/§6.4).
 
 The ``db`` tests seed the citing paper and its citations the way the resolve step (S2) would —
 a resolved edge with legacy dict-shaped S2 contexts, an unresolved raw edge — then run

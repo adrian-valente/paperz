@@ -1,5 +1,5 @@
 /**
- * The Cytoscape stylesheet of the graph view (sprint 5, slide 06), built from a resolved
+ * The Cytoscape stylesheet of the graph view (slide 06), built from a resolved
  * {@link GraphPalette} so the canvas follows the theme: `cytoscape-adapter.ts` applies it at
  * creation and again whenever the theme changes (a restyle, never a layout run). Pure (no
  * Cytoscape import), so it is unit-tested without a canvas.
@@ -99,7 +99,7 @@ export function buildGraphStylesheet(palette: GraphPalette, options: GraphStyleO
     { selector: "node[?needsPdf][!typeKey]", style: { "border-color": palette.typeNone } },
     { selector: "node[?prominent]", style: { label: "data(shortLabel)" } },
     {
-      // Sprint 3 (T36) label highlight: nodes outside the highlighted label are dimmed.
+      // Label highlight: nodes outside the highlighted label are dimmed.
       selector: "node[?dimmed]",
       style: { opacity: 0.2 },
     },

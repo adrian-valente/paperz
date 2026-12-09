@@ -1,8 +1,8 @@
 /**
- * The selection popover of the reader (planning T47, objective 2; sprint 5 slide 08, the deck's
- * pill): when the user selects text in a page (with the mouse, or Shift + arrows), this popover
- * offers five colour swatches, "Highlight" (plain highlight) and "Add note" (highlight + Markdown
- * note with a `MAX_NOTE_CHARS` counter; ⌘Enter saves). Escape cancels. Creating is
+ * The selection popover of the reader (slide 08, the deck's pill): when the user selects text in
+ * a page (with the mouse, or Shift + arrows), this popover offers five colour swatches,
+ * "Highlight" (plain highlight) and "Add note" (highlight + Markdown note with a
+ * `MAX_NOTE_CHARS` counter; ⌘Enter saves). Escape cancels. Creating is
  * optimistic (`useCreateAnnotation`): on error the popover stays open with the API's error and
  * the optimistic row is rolled back by the hook.
  *
@@ -32,7 +32,7 @@ export interface SelectionState extends TextSelectionInfo {
   multiPage: boolean;
 }
 
-export interface AnnotationPopoverProps {
+interface AnnotationPopoverProps {
   paperId: string;
   /** The PDF artifact the reader currently shows; the annotation is bound to it. */
   artifactId: string;

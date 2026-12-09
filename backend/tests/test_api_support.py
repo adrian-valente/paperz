@@ -1,7 +1,7 @@
-"""Shared fixtures for the T8b API tests (papers, queue, events).
+"""Shared fixtures for the API tests (papers, queue, events).
 
-The app is built with a temp ``blob_dir``; ``current_user`` is overridden as the T2 docs describe
-(the 401 tests use the un-overridden app), and ``get_session`` is overridden with a
+The app is built with a temp ``blob_dir``; ``authed`` overrides ``current_user`` with
+``TEST_USER`` (the 401 tests use the un-overridden app), and ``get_session`` is overridden with a
 savepoint-wrapped session so route commits stay inside a transaction rolled back after the test
 (same pattern as ``test_api_files.py``). NOTIFY events are only delivered on real commits, so the
 SSE end-to-end test uses ``committed_db`` from ``test_queue_support`` instead.

@@ -1,4 +1,4 @@
-"""T42 tests: GROBID table fragments are not stored as references.
+"""Tests for GROBID table fragments are not stored as references.
 
 GROBID sometimes turns a table row into a ``biblStruct`` (no title, no authors, no year, no ids,
 mostly numbers and short tokens, e.g. "0.82 0.79 91.2"). :func:`paperz.parsing.tei.parse_tei`
@@ -8,11 +8,11 @@ drops them (:func:`~paperz.parsing.tei._is_table_fragment`,
 Two directions are tested:
 
 - **no real reference is dropped**: every recorded TEI fixture under
-  ``tests/fixtures/grobid/`` is parsed, and every ``biblStruct`` in the raw XML that carries an
-  identity — a title, an author, a year, an idno, or an http(s) URL — must still be present in the
-  parsed document with its title/authors/year intact;
+ ``tests/fixtures/grobid/`` is parsed, and every ``biblStruct`` in the raw XML that carries an
+ identity — a title, an author, a year, an idno, or an http(s) URL — must still be present in the
+ parsed document with its title/authors/year intact;
 - **synthetic table fragments built from real shapes are dropped**, and mentions pointing at them
-  disappear, while the real references around them are kept.
+ disappear, while the real references around them are kept.
 """
 
 import re

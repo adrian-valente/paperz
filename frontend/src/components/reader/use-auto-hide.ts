@@ -16,7 +16,7 @@ const INTENT_MS = 300;
 /** Scrolled less than this from the top: the toolbar is always there. */
 const TOP_ZONE_PX = 8;
 /** The pointer within this distance of the reader's top brings the toolbar back. */
-export const REVEAL_ZONE_PX = 64;
+const REVEAL_ZONE_PX = 64;
 
 const SCROLL_KEYS: ReadonlySet<string> = new Set([
   "ArrowDown",
@@ -35,7 +35,7 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-export interface AutoHide {
+interface AutoHide {
   hidden: boolean;
   reveal: () => void;
 }

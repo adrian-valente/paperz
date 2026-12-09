@@ -1,4 +1,4 @@
-"""Auth API (design §13, §11). Owned by T2 (planning/2026-11-26-sprint.md).
+"""Auth API (design §13, §11).
 
 Endpoints (all under ``/api/v1``, session-cookie auth unless noted; mutating session requests
 carry the ``X-CSRF-Token`` header, enforced in ``paperz.auth.deps.current_user``):
@@ -74,7 +74,7 @@ router = APIRouter(tags=["auth"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
-#: Invites expire after 7 days (task T2: "Invites expire (default 7 days) and are single-use").
+#: Invites expire after 7 days (and are single-use).
 INVITE_TTL = timedelta(days=7)
 
 #: Fixed argon2id hash verified against when the email is unknown, so the response time of a

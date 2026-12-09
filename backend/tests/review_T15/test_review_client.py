@@ -1,4 +1,4 @@
-"""Review tests for ``paperz.parsing.client`` (T15): retry/timeout/error classification.
+"""Review tests for ``paperz.parsing.client``: retry/timeout/error classification.
 
 All against respx with a recording sleep — no live GROBID. Most of these lock in behavior
 that is already correct (regression guards); they are also the evidence for the

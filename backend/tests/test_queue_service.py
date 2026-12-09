@@ -1,4 +1,4 @@
-"""Tests for the queue service (``paperz.queue.service``) used by T8b's API routes:
+"""Tests for the queue service (``paperz.queue.service``) used by the API routes:
 ``get_overview`` (running item, counts, next items with positions, ETA, paused sources),
 ``pause``/``resume``, ``bump``, ``drop``, ``retry`` and the exploration-run controls."""
 
@@ -121,8 +121,8 @@ async def test_get_overview_shapes_running_counts_next_and_positions(
     }
     assert overview.counts.by_depth == {1: 3, 2: 2}
     # next items: claimable queued in claim order with 1-based positions, then parked, then
-    # failed (T8b's overview change: the queue view shows those in the same table for
-    # resume/retry) — with no position.
+    # failed (the queue view shows those in the same table for resume/retry) — with no
+    # position.
     assert [i.paper.title for i in overview.next_items] == [
         "q1",
         "q3",
@@ -211,7 +211,7 @@ async def test_eta_zero_when_nothing_queued(db_sm: async_sessionmaker[AsyncSessi
 async def test_paused_sources_come_from_the_circuit_breaker_repo(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
-    """``get_overview`` lists open circuit breakers via the ``CircuitBreakerRepo`` (T3b's
+    """``get_overview`` lists open circuit breakers via the ``CircuitBreakerRepo`` (the
     Postgres impl stores them in ``source_breakers``); expired ones are not listed."""
     from paperz.contracts.fakes import InMemoryCircuitBreakerRepo
 

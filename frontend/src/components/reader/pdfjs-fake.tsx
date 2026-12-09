@@ -2,8 +2,8 @@
  * vi.mock factory must return the components (Document, Page) and the constants
  * (pdfDocumentOptions, pdfjs) from one module. */
 /**
- * Fake `@/lib/pdfjs` for vitest — jsdom has no canvas, so component tests mock the module (the
- * AGENTS.md sprint-4 rule): each test file wires it in with
+ * Fake `@/lib/pdfjs` for vitest — jsdom has no canvas, so component tests mock the module (see
+ * AGENTS.md): each test file wires it in with
  *
  *   vi.mock("@/lib/pdfjs", async () => await import("@/components/reader/pdfjs-fake"));
  *

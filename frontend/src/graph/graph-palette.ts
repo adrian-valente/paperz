@@ -1,5 +1,5 @@
 /**
- * Graph colours from the theme tokens (sprint 5, slide 06). The DOM (capsule legend, sheet) uses
+ * Graph colours from the theme tokens (slide 06). The DOM (capsule legend, sheet) uses
  * the CSS variables directly (`var(--color-type-method)`), so it follows the theme by itself. The
  * Cytoscape canvas cannot resolve `var()`: {@link readGraphPalette} reads the resolved token
  * values from `<html>` with `getComputedStyle`, and the adapter restyles the canvas with them

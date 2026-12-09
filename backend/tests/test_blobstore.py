@@ -1,12 +1,12 @@
-"""Tests for ``LocalBlobStore`` (T5, design §3/§6.3): content-key layout, atomic idempotent
-puts, streaming, path-traversal safety, and the S3 placeholder. No database, no network."""
+"""Tests for ``LocalBlobStore`` (design §3/§6.3): content-key layout, atomic idempotent puts,
+streaming and path-traversal safety. No database, no network."""
 
 from pathlib import Path
 
 import pytest
 
 from paperz.contracts.blobstore import BlobNotFound, BlobStore, content_key, sha256_hex
-from paperz.core.blobstore import LocalBlobStore, S3BlobStore, create_blob_store
+from paperz.core.blobstore import LocalBlobStore, create_blob_store
 from paperz.core.settings import Settings
 
 
@@ -101,21 +101,6 @@ async def test_delete_removes_empty_shard_dirs(store: LocalBlobStore, tmp_path: 
     await store.delete(blob.key)
     assert not (tmp_path / "blobs" / "pdf").exists()  # shard dirs are cleaned up
     assert (tmp_path / "blobs").exists()  # the root itself stays
-
-
-async def test_s3_stub_raises_not_implemented() -> None:
-    s3 = S3BlobStore(bucket="paperz", endpoint_url="http://minio:9000")
-    with pytest.raises(NotImplementedError):
-        await s3.put(b"x", namespace="pdf", ext="pdf")
-    with pytest.raises(NotImplementedError):
-        await s3.get("pdf/00/00/x.pdf")
-    with pytest.raises(NotImplementedError):
-        await s3.exists("pdf/00/00/x.pdf")
-    with pytest.raises(NotImplementedError):
-        await s3.delete("pdf/00/00/x.pdf")
-    with pytest.raises(NotImplementedError):
-        async for _ in s3.stream("pdf/00/00/x.pdf"):
-            pass
 
 
 def test_create_blob_store_uses_settings_blob_dir(tmp_path: Path) -> None:

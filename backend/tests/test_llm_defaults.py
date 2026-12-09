@@ -1,10 +1,10 @@
-"""Tests for the default taxonomies, seed rows and LLM output models (T17, extended by P1).
+"""Tests for the default taxonomies, seed rows and LLM output models (extended by ).
 
 Covers: the default paper types and 7 citation types of design §6.5 (schema shape, field
-descriptions, secondary fields) - the original six plus P1's ``experiment`` type -
+descriptions, secondary fields) - the original six plus ``experiment`` type -
 ``merged_summary_schema``, the seed rows / ``ensure_defaults`` (idempotent, never re-activates a
 deactivated row), migration ``0008_T17_seed_defaults`` (up/down/up on a throwaway database, with
-and without T14's tables; at head, 0011 adds the ``experiment`` type and the classify_type v2
+and without tables; at head, 0011 adds the ``experiment`` type and the classify_type v2
 template), and the output models in ``paperz.schemas.llm_outputs`` (good answers validate, bad ones
 are rejected, JSON schemas are strict-mode friendly).
 """

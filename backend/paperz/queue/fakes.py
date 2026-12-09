@@ -1,5 +1,4 @@
-"""Fake pipeline steps for tests (T6 ships these; T7 implements the real steps in
-``pipeline/steps/``).
+"""Fake pipeline steps for tests (the real steps live in ``paperz.pipeline.steps``).
 
 :class:`FakeStep` records every invocation and delegates its result to a handler, so tests can
 script ``continue`` / ``park`` / ``done`` / ``defer``, exceptions and

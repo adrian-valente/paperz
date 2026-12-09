@@ -1,6 +1,6 @@
-"""Tests for ``SourcePdfCandidateProvider`` (design §6.3 order, §17 Q6 identifier-first order; B1).
+"""Tests for ``SourcePdfCandidateProvider`` (design §6.3 order, §17 Q6 identifier-first order; ).
 
-B1: candidates are built from the paper's identifiers without API calls (arXiv PDF, bioRxiv/
+Candidates are built from the paper's identifiers without API calls (arXiv PDF, bioRxiv/
 medRxiv v1 PDF, Europe PMC render URL), S2's ``openAccessPdf`` comes from the per-identifier
 cache (no ``GET /paper/{id}``), and Unpaywall is queried only when no other candidate exists.
 """

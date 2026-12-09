@@ -1,4 +1,4 @@
-"""T36: the graph node payload carries each paper's effective label ids (design §9.2, §9.5).
+"""The graph node payload carries each paper's effective label ids (design §9.2, §9.5).
 
 ``GET /graph/local`` nodes have ``label_ids``: the paper's current ``paper_labels`` rows
 (non-rejected) with merged labels resolved to their merge target, fetched in **one query** per

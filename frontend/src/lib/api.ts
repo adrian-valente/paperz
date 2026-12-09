@@ -3,7 +3,7 @@
  *
  * - adds the `X-CSRF-Token` header to every mutating request (double-submit cookie, see
  *   `lib/csrf.ts`);
- * - sends cookies (`credentials: "same-origin"`) so the session cookie set by T2's auth API is
+ * - sends cookies (`credentials: "same-origin"`) so the session cookie set by the auth API is
  *   used on same-origin `/api/*` requests (Vite dev proxy and Caddy both forward it);
  * - on a 401 from any non-auth endpoint, calls the registered unauthorized handler, which
  *   `main.tsx` wires to a client-side redirect to `/login`. Auth endpoints themselves are

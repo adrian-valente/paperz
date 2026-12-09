@@ -16,11 +16,11 @@ import type { paths } from "../../../src/api/schema.d.ts";
 export type Method = "get" | "post" | "put" | "patch" | "delete";
 
 /** The `{name}` segments of a path pattern: `"/papers/{paper_id}"` → `"paper_id"`. */
-export type ParamNames<P extends string> = P extends `${string}{${infer Name}}${infer Rest}`
+type ParamNames<P extends string> = P extends `${string}{${infer Name}}${infer Rest}`
   ? Name | ParamNames<Rest>
   : never;
 
-export interface FixtureRequest<P extends string = string> {
+interface FixtureRequest<P extends string = string> {
   method: Method;
   /** Path without the query, e.g. `/api/v1/papers/123`. */
   path: string;
@@ -60,14 +60,14 @@ export const reply = {
 type ApiPath = keyof paths;
 
 /** Paths of the contract that define `method`. */
-export type PathWith<M extends Method> = {
+type PathWith<M extends Method> = {
   [P in ApiPath]: paths[P] extends { [K in M]: { responses: unknown } } ? P : never;
 }[ApiPath];
 
 type JsonContent<R> = R extends { content: { "application/json": infer T } } ? T : never;
 
 /** The JSON body of the operation's success response (200, else 201). */
-export type SuccessBody<Op> = Op extends { responses: infer R }
+type SuccessBody<Op> = Op extends { responses: infer R }
   ? R extends { 200: infer S }
     ? JsonContent<S>
     : R extends { 201: infer S }
@@ -75,7 +75,7 @@ export type SuccessBody<Op> = Op extends { responses: infer R }
       : never
   : never;
 
-export type Handler<M extends Method, P extends PathWith<M>> = (
+type Handler<M extends Method, P extends PathWith<M>> = (
   request: FixtureRequest<P>,
 ) => SuccessBody<paths[P][M]> | Reply | undefined;
 
@@ -106,7 +106,7 @@ function compile(pattern: string): (path: string) => Record<string, string> | nu
   };
 }
 
-export function route<M extends Method, P extends PathWith<M>>(method: M, path: P, handle: Handler<M, P>): FixtureRoute {
+function route<M extends Method, P extends PathWith<M>>(method: M, path: P, handle: Handler<M, P>): FixtureRoute {
   return { method, pattern: path, match: compile(path), handle: handle as unknown as FixtureRoute["handle"] };
 }
 
@@ -115,20 +115,6 @@ export const post = <P extends PathWith<"post">>(path: P, handle: Handler<"post"
 export const put = <P extends PathWith<"put">>(path: P, handle: Handler<"put", P>) => route("put", path, handle);
 export const patch = <P extends PathWith<"patch">>(path: P, handle: Handler<"patch", P>) =>
   route("patch", path, handle);
-export const del = <P extends PathWith<"delete">>(path: P, handle: Handler<"delete", P>) =>
-  route("delete", path, handle);
-
-/**
- * An endpoint the contract does not have yet (another task's backend in flight). Switch to
- * `get`/`post`… once `make openapi` brings it into `schema.d.ts`, so the typecheck covers it.
- */
-export function untyped(
-  method: Method,
-  pattern: `/api/v1/${string}`,
-  handle: (request: FixtureRequest) => unknown,
-): FixtureRoute {
-  return { method, pattern, match: compile(pattern), handle };
-}
 
 /** Finds the first route answering the request: its handler's result as a `Reply`. */
 export function resolve(routes: readonly FixtureRoute[], request: Omit<FixtureRequest, "params">): Reply | null {

@@ -1,6 +1,5 @@
-"""T22: the admin routes implemented for real — taxonomy/prompt versioning with stale marking,
-models per task, bulk reprocess + estimate, usage aggregation, and the queue overview's
-``estimated_cost_usd``.
+"""The admin routes: taxonomy/prompt versioning with stale marking, models per task, bulk
+reprocess + estimate, usage aggregation, and the queue overview's ``estimated_cost_usd``.
 
 All tests run against the per-worktree Postgres inside a rolled-back transaction.
 """
@@ -70,8 +69,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture(autouse=True)
-async def _clear_t17_seeded_taxonomy(db: AsyncSession) -> None:
-    """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
+async def _clear_seeded_taxonomy(db: AsyncSession) -> None:
+    """Migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
     / ``prompt_templates``. These tests create their own taxonomy rows with the same keys, so each
     test starts from empty tables (the outer transaction rolls the delete back)."""
     for table in ("prompt_templates", "citation_types", "paper_types"):
@@ -306,7 +305,7 @@ async def test_models_get_defaults_and_put(
     response = await client.get("/api/v1/admin/models")
     assert response.status_code == 200
     models = LlmModelsOut.model_validate(response.json())
-    # migration 0007 seeds llm.models with the sprint-2 defaults
+    # migration 0007 seeds llm.models with the default models
     assert models.models[LlmTask.EMBED] == DEFAULT_EMBED_MODEL
     assert all(v == DEFAULT_LLM_MODEL for k, v in models.models.items() if k is not LlmTask.EMBED)
 
@@ -316,7 +315,7 @@ async def test_models_get_defaults_and_put(
     assert response.status_code == 200
     out = response.json()
     assert out["task"] == "summarize" and out["model"] == "mistral/mistral-small"
-    assert out["warning"] is None  # paperz.llm (T16) is not importable yet: no warning
+    assert out["warning"] is None  # LiteLLM's price table knows mistral/mistral-small
 
     models = LlmModelsOut.model_validate((await client.get("/api/v1/admin/models")).json())
     assert models.models[LlmTask.SUMMARIZE] == "mistral/mistral-small"
@@ -410,7 +409,7 @@ async def test_bulk_reprocess_enqueues_reprocess_items(
         "/api/v1/admin/reprocess", json={"filter": "all", "steps": ["analyze"]}
     )
     assert response.status_code == 200
-    # U2: with steps exactly ["analyze"] the parked needs_pdf paper is included (the analyze
+    # With steps exactly ["analyze"] the parked needs_pdf paper is included (the analyze
     # step classifies it from the abstract); only the busy paper (open item) is skipped.
     assert response.json()["enqueued"] == 3
     assert response.json()["filter"] == "all"

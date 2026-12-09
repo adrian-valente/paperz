@@ -1,5 +1,5 @@
 /**
- * Geometry of the reader (sprint 5, slide 08): the thin toolbar floats over the top of the
+ * Geometry of the reader (slide 08): the thin toolbar floats over the top of the
  * document, so the page stack starts below it; from 1100 px of viewer width the page shares the
  * row with the margin-notes column (A6), below that the page takes the full width (the list of
  * annotations is one click away instead, never beside the page).
@@ -28,10 +28,10 @@ export const NOTE_CARD_WIDTH = 236;
 /** The widest a page gets at "fit width" (zoom 100 %). */
 export const MAX_FIT_PAGE_WIDTH = 920;
 /** Side padding of the page stack, wide and narrow. */
-export const WIDE_SIDE_PADDING = 32;
-export const NARROW_SIDE_PADDING = 16;
+const WIDE_SIDE_PADDING = 32;
+const NARROW_SIDE_PADDING = 16;
 
-export interface ReaderGeometry {
+interface ReaderGeometry {
   /** The margin-notes layout: the viewer is wide enough and the reader has a margin to show. */
   wide: boolean;
   /** Padding left and right of the page stack. */

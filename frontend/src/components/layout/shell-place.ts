@@ -1,11 +1,11 @@
 /**
  * Which sidebar entry is "here" (A1: the active entry is highlighted from the current URL).
- * Follow-up F1: the LIBRARY section has two entries, Library and Needs PDF. Library is here on
- * any `/library` URL without a label (whatever its origin, `seed=explored`, `seed=all`, or the
- * default seeds); a label view (`/library?label_id=<id>`) highlights its label, and
- * `/needs-pdf` Needs PDF. A label's page highlights that label in its pool (slide 09), All labels
- * the overview. On a paper (and in its reader) the entry is the list the paper was opened from
- * (slide 04 keeps the library raised), recorded by `rememberPaperList`; Library without one.
+ * The LIBRARY section has two entries, Library and Needs PDF. Library is here on any `/library`
+ * URL without a label (whatever its origin, `seed=explored`, `seed=all`, or the default seeds); a
+ * label view (`/library?label_id=<id>`) highlights its label, and `/needs-pdf` Needs PDF. A
+ * label's page highlights that label in its pool (slide 09), All labels the overview. On a paper
+ * (and in its reader) the entry is the list the paper was opened from (slide 04 keeps the library
+ * raised), recorded by `rememberPaperList`; Library without one.
  */
 
 import { useRouterState } from "@tanstack/react-router";

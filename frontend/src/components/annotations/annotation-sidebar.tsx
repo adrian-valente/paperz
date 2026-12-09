@@ -1,10 +1,10 @@
 /**
- * The reader's per-page annotation list (planning T47, objective 2; sprint 5 U5, R9): the
- * paper's annotations on the current PDF, grouped by page, each with its colour, the passage
- * (serif, clamped), its note (Markdown, no raw HTML), author and relative time. Clicking one
- * scrolls to it (`scrollToPage(page, y0)`) and flashes it. The author can edit colour/note and
- * delete (with a confirm); other users read only. Annotations on a replaced PDF are listed in an
- * "On another PDF" group (passage + page, not scrollable). Shown in the list sheet
+ * The reader's per-page annotation list: the paper's annotations on the current PDF, grouped by
+ * page, each with its colour, the passage (serif, clamped), its note (Markdown, no raw HTML),
+ * author and relative time. Clicking one scrolls to it (`scrollToPage(page, y0)`) and flashes
+ * it. The author can edit colour/note and delete (with a confirm); other users read only.
+ * Annotations on a replaced PDF are listed in an "On another PDF" group (passage + page, not
+ * scrollable). Shown in the list sheet
  * (`annotation-list-sheet.tsx`): one click away below 1100 px, "All N" beside the margin notes.
  */
 
@@ -21,7 +21,7 @@ import {
 import { SkeletonBlock } from "@/components/primitives/skeletons";
 import { cn } from "@/lib/utils";
 
-export interface AnnotationSidebarProps {
+interface AnnotationSidebarProps {
   paperId: string;
   data: PaperAnnotationsResponse | undefined;
   isLoading: boolean;

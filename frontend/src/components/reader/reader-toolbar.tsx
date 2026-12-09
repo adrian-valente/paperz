@@ -1,6 +1,6 @@
 /**
- * The reader's thin toolbar (sprint 5, slide 08): one 44 px line over the top of the document —
- * the paper's title as the way back (R10), the outline, the page (n / N, type to jump) and the
+ * The reader's thin toolbar (slide 08): one 44 px line over the top of the document —
+ * the paper's title as the way back, the outline, the page (n / N, type to jump) and the
  * search in the PDF in the middle, zoom (− value +, fit width), the annotations and More on the
  * right. It floats over the document, so hiding it (while the user scrolls, `use-auto-hide.ts`)
  * moves nothing: it slides up and fades (transform and opacity only), or only fades under
@@ -54,7 +54,7 @@ export function ToolSeparator() {
   return <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-line" />;
 }
 
-/** The paper's title as the way back to its page (R10), ellipsized; the app's back link
+/** The paper's title as the way back to its page, ellipsized; the app's back link
  * (`layout/back-link.tsx`), at the same place as on the other pages. */
 export function BackToPaper({ paperId, title, className }: { paperId: string; title: string | null; className?: string }) {
   const label = title ?? "(untitled)";
@@ -72,7 +72,7 @@ export function BackToPaper({ paperId, title, className }: { paperId: string; ti
   );
 }
 
-export interface ReaderToolbarProps {
+interface ReaderToolbarProps {
   /** Slid away while the user scrolls (`use-auto-hide.ts`). */
   hidden?: boolean;
   /** Focus inside the toolbar brings it back. */

@@ -1,6 +1,6 @@
 /**
- * Citation-context page links (planning T43): in the paper page's references / cited-by context
- * cards, a context with a page renders "Read at p. N" as a link to the reader of the **citing** paper —
+ * Citation-context page links: in the paper page's references / cited-by context cards, a
+ * context with a page renders "Read at p. N" as a link to the reader of the **citing** paper —
  * the paper whose text contains the sentence. `edge.citing` is always the in-library citing
  * paper, so for `direction=out` (this paper's references) the link goes to this paper's reader,
  * and for `direction=in` (cited-by) to the other paper's reader — both covered here. The link

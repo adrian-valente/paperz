@@ -1,6 +1,6 @@
 /**
- * `/admin/usage` (T25) redirects to Activity's Usage view since sprint 5 S2; the view itself is
- * tested in `routes/queue/usage-view.test.tsx`.
+ * `/admin/usage` redirects to Activity's Usage view; the view itself is tested in
+ * `routes/queue/usage-view.test.tsx`.
  */
 import { screen, waitFor } from "@testing-library/react";
 

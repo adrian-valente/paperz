@@ -1,9 +1,9 @@
-"""Review finding: is a human-REMOVED paper still "labelled" for the review engine?
+"""A human-REMOVED paper is not "labelled" for the review engine.
 
-``paper_labels`` semantics (``paperz.models.labels``, binding for T32/T33/T34): a human removal
-writes a ``source=human, rejected=true`` row and the LLM row is KEPT next to it (rejected=false)
-so the UI can show "LLM suggested, you removed". The pair (paper, label) is therefore effectively
-removed, and T34's selection/builds must exclude the whole pair — not just the rejected row.
+``paper_labels`` semantics (``paperz.models.labels``): a human removal writes a ``source=human,
+rejected=true`` row and the LLM row is KEPT next to it (rejected=false) so the UI can show "LLM
+suggested, you removed". The pair (paper, label) is therefore effectively removed, and the review
+engine's selection and builds must exclude the whole pair — not just the rejected row.
 
 These tests put a paper in exactly that production state (llm row + rejected human row) and check
 that the paper does not make the label pending, is not counted as pending, and does not reach the
@@ -88,7 +88,7 @@ async def test_human_removed_paper_is_not_counted_as_pending_papers(
 ) -> None:
     label, _paper = await _removed_paper_setup(db_session, with_page=True)
     # built_through is an hour before the rows: the llm row alone would count as pending
-    assert await pending_paper_count(db_session, label.id, FROZEN_NOW - timedelta(hours=1)) == 0
+    assert await pending_paper_count(db_session, label.id) == 0
 
 
 async def test_human_removed_paper_is_not_in_label_paper_rows(db_session: AsyncSession) -> None:
@@ -106,9 +106,9 @@ async def test_human_removed_paper_is_not_sent_to_the_llm(
     await make_summary(db_session, kept)
     await add_paper_label(db_session, kept, label, at=FROZEN_NOW)
 
-    run = await make_run(db_session, ReviewTrigger.NIGHTLY)
+    run = await make_run(db_session, ReviewTrigger.MANUAL)
     result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.NIGHTLY, requested_mode=ReviewBuildMode.INCREMENTAL
+        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
     )
     assert result.state.value == "done"
     prompt = prompt_texts(llm, LlmTask.REVIEW_UPDATE)[0]

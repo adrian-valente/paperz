@@ -1,7 +1,8 @@
-"""Postgres-backed implementations of the T3 storage contracts (design §6.2).
+"""Postgres-backed implementations of the ``paperz.contracts.repos`` storage contracts (design
+§6.2).
 
 These are the production repos behind :class:`paperz.core.http.SourceHttpClient` and
-:func:`paperz.sources.build_sources`; tests of other tasks keep using the in-memory fakes from
+:func:`paperz.sources.build_sources`; most other tests use the in-memory fakes from
 ``paperz.contracts.fakes``. Each repo takes an ``async_sessionmaker`` and runs **its own short
 transaction per call** (``sessionmaker.begin()``) — it never joins a caller's session, so API
 requests, the worker and the dispatcher each get independent, committed units of work.
@@ -165,7 +166,7 @@ class PgRateLimitRepo:
     transaction. Concurrent acquirers serialize on the row lock, so a token can never be spent
     twice.
 
-    The bucket also stores the AIMD-adapted ``current_rate`` (T26): :meth:`acquire` refills with
+    The bucket also stores the AIMD-adapted ``current_rate``: :meth:`acquire` refills with
     ``min(max(current_rate, floor), rate_per_s)`` and persists the clamped value, and
     :meth:`adjust_rate` moves it. ``rate_per_s`` passed by the caller is always the *configured
     maximum* — the ceiling the bucket never exceeds (license §5.1, design §13.1).
@@ -232,7 +233,7 @@ class PgRateLimitRepo:
     async def adjust_rate(
         self, source: SourceName, *, max_rate_per_s: float, throttled: bool
     ) -> float:
-        """AIMD (T26): record one response outcome on ``source``'s shared bucket rate.
+        """AIMD: record one response outcome on ``source``'s shared bucket rate.
 
         ``throttled=True`` (a 429) multiplies the stored rate by :data:`AIMD_DECREASE_FACTOR`,
         down to the floor; ``throttled=False`` (a 2xx) adds :func:`aimd_increase_step`, up to

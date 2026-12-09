@@ -1,11 +1,11 @@
-"""Tests for the ``analyze`` step: the orchestrator and T21a's sub-steps (classify_type, summarize,
-embed) — design §6.5; planning/2026-11-28-sprint-2.md T21a.
+"""Tests for the ``analyze`` step: the orchestrator and sub-steps (classify_type, summarize,
+embed) — design §6.5; the sprint plan.
 
 The step runs against the rolled-back ``db_session`` with a
 :class:`~paperz.contracts.fakes.FakeLlmClient` (responders produce outputs that validate against
-T17's output models), the shipped default templates through
+output models), the shipped default templates through
 :class:`~paperz.contracts.fakes.InMemoryPromptRepo`, and a static
-:class:`~paperz.llm.settings.SettingsReader`. T20's parse outputs (``paper_texts`` /
+:class:`~paperz.llm.settings.SettingsReader`. parse outputs (``paper_texts`` /
 ``paper_sections`` / ``chunks``) are seeded directly, and the default taxonomy through
 :func:`~paperz.llm.defaults.ensure_defaults`. No live network, no real LLM.
 """

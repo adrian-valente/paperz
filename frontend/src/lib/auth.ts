@@ -1,7 +1,6 @@
 /**
  * React Query hooks for auth and user management. Every HTTP call goes through
- * `lib/auth-api.ts` (the single module that will be switched to the generated client when T2
- * lands); these hooks only add caching, invalidation and mutations.
+ * `@/api/auth-api`; these hooks only add caching, invalidation and mutations.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,7 +22,6 @@ import {
   signup,
   type CreateInviteRequest,
   type CreateTokenRequest,
-  type InviteInfo,
   type LoginRequest,
   type SetupRequest,
   type SignupRequest,
@@ -176,5 +174,3 @@ export function useCurrentUser(): User | null {
   const { data } = useSession();
   return data ?? null;
 }
-
-export type { InviteInfo };

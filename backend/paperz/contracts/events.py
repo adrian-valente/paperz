@@ -1,5 +1,5 @@
-"""Live events (design §9.4). Published by T6 (and T3 for circuit breakers) through Postgres
-``NOTIFY paperz_events``; bridged to SSE by T8a/T8b; consumed by the frontend (T9-T11).
+"""Live events (design §9.4). Published through Postgres ``NOTIFY paperz_events``
+(``EventPublisher``); bridged to SSE by ``paperz.api.events``; consumed by the frontend.
 
 Postgres limits NOTIFY payloads to 8000 bytes, so events carry ids and states, never full
 objects: clients re-fetch what they display.

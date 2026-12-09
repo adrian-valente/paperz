@@ -1,8 +1,8 @@
 /**
- * The annotation highlight palette (planning T47; `AnnotationColor` in
+ * The annotation highlight palette (`AnnotationColor` in
  * `backend/paperz/contracts/annotations.py`). The meaning of each color is the user's.
  *
- * Sprint 5: the deck's highlight swatches (`--color-hl-*`, light and dark) for everything drawn on
+ * The deck's highlight swatches (`--color-hl-*`, light and dark) for everything drawn on
  * the interface (swatches, dots, the margin's colour ticks and card bars). On the PDF page, which
  * stays paper in both themes, the highlights use the light swatches at full strength and multiply
  * over the page (`reader.css`), so the ink under them stays black. The contract's purple has no
@@ -25,7 +25,8 @@ export const COLOR_OVERLAY_BG: Record<AnnotationColor, string> = {
   purple: "rgb(205, 180, 228)",
 };
 
-/** Swatch button fill in the popover and the note editor (the theme's swatches). */
+/** Fill of the colour swatches (popover, note editor) and of the dots next to quotes in lists
+ * (the paper page's Annotations section). */
 export const COLOR_SWATCH_CLASS: Record<AnnotationColor, string> = {
   yellow: "bg-hl-yellow",
   green: "bg-hl-green",
@@ -33,9 +34,6 @@ export const COLOR_SWATCH_CLASS: Record<AnnotationColor, string> = {
   pink: "bg-hl-pink",
   purple: "bg-hl-purple",
 };
-
-/** Small dot shown next to a quote in lists (also the paper page's Annotations section). */
-export const COLOR_DOT_CLASS: Record<AnnotationColor, string> = COLOR_SWATCH_CLASS;
 
 /** The colour as a CSS value, for bars and ticks drawn with inline styles (themed). */
 export const COLOR_VAR: Record<AnnotationColor, string> = {

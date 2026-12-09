@@ -1,4 +1,4 @@
-"""U1: resolving publisher URLs to identifiers *without fetching the page*.
+"""resolving publisher URLs to identifiers *without fetching the page*.
 
 Publishers behind bot protection (Cloudflare et al.) answer automated fetches with ``403`` +
 ``cf-mitigated: challenge``, but the pasted URL itself often identifies the paper. These tests

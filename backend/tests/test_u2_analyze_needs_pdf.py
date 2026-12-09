@@ -1,8 +1,8 @@
-"""U2 tests: the ``analyze`` step on a parked (``needs_pdf``) paper runs only the abstract-basis
-sub-steps (classification, labelling, and since T44 the paper embedding).
+"""Tests for the ``analyze`` step on a parked (``needs_pdf``) paper runs only the abstract-basis
+sub-steps (classification, labelling, and since then the paper embedding).
 
 A reprocess of ``analyze`` that meets a ``needs_pdf`` paper (a bulk backfill of the existing
-library) runs just the abstract-basis sub-steps' paths (classify_type, and since T44 the paper
+library) runs just the abstract-basis sub-steps' paths (classify_type, and since then the paper
 embedding) — summaries, citation types, artifacts and chunk embeddings still need the parsed
 text and stay out of scope. When the paper later gets a PDF (upload + parse), the currency rule
 marks the abstract-basis rows out of date and the normal analyze run redoes them from the full

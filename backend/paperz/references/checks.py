@@ -1,4 +1,4 @@
-"""The pending reference checks (``reference_checks`` rows) and their LLM input (R6).
+"""The pending reference checks (``reference_checks`` rows) and their LLM input.
 
 The deterministic layer records each ambiguous item here (:func:`record_check`); a re-parse
 supersedes the paper's pending rows first (:func:`supersede_pending_checks`) and records the

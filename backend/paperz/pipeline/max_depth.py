@@ -1,7 +1,7 @@
-"""The ``exploration.max_depth`` runtime setting (design §4.6, §6.6; C1).
+"""The ``exploration.max_depth`` runtime setting (design §4.6, §6.6).
 
-The setting lives in the ``settings`` table (seeded by migration 0002, changed to **1** by
-migration 0006 — depth 1 is the permanent default since the sprint-1 close decision). Every
+The setting lives in the ``settings`` table (seeded by migration 0002, default changed to **1** by
+migration 0006 — depth 1 is the permanent default). Every
 consumer that needs the *current* max depth (the explore step, ``POST /papers`` run creation,
 exploration-run counts) reads it through :func:`exploration_max_depth`, so the fallback when the
 row is missing is defined exactly once.

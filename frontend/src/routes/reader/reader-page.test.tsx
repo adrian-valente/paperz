@@ -1,8 +1,9 @@
 /**
- * Reader page tests (`/papers/$paperId/read`, planning T43): the stored PDF is picked from the
+ * Reader page tests (`/papers/$paperId/read`): the stored PDF is picked from the
  * paper's artifacts and opened at `/api/v1/files/{artifact_id}` in the lazily loaded viewer
- * (pdf.js faked); the deep link `?page=N` scrolls there and the URL is synced with the current
- * page as the user scrolls (replace, debounced); a paper without a stored PDF shows why
+ * (pdf.js faked); the deep link `?page=N` scrolls there (an out-of-range page clamps to the last
+ * one) and the URL is synced with the current page as the user scrolls (replace, debounced,
+ * keeping `q`, without the deep link scrolling back); a paper without a stored PDF shows why
  * (`needs_pdf` → Needs-PDF page + paper page links; otherwise "No PDF stored") and a missing paper
  * shows the 404 state. The API client and auth are mocked like the paper page tests.
  */
@@ -147,5 +148,35 @@ describe("ReaderPage", () => {
   it("shows the 404 state for an unknown paper", async () => {
     renderAt("/papers/nope-1/read");
     expect(await screen.findByText("Paper not found")).toBeInTheDocument();
+  });
+});
+
+describe("ReaderPage deep links and URL sync", () => {
+  it("syncs the scrolled page into the URL and preserves q", { timeout: 20000 }, async () => {
+    const router = renderAt("/papers/seed-1/read?page=2&q=Text%20of%20page%202.");
+    await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 8000 });
+    // the deep link scrolled to page 2
+    await waitFor(
+      () => expect(screen.getByTestId("reader-scroll").scrollTop).toBeCloseTo(expectedLayout().entries.at(1)!.top, 5),
+      { timeout: 8000 },
+    );
+    // scroll to page 3: the URL must follow, keeping q
+    const el = screen.getByTestId("reader-scroll");
+    el.scrollTop = expectedLayout().entries.at(2)!.top + 10;
+    fireEvent.scroll(el);
+    await waitFor(() => expect(router.state.location.search.page).toBe(3), { timeout: 8000 });
+    expect(router.state.location.search.q).toBe("Text of page 2.");
+    // the deep link must not re-scroll after the sync (no loop): still on page 3's offset
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(el.scrollTop).toBeCloseTo(expectedLayout().entries.at(2)!.top + 10, 5);
+  });
+
+  it("clamps an out-of-range ?page= to the last page instead of breaking", { timeout: 20000 }, async () => {
+    renderAt("/papers/seed-1/read?page=999");
+    await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 8000 });
+    await waitFor(
+      () => expect(screen.getByTestId("reader-scroll").scrollTop).toBeCloseTo(expectedLayout().entries.at(2)!.top, 5),
+      { timeout: 8000 },
+    );
   });
 });

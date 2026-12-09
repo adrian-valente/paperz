@@ -1,7 +1,7 @@
 /**
- * Data hooks for sprint-3 labels (design §4.5, §9.5; T30 contract, T33 backend): the label
- * pools, one pool's labels (with aliases, for search-by-alias), and the paper-label mutations
- * used by the paper page's labels section (`POST/DELETE /papers/{id}/labels`).
+ * Data hooks for labels (design §4.5, §9.5): the label pools, one pool's labels (with aliases,
+ * for search-by-alias), and the paper-label mutations used by the paper page's labels section
+ * (`POST/DELETE /papers/{id}/labels`).
  *
  * Cache keys are the shared `queryKeys.labels.*` so the SSE `label.created` event refreshes
  * them; paper-label mutations invalidate the paper's detail, the library lists (their label
@@ -17,15 +17,12 @@ import { queryKeys } from "@/lib/query-keys";
 import { ApiRequestError, unwrap } from "@/components/papers/use-papers";
 
 export type LabelPoolOut = components["schemas"]["LabelPoolOut"];
-export type LabelPoolListResponse = components["schemas"]["LabelPoolListResponse"];
+type LabelPoolListResponse = components["schemas"]["LabelPoolListResponse"];
 export type LabelOut = components["schemas"]["LabelOut"];
 export type LabelListResponse = components["schemas"]["LabelListResponse"];
 export type PaperLabelOut = components["schemas"]["PaperLabelOut"];
-export type PaperLabelPoolOut = components["schemas"]["PaperLabelPoolOut"];
 export type PaperLabelChip = components["schemas"]["PaperLabelChip"];
 export type PaperLabelAddRequest = components["schemas"]["PaperLabelAddRequest"];
-export type PaperLabelSource = components["schemas"]["PaperLabelSource"];
-export type ClassificationBasis = components["schemas"]["ClassificationBasis"];
 
 /** `GET /api/v1/label-pools` — all pools, active first (archived last), each with label count. */
 export function useLabelPools() {

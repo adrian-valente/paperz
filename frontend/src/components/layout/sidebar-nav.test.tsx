@@ -1,10 +1,10 @@
 /**
- * The source list (sprint 5 A1, slide 02): Library and Needs PDF with counts (skeletons while
- * they load, never zeros), links following the URL contract, the active entry from the URL, label
- * pools as remembered disclosure groups with per-label counts, All labels, Graph, Activity with
- * the live ring, Settings, the user menu and the attribution; the admin pages left the sidebar.
- * F1: Library is the one library entry (its count: the seeds) for every origin; a label's count
- * is its seeds, the busiest labels still ranked by all their papers.
+ * The source list (A1, slide 02): Library and Needs PDF with counts (skeletons while they load,
+ * never zeros), links following the URL contract, the active entry from the URL, label pools as
+ * remembered disclosure groups with per-label counts, All labels, Graph, Activity with the live
+ * ring, Settings, the user menu and the attribution; no admin pages (they are in Settings).
+ * Library is the one library entry (its count: the seeds) for every origin; a label's count is
+ * its seeds, the busiest labels still ranked by all their papers.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -97,8 +97,8 @@ describe("Sidebar: library", () => {
     expect(hrefOf(entry)).toBe("/library");
     expect(hrefOf(library.getByRole("link", { name: "Needs PDF" }))).toBe("/needs-pdf");
     expect(library.getAllByRole("link")).toHaveLength(2);
-    for (const gone of ["All papers", "Seeds", "Explored"]) {
-      expect(nav.queryByRole("link", { name: gone })).not.toBeInTheDocument();
+    for (const absent of ["All papers", "Seeds", "Explored"]) {
+      expect(nav.queryByRole("link", { name: absent })).not.toBeInTheDocument();
     }
 
     await waitFor(() => expect(entry).toHaveAccessibleDescription("41 seeds"));
@@ -126,7 +126,7 @@ describe("Sidebar: library", () => {
     ["/labels", "All labels"],
     ["/settings", "Settings"],
     ["/admin/taxonomy", "Settings"],
-    // The usage moved into Activity (sprint 5 S2): /admin/usage redirects there.
+    // /admin/usage redirects to Activity's Usage view.
     ["/queue?view=usage", "Activity"],
     ["/admin/usage", "Activity"],
   ])("marks the place of %s as current", async (path, name) => {

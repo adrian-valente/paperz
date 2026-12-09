@@ -1,7 +1,6 @@
 /**
  * Search params of the search page (`/search?q=…&mode=…&scope=…&…`), mirroring the query
- * parameters of `GET /api/v1/search` (planning/2026-12-04-sprint-4.md, objective 3; design §7).
- * Validated here so the frozen route table stays typed. Created by T39; T46 owns this file.
+ * parameters of `GET /api/v1/search` (design §7). Validated here so the route table stays typed.
  *
  * Besides `validateSearchPageSearch` (the route's `validateSearch`), this module owns the two
  * mappings the page needs: URL search params → `GET /api/v1/search` query params
@@ -10,7 +9,7 @@
  */
 
 export const SEARCH_MODES = ["hybrid", "fulltext", "semantic"] as const;
-export const SEARCH_SCOPES = ["library", "all"] as const;
+const SEARCH_SCOPES = ["library", "all"] as const;
 /** The `PaperStatus` values (design §5), so a URL `status` is always a value the API accepts. */
 export const PAPER_STATUSES = [
   "queued",
@@ -44,9 +43,9 @@ export const SEARCH_STATUS_LABELS: Record<(typeof PAPER_STATUSES)[number], strin
   failed: "Failed",
 };
 
-export type SearchMode = (typeof SEARCH_MODES)[number];
+type SearchMode = (typeof SEARCH_MODES)[number];
 export type SearchScope = (typeof SEARCH_SCOPES)[number];
-export type PaperStatusParam = (typeof PAPER_STATUSES)[number];
+type PaperStatusParam = (typeof PAPER_STATUSES)[number];
 
 /** A type alias (not an interface) so a validated state is assignable to `Record<string, unknown>`. */
 export type SearchPageSearch = {
@@ -103,7 +102,7 @@ export function validateSearchPageSearch(search: Record<string, unknown>): Searc
 // --- URL search params → API query params -----------------------------------------
 //
 // The URL uses camelCase (`yearFrom`, `citationType`, …) and a 1-based `page`; the API
-// (`GET /api/v1/search`, T40 contract in `backend/paperz/api/search.py`) uses snake_case
+// (`GET /api/v1/search`, `backend/paperz/api/search.py`) uses snake_case
 // (`year_from`, `citation_type`, …) and `limit`/`offset`.
 
 /** The search page size; `PAGE_SIZE_DEFAULT` of `paperz.contracts.search` (backend constant). */

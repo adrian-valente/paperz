@@ -10,7 +10,7 @@
 
 import { citationTypeColor as sharedCitationTypeColor } from "@/components/papers/citation-type-colors";
 
-export interface CitationTypeStyle {
+interface CitationTypeStyle {
   /** Taxonomy key (`citation_types.key`). */
   key: string;
   /** Human-readable label: the default taxonomy's names (design §6.5). */

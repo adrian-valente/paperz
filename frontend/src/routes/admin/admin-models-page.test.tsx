@@ -1,5 +1,5 @@
 /**
- * Admin models page tests (T25): the task -> model table with inline edit (PUT
+ * Admin models page tests: the task -> model table with inline edit (PUT
  * /admin/models/{task}), and the bulk-reprocess dialog's estimate-then-confirm flow
  * (POST /admin/reprocess/estimate shows papers + cost + basis, then POST /admin/reprocess).
  */

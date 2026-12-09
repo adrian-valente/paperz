@@ -1,4 +1,4 @@
-"""R3 tests: manual label pools (``auto_label = false``) in the labels service and API — pool
+"""Manual label pools (``auto_label = false``) in the labels service and API — pool
 create/update carry the flag (without bumping ``version``), "Label existing papers" refuses a
 manual pool with 409, switching auto → manual keeps the existing labelling rows, and the library
 pool/label filters work for manual pools too.
@@ -171,7 +171,7 @@ async def test_backfill_still_works_for_auto_pool(db_session: AsyncSession) -> N
 
 
 async def test_pool_and_label_filters_match_manual_pool_labels(db_session: AsyncSession) -> None:
-    """Library filters are unchanged: pool → label works for manual pools too."""
+    """Library filters: pool → label works for manual pools too."""
     pool = await seeded_pool(db_session)
     paper = await make_paper(db_session)
     other = await make_paper(db_session, title="Other")

@@ -1,5 +1,5 @@
 /**
- * Search in the PDF (sprint 5, slide 08): a popover under the toolbar's search button (or `/`,
+ * Search in the PDF (slide 08): a popover under the toolbar's search button (or `/`,
  * ⌘F) with the query field and the hits as a compact list — the page, then the words around the
  * match — in fixed-height windowed rows. Enter jumps to the next hit, Shift+Enter to the
  * previous one, ↓ moves into the list; a jump scrolls the hit into view and flashes it. The text
@@ -29,9 +29,9 @@ function shortBefore(before: string): string {
 }
 const VISIBLE_ROWS = 7;
 
-export const SEARCH_KEYSHORTCUTS = "/ Meta+F Control+F";
+const SEARCH_KEYSHORTCUTS = "/ Meta+F Control+F";
 
-export interface SearchPopoverProps {
+interface SearchPopoverProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   query: string;

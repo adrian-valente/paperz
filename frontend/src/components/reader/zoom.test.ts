@@ -1,5 +1,5 @@
 /**
- * Zoom / scroll geometry of the reader (planning T43): layout computation, fit-width scale, page
+ * Zoom / scroll geometry of the reader: layout computation, fit-width scale, page
  * lookup, zoom factor clamping and the zoom anchoring math (the page at the top of the viewport
  * keeps its relative offset, clamped to the scrollable range).
  */

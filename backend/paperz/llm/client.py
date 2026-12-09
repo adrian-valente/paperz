@@ -1,4 +1,4 @@
-"""The LiteLLM-backed :class:`~paperz.contracts.llm.LlmClient` (design §12; T16).
+"""The LiteLLM-backed :class:`~paperz.contracts.llm.LlmClient` (design §12).
 
 One structured chat call (``complete_structured``) does:
 
@@ -263,7 +263,7 @@ class LiteLlmClient:
     Collaborators are injected (cache, usage recorder, settings reader, throttle, clock/sleep/rng)
     so tests run it against respx with the contract fakes and a fake clock — no live network, no
     real key, no real waiting. ``engine``/``prompts`` are only attached by the factories
-    (:func:`build_llm_client` / :func:`create_llm_client`) for one-off callers such as T17's eval
+    (:func:`build_llm_client` / :func:`create_llm_client`) for one-off callers such as the eval
     harness; the client itself needs only cache/usage/reader.
     """
 
@@ -721,7 +721,7 @@ def build_llm_client(
 
 
 def create_llm_client(settings: Settings | None = None) -> LiteLlmClient:
-    """A fully wired client for one-off callers (T17's eval harness,
+    """A fully wired client for one-off callers (the eval harness,
     ``paperz.devtools.llm_eval.build_real_client``): engine + sessionmaker built from
     ``settings`` (or ``get_settings()``), Postgres repos, settings reader, log redaction. The
     returned client is a ``LlmClient``; its engine is attached as ``client.engine`` — dispose it

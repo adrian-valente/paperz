@@ -1,5 +1,5 @@
 /**
- * The shell's full-bleed layout (sprint 5 W1, slide 06): `/graph` fills the window under the top
+ * The shell's full-bleed layout (slide 06): `/graph` fills the window under the top
  * bar without the content padding or a page scroll, with the attribution in one line under it
  * while the sidebar is folded; every other page keeps the padded, scrolling layout. Hovering or
  * focusing the sidebar's Graph link starts loading the graph's Cytoscape chunk.

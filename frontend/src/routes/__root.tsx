@@ -1,7 +1,7 @@
 /**
- * Root layout. Owned by T9 (sprint 5: U1): decides between the chrome-less auth layout (/login,
- * /setup, /invite/:token) and the authenticated app shell, gates every app route on the session,
- * and starts the SSE stream once logged in (its events are published to `useLiveEvent`).
+ * Root layout: decides between the chrome-less auth layout (/login, /setup, /invite/:token) and
+ * the authenticated app shell, gates every app route on the session, and starts the SSE stream
+ * once logged in (its events are published to `useLiveEvent`).
  *
  * Redirect rule: an anonymous visitor (the auth API answered 401) is sent to `/login`, or to
  * `/setup` while no admin account exists yet. Network errors while checking the session are
@@ -41,8 +41,8 @@ function AppGate({ children }: { children: ReactNode }) {
   const session = useSession();
   const setupRequired = useSetupRequired();
 
-  // Live updates for the whole app while signed in (queue, paper status, exploration runs); the
-  // events themselves are shared with the views that need them (the Activity page's sub-step).
+  // One SSE stream for the whole app while signed in: it invalidates the affected queries, and
+  // `publishLiveEvent` shares each event with the views that subscribe through `useLiveEvent`.
   useEvents({ enabled: session.data != null, onEvent: publishLiveEvent });
 
   if (session.data === null) {

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AUTHORS_SHORT_MAX, formatAuthorsShort } from "@/graph/authors";
+import { formatAuthorsShort } from "@/graph/authors";
 
 const names = (list: string[]) => list.map((name) => ({ name }));
 
@@ -26,7 +26,6 @@ describe("formatAuthorsShort", () => {
   });
 
   it("shows the first 3 authors then et al. with the total for more than 3", () => {
-    expect(AUTHORS_SHORT_MAX).toBe(3);
     expect(formatAuthorsShort(names(["A", "B", "C", "D"]))).toBe("A, B, C et al. (4)");
     expect(formatAuthorsShort(names(["A", "B", "C", "D", "E"]))).toBe("A, B, C et al. (5)");
   });

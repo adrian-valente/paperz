@@ -1,9 +1,9 @@
-"""Tests for the T12a mock-sources service and the ``PAPERZ_HTTP_MOCK_URL`` wiring.
+"""Tests for the mock-sources service and the ``PAPERZ_HTTP_MOCK_URL`` wiring.
 
 The app itself is exercised in-process through ``httpx.ASGITransport``; the acceptance test
 runs it on a real uvicorn bound to an ephemeral port and points every source client at it
 through :func:`paperz.core.http.create_http_client`, asserting each client returns exactly the
-same ``SourcePaper``/``SourceRef`` list as T3's ``respx``-fixture tests.
+same ``SourcePaper``/``SourceRef`` list as the source clients' ``respx``-fixture tests.
 """
 
 import asyncio
@@ -332,7 +332,7 @@ CASES: list[tuple[str, Call]] = [
 
 @pytest.mark.parametrize("name,call", CASES, ids=[name for name, _ in CASES])
 async def test_source_client_via_mock_service_matches_fixture_result(name: str, call: Call) -> None:
-    # Expected: the same call against T3's respx fixtures, as in T3's unit tests.
+    # Expected: the same call against the recorded respx fixtures, as in the clients' unit tests.
     harness = Harness()
     with mocked_sources():
         expected = await call(make_clients(harness))

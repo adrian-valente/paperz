@@ -1,6 +1,6 @@
 /**
- * Admin: model per LLM task and bulk reprocess with a cost estimate (design §6.7, §12, §9.1).
- * T25; sprint 5 restyle (admin page frame, two `caps` groups on surface cards).
+ * Admin: model per LLM task and bulk reprocess with a cost estimate (design §6.7, §12, §9.1), as
+ * two `caps` groups on surface cards.
  *
  * The models table edits the LiteLLM model id per task; the bulk-reprocess dialog fetches the
  * estimate (`POST /admin/reprocess/estimate`) and shows it before confirming

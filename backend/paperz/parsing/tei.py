@@ -20,7 +20,7 @@ shape GROBID produces with ``segmentSentences=1`` and ``teiCoordinates=[s, ref, 
   it, ``b<index>`` is synthesized. DOI/arXiv/PMID come from ``idno`` (normalized like
   :mod:`paperz.pipeline.identifiers`: DOI lowercased without resolver prefix, arXiv without
   "arXiv:"/version/category suffix); a CoRR-style ``idno`` without type is read as arXiv. The
-  reference's URL (R1) is the first http(s) URL of the ``biblStruct`` — the ``target`` of a
+  reference's URL is the first http(s) URL of the ``biblStruct`` — the ``target`` of a
   ``<ptr>`` or ``<ref type="url">``, or an ``<idno type="URL">`` — in document order
   (:func:`_reference_url`). **Table fragments**: GROBID sometimes turns a table row into a
   ``biblStruct`` (no title, no authors, no year, no ids, mostly numbers and short tokens, e.g.
@@ -345,10 +345,10 @@ def _parse_pers_name(t: _Tei, pers_name: etree._Element | None) -> str | None:
 def _normalize_doi(value: str) -> str | None:
     """Canonical DOI normalization — identical to
     :func:`paperz.pipeline.identifiers.parse_identifier` (percent-decoded, lowercased,
-    bioRxiv/medRxiv ``10.1101/`` version suffix stripped), so T20 matches GROBID references to
+    bioRxiv/medRxiv ``10.1101/`` version suffix stripped), so GROBID references match
     S2/Crossref by DOI and the forms agree.
 
-    R6: an invalid DOI (the value must match ``^10\\.\\d{4,9}/\\S+$`` after normalization — e.g.
+    An invalid DOI (the value must match ``^10\\.\\d{4,9}/\\S+$`` after normalization — e.g.
     a table number read as a DOI, ``<0.0010.01028/35/7``) is **dropped** (``None``): invalid
     identifiers never become a reference's identifier, and no stub paper is ever created from
     one (:func:`paperz.references.identifiers.normalize_doi_value`)."""
@@ -359,7 +359,7 @@ def _normalize_arxiv(value: str) -> str | None:
     """Canonical arXiv normalization (``pipeline.identifiers``), after stripping the label
     prefixes GROBID writes ("arXiv:", "CoRR, abs/…", version suffix, category suffix).
 
-    R6: an invalid arXiv id (new or old format) is dropped (``None``) like an invalid DOI."""
+    An invalid arXiv id (new or old format) is dropped (``None``) like an invalid DOI."""
     return normalize_arxiv_value(value)
 
 
@@ -375,7 +375,7 @@ def _reference_url(bibl: etree._Element) -> str | None:
     """The first http(s) URL carried by the ``biblStruct``, in document order: the ``target`` of
     a ``<ptr>`` or a ``<ref type="url">`` (falling back to the ref's text), or the text of an
     ``<idno>`` whose type mentions URL. Non-http(s) targets (``mailto:``, internal refs) are
-    ignored. R1: the URL an unresolved reference can be linked to."""
+    ignored — the URL an unresolved reference can be linked to."""
     for element in bibl.iter():
         if not isinstance(element.tag, str):
             continue

@@ -1,4 +1,4 @@
-"""R6 eval tests over ``tests/fixtures/reference_eval/`` (12 real papers, 276 hand-labelled
+"""eval tests over ``tests/fixtures/reference_eval/`` (12 real papers, 276 hand-labelled
 items; see the README there).
 
 Pure tests (no database): every fixture paper's ``tei_list_bibl`` is wrapped in a minimal TEI

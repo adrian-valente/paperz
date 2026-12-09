@@ -1,7 +1,7 @@
-"""Review tests (T20): the known interaction bug between the parse step's list-shaped
-``citations.contexts`` and the resolve step's ``_merge_contexts`` (T7's file).
+"""Review tests: the known interaction bug between the parse step's list-shaped
+``citations.contexts`` and the resolve step's ``_merge_contexts`` (file).
 
-T20's parse step canonicalizes ``citations.contexts`` to the sprint-2 **list** shape
+parse step canonicalizes ``citations.contexts`` to the **list** shape
 (``[{"sentence", "section_kind", "page", "source"}, ...]`` — what ``paperz.models.papers.Citation``
 and ``paperz.admin.outputs`` document as canonical). The resolve step's ``_merge_contexts`` still
 does ``dict(edge.contexts or {})``, which raises ``ValueError`` on a non-empty list. A reprocess

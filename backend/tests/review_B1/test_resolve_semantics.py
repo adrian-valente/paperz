@@ -1,7 +1,7 @@
-"""B1 review: resolve-step semantics (database tests, respx for S2).
+"""review: resolve-step semantics (database tests, respx for S2).
 
 Checks from the brief: elided (null) embedded references must not silently store a paper with
-zero citations (sprint 1 fell back to GET /paper/{id}/references); fill-ins must still run for
+zero citations (fell back to GET /paper/{id}/references); fill-ins must still run for
 fields missing after S2 (e.g. PubMed for a PMID-only paper without abstract); resolve re-runs
 must be idempotent and served from the per-identifier cache.
 """

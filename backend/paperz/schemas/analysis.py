@@ -1,16 +1,13 @@
-"""API schemas for the sprint-2 parsing and analysis outputs of a paper (design §4.2-§4.4,
-§6.4-§6.5; planning/2026-11-28-sprint-2.md T19).
+"""API schemas for the parsing and analysis outputs of a paper (design §4.2-§4.4, §6.4-§6.5).
 
-These are the paper-detail additions of the T19 contract: ``classification``, ``summary``,
-``sections``, ``analysis_status`` and the grouped artifacts live on
-:class:`~paperz.schemas.papers.PaperDetail`. T22 implements the routes that fill them; until
-then they are returned with their defaults (``None`` / empty / ``not_started``).
+``classification``, ``summary``, ``sections``, ``analysis_status`` and the grouped artifacts live
+on :class:`~paperz.schemas.papers.PaperDetail`.
 
 Human overrides (design §3): a human-set paper type is never overwritten by reprocessing. The
 API exposes the effective classification (``source == human`` when overridden) plus the stored
 LLM answer as ``llm_suggestion``, so the UI can show "LLM suggests X".
 
-U2: ``PaperClassificationOut.basis`` says what the effective classification was computed from —
+``PaperClassificationOut.basis`` says what the effective classification was computed from —
 ``abstract`` for papers parked as ``needs_pdf`` (no PDF; classified from title + abstract),
 ``full_text`` otherwise — so the paper page can show a "from abstract" hint next to the type
 badge.

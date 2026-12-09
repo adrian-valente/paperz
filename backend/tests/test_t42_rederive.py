@@ -1,5 +1,5 @@
-"""T42 tests for ``paperz.devtools.rederive_refs``: the dry-run/apply script that recomputes the
-raw-reference fields of existing citations with the sprint-4 rules (drops stored GROBID table
+"""Tests for ``paperz.devtools.rederive_refs``: the dry-run/apply script that recomputes the
+raw-reference fields of existing citations with the current rules (drops stored GROBID table
 fragments, moves author-list ``raw_title``s to ``raw_authors``, backfills NULL ``raw_*`` fields
 from ``raw_reference``). Runs on the test database through :func:`rederive`; never touches the
 network.

@@ -1,4 +1,4 @@
-"""R7 regression test for the 2026-12-05 live hang: adding ``arXiv:2612.04257`` blocked for
+"""Regression tests: for the 2026-12-05 live hang: adding ``arXiv:2612.04257`` blocked for
 minutes on ``uq_papers_citation_key`` because the add path assigned a placeholder key while the
 worker's long parse transaction held uncommitted keys.
 

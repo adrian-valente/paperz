@@ -4,7 +4,7 @@
  * most recent first, without duplicates (case-insensitive).
  */
 
-export const RECENT_QUERIES_KEY = "paperz.search.recent.v1";
+const RECENT_QUERIES_KEY = "paperz.search.recent.v1";
 export const RECENT_QUERIES_MAX = 6;
 
 type QueryStorage = Pick<Storage, "getItem" | "setItem">;

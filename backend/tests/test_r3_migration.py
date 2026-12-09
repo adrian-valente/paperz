@@ -1,4 +1,4 @@
-"""R3 migration tests (0015): ``label_pools.auto_label`` plus the seeded manual pool "My labels".
+"""Migration 0015 tests: ``label_pools.auto_label`` plus the seeded manual pool "My labels".
 
 Runs alembic in subprocesses against throwaway databases it creates and drops itself (same
 pattern as ``test_t29_migration.py``). Covered:
@@ -104,7 +104,7 @@ async def test_migration_0015_adds_column_and_seeds_my_labels_once(settings: Set
     tmp = TempDb(settings)
     await tmp.create()
     try:
-        await tmp.alembic("upgrade", "0014")  # R3's 0015 chains from 0014
+        await tmp.alembic("upgrade", "0014")  # 0015 chains from 0014
         # A pool that existed before 0015 keeps auto-labelling (the server default backfills it).
         await tmp.execute(
             "INSERT INTO label_pools (name, description) VALUES ('Topics', 'pre-existing')"

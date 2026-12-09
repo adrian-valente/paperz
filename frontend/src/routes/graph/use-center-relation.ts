@@ -39,7 +39,7 @@ export function centerRelation(
   return null;
 }
 
-export interface RelationContext {
+interface RelationContext {
   sentence: string;
   page: number | null;
   /** The paper whose PDF contains the sentence (the citing one). */

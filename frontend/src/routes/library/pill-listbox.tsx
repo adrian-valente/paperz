@@ -42,19 +42,17 @@ export function PillListbox({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const pick = () => {
+      const option = options[active];
+      if (option !== undefined) onSelect(option.value);
+    };
     const keys: Record<string, () => void> = {
       ArrowDown: () => move(active + 1),
       ArrowUp: () => move(active - 1),
       Home: () => move(0),
       End: () => move(options.length - 1),
-      Enter: () => {
-        const option = options[active];
-        if (option !== undefined) onSelect(option.value);
-      },
-      " ": () => {
-        const option = options[active];
-        if (option !== undefined) onSelect(option.value);
-      },
+      Enter: pick,
+      " ": pick,
     };
     const action = keys[event.key];
     if (action === undefined) return;

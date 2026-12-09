@@ -1,4 +1,4 @@
-"""Stale marking for analysis outputs (design §3 "human overrides", §12; T22, reused by T21a).
+"""Stale marking for analysis outputs (design §3 "human overrides", §12).
 
 **Rule (binding):** an analysis output is *stale* when the version of the taxonomy row or prompt
 template it was produced with is no longer the active one. Concretely, after any taxonomy or
@@ -168,7 +168,7 @@ async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
     """Papers that have at least one stale analysis output (any table) — the ``stale``
     reprocess filter's core predicate. Citation classifications hang off ``citations``, so the
     paper is the edge's ``citing_id``. A labelling marked stale (its pool's description or
-    guidance changed, sprint 3) counts too."""
+    guidance changed) counts too."""
     ids: set[UUID] = set()
     for stmt in (
         select(PaperClassification.paper_id).where(PaperClassification.stale.is_(True)),

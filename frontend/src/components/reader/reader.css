@@ -1,5 +1,5 @@
 /*
- * The reader's page-level styles (sprint 5, U5; slides 08 and 12), loaded with the viewer's lazy
+ * The reader's page-level styles (slides 08 and 12), loaded with the viewer's lazy
  * chunk. Everything else is Tailwind on the tokens. Only opacity animates here; shadows are
  * static. The PDF page keeps its own paper colours in both themes (never inverted); in dark it is
  * a warm, slightly dimmed paper (slide 08 #7) under a static tint, so it does not glare.

@@ -1,5 +1,5 @@
 /**
- * Tests for the `/graph` search-param validation (`graph-search.ts`): the frozen route table calls
+ * Tests for the `/graph` search-param validation (`graph-search.ts`): the route table calls
  * `validateGraphSearch`, so `center` and `hops` arrive typed in the page.
  */
 

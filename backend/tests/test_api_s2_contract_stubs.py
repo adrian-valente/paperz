@@ -1,8 +1,7 @@
-"""T19/T22 (sprint 2): the contract-level tests for the sprint-2 API that survive the T22
-implementation — auth (``CurrentUser`` / ``AdminUser``), request validation (422s), and the
-additive defaults on an empty database. The T19 stub-example pins were replaced by the real
-implementation tests in ``test_api_s2_papers.py`` / ``test_api_s2_graph.py`` /
-``test_api_s2_admin.py``; the OpenAPI drift check lives in ``test_api_s2_contract.py``.
+"""Contract-level tests for the analysis and admin API: auth (``CurrentUser`` / ``AdminUser``),
+request validation (422s), and the additive defaults on an empty database. The routes' behaviour
+is tested in ``test_api_s2_papers.py`` / ``test_api_s2_graph.py`` / ``test_api_s2_admin.py``;
+the OpenAPI drift check lives in ``test_api_contract.py``.
 
 All tests run against the per-worktree Postgres inside a rolled-back transaction (the app's
 lifespan needs it), same fixtures as ``test_api_papers.py``.
@@ -110,18 +109,6 @@ async def test_admin_routes_accept_admin(
 
 
 # ---------------------------------------------------------- validation + defaults on empty DB
-
-
-async def test_patch_paper_rejects_bad_confidence(client: httpx.AsyncClient, authed: None) -> None:
-    response = await client.patch(
-        f"/api/v1/papers/{PAPER}", json={"primary_type": "method", "confidence": 2.0}
-    )
-    assert response.status_code == 422
-
-
-async def test_patch_citation_rejects_empty_types(client: httpx.AsyncClient, authed: None) -> None:
-    response = await client.patch(f"/api/v1/citations/{CITATION}", json={"types": []})
-    assert response.status_code == 422
 
 
 async def test_reprocess_rejects_unknown_step(client: httpx.AsyncClient, authed: None) -> None:

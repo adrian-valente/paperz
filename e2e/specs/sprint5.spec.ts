@@ -1,7 +1,7 @@
 /**
- * Sprint 5 (planning/2026-12-07-sprint-5.md): the Reading Room interface on the production build.
+ * The Reading Room interface (docs/design/2026-12-07-reading-room/) on the production build.
  *
- * Objective 8 (quality gates) and the W2 suggestions:
+ * Quality gates:
  *   - theme: Dark from the user menu persists across reloads and is on <html> before the body is
  *     parsed (no flash of the wrong theme); Light and Auto too; Auto follows the system live;
  *   - disclosure: a paper-page row opened stays open after a reload; Esc inside it collapses it
@@ -14,16 +14,16 @@
  *   - the reader has one bar (no shell top bar) at 760 px; the top bar stays at the top of a
  *     scrolled page.
  *
- * Objective 7 (performance), measured here and printed as `[sprint5] …` lines:
+ * Performance, measured here and printed as `[sprint5] …` lines:
  *   - CLS below 0.02 on the library and the paper page, through load, live updates (a reprocess
  *     of the seed, its exploration running) and opening and closing two rows (asserted);
  *   - opening a disclosure row: click to its first frame, median of five rows (asserted < 100 ms);
  *   - scrolling the whole library: frame times and long tasks (reported).
  *
- * Objective 1 (contrast): the text token pairs meet WCAG AA in both themes, computed from the
+ * Contrast: the text token pairs meet WCAG AA in both themes, computed from the
  * resolved CSS values in the browser (asserted, and printed).
  *
- * Follow-up F1 (seeds-first library, "Make seed"):
+ * Seeds-first library and "Make seed":
  *   - the library lists the seeds by default (an explored paper is absent); Origin › All papers
  *     lists it, is written to the URL as `seed=all`, survives a reload, and its × returns to the
  *     seeds;
@@ -82,7 +82,7 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
   await page.close();
 });
 
-// --- Objective 8: theme -------------------------------------------------------------------------
+// --- Theme --------------------------------------------------------------------------------------
 
 /** Records, on every navigation, whether <html> is dark when <body> is first parsed: before any of
  * the page can paint and before the app's module script runs, so only the pre-paint script can
@@ -158,7 +158,7 @@ test("sprint 5 theme: Dark persists before first paint, Light and Auto too, Auto
   await page.keyboard.press("Escape");
 });
 
-// --- Objective 8: disclosure rows ---------------------------------------------------------------
+// --- Disclosure rows ----------------------------------------------------------------------------
 
 test("sprint 5 disclosure: an open row is remembered across a reload; Esc collapses it and returns focus", async ({
   page,
@@ -204,7 +204,7 @@ test("sprint 5 disclosure: an open row is remembered across a reload; Esc collap
   await expect(referencesRow).toHaveAttribute("data-state", "closed");
 });
 
-// --- Objective 8: library filter pill -----------------------------------------------------------
+// --- Library filter pill ------------------------------------------------------------------------
 
 test("sprint 5 library: a Type filter pill is written to the URL, survives a reload, and × clears it", async ({
   page,
@@ -237,7 +237,7 @@ test("sprint 5 library: a Type filter pill is written to the URL, survives a rel
   await expect(page.getByRole("button", { name: "Type", exact: true })).toBeVisible();
 });
 
-// --- Objective 8: narrow window -------------------------------------------------------------------
+// --- Narrow window ------------------------------------------------------------------------------
 
 /** The pages every narrow-window check visits, with what shows they are ready. */
 function narrowPages(): { path: string; ready: (page: Page) => Promise<void> }[] {
@@ -350,11 +350,11 @@ test("sprint 5 narrow window: the reader has one bar; the top bar stays at the t
   await expect(topBar.getByRole("button", { name: "Open sidebar" })).toBeInViewport();
 });
 
-// --- Objective 8: keyboard ------------------------------------------------------------------------
+// --- Keyboard -----------------------------------------------------------------------------------
 
 test("sprint 5 keyboard: / focuses the search, ? opens the help, J / K walk the library list", async ({ page }) => {
   await setupAdmin(page);
-  // F1: the default view lists the seeds only; every origin gives a list long enough to walk.
+  // The default view lists the seeds only; every origin gives a list long enough to walk.
   await page.goto("/library?seed=all");
   const list = page.getByRole("list", { name: "Papers" });
   const rows = list.locator("[role='listitem'][data-status]");
@@ -394,7 +394,7 @@ test("sprint 5 keyboard: / focuses the search, ? opens the help, J / K walk the 
   await expect(page.getByRole("searchbox", { name: "Search", exact: true })).toBeFocused();
 });
 
-// --- Objective 7: performance -----------------------------------------------------------------------
+// --- Performance --------------------------------------------------------------------------------
 
 interface ShiftRecord {
   value: number;
@@ -491,7 +491,7 @@ test("sprint 5 performance: CLS under 0.02 on the library and the paper page", a
 
   // The library: load, live updates (the seed reprocessed; exploration still adding papers), and a
   // paper arriving live: added now, it lands at the top of Today once resolved, above the rows on
-  // screen. F1: every origin, so the explored papers arriving live are in view too.
+  // screen. It lists every origin, so the explored papers arriving live are in view too.
   await page.goto("/library?seed=all");
   const list = page.getByRole("list", { name: "Papers" });
   await expect(list.locator("[role='listitem'][data-status]").first()).toBeVisible({ timeout: 60_000 });
@@ -571,7 +571,7 @@ test("sprint 5 performance: a disclosure row reaches its first frame within 100 
 test("sprint 5 performance: scrolling the whole library (frame times, long tasks)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setupAdmin(page);
-  // F1: the whole library is every origin (the default view lists the seeds only).
+  // The whole library is every origin (the default view lists the seeds only).
   await page.goto("/library?seed=all");
   const list = page.getByRole("list", { name: "Papers" });
   await expect(list.locator("[role='listitem'][data-status]").first()).toBeVisible({ timeout: 60_000 });
@@ -625,7 +625,7 @@ test("sprint 5 performance: scrolling the whole library (frame times, long tasks
   expect(result.rowsInDom, "the list stays windowed").toBeLessThan(80);
 });
 
-// --- Objective 1: contrast ------------------------------------------------------------------------
+// --- Contrast -----------------------------------------------------------------------------------
 
 interface ContrastPair {
   name: string;
@@ -763,9 +763,9 @@ test("sprint 5 contrast: the text token pairs meet WCAG AA in light and dark", a
   expect(failures, "every pair meets AA").toEqual([]);
 });
 
-// --- Follow-up F1: seeds-first library and Make seed ------------------------------------------------
+// --- Seeds-first library and Make seed ----------------------------------------------------------
 
-test("F1 library: seeds by default; Origin › All papers lists an explored paper, in the URL, across a reload", async ({
+test("sprint 5 library: seeds by default; Origin › All papers lists an explored paper, in the URL, across a reload", async ({
   page,
 }) => {
   await setupAdmin(page);
@@ -826,7 +826,7 @@ interface RunListView {
   items: { seed_paper: { id: string }; counts: { discovered: number; unexplored: number } | null }[];
 }
 
-test("F1 Make seed: an explored paper becomes a seed and its references are queued (Activity shows them)", async ({
+test("sprint 5 Make seed: an explored paper becomes a seed and its references are queued (Activity shows them)", async ({
   page,
 }) => {
   test.setTimeout(12 * 60 * 1000);

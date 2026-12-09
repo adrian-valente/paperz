@@ -1,25 +1,19 @@
-"""T48: one effective-label rule — agreement test (design §3 human overrides, §9.5 merges).
+"""One effective-label rule — agreement test (design §3 human overrides, §9.5 merges).
 
-Sprint 4 T48 replaces the three private implementations of the "effective label" rule
-(``labels/service.py``, ``reviews/queries.py``, ``graph/local.py``) with the shared SQL building
-blocks of :mod:`paperz.labels.effective`. **No behaviour change**: this test pins, on a seeded
-dataset, the current answers of all three callers —
+The rule is implemented once, as the shared SQL building blocks of :mod:`paperz.labels.effective`.
+This test pins, on a seeded dataset, the answers of its three callers —
 
 - the labels service: ``papers_label_filter`` per label (papers carrying the label effectively,
   including labels merged into it) and ``attach_label_chips`` per paper (the effective labels,
-  merged labels resolved to their target -- changed by the integrator at merge so the chips agree
-  with the label filter and the graph: the sprint-3 E2E filtered by a label and found a paper
-  whose chip still showed a label merged into it);
+  merged labels resolved to their target, so the chips agree with the label filter and the graph:
+  filtering by a label never lists a paper whose chip still shows a label merged into it);
 - the review queries: ``label_paper_rows`` per label, ``pending_labels`` and
   ``pending_label_count``;
 - the graph: ``graph.local._effective_label_ids`` (per-paper label ids, merged labels resolved to
   their target).
 
-Seeded dataset (the cases the sprint plan lists): a human add, an LLM row plus a human rejection,
-a merged label (row still on the merged label), a chained merge (collapsed chain, row on the first
-label) and a rejected-only row.
-
-The test must pass unchanged before and after the refactor.
+Seeded dataset: a human add, an LLM row plus a human rejection, a merged label (row still on the
+merged label), a chained merge (collapsed chain, row on the first label) and a rejected-only row.
 """
 
 from uuid import UUID
@@ -41,7 +35,7 @@ pytestmark = pytest.mark.db
 
 
 async def _pool(db: AsyncSession) -> LabelPool:
-    pool = LabelPool(name="Topics", description="T48 agreement pool")
+    pool = LabelPool(name="Topics", description="Agreement pool")
     db.add(pool)
     await db.flush()
     return pool
@@ -173,7 +167,7 @@ async def test_t48_agreement_labels_service_chips(db_session: AsyncSession) -> N
         "human": {labels["A"].id},
         "llm_rejected": set(),
         "merged": {labels["C"].id},  # the row is on B, merged into C: the chip shows C
-        "chained": {labels["F"].id},  # D -> E -> F
+        "chained": {labels["F"].id},  # the row is on D, merged into F
         "rejected_only": set(),
     }
     assert chips == expected

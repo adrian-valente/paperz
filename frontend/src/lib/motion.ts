@@ -1,6 +1,6 @@
 /**
- * Motion tokens (sprint 5, slide 12 of the Reading Room deck) for code that animates from
- * JavaScript (WAAPI, FLIP). CSS uses the same values through `index.css`:
+ * Motion tokens (slide 12 of the Reading Room deck, docs/design/2026-12-07-reading-room/) for
+ * code that animates from JavaScript (WAAPI, FLIP). CSS uses the same values through `index.css`:
  * `duration-(--duration-unfold) ease-out`.
  *
  * Rules: only `transform` and `opacity` animate; shadows never animate; under
@@ -44,7 +44,7 @@ export const DISTANCE = {
 /** Popovers, menus and sheets grow from 0.97. */
 export const LIFT_SCALE = 0.97;
 
-export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 /** True when the user asked the system to reduce motion (false where `matchMedia` is missing). */
 export function prefersReducedMotion(): boolean {

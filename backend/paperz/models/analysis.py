@@ -1,11 +1,11 @@
 """Parsing and analysis tables (design §4.2 full text, §4.3 citations, §4.4 types and summaries).
 
-Created by T14 (migration 0007). Producers: T20 (parse step) writes ``paper_texts``,
-``paper_sections``, ``chunks`` and merges citation contexts; T21a/T21b (analyze step) write
-``paper_classifications``, ``citation_classifications`` and ``summaries``; T17 seeds
-``paper_types`` / ``citation_types`` (migration 0008). Consumers: T22 (API), T23-T25 (frontend).
+Created by migration 0007. Producers: the parse step writes ``paper_texts``, ``paper_sections``,
+``chunks`` and merges citation contexts; the analyze step writes ``paper_classifications``,
+``citation_classifications`` and ``summaries``; migration 0008 seeds ``paper_types`` /
+``citation_types``. Consumers: the API and the frontend.
 
-Representation choices (binding for T21a/T21b/T22, design §3 "human overrides"):
+Representation choices (design §3 "human overrides"):
 
 - **Human and LLM rows coexist** because ``source`` (``classification_source``: ``llm`` |
   ``human``) is part of every uniqueness key: ``paper_classifications`` is unique per
@@ -16,14 +16,14 @@ Representation choices (binding for T21a/T21b/T22, design §3 "human overrides")
 - Every LLM output row stores ``model``, ``prompt_version`` (the composite version string the
   ``LlmClient`` contract passes around: template version + taxonomy versions) and the taxonomy
   row version it was produced against (``paper_type_version`` / ``citation_type_version``), plus
-  ``stale`` — set by T22 when a taxonomy or prompt version changes — and ``created_at``.
-- **Artifacts** (``papers.Artifact``): T20's regex pass stores its hits directly as ``artifacts``
-  rows with ``source = regex_extracted`` (``SourceName.REGEX_EXTRACTED`` already exists) and the
-  matched string as ``label``; T21b's LLM pass writes its verdicts as ``artifacts`` with
-  ``source = llm_extracted``, deduplicated by ``(paper_id, url)``. A hit the LLM calls irrelevant
-  is removed again by T21b (the regex pass re-creates it on re-parse), so no separate candidates
-  table and no extra columns on ``artifacts`` are needed — the smallest change that keeps the
-  two passes distinguishable. See the ``Artifact`` docstring in ``paperz.models.papers``.
+  ``stale`` — set when a taxonomy or prompt version changes — and ``created_at``.
+- **Artifacts** (``papers.Artifact``): the parse step's regex pass stores its hits directly as
+  ``artifacts`` rows with ``source = regex_extracted`` (``SourceName.REGEX_EXTRACTED``) and the
+  matched string as ``label``; the LLM pass (``extract_artifacts``) writes its verdicts as
+  ``artifacts`` with ``source = llm_extracted``, deduplicated by ``(paper_id, url)``. A hit the
+  LLM calls irrelevant is removed again (the regex pass re-creates it on re-parse), so no separate
+  candidates table and no extra columns on ``artifacts`` are needed — the smallest change that
+  keeps the two passes distinguishable. See the ``Artifact`` docstring in ``paperz.models.papers``.
 """
 
 import uuid
@@ -78,10 +78,10 @@ class PaperText(Base):
 class PaperSection(Base):
     """design §4.2 ``paper_sections``: one row per body section, in document order.
 
-    ``kind`` is the heuristic section kind (T15 assigns it from the heading); ``number`` keeps
-    the GROBID numbering (``"3.1"``) when present. ``page_from``/``page_to`` come from GROBID's
-    teiCoordinates. Unique per ``(paper_id, ordinal)`` so a re-parse can replace the set
-    idempotently.
+    ``kind`` is the heuristic section kind (``paperz.parsing.sections`` assigns it from the
+    heading); ``number`` keeps the GROBID numbering (``"3.1"``) when present.
+    ``page_from``/``page_to`` come from GROBID's teiCoordinates. Unique per
+    ``(paper_id, ordinal)`` so a re-parse can replace the set idempotently.
     """
 
     __tablename__ = "paper_sections"
@@ -107,7 +107,7 @@ class PaperSection(Base):
 
 class Chunk(Base):
     """design §4.2 ``chunks``: ~500-token passages of a parsed paper, respecting section
-    boundaries (T20's chunker), with page ranges for the reader.
+    boundaries (``paperz.pipeline.chunking``), with page ranges for the reader.
 
     ``embedding`` is the pgvector column (``vector(EMBEDDING_DIM)``, ``mistral-embed`` by
     default) with an HNSW index using ``vector_cosine_ops``; ``embedding_model`` records which
@@ -148,11 +148,11 @@ class Chunk(Base):
 
 
 class PaperType(Base):
-    """design §4.4 ``paper_types``: the versioned paper-type taxonomy (seeded by T17, migration
-    0008; edited through the admin API by T22).
+    """design §4.4 ``paper_types``: the versioned paper-type taxonomy (seeded by migration 0008;
+    edited through the admin API).
 
     Unique per ``(key, version)``; at most one **active** row per key (partial unique index) —
-    editing a type inserts a new version and deactivates the old one, and T22 marks dependent
+    editing a type inserts a new version and deactivates the old one, and marks dependent
     outputs (``paper_classifications``, ``summaries``) stale. ``summary_schema`` is the JSON
     schema the type-directed summary must follow, ``summary_instructions`` the prompt section,
     and ``secondary_fields`` the extra fields included when this type is a secondary type.
@@ -183,7 +183,7 @@ class PaperType(Base):
 
 class CitationType(Base):
     """design §4.3 ``citation_types``: the versioned citation-type taxonomy ("why B cites A"),
-    seeded by T17 (migration 0008). Same versioning rules as ``paper_types``; ``prompt_hint``
+    seeded by migration 0008. Same versioning rules as ``paper_types``; ``prompt_hint``
     is rendered into the ``classify_citations`` prompt.
     """
 
@@ -207,8 +207,8 @@ class CitationType(Base):
 
 
 class PaperClassification(Base):
-    """design §4.4 ``paper_classifications``: the paper's type, from the LLM (T21a) or a human
-    override (T22's ``PATCH /papers/{id}``).
+    """design §4.4 ``paper_classifications``: the paper's type, from the LLM or a human override
+    (``PATCH /papers/{id}``).
 
     **Human overrides:** ``source`` is part of the uniqueness key ``(paper_id, source)``, so one
     ``llm`` row and one ``human`` row coexist per paper (design §3: a human value is never
@@ -289,8 +289,8 @@ class CitationClassification(Base):
 
 class Summary(Base):
     """design §4.4 ``summaries``: the type-directed structured summary of a paper, written by
-    T21a's summarize sub-step following the primary type's ``summary_schema`` plus the secondary
-    types' ``secondary_fields``.
+    the ``summarize`` analysis sub-step following the primary type's ``summary_schema`` plus the
+    secondary types' ``secondary_fields``.
 
     Summaries are **versioned per paper**: re-summarizing inserts a new ``(paper_id, version)``
     row (the UI reads the highest version); ``version`` is the summary's own version, distinct

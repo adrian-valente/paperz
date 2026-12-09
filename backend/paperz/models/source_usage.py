@@ -1,4 +1,4 @@
-"""External API usage per day, source and outcome (sprint 5 follow-up S2, migration 0019).
+"""External API usage per day, source and outcome (migration 0019).
 
 One row per ``(day, source, outcome)``: ``requests`` counts the events of that outcome and
 ``total_ms`` sums the time the requests that reached the network spent waiting for the source

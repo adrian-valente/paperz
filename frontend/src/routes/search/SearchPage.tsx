@@ -47,7 +47,6 @@ import {
 } from "@/routes/search/search-params";
 import { hasRefinements, refineSummary, resultCountText } from "@/routes/search/search-summary";
 
-/** Debounce of the query box, in ms. */
 const QUERY_DEBOUNCE_MS = 300;
 
 const SYNTAX: readonly { code: string; meaning: string }[] = [

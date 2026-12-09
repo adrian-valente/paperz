@@ -1,10 +1,10 @@
 /**
- * Library page tests (sprint 5 / U2, the A5 reading list of slides 02 and 03): the rows (serif
+ * Library page tests (the A5 reading list of slides 02 and 03): the rows (serif
  * title link, three authors + "+N", venue, year, the seed sprout), exceptions only, day headings,
  * the header's view title and count, the pills and the free-form filter in the URL and the API
  * query, infinite loading, the keyboard (↑/↓ skip headings, Enter / R / G), the empty and error
  * states, and the add-paper dialog. The API client is mocked (`@/lib/api`), the session comes
- * from a mocked `@/api/auth-api`. F1: `/library` lists the seeds; the tests that need every row
+ * from a mocked `@/api/auth-api`. `/library` lists the seeds; the tests that need every row
  * open `/library?seed=all`.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -103,7 +103,7 @@ const FAILED = makeDetail({
 });
 const PAPERS = [SEED, REFERENCE, ANALYZING, FAILED];
 
-/** F1: a label, its counts (12 papers, 3 of them seeds), and a paper carrying it. */
+/** A label, its counts (12 papers, 3 of them seeds), and a paper carrying it. */
 const POOL = makePool({ id: "pool-topics", name: "Topics" });
 const TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL.id, name: "Transformers" });
 const COUNTS_WITH_LABEL = {
@@ -370,7 +370,7 @@ describe("LibraryPage — header", () => {
 });
 
 describe("LibraryPage — filters", () => {
-  it("the removed controls are gone (no Status select, Needs-PDF / unexplored checkboxes, Pool select)", async () => {
+  it("has the Type, Label, Origin and Year pills, and no Status, Needs-PDF, unexplored or Pool control", async () => {
     renderAt("/library");
     await findList();
     expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
@@ -475,7 +475,7 @@ describe("LibraryPage — filters", () => {
   });
 });
 
-describe("LibraryPage — sort (S1)", () => {
+describe("LibraryPage — sort", () => {
   it("a sort goes to the URL as a new history entry and to the API; the rows group by letter", async () => {
     // The API sorts: serve the rows in title order.
     installFakeBackend({ papers: [FAILED, SEED, REFERENCE, ANALYZING] });

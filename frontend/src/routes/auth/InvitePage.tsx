@@ -15,6 +15,7 @@ import { useInviteInfo, useSession, useSignup } from "@/lib/auth";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { AuthCard, AuthField, FormError, SubmitButton } from "@/routes/auth/auth-card";
 import { validateNewPassword, type PasswordErrors } from "@/routes/auth/password-errors";
+import { formatDay } from "@/routes/settings/settings-format";
 
 const LOGIN_NOTE = (
   <>
@@ -24,13 +25,6 @@ const LOGIN_NOTE = (
     </Link>
   </>
 );
-
-function formatDay(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
 
 /** The card while the invite is checked: the form's place is reserved. */
 function InviteSkeleton() {

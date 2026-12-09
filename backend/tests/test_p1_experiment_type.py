@@ -1,4 +1,4 @@
-"""P1 tests: the seventh default paper type ``experiment``, the classify_type template v2, and
+"""Tests for the seventh default paper type ``experiment``, the classify_type template v2, and
 the dynamic output models / prompts built from them.
 
 Covers the task's acceptance points: the new type renders in the (v2) classify_type prompt, the

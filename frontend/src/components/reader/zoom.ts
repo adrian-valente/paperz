@@ -1,5 +1,5 @@
 /**
- * Zoom and scroll geometry of the reader (planning T43) — pure functions, unit-tested. The page
+ * Zoom and scroll geometry of the reader — pure functions, unit-tested. The page
  * stack is laid out vertically with a fixed gap between pages; every offset scales linearly with
  * the render scale, so zooming by `factor` multiplies all tops and heights by `factor`. Zoom
  * anchoring keeps the page at the top of the viewport and the relative offset within it fixed.
@@ -19,7 +19,7 @@ export interface PageLayoutEntry {
   height: number;
 }
 
-export interface PageLayout {
+interface PageLayout {
   entries: PageLayoutEntry[];
   /** Total height of the scroll content, gap after the last page included. */
   totalHeight: number;

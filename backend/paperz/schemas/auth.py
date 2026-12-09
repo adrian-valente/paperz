@@ -1,7 +1,6 @@
 """API schemas for auth and user management (design §13, §11). This module is the API contract
-for the auth pages (T9) — field names mirror ``frontend/src/lib/auth-api.ts`` exactly:
-``User``, ``Invite``, ``InviteInfo``, ``ApiTokenMeta``, ``ApiTokenCreated`` and the request
-bodies.
+for the auth pages (``frontend/src/api/auth-api.ts`` uses the generated types): ``User``,
+``Invite``, ``InviteInfo``, ``ApiTokenMeta``, ``ApiTokenCreated`` and the request bodies.
 
 Password policy: argon2id hashing server-side, minimum ``MIN_PASSWORD_LENGTH`` (12) characters —
 mirrored by the frontend (``lib/password.ts``).

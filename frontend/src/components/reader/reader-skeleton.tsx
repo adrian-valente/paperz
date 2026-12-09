@@ -1,5 +1,5 @@
 /**
- * The reader while the PDF loads (sprint 5: skeletons, not spinners): blank paper pages at a
+ * The reader while the PDF loads (skeletons, not spinners): blank paper pages at a
  * letter page's aspect ratio, where the real pages will be — full width below 1100 px of viewer
  * width, beside the margin column from 1100 px (a container query on the viewer, the same rule
  * as `reader-geometry.ts`) — with faint text lines that pulse once a second (opacity, off under

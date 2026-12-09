@@ -1,4 +1,4 @@
-"""Tests for ``paperz.pipeline.resolve_url`` (T4b): resolving a publisher landing page to an
+"""Tests for ``paperz.pipeline.resolve_url``: resolving a publisher landing page to an
 identifier via its ``citation_*`` / ``dc.identifier`` meta tags.
 
 The HTML pages are hand-made fixtures under ``backend/tests/pages/`` (kept out of

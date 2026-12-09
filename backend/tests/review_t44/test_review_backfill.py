@@ -1,9 +1,8 @@
-"""Adversarial review tests for T44 — the backfill's stale-set vs papers the embed sub-step
-cannot serve: a paper with a PDF but no parsed text is stale for the currency rule (expected basis
-FULL_TEXT because it has a PDF), but the ``analyze`` step skips it entirely ("has a PDF but not
-parsed yet: nothing to analyze"), so a reprocess would be a no-op. The review found the backfill
-selected it (re-enqueued on every run); the integrator's fix leaves such papers out of
-``stale_embedding_papers``, which this test now pins."""
+"""The embedding backfill's stale set vs papers the embed sub-step cannot serve: a paper with a
+PDF but no parsed text is stale for the currency rule (expected basis FULL_TEXT because it has a
+PDF), but the ``analyze`` step skips it entirely ("has a PDF but not parsed yet: nothing to
+analyze"), so a reprocess would be a no-op re-enqueued on every backfill run.
+``stale_embedding_papers`` therefore leaves such papers out."""
 
 import uuid
 

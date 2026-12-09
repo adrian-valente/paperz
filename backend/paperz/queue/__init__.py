@@ -1,4 +1,4 @@
-"""Paper queue and dispatcher (T6, design §4.6, §6.7).
+"""Paper queue and dispatcher (design §4.6, §6.7).
 
 Kept import-light on purpose: ``paperz.pipeline.base`` imports ``paperz.queue.enqueue`` and
 ``paperz.queue.events``, so this package's ``__init__`` must not import the dispatcher or the

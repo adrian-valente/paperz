@@ -1,7 +1,8 @@
-"""R2 tests: the "full rebuild when the label doubled" rule applies only within a manual build —
-when the user presses "Update now" the effective mode becomes full, and the estimate shows it
-(never automatically: there is no periodic task anymore, see ``test_r2_worker.py``). Also: a
-manual build creates the page for a label that has none (the create-page flow).
+"""The "full rebuild when the label doubled" rule applies only within a manual build: when the
+user presses "Update now" the effective mode becomes full, and the estimate shows it (the build
+itself is covered by ``test_t34_engine.py::test_auto_full_rebuild_on_doubling``; nothing builds
+periodically, see ``test_r2_worker.py``). Also: a manual build creates the page for a label that
+has none (the create-page flow).
 """
 
 from datetime import timedelta
@@ -9,7 +10,6 @@ from datetime import timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.fakes import FakeLlmClient
 from paperz.contracts.labels import ReviewBuildMode, ReviewBuildState, ReviewTrigger
 from paperz.models.labels import Label
 from paperz.models.reviews import ReviewPage
@@ -83,33 +83,6 @@ async def test_update_now_estimate_shows_full_when_the_label_doubled(
     assert estimate.mode == ReviewBuildMode.FULL  # the effective mode, shown in the estimate
     assert estimate.papers == 4
     assert estimate.estimated_calls == 2  # one cluster + composition
-
-
-async def test_update_now_runs_full_when_the_label_doubled(
-    db_session: AsyncSession,
-    engine: ReviewEngine,
-    llm: FakeLlmClient,
-) -> None:
-    label = await _label_with_papers(db_session, 4)
-    await make_page(
-        db_session,
-        label,
-        content_md="# Old page",
-        updated_at=FROZEN_NOW - timedelta(days=5),
-        built_through=FROZEN_NOW - timedelta(days=5),
-        last_full_build_at=FROZEN_NOW - timedelta(days=5),
-        papers_at_full_build=2,
-    )
-    run = await make_run(db_session, ReviewTrigger.MANUAL)
-    result = await engine.build_label(
-        run.id, label.id, trigger=ReviewTrigger.MANUAL, requested_mode=ReviewBuildMode.INCREMENTAL
-    )
-    assert result.mode == ReviewBuildMode.FULL  # the effective mode of "Update now"
-    assert result.state == ReviewBuildState.DONE
-    page = await db_session.get(ReviewPage, label.id)
-    assert page is not None
-    assert page.last_full_build_at == FROZEN_NOW
-    assert page.papers_at_full_build == 4
 
 
 async def test_manual_build_creates_the_page_for_a_label_without_one(

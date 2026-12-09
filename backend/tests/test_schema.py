@@ -1,4 +1,4 @@
-"""Schema tests for T1: the migrated database matches the models and the frozen contracts.
+"""Schema tests: the migrated database matches the models and the frozen contracts.
 
 Read-only against the worktree's migrated test database, except the last test, which runs
 upgrade → downgrade → upgrade against a **temporary database** it creates and drops itself.
@@ -39,7 +39,7 @@ EXPECTED_TABLES = {
     "external_cache",
     "rate_limit_buckets",
     "settings",
-    # sprint 2 (0007, T14)
+    # 0007: parsing and analysis
     "paper_texts",
     "paper_sections",
     "chunks",
@@ -51,7 +51,7 @@ EXPECTED_TABLES = {
     "prompt_templates",
     "llm_cache",
     "llm_usage",
-    # sprint 3 (0012, T29)
+    # 0012: labels and review pages
     "label_pools",
     "labels",
     "label_aliases",
@@ -60,7 +60,7 @@ EXPECTED_TABLES = {
     "review_pages",
     "review_page_revisions",
     "review_build_runs",
-    # sprint 4 (0016, T40)
+    # 0016: annotations
     "annotations",
 }
 
@@ -147,7 +147,7 @@ async def test_indexes_match_models(db_session: AsyncSession) -> None:
 
 @pytest.mark.db
 async def test_pg_enum_values_match_contracts(db_session: AsyncSession) -> None:
-    # Only paperz's own enums (public schema): T6's migration 0005 also installs Procrastinate's
+    # Only paperz's own enums (public schema): migration 0005 also installs Procrastinate's
     # schema (with its own enum types) in the separate "procrastinate" Postgres schema.
     result = await db_session.execute(
         text(
@@ -182,9 +182,9 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
     }
     chat_model = "mistral/mistral-large-4"
     assert settings == {
-        SettingKey.EXPLORATION_MAX_DEPTH: 1,  # seeded 2 by 0002, moved to 1 by 0006 (C1)
+        SettingKey.EXPLORATION_MAX_DEPTH: 1,  # seeded 2 by 0002, moved to 1 by 0006
         SettingKey.QUEUE_CONCURRENCY: 1,
-        # sprint 2 (0007, T14)
+        # 0007: LLM settings
         SettingKey.LLM_MODELS: {
             task.value: chat_model for task in LlmTask if task is not LlmTask.EMBED
         }
@@ -192,11 +192,11 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
         SettingKey.LLM_MAX_PARALLEL: 4,
         SettingKey.LLM_REQUESTS_PER_S: 1.0,
         SettingKey.LLM_PRICES: {},
-        # sprint 3 (0012, T29)
+        # 0012: labels and review pages
         SettingKey.REVIEWS_SCHEDULE: ReviewSchedule().model_dump(),
         SettingKey.LABELS_DEDUP: LabelDedupThresholds().model_dump(),
         SettingKey.LABELS_TOP_K: DEFAULT_LABELS_TOP_K,
-        # sprint 4 (0017, T48): the optional periodic PDF re-search, off by default
+        # 0017: the optional periodic PDF re-search, off by default
         SettingKey.PDF_RESEARCH: PdfResearchSchedule().model_dump(),
     }
 
@@ -275,6 +275,6 @@ async def test_migration_up_down_up_on_temporary_database(settings: Settings) ->
         )
         assert settings_count == 2
         max_depth = await scalar("SELECT value FROM settings WHERE key = 'exploration.max_depth'")
-        assert max_depth == 1  # jsonb 1: seeded 2 by 0002, moved to 1 by 0006 (C1)
+        assert max_depth == 1  # jsonb 1: seeded 2 by 0002, moved to 1 by 0006
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

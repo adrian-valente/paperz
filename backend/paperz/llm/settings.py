@@ -34,8 +34,7 @@ DEFAULT_MAX_PARALLEL = 4
 #: ``llm.requests_per_s`` fallback. Mistral tiers differ; low tiers allow about 1 request/s.
 DEFAULT_REQUESTS_PER_S = 1.0
 #: Embedding batch size. There is no ``SettingKey`` for it yet (the frozen enum has only the four
-#: ``llm.*`` keys), so it is a client constructor argument until a key is added — see the T16
-#: HANDOFF "Requests".
+#: ``llm.*`` keys), so it is a client constructor argument until a key is added.
 DEFAULT_EMBED_BATCH_SIZE = 64
 
 
@@ -61,7 +60,7 @@ class LlmRuntimeSettings:
 
     def model_for(self, task: LlmTask) -> str:
         """The LiteLLM model id for ``task``: the ``llm.models`` override when present, else the
-        sprint-2 default (``mistral-large-4`` for every chat task, ``mistral-embed`` for embed)."""
+        shipped default (``mistral-large-4`` for every chat task, ``mistral-embed`` for embed)."""
         default = DEFAULT_EMBED_MODEL if task is LlmTask.EMBED else DEFAULT_LLM_MODEL
         return self.models.get(task, default)
 

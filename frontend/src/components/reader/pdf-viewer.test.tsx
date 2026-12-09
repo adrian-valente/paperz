@@ -1,11 +1,11 @@
 /**
- * Viewer component tests (planning T43): `PdfViewer` with `@/lib/pdfjs` faked (`pdfjs-fake.tsx`,
+ * Viewer component tests: `PdfViewer` with `@/lib/pdfjs` faked (`pdfjs-fake.tsx`,
  * jsdom has no canvas) — page rendering with text layer, ±2 virtualization via the
  * IntersectionObserver stub, deep-link scroll and passage flash (found / not found → page edge),
  * zoom anchoring, keyboard zoom, page jump, outline panel and navigation, the current-page
- * callback, and the T47 extension points (per-page overlay slot, selection callback, sidebar
- * slot, imperative `scrollToPage` handle). The load-error state shows the error and a download
- * link. Real rendering is covered by the Playwright E2E suite.
+ * callback, the extension points (per-page overlay and margin slots, selection and page-pointer
+ * callbacks, imperative `scrollToPage` handle) and the toolbar. The load-error state shows the
+ * error and a download link. Real rendering is covered by the Playwright E2E suite.
  */
 
 import { createRef, type RefObject } from "react";
@@ -257,7 +257,7 @@ describe("outline", () => {
   });
 });
 
-describe("extension points for T47", () => {
+describe("extension points", () => {
   it("renders the per-page overlay slot above the text layer with the page geometry", async () => {
     const layout = expectedLayout();
     renderViewer({
@@ -333,7 +333,7 @@ describe("extension points for T47", () => {
   });
 });
 
-describe("margin and page pointer (sprint 5)", () => {
+describe("margin and page pointer", () => {
   it("has no margin below 1100 px of viewer: the page takes the full width", async () => {
     const renderPageMargin = vi.fn(() => <div>margin</div>);
     renderViewer({ renderPageMargin });
@@ -382,7 +382,7 @@ describe("margin and page pointer (sprint 5)", () => {
   });
 });
 
-describe("toolbar (sprint 5)", () => {
+describe("toolbar", () => {
   it("shows the way back, the page, zoom and More in one line", async () => {
     renderViewer({ backLink: <a href="/papers/p">Back to the paper</a> });
     await waitForViewer();

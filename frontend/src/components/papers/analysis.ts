@@ -1,14 +1,13 @@
 /**
- * Pure helpers for the sprint-2 analysis UI (design §6.5; planning T23), kept out of the
- * component files so those only export components. The sub-step order mirrors
- * `contracts.analysis.ANALYSIS_ORDER` (backend), which publishes the `analysis.substep` SSE
- * events consumed on the paper page.
+ * Pure helpers for the analysis UI (design §6.5), kept out of the component files so those only
+ * export components. The sub-step order mirrors `contracts.analysis.ANALYSIS_ORDER` (backend),
+ * which publishes the `analysis.substep` SSE events consumed on the paper page.
  */
 
 import type { components } from "@/api/schema";
 
-export type AnalysisSubstepName = components["schemas"]["AnalysisSubstepName"];
-export type StepName = components["schemas"]["StepName"];
+type AnalysisSubstepName = components["schemas"]["AnalysisSubstepName"];
+type StepName = components["schemas"]["StepName"];
 
 /** The analyze sub-steps in execution order (`ANALYSIS_ORDER`, seven sub-steps). */
 export const ANALYSIS_SUBSTEPS: readonly AnalysisSubstepName[] = [
@@ -62,13 +61,13 @@ export function runningStepLabel(step: string | null | undefined): string {
   return PIPELINE_STEPS.find((entry) => entry.step === step)?.running ?? step;
 }
 
-// --- per-output staleness (PP polish round; `PaperDetail.analysis_outputs`) ----------------
+// --- per-output staleness (`PaperDetail.analysis_outputs`) ----------------------------------
 
 export type AnalysisOutputOut = components["schemas"]["AnalysisOutputOut"];
-export type AnalysisOutputName = components["schemas"]["AnalysisOutputName"];
+type AnalysisOutputName = components["schemas"]["AnalysisOutputName"];
 
 /** The analysis outputs in API order, with their display labels. */
-export const ANALYSIS_OUTPUTS: readonly { name: AnalysisOutputName; label: string }[] = [
+const ANALYSIS_OUTPUTS: readonly { name: AnalysisOutputName; label: string }[] = [
   { name: "type", label: "Type classification" },
   { name: "summary", label: "Summary" },
   { name: "labels", label: "Labels" },

@@ -1,4 +1,4 @@
-"""Tests for ``paperz.pipeline.upsert.merge_papers`` (T4b): repointing every foreign key to
+"""Tests for ``paperz.pipeline.upsert.merge_papers``: repointing every foreign key to
 ``papers``, citation de-duplication and self-citation removal, the merged open queue item, and
 ``paper_aliases`` bookkeeping for the dropped paper's external IDs.
 

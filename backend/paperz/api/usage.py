@@ -1,11 +1,9 @@
 """Admin: LLM usage and cost by task, model and day (design §12), and the usage of the external
-metadata APIs (sprint 5 follow-up S2).
-
-Registered by T13; schemas and route stubs by T19; implemented by T22 (aggregation in
-:mod:`paperz.admin.usage`). Do not register routers anywhere else.
+metadata APIs.
 
 ``GET /admin/usage?group_by=task|model|day&from=&to=`` aggregates ``llm_usage`` (calls, tokens,
-cost; a bucket's ``cost_usd`` is ``null`` when all its rows have no known price).
+cost; a bucket's ``cost_usd`` is ``null`` when all its rows have no known price; aggregation in
+:mod:`paperz.admin.usage`).
 ``GET /usage/sources?from=&to=&group=source|day`` aggregates ``source_usage_daily`` (requests,
 cache hits, errors, rate limits and mean latency per source or per day; aggregation in
 :mod:`paperz.admin.source_usage`). Both routes require ``AdminUser``.

@@ -1,9 +1,7 @@
-"""T19 (sprint 2): the API contract is pinned into the committed ``backend/openapi.json`` and
-the new schemas are unit-tested. The route stubs themselves are exercised in
+"""The analysis and admin API contract: its endpoints and schemas are pinned into the committed
+``backend/openapi.json`` (the drift check against the app is in ``test_api_contract.py``) and
+the schemas are unit-tested. The routes' contract-level behaviour is exercised in
 ``test_api_s2_contract_stubs.py``.
-
-Like ``test_api_contract.py`` (T8a), these tests check the committed OpenAPI file against the
-app, so drift fails locally even before anything is committed.
 """
 
 import json
@@ -11,7 +9,6 @@ from pathlib import Path
 from uuid import UUID
 
 from paperz.contracts.domain import ClassificationSource
-from paperz.main import create_app
 from paperz.schemas.admin import ReprocessFilter, UsageGroupBy, UsageResponse
 from paperz.schemas.analysis import AnalysisStatus, ReprocessRequest
 from paperz.schemas.papers import CitationEdge, PaperDetail, PaperListItem
@@ -85,7 +82,7 @@ EXPECTED_S2_SCHEMAS = {
     "UsageBucket",
     "UsageTotals",
     "UsageResponse",
-    # the sprint-2 SSE event (contracts/events.py AnalysisProgress)
+    # the analysis SSE event (contracts/events.py AnalysisProgress)
     "AnalysisProgress",
 }
 
@@ -101,12 +98,6 @@ def test_committed_openapi_contains_s2_schemas() -> None:
     schema = json.loads(OPENAPI_PATH.read_text())
     missing = EXPECTED_S2_SCHEMAS - set(schema["components"]["schemas"])
     assert not missing, f"missing schemas in openapi.json: {sorted(missing)}"
-
-
-def test_committed_openapi_matches_the_app() -> None:
-    """Drift check (equivalent to ``make openapi-check``, but works on an uncommitted tree)."""
-    committed = json.loads(OPENAPI_PATH.read_text())
-    assert create_app().openapi() == committed
 
 
 # --------------------------------------------------------------------------- schema unit tests
@@ -129,8 +120,8 @@ def test_reprocess_filter_values() -> None:
 
 
 def test_paper_detail_s2_fields_default_additively() -> None:
-    """The sprint-2 additions are optional with defaults, so sprint-1 constructions (T8b's
-    ``_detail``) and clients keep working until T22 fills them."""
+    """The analysis fields are optional with defaults, so constructions and clients that omit
+    them keep working."""
     detail = PaperDetail(
         id=UUID("11111111-1111-4111-8111-111111111111"),
         title="t",

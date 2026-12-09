@@ -1,5 +1,5 @@
 /**
- * Reader page (`/papers/$paperId/read`, design §9.3; planning T43, T47; sprint 5 U5, slide 08):
+ * Reader page (`/papers/$paperId/read`, design §9.3, slide 08):
  * the paper's stored PDF, full-bleed beside the sidebar's rail, under one thin toolbar whose
  * title is the way back to the paper (in the narrow window the toolbar is the window's one bar,
  * starting with the sidebar button; `pageOwnsTopBar`). The viewer is loaded lazily (pdf.js stays out of the main bundle), with deep links
@@ -99,7 +99,7 @@ export function ReaderPage() {
     return () => clearTimeout(timer);
   }, [currentPage, paperId, navigate]);
 
-  // The way back, at the start of the toolbar (R10).
+  // The way back, at the start of the toolbar.
   const back = detail != null ? <BackToPaper paperId={paperId} title={detail.title} /> : null;
 
   let body;

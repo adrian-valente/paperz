@@ -1,5 +1,5 @@
 /**
- * Component test for the PDF upload control (acceptance: "component tests for … the upload"):
+ * Component test for the PDF upload control:
  * idle → uploading (progress bar) → success, and the error state, plus that the file is sent as
  * multipart `file` to `POST /api/v1/papers/{id}/pdf`. The API client is mocked.
  */

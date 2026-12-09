@@ -1,5 +1,5 @@
 /**
- * Shared test doubles for the T46 search-UI tests: fixture factories for `GET /api/v1/search`
+ * Shared test doubles for the search-UI tests: fixture factories for `GET /api/v1/search`
  * payloads plus an installer for the search endpoint on the shared `mockApi` (from
  * `components/papers/test-mocks`). Every test file wires the mock with:
  *
@@ -18,8 +18,6 @@ import { fail, makeListItem, mockApi, ok } from "@/components/papers/test-mocks"
 type SearchResponse = components["schemas"]["SearchResponse"];
 type SearchResult = components["schemas"]["SearchResult"];
 type SearchPassage = components["schemas"]["SearchPassage"];
-
-export type { SearchPassage, SearchResponse, SearchResult };
 
 export function makePassage(overrides: Partial<SearchPassage> = {}): SearchPassage {
   return {

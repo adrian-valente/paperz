@@ -3,7 +3,7 @@
  * `paper_types.summary_schema` and returned by the admin API) and the ordered field list the
  * admin UI edits (design §4.4 / §6.5: name, description, type).
  *
- * The stored shape (see the T19 stubs) is:
+ * The stored shape is:
  *   { type: "object", additionalProperties: false,
  *     properties: { <key>: { type, title?, description? } }, required: [<key>...] }
  *
@@ -31,8 +31,8 @@ export const SUMMARY_FIELD_TYPES: { value: SummaryFieldType; label: string }[] =
   { value: "boolean", label: "boolean" },
 ];
 
-/** Property keys must stay valid, stable JSON-schema keys (the stubs use snake_case). */
-export const FIELD_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+/** Property keys must stay valid, stable JSON-schema keys (the default types use snake_case). */
+const FIELD_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 
 type JsonSchema = Record<string, unknown>;
 
@@ -56,7 +56,7 @@ export function jsonSchemaToFieldType(prop: unknown): SummaryFieldType {
 }
 
 /** Editor field type -> stored JSON-schema property. */
-export function fieldTypeToJsonSchema(type: SummaryFieldType): JsonSchema {
+function fieldTypeToJsonSchema(type: SummaryFieldType): JsonSchema {
   switch (type) {
     case "list":
       return { type: "array", items: { type: "string" } };
@@ -128,9 +128,4 @@ export function fieldProblems(fields: SummaryFieldDef[]): FieldProblem[] {
     seen.add(field.name);
   });
   return problems;
-}
-
-/** Validation errors for the field list as sentences ("field #2: name is empty"); empty when valid. */
-export function validateFields(fields: SummaryFieldDef[]): string[] {
-  return fieldProblems(fields).map((problem) => `field #${problem.index + 1}: ${problem.message}`);
 }

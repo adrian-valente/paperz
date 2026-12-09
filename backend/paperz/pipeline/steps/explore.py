@@ -1,7 +1,7 @@
-"""The ``explore`` pipeline step (design §5, §6.6; T7, prefetch B1).
+"""The ``explore`` pipeline step (design §5, §6.6).
 
 When the paper's ``min_depth < max_depth`` (``exploration.max_depth`` from the ``settings``
-table, default 1 — the sprint-1 close decision, migration 0006), the step enqueues every
+table, default 1 — migration 0006), the step enqueues every
 **resolved** citation (``citations`` rows with
 ``cited_id``) of the paper with ``ctx.enqueue``: kind ``process``, priority
 ``Priority.exploration(new_depth)``, depth ``new_depth = min(ctx.depth, paper.min_depth) + 1``
@@ -9,14 +9,14 @@ table, default 1 — the sprint-1 close decision, migration 0006), the step enqu
 ever created), linked to the current exploration run, enqueued by the system
 (``enqueued_by=None``). Each cited paper's ``min_depth`` is lowered when the new path is
 shorter. A cited paper that is already ``ready`` is **never** enqueued as a full ``process``
-(R8, live incident 2026-12-05: two seeds citing each other were re-processed in an endless
+(live incident 2026-12-05: two seeds citing each other were re-processed in an endless
 loop because a fresh item resets ``last_completed_step``): it is re-enqueued with
 ``start_step=StepName.EXPLORE`` only when its ``min_depth`` dropped below ``max_depth``, so just
 its expansion re-runs (design §6.6: "if a paper's ``min_depth`` decreases ... and it is already
 ``ready``, exploration re-runs for it"); otherwise nothing is enqueued for it. The paper itself
 is never enqueued (self-citation edges exist in the data).
 
-**Prefetch (B1):** before enqueueing, the cited papers that will actually be enqueued (full
+**Prefetch:** before enqueueing, the cited papers that will actually be enqueued (full
 ``process`` or ``explore``-only) are prefetched with chunked S2 batch calls (embedded references
 included), so their own ``resolve`` steps hit the per-identifier S2 cache instead of costing
 one call per paper. A failed or throttled prefetch never fails the step: the children simply
@@ -71,7 +71,7 @@ class ExploreStep:
         self._clients = clients
 
     async def _prefetch(self, cited_papers: Sequence[Paper]) -> None:
-        """Batch-prefetch the cited papers that will actually be enqueued (B1), so their
+        """Batch-prefetch the cited papers that will actually be enqueued, so their
         ``resolve`` steps are served from the per-identifier S2 cache. Never raises: a failed
         or throttled prefetch just means the children resolve individually later."""
         s2 = self._clients.get(SourceName.S2) if self._clients is not None else None
@@ -133,7 +133,7 @@ class ExploreStep:
             # (shorter path), so never enqueue deeper than ``min_depth + 1`` — that is what keeps
             # exploration from ever going past ``max_depth``.
             new_depth = min(ctx.depth, paper.min_depth) + 1
-            # Decide first which cited papers are enqueued at all (R8): a ``ready`` (processed)
+            # Decide first which cited papers are enqueued at all: a ``ready`` (processed)
             # cited paper is only ever re-enqueued for expansion — never as a full ``process``,
             # which would insert a fresh item (resetting ``last_completed_step``) and re-run
             # resolve/parse/analyze on an already-processed paper — and the paper itself is
@@ -148,7 +148,7 @@ class ExploreStep:
                 if cited.status in (PaperStatus.NEEDS_PDF, PaperStatus.FAILED):
                     # Never auto-(re-)enqueue these (design §5, §6.7): a ``needs_pdf`` paper's open
                     # item is parked and re-enters the queue only via ``resume_after_pdf`` after a
-                    # PDF upload (enqueueing it here would make the T6 enqueuer reactivate the
+                    # PDF upload (enqueueing it here would reactivate the
                     # parked row), and a ``failed`` paper waits for a manual retry in the UI.
                     # A shorter path still lowers its ``min_depth``.
                     continue
@@ -165,7 +165,7 @@ class ExploreStep:
                 # the pipeline (the enqueuer then only updates that item — priority/depth —
                 # without resetting progress). Full ``process`` item, as before.
                 to_enqueue.append((cited, None))
-            # Prefetch (B1) before enqueueing, so the children's resolve steps hit the cache.
+            # Prefetch before enqueueing, so the children's resolve steps hit the cache.
             await self._prefetch([cited for cited, _ in to_enqueue])
             for cited, start_step in to_enqueue:
                 await ctx.enqueue(

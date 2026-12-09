@@ -1,5 +1,5 @@
 /**
- * Data hooks for PDF annotations (planning T47; API contract from T40, implemented by T45):
+ * Data hooks for PDF annotations:
  *
  * - `GET /api/v1/papers/{paper_id}/annotations` under `queryKeys.annotations.paper(paperId)` —
  *   the `annotation.changed` SSE event invalidates exactly this key (and the paper detail), so
@@ -19,10 +19,9 @@ import { firstRectY0 } from "@/components/annotations/rects";
 import { ApiRequestError, unwrap } from "@/components/papers/use-papers";
 
 export type AnnotationOut = components["schemas"]["AnnotationOut"];
-export type AnnotationCreate = components["schemas"]["AnnotationCreate"];
-export type AnnotationUpdate = components["schemas"]["AnnotationUpdate"];
+type AnnotationCreate = components["schemas"]["AnnotationCreate"];
+type AnnotationUpdate = components["schemas"]["AnnotationUpdate"];
 export type PaperAnnotationsResponse = components["schemas"]["PaperAnnotationsResponse"];
-export type NormalizedRectOut = components["schemas"]["NormalizedRect"];
 
 /** `MAX_QUOTE_CHARS` / `MAX_NOTE_CHARS` in `backend/paperz/contracts/annotations.py`. */
 export const MAX_QUOTE_CHARS = 5_000;
@@ -173,7 +172,7 @@ export function useCreateAnnotation(paperId: string) {
   });
 }
 
-/** `PATCH /api/v1/annotations/{annotation_id}` — edit color/note (author only, T45). */
+/** `PATCH /api/v1/annotations/{annotation_id}` — edit color/note (author only). */
 export function useUpdateAnnotation(paperId: string) {
   const queryClient = useQueryClient();
   const key = queryKeys.annotations.paper(paperId);
@@ -201,7 +200,7 @@ export function useUpdateAnnotation(paperId: string) {
   });
 }
 
-/** `DELETE /api/v1/annotations/{annotation_id}` — author or admin (T45). */
+/** `DELETE /api/v1/annotations/{annotation_id}` — author or admin. */
 export function useDeleteAnnotation(paperId: string) {
   const queryClient = useQueryClient();
   const key = queryKeys.annotations.paper(paperId);

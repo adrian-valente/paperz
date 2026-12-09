@@ -1,5 +1,5 @@
 /**
- * Passage matching for reader deep links (`?page=N&q=…`, planning T43): normalization (lowercase,
+ * Passage matching for reader deep links (`?page=N&q=…`): normalization (lowercase,
  * whitespace collapse, dehyphenation at line breaks, soft hyphens), case-insensitive matching,
  * and the ≥40-char prefix fallback for long passages that are not found in full.
  */

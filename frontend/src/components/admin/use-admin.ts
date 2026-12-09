@@ -1,17 +1,14 @@
 /**
- * Data layer for the admin pages (T25): taxonomy (paper types, citation types), prompt
- * templates with versions, models per LLM task, LLM usage, and bulk reprocess.
+ * Data layer for the admin pages: taxonomy (paper types, citation types), prompt templates with
+ * versions, models per LLM task, LLM usage, and bulk reprocess.
  *
  * Every HTTP call goes through the auth-aware generated client `api` from `@/lib/api` and every
- * cache entry uses a key from `adminKeys` below. The keys live here instead of `lib/query-keys.ts`
- * because that file is shared; they follow the same prefix convention (`["admin", ...]`), so the
- * integrator can move them into `queryKeys` at merge time.
+ * cache entry uses a key from `adminKeys` below, under the `["admin", ...]` prefix.
  *
- * Contract (T19 stubs, implemented by T22): `PUT` on a taxonomy key or prompt task creates
- * `version + 1` and activates it; `POST .../activate {version}` re-activates an older version.
- * The taxonomy list endpoints return the *active* version per key only, so versions created
- * during this session are kept client-side under `adminKeys.savedVersions(...)` and merged into
- * the history shown by the editors.
+ * `PUT` on a taxonomy key or prompt task creates `version + 1` and activates it;
+ * `POST .../activate {version}` re-activates an older version. The taxonomy list endpoints return
+ * the *active* version per key only, so versions created during this session are kept client-side
+ * under `adminKeys.savedVersions(...)` and merged into the history shown by the editors.
  */
 
 import { useEffect } from "react";
@@ -37,7 +34,7 @@ export type ReprocessEstimate = components["schemas"]["ReprocessEstimate"];
 export type BulkReprocessResponse = components["schemas"]["BulkReprocessResponse"];
 
 /** Query-key factories for the admin area (`["admin", ...]`), mirroring `lib/query-keys.ts`. */
-export const adminKeys = {
+const adminKeys = {
   all: ["admin"] as const,
   paperTypes: () => ["admin", "taxonomy", "paper-types"] as const,
   citationTypes: () => ["admin", "taxonomy", "citation-types"] as const,
@@ -314,8 +311,8 @@ export function useSaveModel() {
 
 /**
  * Warnings attached to `GET /admin/models`, if the API returns any (e.g. a model id LiteLLM does
- * not know, or a price-table miss). The T19 contract types only `models`, so the field is read
- * defensively; T22 can start returning it without a frontend change.
+ * not know, or a price-table miss). The API schema types only `models`, so the field is read
+ * defensively.
  */
 export function modelWarnings(data: LlmModelsOut | undefined): string[] {
   if (data == null) return [];

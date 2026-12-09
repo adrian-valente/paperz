@@ -1,6 +1,6 @@
-"""U1: ``CrossrefClient.lookup_by_alternative_id`` — ``GET /works?filter=alternative-id:<id>``.
+"""``CrossrefClient.lookup_by_alternative_id`` — ``GET /works?filter=alternative-id:<id>``.
 
-The lookup that resolves Elsevier PII URLs without fetching the publisher page (U1):
+The lookup that resolves Elsevier PII URLs without fetching the publisher page :
 ``paperz.pipeline.resolve_url`` sends the normalized PII and accepts only an unambiguous
 single DOI-bearing answer. These tests pin the request shape (filter, rows, polite mailto) and
 the response parsing through the shared HTTP layer; all HTTP is mocked with respx.

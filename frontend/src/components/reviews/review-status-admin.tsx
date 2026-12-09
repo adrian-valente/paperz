@@ -1,8 +1,8 @@
 /**
  * Admin: the review build status (`GET /api/v1/reviews/status`: last run with cost, labels
- * pending an update, last run's cost — design §6.8, sprint-3 objective 8), as four quiet numbers
- * (slide 10's style). Since R2 there is no schedule form: review pages are built only when the
- * user asks on the label page, so there is no nightly hour/timezone to configure and no next run.
+ * pending an update, last run's cost — design §6.8), as four quiet numbers (slide 10's style).
+ * There is no schedule form: review pages are built only when the user asks on the label page,
+ * so there is no nightly hour/timezone to configure and no next run.
  */
 
 import { AdminCard, AdminSection } from "@/components/admin/AdminPage";
@@ -61,7 +61,7 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** The four numbers: labels pending, last run, built / failed, last run cost. Pages are built on demand only. */
-export function ReviewStatusCard({ status }: { status: ReturnType<typeof useReviewStatus>["data"] }) {
+function ReviewStatusCard({ status }: { status: ReturnType<typeof useReviewStatus>["data"] }) {
   if (status == null) return null;
   const lastRun = status.last_run;
   return (

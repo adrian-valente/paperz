@@ -1,4 +1,4 @@
-"""Taxonomy and prompt versioning (design §4.3, §4.4, §12; T22).
+"""Taxonomy and prompt versioning (design §4.3, §4.4, §12).
 
 Versioning rule: taxonomies and prompt templates are **never edited in place**. ``PUT`` inserts
 ``version + 1`` of the key/task, copying the fields the request leaves unspecified from the
@@ -68,9 +68,10 @@ async def _max_version(session: AsyncSession, model: Any, key: str | LlmTask) ->
 
 async def _switch_active(
     session: AsyncSession, model: Any, key: str | LlmTask, version: int
-) -> Any:
+) -> None:
     """Deactivate every row of the key and activate ``(key, version)`` — atomically, thanks to
-    the partial unique index (the API maps a missing version to 404 before calling this)."""
+    the partial unique index. Raises :class:`UnknownKey` for a missing version (the API maps it
+    to 404)."""
     key_col = _key_column(model)
     await session.execute(model.__table__.update().where(key_col == key).values(active=False))
     target = (
@@ -82,7 +83,8 @@ async def _switch_active(
     await session.flush()
 
 
-# --------------------------------------------------------------------------- paper types
+# ---------------------------------------------------------------------------
+# Paper types
 # ---------------------------------------------------------------------------
 
 
@@ -141,18 +143,8 @@ async def list_paper_types(session: AsyncSession) -> list[PaperType]:
     return list(rows)
 
 
-async def get_paper_type(session: AsyncSession, key: str, version: int) -> PaperType:
-    row = (
-        await session.execute(
-            select(PaperType).where(PaperType.key == key, PaperType.version == version)
-        )
-    ).scalar_one_or_none()
-    if row is None:
-        raise UnknownKey(f"no paper type {key} version {version}")
-    return row
-
-
-# --------------------------------------------------------------------------- citation types
+# ---------------------------------------------------------------------------
+# Citation types
 # ---------------------------------------------------------------------------
 
 
@@ -206,7 +198,8 @@ async def list_citation_types(session: AsyncSession) -> list[CitationType]:
     return list(rows)
 
 
-# --------------------------------------------------------------------------- prompt templates
+# ---------------------------------------------------------------------------
+# Prompt templates
 # ---------------------------------------------------------------------------
 
 

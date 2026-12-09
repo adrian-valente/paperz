@@ -1,6 +1,5 @@
-"""Human notes on papers (design §4.6 ``user_paper_state.note_md``; follow-up round R5,
-"Human notes" on the paper page — as opposed to the LLM's analysis, a note is private to its
-author).
+"""Human notes on papers (design §4.6 ``user_paper_state.note_md``): the "Human notes" on the
+paper page — as opposed to the LLM's analysis, a note is private to its author.
 
 Semantics implemented here:
 

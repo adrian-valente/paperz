@@ -1,7 +1,6 @@
 """Admin: prompt templates, versioned (design §12).
 
-Registered by T13; schemas and route stubs by T19; implemented by T22 (versioning in
-:mod:`paperz.admin.taxonomy`). Do not register routers anywhere else.
+Versioning lives in :mod:`paperz.admin.taxonomy`.
 
 Versioning contract: like taxonomies, ``PUT /admin/prompts/{task}`` creates ``version + 1`` of
 the task's template (version 1 when the task has none), activates it, and marks outputs produced

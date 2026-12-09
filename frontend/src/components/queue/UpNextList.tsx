@@ -1,14 +1,13 @@
 /**
- * Up next (A10, slide 10): the next items (up to 50, in claim order) as a calm list of fixed
- * 52 px rows, windowed (`useWindowedList`). Each row: serif title, kind and state, depth, who
- * enqueued it and when (position and priority in its tooltip and description). "Run next"
- * (the queue's bump: `PATCH {priority}` above everything else) and "Drop" (`PATCH {state:
- * cancelled}`) appear on hover or keyboard focus; a failed row shows its error and "Retry"
- * (`PATCH {}`, re-enqueue at the original priority) in place. The error is one ellipsized line
- * (the row keeps its height); the full text is in its tooltip, the row's description and a small
- * card the line opens. ↑/↓ move between rows, Enter
- * opens the paper. When nothing is waiting, a line says so: the queue usually drains in a
- * minute or two, so that is the common case, not an error.
+ * Up next: the next items (up to 50, in claim order) as a calm list of fixed 52 px rows,
+ * windowed (`useWindowedList`). Each row: serif title, kind and state, depth, who enqueued it and
+ * when (position and priority in its tooltip and description). "Run next" (the queue's bump:
+ * `PATCH {priority}` above everything else) and "Drop" (`PATCH {state: cancelled}`) appear on
+ * hover or keyboard focus; a failed row shows its error and "Retry" (`PATCH {}`, re-enqueue at the
+ * original priority) in place. The error is one ellipsized line (the row keeps its height); the
+ * full text is in its tooltip, the row's description and a small card the line opens. ↑/↓ move
+ * between rows, Enter opens the paper. When nothing is waiting, a line says so: the queue usually
+ * drains in a minute or two, so that is the common case, not an error.
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -30,7 +29,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useCurrentUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-export const UP_NEXT_ROW_HEIGHT = 52;
+const UP_NEXT_ROW_HEIGHT = 52;
 
 const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_7.25rem_3.5rem_8.5rem] items-center gap-x-3";
 

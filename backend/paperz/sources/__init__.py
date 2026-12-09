@@ -11,7 +11,7 @@ the ``CacheRepo`` as a per-identifier ``SourcePaper`` cache (batch results with 
 references are stored under every id of the paper and of its references, so resolve/explore/pdf
 candidates rarely re-ask S2). When the circuit breaker trips, a ``source.paused`` event is
 published through the optional ``publish`` callback so the queue view can show the pause
-(design §6.2). With a ``usage`` recorder (sprint 5 S2: ``PgSourceUsageRecorder`` in production),
+(design §6.2). With a ``usage`` recorder (``PgSourceUsageRecorder`` in production),
 every client counts its requests, cache hits and breaker rejections per day and outcome.
 """
 
@@ -71,7 +71,7 @@ def build_sources(
     usage: SourceUsageRecorder | None = None,
 ) -> SourceClients:
     """Build all clients from ``settings``. Base URLs are overridable per client constructor,
-    which is how the T12a mock-sources service is plugged in."""
+    which is how the mock-sources service is plugged in."""
     client = http_client or create_http_client(settings)
 
     def make_http(source: SourceName, rate: RateLimitSpec) -> SourceHttpClient:

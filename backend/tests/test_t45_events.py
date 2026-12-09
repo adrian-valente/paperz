@@ -1,4 +1,4 @@
-"""T45 (sprint 4): the ``AnnotationChanged`` event — payloads published by the service on
+"""The ``AnnotationChanged`` event — payloads published by the service on
 create/update/delete (through the injected ``EventPublisher``), and end-to-end delivery on the
 ``paperz_events`` NOTIFY channel: delivered on a real commit, not on rollback (NOTIFY only fires
 when the outermost transaction commits).
@@ -28,6 +28,7 @@ from paperz.contracts.events import (
     decode_event,
     encode_event,
 )
+from paperz.contracts.fakes import RecordingPublisher
 from paperz.contracts.pipeline import EventPublisher
 from paperz.core.settings import Settings
 from paperz.models.annotations import Annotation
@@ -49,14 +50,6 @@ CALLER = AuthenticatedUser(
 )
 
 RECT = {"x0": 0.1, "y0": 0.2, "x1": 0.9, "y1": 0.25}
-
-
-class FakePublisher:
-    def __init__(self) -> None:
-        self.events: list[Event] = []
-
-    async def __call__(self, event: Event) -> None:
-        self.events.append(event)
 
 
 async def _paper(db: AsyncSession, **kwargs: object) -> Paper:
@@ -113,7 +106,7 @@ async def test_service_publishes_annotation_changed_on_crud(db_session: AsyncSes
     await _user(db_session)
     paper = await _paper(db_session)
     pdf = await _pdf(db_session, paper.id)
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
 
     created = await service.create_annotation(
         db_session, paper.id, _create_body(pdf.id), CALLER, publish=publisher

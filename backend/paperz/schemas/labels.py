@@ -1,15 +1,14 @@
 """API schemas for label pools, labels, paper labels and the labelling backfill (design §4.5,
-§6.5c, §9.5, §11; planning/2026-11-30-sprint-3.md T30).
+§6.5c, §9.5, §11).
 
-This is the T30 API contract: complete, documented request/response models for the routes in
-:mod:`paperz.api.labels` (stubs until T33 implements them) and the label fields of
+The request/response models for the routes in :mod:`paperz.api.labels` and the label fields of
 :mod:`paperz.schemas.papers`. The enums and limits are the frozen shared vocabulary of
 :mod:`paperz.contracts.labels`; the paper-side projections
 (:class:`~paperz.schemas.papers.PaperLabelOut`, :class:`~paperz.schemas.papers.LabeledPaperOut`,
 ...) live in :mod:`paperz.schemas.papers` so this module can import them without a circular
 import (same direction as :mod:`paperz.schemas.queue`).
 
-Permissions (T30): pool create/update/archive are admin-only; labels (create, rename, describe,
+Permissions: pool create/update/archive are admin-only; labels (create, rename, describe,
 merge), paper labels (add/remove) and the labelling backfill are for any signed-in user.
 """
 

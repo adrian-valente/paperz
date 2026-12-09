@@ -12,7 +12,7 @@ export interface ArtifactGroup {
 }
 
 /** Display order and headings of the artifact groups. */
-export const ARTIFACT_GROUPS: readonly { kind: ArtifactKind; label: string }[] = [
+const ARTIFACT_GROUPS: readonly { kind: ArtifactKind; label: string }[] = [
   { kind: "pdf", label: "PDF" },
   { kind: "landing_url", label: "Landing page" },
   { kind: "dataset", label: "Datasets" },

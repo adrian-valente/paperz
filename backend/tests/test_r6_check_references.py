@@ -1,4 +1,4 @@
-"""R6 tests for the ``check_references`` analysis sub-step
+"""tests for the ``check_references`` analysis sub-step
 (``paperz.pipeline.steps.analyze.check_references``): batching, verdict application, deferral
 on ``LlmUnavailable`` and currency - all with ``FakeLlmClient`` and the rolled-back
 ``db_session`` fixture."""

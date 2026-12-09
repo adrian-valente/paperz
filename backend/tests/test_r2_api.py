@@ -1,7 +1,7 @@
-"""R2 tests: the review API is opt-in — no schedule route, and the create-page flow is
-estimate-then-build (design §6.8 as changed by R2).
+"""The review API is opt-in — no schedule route, and the create-page flow is
+estimate-then-build (design §6.8).
 
-- ``PUT /api/v1/reviews/schedule`` is gone (404, also when authenticated/admin);
+- there is no ``PUT /api/v1/reviews/schedule`` (404, also when authenticated/admin);
 - ``GET /api/v1/reviews/status`` keeps last run + cost + pending labels, without schedule fields;
 - a label without a page reports ``has_page = false``; the create flow is
   ``POST .../rebuild {estimate_only: true}`` (estimate) then ``{estimate_only: false}`` (run row +
@@ -66,7 +66,7 @@ async def test_put_review_schedule_route_is_gone(
         "/api/v1/reviews/schedule", json={"enabled": True, "hour": 3, "timezone": "UTC"}
     )
     assert response.status_code == 404
-    # an invalid body does not matter anymore — the route does not exist
+    # an invalid body does not matter — the route does not exist
     assert (
         await client.put("/api/v1/reviews/schedule", json={"timezone": "Mars/Olympus_Mons"})
     ).status_code == 404
@@ -78,7 +78,7 @@ async def test_create_page_flow_estimate_then_build(
     db: AsyncSession,
     fake_deferrer: FakeDeferrer,
 ) -> None:
-    """R2 create-page flow: the label has no page (``has_page = false``); the estimate comes
+    """The create-page flow: the label has no page (``has_page = false``); the estimate comes
     first, then the build is deferred as a manual job; only the worker's job writes the page."""
     label = await _label_with_papers(db, 2)
 

@@ -1,4 +1,4 @@
-"""R4 unit tests: :func:`paperz.library.query.parse_search_terms` — the free-form ``q``
+""":func:`paperz.library.query.parse_search_terms` — the free-form ``q``
 tokenizer of ``GET /papers`` (quoted phrases, the term cap, punctuation trimming)."""
 
 import pytest

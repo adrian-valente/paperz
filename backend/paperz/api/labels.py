@@ -1,8 +1,6 @@
 """Label pools, labels, paper labels and the labelling backfill (design §4.5, §6.5c, §9.5, §11).
 
-Pre-registered by T28 (planning/2026-11-30-sprint-3.md). T30 shipped the schemas
-(:mod:`paperz.schemas.labels`) and the route stubs; T33 implements the bodies here on top of
-:mod:`paperz.labels.service`. Do not register routers anywhere else.
+Schemas in :mod:`paperz.schemas.labels`; the handlers are built on :mod:`paperz.labels.service`.
 
 Every handler requires auth (``CurrentUser``; pools create/update/archive use ``AdminUser``) and
 answers 404 for unknown ids, 409 on the documented conflicts, 422 when a merge target is the label

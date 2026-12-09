@@ -1,4 +1,4 @@
-"""Identifier validation for references (R6, design §6.1/§6.4).
+"""Identifier validation for references (design §6.1/§6.4).
 
 GROBID sometimes reads a table number as a DOI (``<0.0010.01028/35/7``) or writes junk into
 an ``idno``. Such values must never become a paper's identifier: no stub paper is ever created

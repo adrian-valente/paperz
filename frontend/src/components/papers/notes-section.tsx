@@ -1,7 +1,7 @@
 /**
- * The Notes row's panel (A3 Yours group; follow-up round R5, design §4.6
- * `user_paper_state.note_md`): the caller's **private** Markdown note on the paper, as opposed to
- * the LLM's analysis — only its author ever sees it.
+ * The Notes row's panel (A3 Yours group; design §4.6 `user_paper_state.note_md`): the caller's
+ * **private** Markdown note on the paper, as opposed to the LLM's analysis — only its author ever
+ * sees it.
  *
  * - `GET /api/v1/papers/{paper_id}/notes` under `queryKeys.papers.notes(paperId)`;
  * - `PUT /api/v1/papers/{paper_id}/notes` on save; the response is written straight into the
@@ -43,7 +43,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
 
-export type PaperNote = components["schemas"]["PaperNote"];
+type PaperNote = components["schemas"]["PaperNote"];
 
 /** `MAX_NOTE_MD_CHARS` in `backend/paperz/schemas/papers.py` — the API rejects more with 422. */
 const MAX_NOTE_MD_CHARS = 100_000;

@@ -1,4 +1,4 @@
-"""The ``classify_citations`` analysis sub-step (design §6.5d; planning T21b).
+"""The ``classify_citations`` analysis sub-step (design §6.5d).
 
 Classifies **why** the analyzed paper B cites each of its outgoing references (edges
 ``citations`` with ``citing_id = B``, A = the cited paper), writing one
@@ -13,7 +13,8 @@ Behaviour (binding):
   step's session is never used concurrently. If batches fail concurrently, an
   ``LlmUnavailable`` wins over any ``LlmError`` (the item defers instead of failing).
 - **Prompt:** the active ``prompt_templates`` row for ``classify_citations`` (shipped default as
-  fallback), rendered with T17's documented variables: ``paper_b`` (title, abstract, B's
+  fallback), rendered with the shipped template's documented variables: ``paper_b`` (title,
+  abstract, B's
   *effective* primary type key when known — human row wins over the LLM row), the active
   ``citation_types`` rows, and per edge ``edge_id`` (= ``str(citation.id)``), ``reference``,
   ``cited_title``/``cited_abstract`` (A, truncated), ``s2_intent`` (S2 intents stored in
@@ -156,7 +157,7 @@ def _normalize_contexts(raw: Any) -> tuple[list[dict[str, Any]], str | None]:
     """Normalize ``citations.contexts`` into the prompt's variable shape.
 
     Two shapes occur (design §4.3): the merged **list** of ``{"sentence", "section_kind",
-    "page", "source"}`` elements (T20's parse step), and the sprint-1 **dict**
+    "page", "source"}`` elements (the parse step), and the legacy **dict**
     ``{source: {"contexts": [str], "intents": [str], ...}}`` written by ``resolve``. Returns the
     prompt context entries plus the S2 intent hint (joined), if any. Plain-string contexts (S2)
     carry no section, so they get ``section_kind = "other"``.
@@ -201,7 +202,7 @@ def _normalize_contexts(raw: Any) -> tuple[list[dict[str, Any]], str | None]:
 
 async def _active_template(session: AsyncSession, task: LlmTask) -> ContractPromptTemplate:
     """The active ``prompt_templates`` row for ``task`` as the frozen contract template; the
-    shipped T17 default when the table has no active row (same fallback as the eval harness)."""
+    shipped default when the table has no active row."""
     row = (
         await session.execute(
             select(PromptTemplate).where(

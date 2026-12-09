@@ -1,5 +1,5 @@
 /**
- * Tests for the per-page annotation overlay (`annotation-overlay.tsx`, planning T47): each
+ * Tests for the per-page annotation overlay (`annotation-overlay.tsx`): each
  * annotation of the page on the current PDF is drawn at `x0 * width`, `y0 * height`, … in its
  * color (correct at any zoom, since the rects are normalized); annotations on another artifact
  * or another page are not drawn; hover shows author + note (`title`); click selects.
@@ -79,6 +79,7 @@ describe("AnnotationOverlay", () => {
     // text layer stays selectable.
     expect(box.tagName).toBe("DIV");
     expect(box.className).toContain("pointer-events-none");
+    expect(box.className).not.toContain("pointer-events-auto");
     // The click affordance is a small keyboard-accessible handle at the left edge of the first
     // rect, not covering the text.
     const handle = screen.getByTestId("annotation-handle-ann-on-page");

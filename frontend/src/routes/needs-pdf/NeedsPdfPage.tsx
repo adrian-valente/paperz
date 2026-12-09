@@ -1,25 +1,19 @@
 /**
- * Needs-PDF page (`/needs-pdf`, objective 4 + sprint-4 T48): papers parked in `needs_pdf`, sorted by
- * the number of in-library papers that cite them (most-cited first — the `citing_count` field of
- * `GET /api/v1/papers`, computed server-side in one query), each row with a PDF upload that
- * resumes the paper.
+ * Needs-PDF page (`/needs-pdf`, design §6.3): papers parked in `needs_pdf`, sorted by the number
+ * of in-library papers that cite them (most-cited first — the `citing_count` field of
+ * `GET /api/v1/papers`, computed server-side in one query). The list is the library's reading
+ * list: each row is the serif title and one meta line (authors, year, in-library citations, last
+ * searched, added), with its Upload PDF and Search again actions at the right; the upload's
+ * progress and result take the meta line, so the row keeps its fixed height.
  *
- * Sprint 4 (T48) adds the open-access PDF re-search: a "Last searched" column (`pdf_searched_at`,
- * relative time, "never" when null), a "Search again" action per row and a "Search all again"
- * button whose confirm dialog states how many papers would be re-searched and that a found PDF
- * triggers the paid analysis. The re-search only re-queues the `pdf_search` work at the lowest
- * queue priority — the worker runs it one paper at a time through the normal queue.
+ * Open-access PDF re-search: "Search again" per row, and "Search all again" whose confirm dialog
+ * states how many papers would be re-searched and that a found PDF triggers the paid analysis.
+ * The re-search only re-queues the `pdf_search` work at the lowest queue priority — the worker
+ * runs it one paper at a time through the normal queue.
  *
- * The list refreshes live on `paper.status` events.
- *
- * Sprint 5 (U2): the list is the library's A5 reading list (slide 13): each row is the serif
- * title and one meta line (authors, year, in-library citations, last searched, added), with its
- * Upload PDF and Search again actions at the right; the upload's progress and result take the
- * meta line, so the row keeps its fixed height.
- *
- * Sprint 5 (W1): the page sits in the library's frame (the same 848 px column, the serif title
- * with its count, the note under it, "Search all again" at the right of the title), so the
- * sidebar's four library places read as one place.
+ * The page sits in the library's frame (the same 848 px column, the serif title with its count,
+ * the note under it, "Search all again" at the right of the title), so the sidebar's library
+ * places read as one place. The list refreshes live on `paper.status` events.
  */
 
 import { RotateCw } from "lucide-react";

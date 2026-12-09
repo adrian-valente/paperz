@@ -1,4 +1,4 @@
-"""Postgres implementation of the :class:`~paperz.contracts.pipeline.Enqueuer` contract (T6).
+"""Postgres implementation of the :class:`~paperz.contracts.pipeline.Enqueuer` contract.
 
 The invariant "at most one non-terminal item per paper" is enforced by the partial unique index
 ``uq_queue_items_open_paper`` (``queue_items.paper_id WHERE state IN ('queued','running',
@@ -6,8 +6,9 @@ The invariant "at most one non-terminal item per paper" is enforced by the parti
 
 - **insert** when the paper has no non-terminal item — a fresh run, so the paper's
   ``last_completed_step`` is reset (the new item starts from its own ``start_step``);
-- **update** on conflict: ``priority = max(old, new)``, ``depth = min(old, new)``, and the
-  new ``kind`` / ``start_step`` / ``steps`` / ``enqueued_by`` win. ``exploration_run_id`` is
+- **update** on conflict: ``priority = max(old, new)``, ``depth = min(old, new)``, the new
+  ``kind`` / ``start_step`` win, and the new ``steps`` / ``enqueued_by`` win unless they are
+  ``NULL`` (then the existing values are kept). ``exploration_run_id`` is
   kept while the existing run is still ``active`` (COALESCE); once it is not active anymore
   the new value wins — including ``NULL``, so a manual re-add of a paper whose run was
   cancelled clears the dead run and makes the item claimable again. A

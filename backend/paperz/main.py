@@ -24,9 +24,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.engine = engine
         app.state.sessionmaker = create_sessionmaker(engine)
-        # Shared app services: the blob store (T5), the Postgres source repos (T3b — the API
-        # only needs the circuit breaker for the queue overview's paused sources) and the
-        # LISTEN/NOTIFY -> SSE hub for GET /events (T8b).
+        # Shared app services: the blob store, the Postgres source repos (the API only needs
+        # the circuit breaker for the queue overview's paused sources) and the
+        # LISTEN/NOTIFY -> SSE hub for GET /events.
         app.state.blob_store = create_blob_store(settings)
         _cache, _rate_limiter, breaker = build_pg_repos(app.state.sessionmaker)
         app.state.breaker = breaker

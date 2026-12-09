@@ -1,5 +1,5 @@
 /**
- * Relative-time display for annotations ("5 min ago"; planning T47). `now` is injectable so
+ * Relative-time display for annotations ("5 min ago"). `now` is injectable so
  * tests are deterministic.
  */
 

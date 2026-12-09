@@ -214,7 +214,7 @@ async def test_timeouts_are_retried() -> None:
 
 
 async def test_circuit_breaker_opens_after_5_consecutive_failures_and_is_shared() -> None:
-    # Crossref keeps the plain default threshold of 5 (S2's default is higher since T26 — see
+    # Crossref keeps the plain default threshold of 5 (S2's default is higher — see
     # test_t26_aimd.py).
     h = Harness()
     http_a = h.source_http(SourceName.CROSSREF)
@@ -290,8 +290,8 @@ async def test_rate_limiter_waits_instead_of_failing() -> None:
 
 
 async def test_token_bucket_is_shared_between_clients() -> None:
-    """Single-process stand-in for the (deferred) cross-process test: two SourceHttpClients
-    sharing one RateLimitRepo never exceed the rate."""
+    """Single-process counterpart of ``test_source_repos_multiprocess.py``: two
+    SourceHttpClients sharing one RateLimitRepo never exceed the rate."""
     h = Harness()
     http_a = h.source_http(SourceName.S2)
     http_b = h.source_http(SourceName.S2)

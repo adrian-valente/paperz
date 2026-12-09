@@ -63,7 +63,7 @@ export interface ShotRoute {
   name: string;
   /** App URL path (with query). */
   path: string;
-  /** What this shot shows, for the README and the run log. */
+  /** What this shot shows (printed by `--list`). */
   description: string;
   /** A Playwright selector visible once the page is ready; default `css=h1`. */
   ready?: string;
@@ -154,7 +154,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library",
     path: "/library",
-    description: "The library's default view, the seeds (F1): today's two live seeds, then the sample's seeds",
+    description: "The library's default view, the seeds: today's two live seeds, then the sample's seeds",
     ready: 'role=listitem >> text="Analyzing · summary"',
     fixtures: libraryWithLive,
     events: LIVE_EVENTS,
@@ -271,7 +271,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-all",
     path: "/library?seed=all",
-    description: "Origin: All papers (F1): seeds (with their Seed mark) and explored papers; the pill's × returns to Seeds",
+    description: "Origin: All papers: seeds (with their Seed mark) and explored papers; the pill's × returns to Seeds",
     ready: 'role=listitem >> text="Analyzing · summary"',
     fixtures: libraryWithLive,
     events: LIVE_EVENTS,
@@ -292,32 +292,32 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-sort-menu",
     path: "/library?seed=all",
-    description: "S1: the sort menu open: Recently added, Year (newest / oldest first), Title, First author",
+    description: "The sort menu open: Recently added, Year (newest / oldest first), Title, First author",
     ready: 'role=list[name="Papers"]',
     actions: [click('role=button[name="Sort: Recently added"]'), waitFor('role=menuitemradio[name=/First author/]')],
   },
   {
     name: "library-sort-year",
     path: "/library?seed=all&sort=year_desc",
-    description: "S1: All papers by year, newest first, under year headings",
+    description: "All papers by year, newest first, under year headings",
     ready: 'role=list[name="Papers"]',
   },
   {
     name: "library-sort-year-asc",
     path: "/library?seed=all&sort=year_asc",
-    description: "S1: All papers by year, oldest first",
+    description: "All papers by year, oldest first",
     ready: 'role=list[name="Papers"]',
   },
   {
     name: "library-sort-title",
     path: "/library?seed=all&sort=title",
-    description: "S1: All papers by title, A to Z, under letter headings",
+    description: "All papers by title, A to Z, under letter headings",
     ready: 'role=list[name="Papers"]',
   },
   {
     name: "library-sort-author",
     path: "/library?seed=all&sort=author",
-    description: "S1: All papers by the first author's family name, under letter headings",
+    description: "All papers by the first author's family name, under letter headings",
     ready: 'role=list[name="Papers"]',
   },
   {
@@ -364,7 +364,7 @@ export const ROUTES: ShotRoute[] = [
     name: "paper-freehand-references-author",
     path: `/papers/${FREEHAND_ID}`,
     ready: PAPER_READY,
-    description: "S1: Freehand's references sorted by first author (linked and unresolved rows alike)",
+    description: "Freehand's references sorted by first author (linked and unresolved rows alike)",
     actions: [
       closedRows,
       click('role=button[name=/^References/]'),
@@ -428,7 +428,7 @@ export const ROUTES: ShotRoute[] = [
     name: "paper-explored",
     path: `/papers/${EXPLORED_ID}`,
     ready: PAPER_READY,
-    description: "An explored paper (F1): Make seed in the action row, between Note and More",
+    description: "An explored paper: Make seed in the action row, between Note and More",
     actions: [closedRows],
   },
   {
@@ -1052,7 +1052,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "primitives",
     path: "/scripts/shots/gallery/",
-    description: "Sprint-5 primitives and the shadcn components on the tokens (not an app route)",
+    description: "The design-system primitives and the shadcn components on the tokens (not an app route)",
     ready: 'role=heading[name="Primitives"]',
     fullPage: true,
   },

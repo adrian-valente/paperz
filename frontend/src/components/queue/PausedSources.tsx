@@ -1,5 +1,5 @@
 /**
- * Paused sources (open circuit breakers, design §6.2) as one amber line each (A10, slide 10):
+ * Paused sources (open circuit breakers, design §6.2) as one amber line each:
  * "Paused source: Unpaywall · retries in 4 min". The list lives in the queue overview but is
  * cached under the `sources` query key so `source.paused` SSE events refresh it.
  */

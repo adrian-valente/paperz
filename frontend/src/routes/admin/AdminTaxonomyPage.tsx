@@ -1,6 +1,5 @@
 /**
- * Admin: paper types and citation types, with versions (design §4.3–§4.4, §9.1). T25; sprint 5
- * restyle (admin page frame, master–detail editor, history card).
+ * Admin: paper types and citation types, with versions (design §4.3–§4.4, §9.1).
  *
  * Two tabs (paper types / citation types); each lists the active version of every key and shows
  * the editor for the selected one. Saving creates a new version; the history view diffs versions

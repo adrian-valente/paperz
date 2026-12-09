@@ -1,10 +1,10 @@
-"""Review test (T32): is the ``papers`` row locked across the LABEL LLM call of the
+"""Review test : is the ``papers`` row locked across the LABEL LLM call of the
 ``pdf_search`` ``on_needs_pdf`` hook?
 
 Mechanism under test: on the no-artifact path :func:`find_and_fetch_pdf` sets
 ``paper.pdf_status = not_found`` *unflushed*; the hook runs under ``session.no_autoflush`` so
 queries do not flush it — but the hook's first sub-step (``classify_type``) ends with an explicit
-``session.flush()``, which flushes **all** dirty objects, including that pending ``UPDATE
+``session.flush``, which flushes **all** dirty objects, including that pending ``UPDATE
 papers``. From that moment the step's transaction holds the ``papers`` row lock, and with T32
 the hook then makes the ``label_paper`` LLM call (plus possible embeds / ``label_dedup`` calls)
 *under that lock* — blocking every other writer of the row (PDF upload, human PATCH, reprocess

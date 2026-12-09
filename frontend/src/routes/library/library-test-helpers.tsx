@@ -1,5 +1,5 @@
 /**
- * Shared helpers of the library and Needs PDF page tests: render the app router at a path, read
+ * Shared helpers of the library page tests: render the app router at a path, read
  * the last `GET /api/v1/papers` query and the router's search params, serve
  * `GET /api/v1/papers/counts` next to `installFakeBackend`, and find the reading list's rows.
  * The tests mock `@/lib/api` with `mockApi` themselves (`vi.mock` is hoisted per file).

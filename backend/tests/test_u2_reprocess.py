@@ -1,4 +1,4 @@
-"""U2 tests: the bulk reprocess filter may include ``needs_pdf`` papers for ``steps=[analyze]``.
+"""The bulk reprocess filter may include ``needs_pdf`` papers for ``steps=[analyze]``.
 
 ``paperz.admin.reprocess.papers_for_filter`` restricts every filter to papers with a PDF by
 default; only a reprocess whose steps are exactly ``[analyze]`` also covers parked ``needs_pdf``

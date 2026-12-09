@@ -1,13 +1,13 @@
-"""Default citation types (design §6.5d table; T17).
+"""Default citation types (design §6.5d table).
 
-Seven types ship active at version 1 (seeded by migration ``0008_T17_seed_defaults``). Each row
+Seven types ship active at version 1 (seeded by migration ``0008``). Each row
 has a ``description`` (rendered into the ``classify_citations`` prompt, shared by every edge) and a
 ``prompt_hint`` (practical cue for the borderline decisions: what the context sentences usually look
 like when the type applies).
 
 Output is multi-label per edge (``ClassifyCitationsOutput``); edges the model cannot judge are
 instructed to answer ``["background"]`` with low confidence (design §6.5d; edges with no context
-sentences never reach the LLM — T21b labels them ``background`` at confidence 0.2 directly).
+sentences never reach the LLM — the sub-step labels them ``background`` at confidence 0.2 directly).
 """
 
 from dataclasses import dataclass

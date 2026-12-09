@@ -74,7 +74,7 @@ export function SkeletonList({
 }
 
 /** One disclosure row (52 px): icon, title, preview. */
-export function SkeletonDisclosureRow({ index = 0 }: { index?: number }) {
+function SkeletonDisclosureRow({ index = 0 }: { index?: number }) {
   return (
     <div className="grid h-(--height-row) grid-cols-[1.25rem_minmax(0,8.25rem)_minmax(0,1fr)] items-center gap-x-3 px-4">
       <SkeletonBlock className="size-4 rounded-[4px]" />

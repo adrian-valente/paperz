@@ -1,4 +1,4 @@
-"""Upsert and merge of paper rows (design §4.1 "Deduplication", T4b).
+"""Upsert and merge of paper rows (design §4.1 "Deduplication").
 
 - :func:`upsert_paper` inserts a :class:`SourcePaper` as a new ``papers`` row, or updates the
   existing row found by :func:`~paperz.pipeline.dedup.find_existing`. It **never overwrites a
@@ -7,7 +7,7 @@
   ``ON CONFLICT DO NOTHING``, so when the API and the worker insert the same DOI concurrently,
   the loser re-reads the winner's row and updates that instead.
 - :func:`merge_papers` folds a duplicate row (``drop``) into another (``keep``): every foreign
-  key pointing at ``papers`` is repointed (introspected from the T1 models), citations are
+  key pointing at ``papers`` is repointed (introspected from the models), citations are
   de-duplicated per (citing, cited) pair, self-citations created by the merge are removed, the
   two open ``queue_items`` become one (max priority, min depth), the dropped paper's external
   IDs are written to ``paper_aliases`` so they still resolve, and ``keep`` keeps the lower
@@ -153,7 +153,7 @@ async def _acquire_upsert_locks(session: AsyncSession, source: SourcePaper) -> N
 
     External IDs have unique indexes, but a **title-only** source has nothing to serialize on:
     two sessions that both ran ``find_existing`` before either committed would both insert and
-    create two rows for one paper. A **URL-only** source (a publisher landing page, T8b's
+    create two rows for one paper. A **URL-only** source (a publisher landing page
     placeholder) is the same problem: ``artifacts`` has no unique constraint on the URL, so the
     landing URL gets its own lock key. Locking on the normalized title (and on each external ID
     and the landing URL) before ``find_existing`` makes the loser wait for the winner's commit,
@@ -199,7 +199,7 @@ def _apply_ingest_metadata(
 
 async def _find_existing(session: AsyncSession, source: SourcePaper) -> Paper | None:
     """``find_existing`` plus the landing-URL surface: a source that only carries a landing
-    URL (T8b's publisher-URL placeholder) dedups against the ``landing_url`` artifacts."""
+    URL (a publisher-URL placeholder) dedups against the ``landing_url`` artifacts."""
     existing = await find_existing(session, source)
     if existing is None and source.landing_url is not None:
         existing = await paper_by_landing_url(session, source.landing_url)
@@ -357,7 +357,7 @@ async def _apply_source(session: AsyncSession, paper: Paper, source: SourcePaper
 
     await _merge_authors(session, paper_id, source.authors)
     await _add_landing_artifact(session, paper_id, source)
-    # R7: with the source's metadata merged in, ensure a proper citation key — computed when
+    # With the source's metadata merged in, ensure a proper citation key — computed when
     # missing, recomputed when the stored one is a placeholder (built while author/year/title
     # was missing). A paper with neither title nor first author keeps NULL, so the
     # add-by-identifier path never touches the citation-key unique index.
@@ -531,7 +531,7 @@ async def _add_landing_artifact(session: AsyncSession, paper_id: UUID, source: S
 
 def paper_foreign_keys() -> dict[str, list[str]]:
     """Every column in the schema with a foreign key to ``papers.id``, introspected from the
-    T1 models: ``{table_name: [column_name, ...]}``. :func:`merge_papers` repoints all of them;
+    models: ``{table_name: [column_name, ...]}``. :func:`merge_papers` repoints all of them;
     the test suite asserts that no row references the dropped paper afterwards."""
     fks: dict[str, list[str]] = {}
     for table in Base.metadata.tables.values():

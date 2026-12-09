@@ -1,4 +1,4 @@
-"""Tests for ``paperz.parsing.client.GrobidHttpClient`` (T15). Everything runs against respx with
+"""Tests for ``paperz.parsing.client.GrobidHttpClient`` . Everything runs against respx with
 a recording sleep and a deterministic rng — no live GROBID, no real waiting."""
 
 import httpx

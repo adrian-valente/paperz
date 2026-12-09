@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   LANE_COLUMN_WIDTH,
-  LANE_CROSSING_ITERATIONS,
   LANE_ROW_HEIGHT,
   UNKNOWN_YEAR_LABEL,
   computeLaneLayout,
@@ -242,7 +241,7 @@ describe("computeLaneLayout — lanes, center and crossings", () => {
       { source: "a1", target: "b2" },
       { source: "a2", target: "b1" },
     ];
-    const layout = computeLaneLayout(nodes, edges, { iterations: LANE_CROSSING_ITERATIONS });
+    const layout = computeLaneLayout(nodes, edges);
     expect(layout.positions.get("b2")!.y).toBeLessThan(layout.positions.get("b1")!.y);
   });
 

@@ -1,4 +1,4 @@
-"""Query parsing for the search engine (design §7; planning/2026-12-04-sprint-4.md T44).
+"""Query parsing for the search engine (design §7).
 
 Mixed-domain user text is parsed with ``websearch_to_tsquery('english', q)`` semantics — quoted
 phrases (``"exact phrase"``), ``OR``, negation (``-term``) — plus **prefix matching on the last

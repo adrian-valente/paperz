@@ -1,5 +1,5 @@
 /**
- * The reader's states around the viewer (sprint 5, U5): the loading frame (the toolbar's place
+ * The reader's states around the viewer: the loading frame (the toolbar's place
  * and skeleton pages, exactly where the real ones will be), the paper without a PDF (a serif
  * empty state with the paper page's actions: upload a PDF, search again for an open-access one,
  * the Needs-PDF list), a paper that does not exist, and a paper that could not be loaded.

@@ -1,10 +1,9 @@
-"""Live literature review pages and their build runs (design §4.5, §6.8, §9.5;
-planning/2026-11-30-sprint-3.md T29; migration 0012).
+"""Live literature review pages and their build runs (design §4.5, §6.8, §9.5; migration 0012).
 
-Producer: T34 (the review engine) writes ``review_pages`` (one row per label, created on the
-first save), ``review_page_revisions`` (every save, human or LLM, is kept — design §6.8 "last
-write wins, revisions give undo") and ``review_build_runs`` (one row per nightly run or manual
-rebuild, with the cost). Consumers: T33/T34's API, T35's label page UI.
+Producer: the review engine (:mod:`paperz.reviews`) writes ``review_pages`` (one row per label,
+created on the first save), ``review_page_revisions`` (every save, human or LLM, is kept — design
+§6.8 "last write wins, revisions give undo") and ``review_build_runs`` (one row per nightly run or
+manual rebuild, with the cost). Consumers: the reviews API and the label page UI.
 
 - ``review_pages.label_id`` is the PK and FK to ``labels`` (CASCADE: deleting a label deletes its
   page); ``built_through`` is the watermark — papers labelled before it are covered by the page
@@ -13,7 +12,8 @@ rebuild, with the cost). Consumers: T33/T34's API, T35's label page UI.
   ``author`` says llm vs user. ``review_build_runs`` deliberately has **no FK to labels**: one run
   covers many labels.
 - Citations in ``content_md`` use ``[@citation_key]``; unknown keys are stripped and logged by
-  T34. The Markdown renders with hover cards linking to the papers (design §6.8, §9.5).
+  the review engine. The Markdown renders with hover cards linking to the papers (design §6.8,
+  §9.5).
 """
 
 import uuid
@@ -67,7 +67,7 @@ class ReviewPageRevision(Base):
     Rows are immutable (only ``created_at``, like ``llm_cache``). ``trigger`` says why the revision
     was written (nightly / manual / auto_full / merge / edit / restore); ``model`` is set for LLM
     saves. ``user_id`` is ``SET NULL`` on user deletion — the revision (and its author kind)
-    survives. ``change_summary`` (T48, migration 0017) is the LLM build's own 2-4 sentence summary
+    survives. ``change_summary`` (migration 0017) is the LLM build's own 2-4 sentence summary
     of what the revision changed, stored for LLM saves and shown in the revision list; ``NULL``
     for human saves, restores and merges.
     """

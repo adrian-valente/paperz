@@ -1,13 +1,13 @@
-"""API-facing review operations (design §4.5, §6.8, §11; planning sprint 3 T34, R2).
+"""API-facing review operations (design §4.5, §6.8, §11).
 
 The bodies of the routes in :mod:`paperz.api.reviews`, on the request's session (the route
 commits). All writes go through :mod:`paperz.reviews.store` and publish
 :class:`~paperz.contracts.events.ReviewPageUpdated` on the same transaction, so the SSE event is
 only delivered when the save commits.
 
-Since R2, pages are built only on explicit request: there is no schedule to read or update (the
-``reviews.schedule`` setting row is simply no longer read), and ``GET /reviews/status`` reports
-the last runs with their cost plus the labels still pending an update.
+Pages are built only on explicit request: there is no schedule to read or update (the seeded
+``reviews.schedule`` setting row is not read), and ``GET /reviews/status`` reports the last run
+with its cost plus the labels still pending an update.
 """
 
 from datetime import datetime
@@ -242,8 +242,8 @@ async def estimate_rebuild_route(
 
 async def get_status(session: AsyncSession) -> ReviewStatusOut:
     """``GET /reviews/status``: the last run (with cost), the labels still pending an update and
-    the last run's cost. Since R2 there is no schedule: pages are built only on explicit request
-    (the label page's button), so there is no next run to report."""
+    the last run's cost. There is no schedule: pages are built only on explicit request (the
+    label page's button), so there is no next run to report."""
     last_run = (
         await session.execute(
             select(ReviewBuildRun)

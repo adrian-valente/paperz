@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { DURATION, EASING, prefersReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-export const PAGE_RISE_PX = 6;
+const PAGE_RISE_PX = 6;
 
 export function PageTransition({ children, fill = false }: { children: ReactNode; fill?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);

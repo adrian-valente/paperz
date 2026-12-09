@@ -1,5 +1,4 @@
-"""The R6 reference-check table (design §6.4 step 3; planning/2026-12-04-sprint-4.md,
-"Follow-up round R4-R7", row References).
+"""The reference-check table (design §6.4 step 3; migration 0018).
 
 ``reference_checks`` records every **ambiguous** reference item of a citing paper: the
 deterministic layer (``paperz.references``) decided the clear cases and left these as
@@ -69,7 +68,7 @@ class ReferenceCheck(Base):
     candidate_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     verdict: Mapped[str | None] = mapped_column(Text)
     basis: Mapped[str | None] = mapped_column(Text)
-    """R6c: the :class:`~paperz.contracts.references.DifferentWorkBasis` the model stated for a
+    """The :class:`~paperz.contracts.references.DifferentWorkBasis` the model stated for a
     ``different_work`` verdict (positive evidence; a link_check unlinks only on an allowed
     basis - see :func:`paperz.contracts.references.basis_allows_unlink`)."""
     work_kind: Mapped[str | None] = mapped_column(Text)

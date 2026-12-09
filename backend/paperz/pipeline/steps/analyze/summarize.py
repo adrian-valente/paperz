@@ -1,10 +1,10 @@
-"""The ``summarize`` analysis sub-step (design §6.5b; planning T21a).
+"""The ``summarize`` analysis sub-step (design §6.5b).
 
 The summary is **type-directed**: the output model is built dynamically from the effective
 primary type's ``summary_schema`` plus the secondary types' ``secondary_fields``
 (:func:`paperz.schemas.llm_outputs.summarize_output_model` over
 :func:`~paperz.pipeline.steps.analyze.common.merged_summary_schema`), and the prompt carries the
-type's ``summary_instructions``, the merged schema as JSON and the secondary-field list (T17's
+type's ``summary_instructions``, the merged schema as JSON and the secondary-field list (the
 ``summarize`` template variables).
 
 The **effective** classification (human row if present, else the LLM row) decides the type, so a
@@ -13,7 +13,7 @@ human override re-summarizes the paper with the human type while the LLM suggest
 Input size: the full text (all sections, headed) goes into one ``summarize`` call when its
 approximate token count fits the budget — the model's context window minus a margin, with a
 constructor override for tests. Longer papers use **map-reduce**: sections are grouped into
-token-capped groups, each group gets one ``summarize_section_notes`` call (T17's map template,
+token-capped groups, each group gets one ``summarize_section_notes`` call (the map template,
 ``SummarizeSectionNotesOutput``), and the final ``summarize`` call is rendered with
 ``section_notes`` instead of ``full_text``.
 
@@ -21,7 +21,7 @@ Storage: a **new** ``summaries`` row with ``version = previous + 1`` (the UI rea
 version), ``content`` = the schema-shaped fields plus ``contributions``, ``tldr`` in its own
 column, plus model / ``prompt_version`` / ``paper_type_version`` / ``stale = false``.
 
-**Version recording (T37):** the ``summarize`` prompt renders only the paper's own types — the
+**Version recording:** the ``summarize`` prompt renders only the paper's own types — the
 effective primary type's ``summary_instructions`` / ``summary_schema`` plus the secondary types'
 ``secondary_fields`` — never the rest of the taxonomy. The composite ``prompt_version`` therefore
 records **only those entries** (``paper_types:<primary key>@v<n>`` and one per secondary key,
@@ -84,7 +84,7 @@ __all__ = [
     "split_oversized_sections",
 ]
 
-#: Notes per section the map step is asked for (T17's ``max_notes_per_section`` variable).
+#: Notes per section the map step is asked for (the ``max_notes_per_section`` variable).
 MAX_NOTES_PER_SECTION = 8
 
 #: Margin subtracted from the model's context window to get the full-text budget (system prompt,
@@ -216,7 +216,7 @@ class SummarizeSubstep:
         — the single implementation of "is this output current", which the API's per-output
         staleness markers also read. Current when the newest summary is not stale, was produced
         with the current model and the active template plus the versions of the paper's own
-        primary/secondary types (the relevant entries of the composite ``prompt_version``, T37 —
+        primary/secondary types (the relevant entries of the composite ``prompt_version`` —
         not the whole taxonomy), was written for the
         current **effective** classification (the human row counts), and does not predate that
         classification."""
@@ -238,7 +238,7 @@ class SummarizeSubstep:
         """Load the paper, its sections and the effective type rows, and build the template
         variables shared by both paths (everything except the text/notes).
 
-        The classification's type rows are resolved to the **active** row of the same key (T37):
+        The classification's type rows are resolved to the **active** row of the same key:
         when a type was edited after the classification, the summary is built with the current
         type definition and records its version — which is also what the currency rule expects."""
         session = ctx.session
@@ -301,7 +301,7 @@ class SummarizeSubstep:
         type_versions: Mapping[str, int],
     ) -> tuple[Any, str, str]:
         """The one-pass path: the whole text in one ``summarize`` call. ``type_versions`` are
-        the paper's own type entries (T37) recorded in the composite ``prompt_version``."""
+        the paper's own type entries recorded in the composite ``prompt_version``."""
         messages, version = await render_task_prompt(
             self._prompts,
             LlmTask.SUMMARIZE,
@@ -334,7 +334,7 @@ class SummarizeSubstep:
         The group cap is derived from the model budget (``min(section_group_tokens, budget -
         margin)``) and oversized sections are split first, so every rendered map prompt fits the
         model's usable context even when a small-context model is configured for ``summarize``.
-        ``type_versions`` are the paper's own type entries (T37) recorded in the final call's
+        ``type_versions`` are the paper's own type entries recorded in the final call's
         composite ``prompt_version``."""
         notes_by_ordinal: dict[int, list[str]] = {}
         group_cap = min(self._section_group_tokens, max(1, budget - MAP_PROMPT_MARGIN_TOKENS))
@@ -396,7 +396,7 @@ class SummarizeSubstep:
         session = ctx.session
         paper, sections, primary, _secondaries, variables = await self._load_inputs(ctx)
         schema = merged_summary_schema(primary, _secondaries)
-        # T37: the composite prompt_version records only the paper's own type entries (the
+        # The composite prompt_version records only the paper's own type entries (the
         # primary's plus one per secondary), because the prompt renders nothing else of the
         # taxonomy — an edit to any other type must not make this summary stale.
         type_versions = paper_type_versions([primary, *_secondaries])

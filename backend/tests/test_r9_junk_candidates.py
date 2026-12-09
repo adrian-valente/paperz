@@ -1,4 +1,4 @@
-"""R9 tests: a ``different_work`` on a ``pair_mismatch`` removes the Semantic Scholar link only
+"""Tests for a ``different_work`` on a ``pair_mismatch`` removes the Semantic Scholar link only
 when the candidate is junk - the model's ``implausible_candidate`` basis, confirmed by a generic
 title (at most two words) and no arXiv id ("Anomaly" for the opencode repository). The S2 edge is
 then folded into the written reference's edge: one written reference, one edge, contexts and

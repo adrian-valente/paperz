@@ -1,9 +1,9 @@
 /**
- * Tests for the labels line of the paper header (`labels-section.tsx`, sprint 3 / T36, sprint 5
- * A2): labels grouped by pool with the LLM marker and the tooltip (confidence + rationale +
- * "from abstract" hint), remove (×) with the undo toast, re-add of a human-removed label, and
- * "+ Add": the pool, then the search by name or alias (pick existing, or create a new label),
- * which posts to `POST /papers/{id}/labels`. The API client is mocked; mutations hit `mockApi`.
+ * Tests for the labels line of the paper header (`labels-section.tsx`, A2): labels grouped by
+ * pool with the LLM marker and the tooltip (confidence + rationale + "from abstract" hint), remove
+ * (×) with the undo toast, re-add of a human-removed label, and "+ Add": the pool, then the search
+ * by name or alias (pick existing, or create a new label), which posts to
+ * `POST /papers/{id}/labels`. The API client is mocked; mutations hit `mockApi`.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

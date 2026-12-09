@@ -1,5 +1,5 @@
 /**
- * Data hooks for the open-access PDF re-search (sprint 4, T48): `POST /api/v1/papers/{id}/pdf-research`
+ * Data hooks for the open-access PDF re-search: `POST /api/v1/papers/{id}/pdf-research`
  * (one paper, any user) and `POST /api/v1/papers/pdf-research` (all needs_pdf papers, admin —
  * `estimate_only: true` counts them, `false` enqueues them at the lowest queue priority).
  *
@@ -15,7 +15,6 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 import { unwrap } from "@/components/papers/use-papers";
 
-export type PdfResearchRequest = components["schemas"]["PdfResearchRequest"];
 export type PdfResearchResponse = components["schemas"]["PdfResearchResponse"];
 export type PdfResearchOneResponse = components["schemas"]["PdfResearchOneResponse"];
 

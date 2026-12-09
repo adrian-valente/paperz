@@ -7,13 +7,12 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
   shutdown requeues the item it was working on so a restart resumes it from
   ``papers.last_completed_step``;
 - a `Procrastinate <https://procrastinate.readthedocs.io>`_ worker on the ``maintenance`` lane
-  (queue), concurrency 1, which runs the registered maintenance tasks — currently
-  :func:`register_maintenance_tasks`'s daily ``evict_expired`` job that physically deletes the
-  expired ``external_cache`` rows (design §6.2, §6.7 "Other work"; its tables are created by
-  migration ``0005_T6_procrastinate``), the deferred ``review-build`` jobs (one manual
-  review-page build per button press on the label page, deferred by the API — R2: pages are
-  built only on explicit request, there is no periodic nightly review tick anymore) and the
-  **optional periodic PDF re-search** (T48, sprint 4; off by default via
+  (queue), concurrency 1, which runs the tasks of :func:`register_maintenance_tasks`: the daily
+  ``evict-expired-cache`` job that physically deletes the expired ``external_cache`` rows (design
+  §6.2, §6.7 "Other work"; the Procrastinate tables are created by migration 0005), the
+  ``review-build`` jobs (one manual review-page build per button press on the label page,
+  deferred by the API: pages are built only on explicit request, there is no periodic review
+  tick) and the **optional periodic PDF re-search** (off by default via
   ``settings['pdf.research']``): when enabled, it re-queues the ``pdf_search`` work of
   ``needs_pdf`` papers whose last search is older than the configured interval, at the lowest
   queue priority. Periodic tasks are deferred by the worker's own periodic deferrer, so they run
@@ -22,10 +21,10 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
 The review tasks share the pipeline's LLM client (built once in :func:`run` and passed both to
 :func:`~paperz.pipeline.steps.build_steps` and to :func:`register_maintenance_tasks`), so the
 provider throttle is shared between the paper queue and review builds, which run one label at a
-time. Steps are injected: :func:`paperz.pipeline.steps.build_steps` builds them (T7's real steps),
-and the resources it creates (shared HTTP client, engine) are closed on shutdown through the
-returned :class:`~paperz.pipeline.steps.StepRegistry`'s ``aclose`` (T26); the LLM client built
-here is closed the same way.
+time. The resources :func:`~paperz.pipeline.steps.build_steps` creates (shared HTTP client,
+engine) are closed on shutdown through the returned
+:class:`~paperz.pipeline.steps.StepRegistry`'s ``aclose``; the LLM client built here is closed
+explicitly.
 """
 
 import asyncio
@@ -57,9 +56,8 @@ from paperz.reviews.jobs import (
     procrastinate_dsn,
 )
 
-# ``procrastinate_dsn`` is re-exported here for the existing worker tests
-# (``tests/test_queue_worker.py`` imports it from ``paperz.worker``); the canonical definition
-# lives in :mod:`paperz.reviews.jobs` so the review modules never import the worker.
+# ``procrastinate_dsn`` is re-exported from :mod:`paperz.reviews.jobs`, where it is defined so
+# that the review modules never import the worker.
 __all__ = [
     "EVICT_EXPIRED_CACHE_CRON",
     "EVICT_EXPIRED_CACHE_TASK",
@@ -77,15 +75,14 @@ logger = logging.getLogger("paperz.worker")
 #: Name of the daily cache-eviction maintenance task (Procrastinate task name).
 EVICT_EXPIRED_CACHE_TASK = "evict-expired-cache"
 
-#: Daily at 04:00 UTC — reads never return expired rows (``PgCacheRepo.get`` filters on
-#: ``expires_at``, now indexed), so physically evicting them once a day is plenty (design §6.2).
+#: Daily at 04:00 UTC — reads never return expired rows (``PgCacheRepo.get`` filters on the
+#: indexed ``expires_at``), so physically evicting them once a day is plenty (design §6.2).
 EVICT_EXPIRED_CACHE_CRON = "0 4 * * *"
 
-#: Daily at 05:00 UTC — T48 (sprint 4): the optional periodic open-access PDF re-search for
-#: ``needs_pdf`` papers (``settings['pdf.research']``, **off by default**; a found PDF triggers a
-#: parse and a paid analysis). When enabled, papers whose ``pdf_searched_at`` is older than
-#: ``interval_days`` (or NULL) are re-queued at the lowest priority, at most
-#: ``PDF_RESEARCH_MAX_PER_RUN`` per run.
+#: Daily at 05:00 UTC: the optional periodic open-access PDF re-search for ``needs_pdf`` papers
+#: (``settings['pdf.research']``, **off by default**; a found PDF triggers a parse and a paid
+#: analysis). When enabled, papers whose ``pdf_searched_at`` is older than ``interval_days`` (or
+#: NULL) are re-queued at the lowest priority, at most ``PDF_RESEARCH_MAX_PER_RUN`` per run.
 PDF_RESEARCH_CRON = "0 5 * * *"
 
 
@@ -103,20 +100,23 @@ def register_maintenance_tasks(
     llm: LlmClient | None = None,
     prompts: PromptRepo | None = None,
 ) -> None:
-    """Register the maintenance-lane tasks on ``app`` (T26, T34; R2).
+    """Register the maintenance-lane tasks on ``app``.
 
-    ``evict_expired`` runs daily (cron :data:`EVICT_EXPIRED_CACHE_CRON`) on the ``maintenance``
-    queue: it physically deletes the ``external_cache`` rows whose TTL has passed
+    ``evict-expired-cache`` runs daily (cron :data:`EVICT_EXPIRED_CACHE_CRON`) on the
+    ``maintenance`` queue: it physically deletes the ``external_cache`` rows whose TTL has passed
     (``PgCacheRepo.evict_expired``; reads already ignore them, this reclaims the disk). The
     worker's periodic deferrer schedules it; Procrastinate's unique periodic defer makes sure
     concurrent workers defer it only once per scheduled time.
 
-    T34 (review engine, design §6.8; R2): ``review-build`` runs one manual review-page build
-    deferred by the API (the label page's create/update/rebuild button). It builds a
+    ``review-build`` (review engine, design §6.8) runs one manual review-page build deferred by
+    the API (the label page's create/update/rebuild button). It builds a
     :class:`~paperz.reviews.engine.ReviewEngine` over ``sessionmaker`` with the shared LLM client
-    (``llm``/``prompts``; built from ``settings`` when not injected, e.g. by the T26 tests that
-    call this with two arguments). There is deliberately **no periodic review tick** — pages are
-    built only on explicit request.
+    (``llm``/``prompts``; built from ``settings`` when not injected, e.g. by tests that call this
+    with two arguments). There is deliberately **no periodic review tick** — pages are built
+    only on explicit request.
+
+    ``pdf_research`` runs the optional periodic PDF re-search daily (cron
+    :data:`PDF_RESEARCH_CRON`; a no-op unless ``settings['pdf.research']`` enables it).
     """
     settings = settings if settings is not None else get_settings()
     if llm is None:
@@ -145,9 +145,8 @@ def register_maintenance_tasks(
         await engine.run_manual_run(UUID(run_id), UUID(label_id), ReviewBuildMode(mode))
         return run_id
 
-    # T48 (sprint 4): the optional periodic PDF re-search (off by default, see
-    # ``settings['pdf.research']``). The scheduled timestamp is the run's clock, so tests can
-    # drive the task body with a frozen time (no real sleeps).
+    # The scheduled timestamp is the run's clock, so tests can drive the task body with a frozen
+    # time (no real sleeps).
     @app.periodic(cron=PDF_RESEARCH_CRON)
     @app.task(queue=MAINTENANCE_QUEUE, name=PDF_RESEARCH_TASK)
     async def pdf_research(timestamp: int) -> int:

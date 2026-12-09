@@ -11,20 +11,12 @@ import { Button } from "@/components/ui/button";
 import { preloadCytoscapeAdapter } from "@/graph/load-adapter";
 import { cn } from "@/lib/utils";
 
-export function OpenGraphLink({
-  paperId,
-  hops = 1,
-  className,
-}: {
-  paperId: string;
-  hops?: 1 | 2;
-  className?: string;
-}) {
+export function OpenGraphLink({ paperId, className }: { paperId: string; className?: string }) {
   return (
     <Button variant="outline" size="sm" asChild className={cn(className)}>
       <Link
         to="/graph"
-        search={{ center: paperId, hops }}
+        search={{ center: paperId, hops: 1 }}
         // Fetch the graph's Cytoscape chunk as soon as the user shows intent.
         onPointerEnter={preloadCytoscapeAdapter}
         onFocus={preloadCytoscapeAdapter}

@@ -1,4 +1,4 @@
-"""B1 review: per-identifier cache correctness in the S2 client (no database needed).
+"""review: per-identifier cache correctness in the S2 client (no database needed).
 
 Focus areas from the review brief: reference-only entries vs full entries, staleness/TTL,
 cache keys free of secrets, and the interaction between the S2 per-identifier cache and the

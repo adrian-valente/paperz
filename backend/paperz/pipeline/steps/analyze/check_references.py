@@ -1,5 +1,4 @@
-"""The ``check_references`` analysis sub-step (R6; design §6.4 step 3, §6.5, §12; planning
-2026-12-04-sprint-4.md "Follow-up round R4-R7", row References).
+"""The ``check_references`` analysis sub-step (design §6.4 step 3, §6.5, §12).
 
 The deterministic layer (``paperz.references``) decided the clear reference cases at parse
 time and recorded every **ambiguous** item as a pending ``reference_checks`` row. This
@@ -18,7 +17,7 @@ legitimate references.
 
 Applying a verdict (:mod:`paperz.references.apply`): ``same_work`` keeps/creates the link;
 ``different_work`` removes the link and keeps the reference as written (raw, with its URL) -
-R6c: only with the positive evidence the model stated as ``basis``
+Only with the positive evidence the model stated as ``basis``
 (``implausible_candidate``, or ``contradicting_written_entry`` with a strong written title
 match), otherwise the verdict is only recorded and the link stays; a stub created only for
 that link is deleted when it was never processed, is not a seed, has

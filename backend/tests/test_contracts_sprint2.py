@@ -1,5 +1,4 @@
-"""Sprint-2 contracts (T13): error hierarchy, parsing models and the LLM/GROBID fakes that
-T15-T21 code against before the real implementations land."""
+"""Parsing and LLM contracts: error hierarchy, parsing models and the LLM/GROBID fakes."""
 
 import math
 

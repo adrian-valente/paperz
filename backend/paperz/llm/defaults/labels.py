@@ -1,6 +1,6 @@
-"""Default prompt templates for the labelling tasks (design §6.5c, §12; planning sprint 3 T31).
+"""Default prompt templates for the labelling tasks (design §6.5c, §12).
 
-Two tasks ship at version 1 (seeded by migration ``0013_T31_label_review_prompts``):
+Two tasks ship at version 1 (seeded by migration ``0013``):
 
 - ``label_paper`` — assign a paper labels from one pool and propose new labels. Inputs (the
   typed :class:`LabelPaperInput`): the pool (name/description/guidance), ``max_labels``, the paper
@@ -14,8 +14,8 @@ Two tasks ship at version 1 (seeded by migration ``0013_T31_label_review_prompts
   with name, description and up to three example paper titles each. Output
   :class:`~paperz.schemas.llm_outputs_labels.LabelDedupOutput`: ``{same, rationale}``.
 
-**The variables are the contract with T32** (written in parallel): the template text stays
-editable in the admin UI, so T32 must not guess variable names — it builds a typed input
+**The variables are the contract with the label sub-step**: the template text stays
+editable in the admin UI, so the sub-step must not guess variable names — it builds a typed input
 (:class:`LabelPaperInput` / :class:`LabelDedupInput`), calls ``input.variables()`` and renders
 through :func:`render_label_paper` / :func:`render_label_dedup` (or the ``load_and_render_*``
 helpers that fetch the active row through a ``PromptRepo`` first). Rendering uses StrictUndefined:
@@ -187,7 +187,7 @@ LABEL_TEMPLATES: tuple[PromptTemplate, ...] = (LABEL_PAPER_TEMPLATE, LABEL_DEDUP
 """The labelling-task templates at version 1 — the rows migration ``0013`` seeds."""
 
 
-# --- typed render inputs (the contract with T32) ----------------------------------------------
+# --- typed render inputs (the variable contract with the label sub-step) ------------------------
 
 
 @dataclass(frozen=True)

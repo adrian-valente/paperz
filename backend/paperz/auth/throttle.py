@@ -1,5 +1,4 @@
-"""Login throttling (task T2: "Login attempts by the same email should be throttled (simple,
-in-DB or in-memory, documented)").
+"""Login throttling per email.
 
 Implementation: an **in-memory, per-process sliding window** keyed by the normalized email —
 after ``MAX_FAILURES`` failed attempts within ``WINDOW``, further login attempts for that email
@@ -7,10 +6,9 @@ are rejected with 429 *before* any credential check, so the throttle also blinds
 guessing. Documented limitations:
 
 - the counter lives in the API process memory, so with several API replicas each replica keeps
-  its own counter (paperz runs a single ``api`` replica in the sprint-1 compose stack), and a
-  restart resets it;
-- it is keyed by email only (not by source IP), as specified — behind a reverse proxy all
-  requests share the proxy's IP anyway;
+  its own counter (the compose stack runs a single ``api`` replica), and a restart resets it;
+- it is keyed by email only (not by source IP) — behind a reverse proxy all requests share the
+  proxy's IP anyway;
 - only *failed* attempts count; a successful login does not reset the window.
 
 The class is deliberately synchronous: it runs on the API's single asyncio event loop, where

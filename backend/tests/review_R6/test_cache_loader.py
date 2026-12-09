@@ -1,4 +1,4 @@
-"""Review tests (R6): the S2 cache loader used at parse time must degrade gracefully, and the
+"""Review tests: the S2 cache loader used at parse time must degrade gracefully, and the
 LLM-check plumbing (chunking, malformed output, usage) must never decide wrongly.
 """
 

@@ -25,6 +25,7 @@ describe("useNow", () => {
   it("stops ticking after unmount", () => {
     const { result, unmount } = renderHook(() => useNow(500));
     unmount();
+    expect(vi.getTimerCount()).toBe(0);
     const before = result.current;
     act(() => {
       vi.advanceTimersByTime(5000);

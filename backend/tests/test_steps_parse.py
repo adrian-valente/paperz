@@ -1,4 +1,4 @@
-"""Tests for the ``parse`` pipeline step (``paperz.pipeline.steps.parse``; T20, design §5/§6.4).
+"""Tests for the ``parse`` pipeline step (``paperz.pipeline.steps.parse``; design §5/§6.4).
 
 The step runs against the rolled-back ``db_session`` with the recorded GROBID TEI fixtures
 (``tests/fixtures/grobid/``) served by ``contracts.fakes.FakeGrobidClient`` keyed by the test

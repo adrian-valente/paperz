@@ -1,4 +1,4 @@
-"""R7 tests for the ``paperz.devtools.rekey_citations`` devtool on a seeded test database:
+"""Tests for the ``paperz.devtools.rekey_citations`` devtool on a seeded test database:
 dry run changes nothing, apply recomputes placeholder keys (and clears keys of metadata-less
 papers), rewrites ``[@old]`` -> ``[@new]`` in current review pages and their revisions, and is
 idempotent."""
@@ -106,7 +106,6 @@ async def _keys(session: AsyncSession) -> dict[str, str | None]:
     return {str(arxiv): key for arxiv, key in rows}
 
 
-@pytest.mark.db
 async def test_rekey_dry_run_writes_nothing(db_session: AsyncSession) -> None:
     papers = await _seed(db_session)
     before = await _keys(db_session)
@@ -130,7 +129,6 @@ async def test_rekey_dry_run_writes_nothing(db_session: AsyncSession) -> None:
     assert papers["renamed"].citation_key == "anonndpaperbe"
 
 
-@pytest.mark.db
 async def test_rekey_apply_recomputes_clears_and_rewrites_reviews(db_session: AsyncSession) -> None:
     papers = await _seed(db_session)
 
@@ -153,7 +151,6 @@ async def test_rekey_apply_recomputes_clears_and_rewrites_reviews(db_session: As
     assert revision.content_md == "As [@lovelace2025clipstral, p. 3] said."
 
 
-@pytest.mark.db
 async def test_rekey_apply_is_idempotent(db_session: AsyncSession) -> None:
     await _seed(db_session)
     first = await rekey(db_session, apply=True)
@@ -172,7 +169,6 @@ async def test_rekey_apply_is_idempotent(db_session: AsyncSession) -> None:
     }
 
 
-@pytest.mark.db
 def test_rekey_cli_dry_run_runs_against_a_database(
     settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:

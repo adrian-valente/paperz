@@ -1,4 +1,4 @@
-"""Snippet rendering for search results (design §7; planning/2026-12-04-sprint-4.md T44).
+"""Snippet rendering for search results (design §7).
 
 Snippets are returned as ``[{text, match}]`` segments, **never HTML** — the frontend renders
 ``match`` pieces with ``<mark>`` itself. For a full-text hit the snippet is

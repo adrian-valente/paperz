@@ -195,12 +195,12 @@ describe("graph edge type helpers", () => {
 });
 
 describe("performance thresholds", () => {
-  it("disables animation above the threshold and labels below it", () => {
+  it("drops labels at a smaller graph size than layout animation", () => {
     expect(ANIMATE_NODE_THRESHOLD).toBeGreaterThan(LABEL_NODE_THRESHOLD);
   });
 });
 
-describe("toElements — sprint 5 style data", () => {
+describe("toElements — style data", () => {
   it("carries the token keys the stylesheet colours by", () => {
     const elements = toElements(
       [makeNode({ id: "a", primary_type: { key: "theory" } }), makeNode({ id: "b", primary_type: null })],

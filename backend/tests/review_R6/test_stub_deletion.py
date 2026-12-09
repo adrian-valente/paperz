@@ -1,4 +1,4 @@
-"""Review tests (R6): the stub-deletion rule's data safety, and whether it actually fires on
+"""Review tests: the stub-deletion rule's data safety, and whether it actually fires on
 the production code path.
 
 The rule: a stub created only for one link is deleted when it was never processed, is not a

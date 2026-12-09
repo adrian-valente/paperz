@@ -1,5 +1,5 @@
 """Labels service: pools, labels, merges, paper labels, library filters and the labelling
-backfill (design §4.5, §6.5c, §9.5, §11; planning/2026-11-30-sprint-3.md T33).
+backfill (design §4.5, §6.5c, §9.5, §11).
 
 All functions run in the caller's transaction and never commit — the API routes commit (so the
 ``paperz_events`` NOTIFY payloads of published events are delivered on commit). Read functions
@@ -11,12 +11,12 @@ Semantics implemented here (binding; see the models' docstrings too):
 - **Effective label** of a paper: a ``paper_labels`` row with ``rejected = false`` and no rejected
   sibling row for the same (paper, label). A human removal writes ``source = human,
   rejected = true`` next to the kept LLM row, so the UI can show "LLM suggested, you removed" and
-  the LLM never re-adds the label. The rule is implemented once, in :mod:`paperz.labels.effective`
-  (T48), which this module (and the review queries and the graph) build on.
+  the LLM never re-adds the label. The rule is implemented once, in :mod:`paperz.labels.effective`,
+  which this module (and the review queries and the graph) build on.
 - **Pool edits**: changing ``description``/``guidance`` bumps the pool ``version`` and marks its
   ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
   not. Archived pools stop receiving labellings; their labels stay readable.
-- **Manual pools (R3, ``auto_label = false``, e.g. the seeded "My labels")**: the LLM never labels
+- **Manual pools (``auto_label = false``, e.g. the seeded "My labels")**: the LLM never labels
   them — only humans put their labels on papers. The ``label`` sub-step and the ``pdf_search``
   abstract hook skip them (no ``label_paper`` call, no ``paper_pool_labelings`` row), their
   labelling is always current (the currency rule ignores them), their labels are never candidates
@@ -29,13 +29,13 @@ Semantics implemented here (binding; see the models' docstrings too):
   (paper, source) — on a conflict Y's row is kept, but the higher confidence wins for LLM rows
   and a human non-rejected row wins over a rejected one; moves X's aliases to Y and adds X's name
   as an alias of Y; repoints labels previously merged into X; sets ``X.merged_into = Y``; review
-  pages (R2 opt-in — a merge never creates a page out of nothing): when X had a page and Y has
+  pages (opt-in — a merge never creates a page out of nothing): when X had a page and Y has
   none, Y inherits X's content as its page via a ``merge`` revision and is flagged for a full
   rebuild on its next manual update; when Y already has a page, X's page is appended to Y's
   revision history (``trigger = merge``) and Y is flagged. X's revisions are never deleted. All
   in one transaction.
 - **Labelling backfill**: eligible papers are parsed papers (they carry a PDF) plus parked
-  ``needs_pdf`` papers with a usable abstract (the U2 ``ABSTRACT_MIN_CHARS`` threshold), whose
+  ``needs_pdf`` papers with a usable abstract (the ``ABSTRACT_MIN_CHARS`` threshold), whose
   labelling for the pool is not current (missing, stale, or an older pool/prompt version). Papers
   with a queued/running item are skipped; parked items are reused by the enqueuer.
 """
@@ -392,7 +392,7 @@ async def list_pools(session: AsyncSession, *, include_archived: bool) -> list[L
 
 async def create_pool(session: AsyncSession, body: LabelPoolCreate) -> LabelPoolOut:
     """Create a pool (starts empty at version 1); 409 on a name collision with an active pool.
-    ``auto_label = false`` creates a **manual pool** (R3): the LLM never labels it."""
+    ``auto_label = false`` creates a **manual pool**: the LLM never labels it."""
     if await _pool_name_taken(session, body.name):
         raise _conflict(f"a pool named {body.name!r} already exists")
     pool = LabelPool(
@@ -410,7 +410,7 @@ async def create_pool(session: AsyncSession, body: LabelPoolCreate) -> LabelPool
 async def update_pool(session: AsyncSession, pool_id: UUID, body: LabelPoolUpdate) -> LabelPoolOut:
     """Edit a pool. Changing ``description``/``guidance`` bumps the pool ``version`` and marks its
     ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
-    not (R3: switching ``auto_label`` stops or resumes LLM labelling but keeps the existing rows).
+    not (switching ``auto_label`` stops or resumes LLM labelling but keeps the existing rows).
     404 for an unknown pool, 409 on a name collision or when the pool is archived."""
     pool = await get_pool(session, pool_id)
     if pool.archived_at is not None:
@@ -500,7 +500,8 @@ async def create_label(
     *,
     publish: EventPublisher | None = None,
 ) -> LabelOut:
-    """Create a label by hand (``created_by = user``, embedding NULL so T32 embeds it lazily).
+    """Create a label by hand (``created_by = user``, embedding NULL: the labelling sub-step
+    embeds it lazily).
     404 for an unknown pool, 409 when the pool is archived or already has the name (label or
     alias, case-insensitive)."""
     pool = await get_pool(session, body.pool_id)
@@ -575,7 +576,7 @@ async def get_label(
 
 async def _flag_page_for_rebuild(session: AsyncSession, label_id: UUID) -> ReviewPage | None:
     """Mark the label's *existing* review page for a full rebuild at its next manual update (after
-    a merge, design §9.5). Never creates a page row: since R2 a label gets a page only when the
+    a merge, design §9.5). Never creates a page row: a label gets a page only when the
     user explicitly builds it, or when a merge hands it the source label's page (see
     :func:`merge_label`). Returns the page row, or ``None`` when the label has none."""
     page = await session.get(ReviewPage, label_id)
@@ -605,7 +606,7 @@ async def update_label(session: AsyncSession, label_id: UUID, body: LabelUpdate)
         )
         if not any(a.alias.lower() == old_name.lower() for a in own_aliases):
             session.add(LabelAlias(label_id=label.id, pool_id=label.pool_id, alias=old_name))
-        # The name feeds the embedding: drop it so T32 re-embeds lazily.
+        # The name feeds the embedding: drop it so the labelling sub-step re-embeds it lazily.
         label.embedding = None
         label.embedding_model = None
     if body.description is not None and body.description != label.description:
@@ -701,7 +702,7 @@ async def merge_label(
     await session.execute(update(Label).where(Label.merged_into == x.id).values(merged_into=y.id))
     x.merged_into = y.id
 
-    # 4. Review page (R2 opt-in: nothing creates a page implicitly). When X had a page and Y has
+    # 4. Review page (opt-in: nothing creates a page implicitly). When X had a page and Y has
     #    none, Y inherits X's content as its page via a `merge` revision, flagged for a full
     #    rebuild on its next manual update. When Y already has a page, X's page is appended to Y's
     #    revision history (trigger merge, author user) and Y is flagged; Y's content is not
@@ -975,7 +976,7 @@ async def attach_label_chips(
 
 async def backfill_pool_papers(session: AsyncSession, pool: LabelPool) -> list[Paper]:
     """The papers the labelling backfill of ``pool`` covers: parsed papers (they carry a PDF)
-    plus parked ``needs_pdf`` papers with a usable abstract (the U2 ``ABSTRACT_MIN_CHARS``
+    plus parked ``needs_pdf`` papers with a usable abstract (the ``ABSTRACT_MIN_CHARS``
     threshold), whose labelling for this pool is not current (missing, stale, or an older pool
     version / prompt version / basis), and that do not have a queued/running item (parked items
     are reused by the enqueuer)."""
@@ -1073,8 +1074,8 @@ async def _avg_recent_cost(session: AsyncSession, task: LlmTask) -> tuple[float 
 
 
 #: Appended to every backfill ``basis``: a run restricted to the ``label`` sub-step still labels
-#: every *active auto-labelled* pool whose labelling is not current (T32 runs one call per such
-#: pool; manual pools are skipped, R3).
+#: every *active auto-labelled* pool whose labelling is not current (the ``label`` sub-step runs
+#: one call per such pool; manual pools are skipped).
 BACKFILL_NOTE = (
     "; one run labels every active auto-labelled pool whose labelling is not current, "
     "not only this pool"
@@ -1131,7 +1132,7 @@ async def label_pool_papers(
     user_id: UUID,
 ) -> LabelPapersResponse:
     """``POST /label-pools/{id}/label-papers``: estimate the backfill, or enqueue it.
-    404 for an unknown pool, 409 when the pool is archived or **manual** (R3, ``auto_label =
+    404 for an unknown pool, 409 when the pool is archived or **manual** (``auto_label =
     false``): the LLM never labels a manual pool, so there is nothing to backfill — its labels
     are put on papers by hand."""
     pool = await get_pool(session, pool_id)

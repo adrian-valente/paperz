@@ -6,7 +6,7 @@
 import type { ArtifactOut, ExternalIds, SourceName } from "@/components/papers/use-papers";
 
 /** Display names for `SourceName` values, used by field hints and artifact labels. */
-export const SOURCE_LABELS: Record<SourceName, string> = {
+const SOURCE_LABELS: Record<SourceName, string> = {
   s2: "Semantic Scholar",
   crossref: "Crossref",
   arxiv: "arXiv",

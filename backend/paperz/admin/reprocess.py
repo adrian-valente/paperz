@@ -1,4 +1,4 @@
-"""Bulk/single reprocess and its cost estimate (design §6.7, §11; T22).
+"""Bulk/single reprocess and its cost estimate (design §6.7, §11).
 
 A reprocess goes through ``queue_items`` with ``kind = 'reprocess'`` and priority
 :data:`~paperz.contracts.pipeline.Priority.MANUAL_REPROCESS` (80), so the one-paper-at-a-time
@@ -9,14 +9,14 @@ The frozen :class:`~paperz.contracts.pipeline.Enqueuer` protocol has no ``steps`
 :func:`enqueue_reprocess` sets the ``queue_items.steps`` column on the returned item id with a
 raw ``UPDATE`` **in the same transaction** as the enqueue (the enqueue's own ``ON CONFLICT``
 clause keeps an existing ``steps`` value via ``COALESCE``, so the explicit update is what makes
-the requested subset authoritative). Sprint 3 (T33) does the same for
+the requested subset authoritative). The same ``UPDATE`` sets
 ``queue_items.analysis_substeps`` (the ``ReprocessRequest.substeps`` passthrough and the labelling
-backfill's ``[label]``): both columns are set authoritatively in that one ``UPDATE``.
+backfill's ``[label]``), so both columns are authoritative.
 
 Filters (``POST /admin/reprocess{,/estimate}``): by default all of them cover only papers
 **with a PDF** (``pdf_status IN ('found', 'uploaded')``) — ``needs_pdf`` papers are never
-reprocessed, because re-running e.g. ``pdf_search`` on them just parks them again. **Exception
-(U2):** when the requested ``steps`` are exactly ``[analyze]``, the filters also include
+reprocessed, because re-running e.g. ``pdf_search`` on them just parks them again. **Exception:**
+when the requested ``steps`` are exactly ``[analyze]``, the filters also include
 ``needs_pdf`` papers: the ``analyze`` step classifies them from the title + abstract (the
 abstract-basis backfill), and the runner keeps them parked. So a bulk reprocess with
 ``steps = ["analyze"]`` backfills the types of paywalled papers:
@@ -60,7 +60,7 @@ HAS_PDF = Paper.pdf_status.in_([PdfStatus.FOUND, PdfStatus.UPLOADED])
 
 
 def _includes_needs_pdf(steps: list[StepName] | None) -> bool:
-    """U2: whether a reprocess with this step subset may include ``needs_pdf`` papers. Only a
+    """Whether a reprocess with this step subset may include ``needs_pdf`` papers. Only a
     reprocess whose steps are exactly ``[analyze]`` does: the ``analyze`` step classifies a
     parked paper from its abstract (and the runner keeps it parked), while any other step set
     (e.g. all steps, or ``[pdf_search]``) keeps the HAS_PDF restriction — re-running those on a
@@ -86,7 +86,7 @@ async def papers_for_filter(
 ) -> list[Paper]:
     """The papers a bulk reprocess covers (see the module docstring for the filters).
 
-    With ``steps`` exactly ``[analyze]`` (U2) the HAS_PDF restriction is dropped, so parked
+    With ``steps`` exactly ``[analyze]`` the HAS_PDF restriction is dropped, so parked
     ``needs_pdf`` papers are included and get their abstract-basis type classification."""
     stmt = select(Paper)
     if not _includes_needs_pdf(steps):
@@ -218,8 +218,8 @@ async def estimate_reprocess(
     session: AsyncSession, filter_: ReprocessFilter, *, steps: list[StepName] | None = None
 ) -> tuple[int, float, str]:
     """``(papers, estimated_cost_usd, basis)`` for the estimate endpoint: the number of papers
-    the filter matches (with ``steps`` exactly ``[analyze]``, ``needs_pdf`` papers included —
-    U2) times the median cost per analyzed paper, or the documented fallback constant when no
+    the filter matches (with ``steps`` exactly ``[analyze]``, ``needs_pdf`` papers included)
+    times the median cost per analyzed paper, or the documented fallback constant when no
     cost data exists yet."""
     papers = await papers_for_filter(session, filter_, steps=steps)
     median, n = await median_cost_per_analyzed_paper(session)

@@ -1,9 +1,9 @@
 /**
- * Library type tag / type filter / stale dot tests (planning T23; sprint 3 / T36; sprint 5 / U2):
- * each row ends with its type tag ("Method", or "Not classified"), with the amber stale dot when
- * the paper's cached detail marks an analysis output out of date (list rows carry no staleness,
- * and no detail is fetched per row); the Type pill sends the type key server-side, while "Not
- * classified" is filtered client-side (the API's `type` takes a key). The API client is mocked.
+ * Library type tag / type filter / stale dot tests: each row ends with its type tag ("Method",
+ * or "Not classified"), with the amber stale dot when the paper's cached detail marks an
+ * analysis output out of date (list rows carry no staleness, and no detail is fetched per row);
+ * the Type pill sends the type key server-side, while "Not classified" is filtered client-side
+ * (the API's `type` takes a key). The API client is mocked.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -70,7 +70,7 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({ papers: [METHOD, REVIEW, UNCLASSIFIED] });
-  // Seeds, so the library's default view (F1) lists them.
+  // Seeds, so the library's default view lists them.
   serveCounts({ all: 3, seeds: 3, explored: 0, needs_pdf: 0, labels: {} });
 });
 

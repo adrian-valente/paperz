@@ -1,11 +1,11 @@
-"""R2 tests: no periodic review task in the worker (design §6.8 as changed by R2 — review pages
-are built only on explicit request).
+"""No periodic review task in the worker: review pages are built only on explicit request
+(design §6.8).
 
 ``register_maintenance_tasks`` must register the manual ``review-build`` task on the
 ``maintenance`` lane but **no** periodic review-schedule tick: the periodic tasks are the daily
-``evict-expired-cache`` and, since sprint 4 (T48, off by default via ``settings['pdf.research']``),
-the ``pdf-research`` re-search — never a review build. No code path starts a review build by
-itself anymore.
+``evict-expired-cache`` and the optional ``pdf-research`` re-search (off by default via
+``settings['pdf.research']``) — never a review build. No code path starts a review build by
+itself.
 """
 
 import pytest
@@ -37,8 +37,8 @@ async def test_no_periodic_review_tick_is_registered(
     build = app.tasks[REVIEW_BUILD_TASK]
     assert build.queue == MAINTENANCE_QUEUE
 
-    # The periodic tasks are the daily cache eviction and the T48 PDF re-search (off by
-    # default) — no review-schedule tick.
+    # The periodic tasks are the daily cache eviction and the PDF re-search (off by default) —
+    # no review-schedule tick.
     periodic = app.periodic_registry.periodic_tasks
     assert set(periodic) == {(EVICT_EXPIRED_CACHE_TASK, ""), (PDF_RESEARCH_TASK, "")}
     assert periodic[(EVICT_EXPIRED_CACHE_TASK, "")].cron == EVICT_EXPIRED_CACHE_CRON

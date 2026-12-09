@@ -1,10 +1,9 @@
 /**
  * LLM usage (`GET /admin/usage?group_by=task|model|day&from=&to=` — design §12), the LLM section
- * of Activity's Usage view (sprint 5 S2; it was the `/admin/usage` page): four numbers (calls,
- * input and output tokens, cost), the cost per day as one accent series, and the buckets by task,
- * model or day as a table that scrolls inside its card in a narrow window. Recharts draws on the
- * theme's palette (`chart-palette.ts`), never animated; the table keeps every number accessible
- * (and testable) whatever the chart's size.
+ * of Activity's Usage view: four numbers (calls, input and output tokens, cost), the cost per day
+ * as one accent series, and the buckets by task, model or day as a table that scrolls inside its
+ * card in a narrow window. Recharts draws on the theme's palette (`chart-palette.ts`), never
+ * animated; the table keeps every number accessible (and testable) whatever the chart's size.
  */
 
 import { useState } from "react";

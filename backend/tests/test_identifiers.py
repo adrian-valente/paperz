@@ -1,4 +1,4 @@
-"""Table-driven tests for ``paperz.pipeline.identifiers`` (T4a, design §6.1).
+"""Table-driven tests for ``paperz.pipeline.identifiers`` (design §6.1).
 
 Pure-function tests: no network, no database, no fixtures.
 """

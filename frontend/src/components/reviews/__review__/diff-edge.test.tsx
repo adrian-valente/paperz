@@ -1,8 +1,8 @@
 /**
- * Adversarial review tests (T35, focus (c)): `diffLines` / `DiffView` on the edge cases —
- * empty, identical, one-sided, trailing newline, and a large input (a full-rebuild review page
- * can be thousands of lines; the LCS table is O(n*m) in time AND memory, so this also acts as a
- * canary for the large case).
+ * Adversarial edge-case tests of the line diffs: the admin version-history `diffLines` (empty,
+ * identical, one-sided, trailing newline, and a large input: the LCS table is O(n*m) in time AND
+ * memory, so this also acts as a canary for the large case) and the review `DiffView` (empty and
+ * identical texts).
  */
 import { screen } from "@testing-library/react";
 

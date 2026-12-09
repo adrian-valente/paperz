@@ -1,8 +1,8 @@
 /**
- * Tests for the paper page's Annotations row (`components/papers/annotations-section.tsx`,
- * planning T47, sprint 5): the preview ("1 highlight, 1 note · pages 1, 3 and 7"), the by-page
- * list linking to `/papers/$paperId/read?annotation=<id>` (annotations on a replaced PDF too),
- * and the empty states with and without a PDF.
+ * Tests for the paper page's Annotations row (`components/papers/annotations-section.tsx`): the
+ * preview ("2 highlights, 1 note · pages 1, 3 and 7"), the by-page list linking to
+ * `/papers/$paperId/read?annotation=<id>` (annotations on a replaced PDF too), and the empty
+ * states with and without a PDF.
  */
 import { screen, waitFor } from "@testing-library/react";
 

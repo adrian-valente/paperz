@@ -1,25 +1,25 @@
-"""The ``resolve`` pipeline step (design §5, §6.1-§6.2, §17 Q6; T7, batching B1).
+"""The ``resolve`` pipeline step (design §5, §6.1-§6.2, §17 Q6).
 
 For the paper of the current queue item, ``resolve``:
 
-1. collects the paper's external identifiers. A **URL-only** paper (T8b's placeholder: no
+1. collects the paper's external identifiers. A **URL-only** paper (a placeholder: no
    external ids, just a ``landing_url`` artifact) is resolved first through
    :func:`~paperz.pipeline.resolve_url.resolve_landing_page`. Before any page fetch, the URL
-   itself is mined for the identifier (U1): a DOI embedded in the path or a ``doi=`` query
+   itself is mined for the identifier: a DOI embedded in the path or a ``doi=`` query
    parameter, a ``nature.com/articles/<id>`` URL, or an Elsevier PII (``cell.com`` /
    ``sciencedirect.com`` / ...) looked up in Crossref by ``alternative-id`` — publisher pages
    behind bot protection (403 + ``cf-mitigated: challenge``) never need to be fetched. When the
    page *is* fetched, its ``citation_*`` meta tags are read, and — when the page blocks
    automated access (401/403/429 or a bot-challenge page) or yields no identifier — a Crossref
-   bibliographic search over the title words of the URL slug runs (F1). When that yields no
+   bibliographic search over the title words of the URL slug runs. When that yields no
    identifier either, the step raises: a refused page with no confident title match raises
    :class:`~paperz.pipeline.base.PermanentStepError` with a user-facing message (retrying a 403
    cannot help), anything else a ``ValueError``.
 2. gathers metadata: Semantic Scholar is primary — **one batch call** over all the paper's ids,
    with the ``references.*`` sub-fields requested so the reference list comes embedded in the
-   same response (B1; no separate ``/references`` call). A **permanent** S2 error (not
+   same response (no separate ``/references`` call). A **permanent** S2 error (not
    ``SourceUnavailable``) for the seed paper is logged and does not fail the step: the fill-ins
-   below still run (F1 live-run fix). Fill-ins from the clients that support
+   below still run. Fill-ins from the clients that support
    the ids the paper has — Crossref for DOIs (bioRxiv first for ``10.1101/`` DOIs), arXiv for
    arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6) — are called **only for fields still
    missing** after the S2 record was applied (e.g. the abstract), not unconditionally. Each
@@ -29,19 +29,19 @@ For the paper of the current queue item, ``resolve``:
 3. stores the reference list as ``citations`` rows, taken from the S2 batch record's embedded
    references; ``GET /paper/{id}/references`` is only used as a fallback when the embedded list
    was absent. Embedded references carry no citation ``contexts``/``intents`` (those only exist
-   on the ``/references`` endpoint; sprint 2 gets contexts from GROBID) — the ``contexts`` column
+   on the ``/references`` endpoint; GROBID supplies contexts) — the ``contexts`` column
    is kept and stores what is available. A reference with a resolvable id becomes (or matches) a
    stub paper via ``upsert_paper`` (metadata from the reference only, status ``queued``,
    ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference without one
    keeps ``raw_reference`` and ``cited_id = NULL`` — and also stores its structured fields
-   (``raw_title`` / ``raw_year`` / ``raw_authors``, R1/0014), so the API can show a title for the
+   (``raw_title`` / ``raw_year`` / ``raw_authors``), so the API can show a title for the
    unresolved reference — unless its title fails the plausibility
    heuristic (:func:`~paperz.pipeline.reference_resolution.is_plausible_reference_title`), in
    which case it is S2 junk (a sentence fragment of the citing paper stored as a "reference") and
    is not stored at all; entries with ids are never dropped. ``sources`` are kept per source.
    Running resolve twice must not duplicate citations, so existing edges are matched (by
    ``cited_id``, resp. ``raw_reference``) and only merged — into whichever ``contexts`` shape the
-   edge already carries (the legacy dict, or the canonical list T20's parse step writes; see
+   edge already carries (the legacy dict, or the canonical list the parse step writes; see
    :func:`_merge_contexts`). Raw references left here are resolved by title search at the end of
    the parse step (:mod:`paperz.pipeline.reference_resolution`).
 
@@ -232,14 +232,14 @@ def _contexts(source: SourceName, ref: SourceRef) -> dict[str, Any]:
 def _merge_contexts(edge: Citation, source: SourceName, ref: SourceRef) -> None:
     """Merge one source's contexts/intents into an existing edge's ``contexts`` jsonb.
 
-    Both shapes are accepted (``paperz.models.papers.Citation`` documents the canonical sprint-2
-    list; sprint 1 wrote a dict):
+    Both shapes are accepted (``paperz.models.papers.Citation`` documents the canonical
+    list; an earlier version wrote a dict):
 
-    - **list** (canonical, written by T20's parse step): the new source's context sentences are
+    - **list** (canonical, written by the parse step): the new source's context sentences are
       appended as elements ``{"sentence", "section_kind": None, "page": None, "source": source,
       "intents": [...], ...}``, deduplicated by sentence against the existing elements — the
       existing elements (e.g. GROBID mentions) are kept untouched;
-    - **dict** (legacy sprint-1 ``{source: {"contexts": [...], "intents": [...]}}``): merged
+    - **dict** (legacy ``{source: {"contexts": [...], "intents": [...]}}``): merged
       in place as before.
     """
     raw = edge.contexts
@@ -296,7 +296,7 @@ def _compose_raw(ref: SourceRef) -> str | None:
 
 
 def _fill_raw_fields(edge: Citation, ref: SourceRef) -> None:
-    """R1: store the id-less reference's structured fields on the raw citation
+    """Store the id-less reference's structured fields on the raw citation
     (``citations.raw_*``), filling only the columns still NULL (an earlier row for the same raw
     string may already carry them)."""
     if edge.raw_title is None:
@@ -323,7 +323,7 @@ class ResolveStep:
             raise LookupError(f"paper {ctx.paper_id} not found")
         ids = _ids_of(paper)
         if ids.is_empty():
-            # URL-only placeholder paper (T8b): resolve the landing page to an identifier first
+            # URL-only placeholder paper: resolve the landing page to an identifier first
             # and claim it on *this* row (upsert_paper could not match the placeholder — it has
             # no ids and no title — and would insert a second row).
             landing_url = await _landing_url(session, paper.id)
@@ -396,7 +396,7 @@ class ResolveStep:
             ]
             paper = (await upsert_paper(session, records[0])).paper
 
-        # R7: the metadata is filled now — ensure the paper's citation key: computed when
+        # The metadata is filled now — ensure the paper's citation key: computed when
         # missing, recomputed when the stored one is a placeholder (a key built while
         # author/year/title was missing). A paper with neither title nor first author keeps
         # NULL (the add path never assigns a key, so it never waits on the key's unique index).
@@ -410,11 +410,11 @@ class ResolveStep:
     async def _gather_s2(
         self, identifiers: list[Identifier]
     ) -> tuple[SourcePaper | None, Identifier | None]:
-        """S2 primary: one batch call over all the paper's ids, references embedded (B1). Returns
+        """S2 primary: one batch call over all the paper's ids, references embedded. Returns
         the first non-empty record and the identifier S2 answered for.
 
-        A **permanent** (non-retryable) S2 error for the seed paper does not fail the step (F1
-        live-run fix): it is logged and the fill-in sources below provide the metadata instead.
+        A **permanent** (non-retryable) S2 error for the seed paper does not fail the step:
+        it is logged and the fill-in sources below provide the metadata instead.
         :class:`~paperz.contracts.sources.SourceUnavailable` still propagates, so transient
         failures keep the runner's defer behaviour (design §6.7).
         """
@@ -469,7 +469,7 @@ class ResolveStep:
         records: list[SourcePaper],
     ) -> tuple[SourceName | None, list[SourceRef] | None]:
         """The reference list to store: the S2 batch record's **embedded** references when usable
-        (non-empty and not truncated; B1 — no extra request), then ``GET /paper/{id}/references``
+        (non-empty and not truncated — no extra request), then ``GET /paper/{id}/references``
         as a fallback when the embedded list was elided/absent/truncated, then any other record
         that carries one, then the fill-in clients' ``get_references``."""
         for record in records:
@@ -524,7 +524,7 @@ class ResolveStep:
                 raw[row.raw_reference] = row
 
         for ref in refs:
-            # R6 backstop: a stub paper is never created from an invalid identifier (e.g. a
+            # Backstop: a stub paper is never created from an invalid identifier (e.g. a
             # table number a source read as a DOI) — the ids are sanitized first, and when
             # nothing valid is left the entry takes the raw path below.
             ref_ids = sanitize_external_ids(ref.ids)
@@ -581,7 +581,7 @@ class ResolveStep:
                         raw_reference=text,
                         sources=[(ref_source or SourceName.S2).value],
                         contexts=_contexts(ref_source or SourceName.S2, ref),
-                        # R1: the structured fields of the raw citation (title, year, authors).
+                        # The structured fields of the raw citation (title, year, authors).
                         raw_title=ref.title,
                         raw_year=ref.year,
                         raw_authors=display_authors(ref.authors),
@@ -590,7 +590,7 @@ class ResolveStep:
                     raw[text] = edge
                 else:
                     _merge_edge(edge, ref_source or SourceName.S2, ref)
-                    # R1: a raw citation updated by another source run keeps gaining fields.
+                    # A raw citation updated by another source run keeps gaining fields.
                     _fill_raw_fields(edge, ref)
         if filtered:
             logger.info(

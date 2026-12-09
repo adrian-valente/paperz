@@ -1,8 +1,8 @@
 /**
- * Helpers for the Playwright suites (sprint 1: T12b; sprint 2: T27): authenticated API access
- * through the page's own request context (session cookie included), the shared UI bootstrap
- * (admin setup, add-paper dialog), event-based waits, a PDF buffer that passes the backend's
- * upload validation, and the invariant watcher that polls `GET /api/v1/queue` for the whole run.
+ * Helpers for the Playwright suite: typed API reads through the page's own request context
+ * (session cookie included), the shared UI bootstrap (admin setup, add-paper dialog), event-based
+ * waits, a PDF buffer that passes the backend's upload validation, and the invariant watcher that
+ * polls `GET /api/v1/queue` for the whole run.
  */
 
 import { expect, type Page } from "@playwright/test";
@@ -37,7 +37,7 @@ export interface PaperListItem {
   min_depth: number;
   is_seed: boolean;
   citation_key: string | null;
-  /** Sprint 3 (T30): the row's compact label chips. */
+  /** The row's compact label chips. */
   labels: PaperLabelChipView[];
 }
 
@@ -62,10 +62,10 @@ export async function getPaper(page: Page, id: string): Promise<PaperListItem> {
   return (await response.json()) as PaperListItem;
 }
 
-// --- Shared UI/API bootstrap (sprint 1 spec + sprint 2 spec) -------------------------------
+// --- Shared UI bootstrap: admin session, add-paper dialog ------------------------------------
 
-/** The admin account both specs bootstrap through `/setup` (first signup becomes admin). */
-export const E2E_ADMIN = {
+/** The admin account the specs bootstrap through `/setup` (first signup becomes admin). */
+const E2E_ADMIN = {
   name: "E2E Admin",
   email: "admin@e2e.test",
   password: "correct-horse-battery-staple",
@@ -117,7 +117,7 @@ export async function addPaperViaUi(page: Page, identifier: string): Promise<str
   return seedHref!.split("/").pop()!;
 }
 
-// --- Sprint-2 API views (paper analysis outputs, citations, graph, admin) ----------------------
+// --- Paper analysis outputs, citations, graph, admin ----------------------------------------
 
 export interface TypeRefView {
   key: string;
@@ -178,15 +178,15 @@ export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
   artifacts_by_kind: Record<string, ArtifactView[]>;
   analysis_status: "not_started" | "running" | "done" | "stale" | "failed";
   queue: { item_id: string; state: string; current_step: string | null } | null;
-  /** Sprint 3 (T30): the paper's labels grouped by pool. */
+  /** The paper's labels grouped by pool. */
   labels: PaperLabelPoolGroupView[];
-  /** Sprint 4 (T40/T45): the stored PDF the reader opens, when the paper has one. */
+  /** The stored PDF the reader opens, when the paper has one. */
   reader: { artifact_id: string; mime: string; page_count: number | null } | null;
-  /** Sprint 4 (T40/T45): the paper's annotation count (the paper page's "Annotations (N)"). */
+  /** The paper's annotation count (the paper page's "Annotations (N)"). */
   annotation_count: number | null;
 }
 
-/** `GET /api/v1/papers/{id}` (full detail, with the sprint-2 analysis outputs). */
+/** `GET /api/v1/papers/{id}` (full detail, with the analysis outputs). */
 export async function getPaperDetail(page: Page, id: string): Promise<PaperDetailView> {
   const response = await page.request.get(`/api/v1/papers/${id}`);
   if (!response.ok()) throw new Error(`GET /api/v1/papers/${id} -> HTTP ${response.status()}`);
@@ -232,7 +232,7 @@ export interface GraphNodeView {
   primary_type: TypeRefView | null;
   status: string;
   in_library_citations: number;
-  /** Sprint 3 (T36): the node's effective label ids (for the highlight control). */
+  /** The node's effective label ids (for the highlight control). */
   label_ids: string[];
 }
 
@@ -275,7 +275,7 @@ export async function getModels(page: Page): Promise<Record<string, string>> {
   return ((await response.json()) as { models: Record<string, string> }).models;
 }
 
-// --- Sprint-3 views: label pools, labels, review pages (T38 spec) ----------------------------
+// --- Label pools, labels, review pages --------------------------------------------------------
 
 export interface LabelPoolView {
   id: string;
@@ -395,8 +395,8 @@ export async function getReviewRevisions(page: Page, labelId: string): Promise<R
 
 /**
  * Poll the paper detail until the paper is `ready` with its analysis `done` (parse + analyze
- * completed), and return the final detail. Generous timeout: the queue is one-paper-at-a-time
- * and exploration items may run first.
+ * completed), and return the final detail. Pass a generous timeout: the queue runs one paper at a
+ * time and exploration items may run first.
  */
 export async function waitForAnalyzed(
   page: Page,
@@ -446,7 +446,7 @@ export function makePdfBuffer(): Buffer {
   return Buffer.from(`%PDF-1.4\n% paperz e2e upload ${"x".repeat(12_000)}\n%%EOF\n`, "utf-8");
 }
 
-// --- Sprint-4 views: annotations API, search API, the stored PDF's text lines (T49) --------
+// --- Annotations, search, the stored PDF's text lines ------------------------------------
 
 export interface AnnotationAuthorView {
   id: string;
@@ -519,7 +519,7 @@ export interface SearchResponseView {
   degraded?: string | null;
 }
 
-/** `GET /api/v1/search` through the page's request context (sprint 4, T44). */
+/** `GET /api/v1/search` through the page's request context. */
 export async function searchApi(
   page: Page,
   params: {
@@ -543,7 +543,7 @@ export async function searchApi(
 
 /**
  * The text lines of the stored PDF served at `/api/v1/files/{artifactId}`, in page order: the
- * synthetic mock PDFs (T49) draw one Helvetica text line per `Tj` operator, so these lines are
+ * synthetic mock PDFs draw one Helvetica text line per `Tj` operator, so these lines are
  * exactly what the reader's text layer shows and what the parsed chunks contain, page by page.
  */
 export async function fetchPdfTextLines(page: Page, artifactId: string): Promise<string[]> {
@@ -562,14 +562,14 @@ export async function fetchPdfTextLines(page: Page, artifactId: string): Promise
 }
 
 /**
- * Polls `GET /api/v1/queue` for the whole test and records the sprint invariants: never more
+ * Polls `GET /api/v1/queue` for the whole test and records the queue invariants: never more
  * than one `running` queue item (although 2 worker replicas run), and never any queue item
  * deeper than `exploration.max_depth` — which `make e2e` pins to 2 on the e2e stack (the seeded
- * default is 1 since C1, migration 0006), so depth-2 items exist and depth 3 is the violation.
+ * default is 1, migration 0006), so depth-2 items exist and depth 3 is the violation.
  *
- * Depth is tracked on queue *items* (``counts.by_depth`` + ``next_items``), not on papers:
- * depth-2 papers legitimately leave un-enqueued reference stubs at `min_depth = 3` (T7's
- * merged tests pin that), but no depth-3 item may ever be claimed or created.
+ * Depth is tracked on queue *items* (`counts.by_depth` + `next_items`), not on papers:
+ * depth-2 papers legitimately leave un-enqueued reference stubs at `min_depth = 3`, but no
+ * depth-3 item may ever be claimed or created.
  */
 export class InvariantWatch {
   maxRunning = 0;

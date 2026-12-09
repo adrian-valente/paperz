@@ -1,7 +1,7 @@
-"""The ``pdf_search`` pipeline step (design §5, §6.3; T7).
+"""The ``pdf_search`` pipeline step (design §5, §6.3).
 
 If the paper already has a PDF (``pdf_status`` ``found``/``uploaded``, or a ``pdf`` artifact),
-the step continues without touching the network. Otherwise it calls T5's
+the step continues without touching the network. Otherwise it calls
 :func:`~paperz.pipeline.pdf_fetch.find_and_fetch_pdf`, which tries the paper's OA PDF
 candidates in the design §6.3 order and stores the first valid one. When nothing is found the
 paper's status becomes ``needs_pdf``, the queue item is **detached from its exploration run**
@@ -10,13 +10,13 @@ paper's status becomes ``needs_pdf``, the queue item is **detached from its expl
 re-enqueues ``needs_pdf`` papers), the run's counts are refreshed, and the step returns
 ``StepResult.park("needs_pdf")`` — the item becomes ``parked`` (design §5).
 
-**Unpaywall second pass (B1 review):** the first pass only queries Unpaywall when no other
+**Unpaywall second pass:** the first pass only queries Unpaywall when no other
 candidate exists, so an OA copy elsewhere could be missed when an id-derived candidate existed
 but failed to download. If every first-pass candidate failed, the step asks the provider for its
 Unpaywall candidates (``unpaywall_candidates``, when it has them) and tries those before
 declaring ``needs_pdf``.
 
-**Abstract-basis classification (U2):** right before parking, the step calls the injected
+**Abstract-basis classification:** right before parking, the step calls the injected
 ``on_needs_pdf`` hook (wired in :func:`paperz.pipeline.steps.build_steps` to the analyze package's
 ``classify_type`` sub-step, so this module never imports the analyze package). The hook classifies
 the type from the title + abstract when the paper has an abstract, recording the basis in the
@@ -34,7 +34,7 @@ parking it as ``needs_pdf`` during a source outage.
 
 The step runs inside the runner's per-step transaction and never commits.
 
-**Last-searched timestamp (T48, sprint 4):** every time the step actually runs a search (found or
+**Last-searched timestamp:** every time the step actually runs a search (found or
 not) it sets ``papers.pdf_searched_at``, which the Needs-PDF page shows as "last searched" and the
 optional periodic re-search (``settings['pdf.research']``, off by default) uses to pick stale
 papers. A search that defers on ``SourceUnavailable`` is not recorded — the retry sets it.
@@ -62,7 +62,7 @@ __all__ = ["NeedsPdfHook", "PdfSearchStep"]
 
 logger = logging.getLogger(__name__)
 
-#: Hook called right before the step parks a paper as ``needs_pdf`` (U2). In production it is the
+#: Hook called right before the step parks a paper as ``needs_pdf``. In production it is the
 #: abstract-basis type classification of the analyze package, injected by
 #: :func:`paperz.pipeline.steps.build_steps` (this module must not import the analyze package).
 #: It runs in the step's transaction and may write analysis rows; ``LlmUnavailable``/``LlmError``
@@ -152,10 +152,10 @@ class PdfSearchStep:
             settings=self._settings,
         )
         if artifact is None:
-            # Unpaywall second pass (B1 review): try Unpaywall's OA locations when every
+            # Unpaywall second pass: try Unpaywall's OA locations when every
             # first-pass candidate failed.
             artifact = await self._unpaywall_second_pass(session, paper)
-        # T48 (sprint 4): record when this search ran (found or not) — the Needs-PDF page's
+        # Record when this search ran (found or not) — the Needs-PDF page's
         # "last searched" and the optional periodic re-search read ``papers.pdf_searched_at``.
         # (A ``SourceUnavailable`` above rolls the step back, so a deferred search is not
         # recorded; the retry sets it.)
@@ -163,7 +163,7 @@ class PdfSearchStep:
         if artifact is not None:
             return StepResult.proceed()
 
-        # U2: right before parking, give the injected hook a chance to classify the type from
+        # Right before parking, give the injected hook a chance to classify the type from
         # the title + abstract (the paper has no PDF, so no full-text analysis is possible).
         # The hook runs before any ``papers`` write is flushed — find_and_fetch_pdf leaves
         # ``pdf_status`` pending unflushed on the no-artifact path, and no_autoflush keeps it

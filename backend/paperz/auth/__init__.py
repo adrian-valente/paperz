@@ -1,4 +1,4 @@
-"""Authentication and session primitives (design §13, task T2).
+"""Authentication and session primitives (design §13).
 
 - ``passwords``: argon2id hashing and the password policy;
 - ``secrets``: CSPRNG secret generation, SHA-256 storage hashes, constant-time comparison;

@@ -1,11 +1,11 @@
 /**
- * Library labels tests (sprint 3 / T36, R4, sprint 5 / U2): a row's meta line names its labels
- * (two, then "+N"; the filtered label first and bold); the Label pill opens ONE combobox over the
- * labels of every active pool, grouped by pool, each with its library count — searching matches
- * names and aliases — and the choice is sent as `label_id` to `GET /api/v1/papers` (no pool),
- * written to the URL, and shown as a green removable pill; filtered by a label, the page is
- * titled after it. The removed controls' params (`status`, `pool_id`, …) are ignored. The API
- * client is mocked. F1: the papers are seeds (the default view); label counts follow the origin.
+ * Library labels tests: a row's meta line names its labels (two, then "+N"; the filtered label
+ * first and bold); the Label pill opens ONE combobox over the labels of every active pool,
+ * grouped by pool, each with its library count — searching matches names and aliases — and the
+ * choice is sent as `label_id` to `GET /api/v1/papers` (no pool), written to the URL, and shown
+ * as a green removable pill; filtered by a label, the page is titled after it. Other params
+ * (`status`, `pool_id`, …) are ignored. The API client is mocked. The papers are seeds (the
+ * default view); label counts follow the origin.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -219,7 +219,7 @@ describe("LibraryPage — Label pill across all pools", () => {
 });
 
 describe("LibraryPage — filter state in the URL", () => {
-  it("initializes the filters from the search params and sends them to the API; the removed params are ignored", async () => {
+  it("initializes the filters from the search params and sends them to the API; other params are ignored", async () => {
     renderAt(`/library?label_id=${L_ECOLI.id}&type=method&status=failed&pool_id=${POOL_TOPICS.id}&needs_pdf=true`);
     await waitFor(() => expect(lastListQuery().label_id).toBe(L_ECOLI.id));
     const query = lastListQuery();

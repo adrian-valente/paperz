@@ -1,4 +1,4 @@
-"""Tests for the regex artifact pass (``paperz.pipeline.artifacts_regex``; T20, design §6.4 5a).
+"""Tests for the regex artifact pass (``paperz.pipeline.artifacts_regex``; design §6.4 5a).
 
 True and false positives for every pattern family, URL normalization/dedup, the ``references``
 label for hits in the reference list, and the ``db`` tests for ``store_regex_artifacts``

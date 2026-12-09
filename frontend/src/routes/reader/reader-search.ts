@@ -1,10 +1,9 @@
 /**
  * Search params of the reader (`/papers/$paperId/read?page=N&q=<passage>&annotation=<id>`).
- * Validated here so the frozen route table stays typed. Created by T39; T43 owns this file
- * (T47 reads `annotation`).
+ * Validated here so the route table (`router.tsx`) stays typed.
  */
 
-export interface ReaderSearch {
+interface ReaderSearch {
   /** 1-based page to scroll to. */
   page?: number;
   /** Passage text to flash on `page` (from a search result or a citation context). */

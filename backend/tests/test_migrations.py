@@ -30,7 +30,7 @@ async def test_trigram_similarity_available(db_session: AsyncSession) -> None:
 
 @pytest.mark.db
 async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: Settings) -> None:
-    """C1: migration 0006 moves ``exploration.max_depth`` 2 → 1 **only where it is still the
+    """Migration 0006 moves ``exploration.max_depth`` 2 → 1 **only where it is still the
     seeded 2** (never a user's own value), and its downgrade restores 2 only where it is 1.
 
     Runs upgrade/downgrade steps against a throwaway database (created and dropped here).
@@ -112,7 +112,7 @@ async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: 
 
 @pytest.mark.db
 async def test_migration_0007_up_down_up(settings: Settings) -> None:
-    """T14: migration 0007 is reversible and seeds the sprint-2 LLM settings.
+    """Migration 0007 is reversible and seeds the LLM settings.
 
     Runs upgrade head → downgrade 0006 → upgrade head against a throwaway database (created and
     dropped here). The downgrade must remove the new tables, the ``papers`` embedding columns and
@@ -215,8 +215,8 @@ async def test_migration_0007_up_down_up(settings: Settings) -> None:
             )
             == 3
         )
-        # Seeded sprint-2 settings: 0007 seeds one model per ``LlmTask`` member that exists when it
-        # runs (on a fresh database that includes the sprint-3 label/review tasks).
+        # Seeded LLM settings: 0007 seeds one model per ``LlmTask`` member that exists when it
+        # runs (on a fresh database that includes the later label/review tasks).
         models = await scalar("SELECT value FROM settings WHERE key = 'llm.models'::setting_key")
         assert models == {
             task.value: "mistral/mistral-large-4" for task in LlmTask if task is not LlmTask.EMBED

@@ -10,11 +10,11 @@ TEI document, re-runs the parser (so ``grobid:<key>`` items are addressed by GRO
 ``xml:id``), runs the deterministic layer (:func:`paperz.references.triage.plan_reconciliation`)
 and prints the triage metrics: per paper how many items are dropped / kept / routed to the LLM
 check, and the share routed to the LLM over all items (the eval tests assert a ceiling on it).
-It then prints the **wrong_link payload check** (R6b): for every ``wrong_link`` label, whether
+It then prints the **wrong_link payload check**: for every ``wrong_link`` label, whether
 the check payload built by the *production* payload builder
 (:func:`paperz.references.written.s2_check_payloads`) contains the label's ``same_as`` GROBID
 entry among the written references - or the explicit no-written-evidence marker when the label
-has no ``same_as``. It also prints the **correct_link link_check check** (R6c): for every
+has no ``same_as``. It also prints the **correct_link link_check check**: for every
 ``correct_link`` label routed as a link_check, that the payload does NOT present the written
 entry as a strong title match of the candidate (an unrelated nearest entry is expected - that
 combination is what would unlink on a ``contradicting_written_entry`` basis).
@@ -26,7 +26,7 @@ vs actual verdict and the model's reason - then the accuracy per verdict against
 in ``labels.jsonl``. The items are built by the same production payload builders the parse step
 and the live sub-step use (``paperz.references.written``), one batched call per paper, so the
 eval exercises exactly the payloads the live ``check_references`` sub-step sends. **Do not run
-``--llm`` in CI or as an agent** - the integrator runs it with the user's key. No database is
+``--llm`` in CI or as an agent** - it is run by hand with the user's key. No database is
 used for the fixtures themselves (the prompt repo / settings may come from one).
 """
 
@@ -216,7 +216,7 @@ def _summary(view: dict[str, Any] | None) -> str:
 
 
 def wrong_link_payload_report() -> dict[str, Any]:
-    """R6b, deterministic: for every ``wrong_link`` label, whether the production check payload
+    """Deterministic: for every ``wrong_link`` label, whether the production check payload
     of that item contains the label's ``same_as`` GROBID entry among its written references (or
     carries the explicit no-written-evidence marker when the label has no ``same_as``)."""
     fixtures = load_fixtures()
@@ -269,7 +269,7 @@ def _format_wrong_link_report(report: dict[str, Any]) -> str:
 
 
 def keep_link_payload_report() -> dict[str, Any]:
-    """R6c, deterministic: for every ``correct_link`` label routed as a **link_check** (the S2
+    """Deterministic: for every ``correct_link`` label routed as a **link_check** (the S2
     link must stay), the production check payload must NOT present the written entry as a strong
     title match of the candidate - an unrelated nearest entry (or the no-written-evidence
     marker) is fine, a strong match is not (that combination is what unlinks on a
@@ -325,7 +325,7 @@ def _llm_eval() -> int:
     """Send the routed items through the real ``check_references`` prompt and print, per
     labelled item, the written vs candidate summary, the expected vs actual verdict and the
     model's reason - then the accuracy per verdict. Needs the user's key and a database
-    (settings, prompt repo) — never run in CI; the integrator runs it with the user's key."""
+    (settings, prompt repo) — never run in CI."""
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from paperz.contracts.domain import LlmTask
@@ -371,8 +371,9 @@ def _llm_eval() -> int:
             try:
                 # prefer the active DB template when one exists (admin-editable), else the seed
                 try:
-                    active = await PgPromptRepo(sessionmaker).active(LlmTask.CHECK_REFERENCES)
-                    template_used = active
+                    template_used = await PgPromptRepo(sessionmaker).active(
+                        LlmTask.CHECK_REFERENCES
+                    )
                 except LookupError:
                     template_used = template
                 correct: Counter[str] = Counter()
@@ -405,7 +406,7 @@ def _llm_eval() -> int:
                         output = cast(CheckReferencesOutput, result.output)
                         for answer in output.items:
                             answered.setdefault(answer.item_id, answer)
-                    for item_id, _plan_item, payloads in routed:
+                    for item_id, plan_item, payloads in routed:
                         label = labels.get((name, item_id))
                         if label is None:
                             continue
@@ -415,7 +416,7 @@ def _llm_eval() -> int:
                         got_verdict = got.verdict.value if got is not None else None
                         if got_verdict == expected:
                             correct[expected] += 1
-                        kind = _plan_item.check.value if _plan_item.check is not None else "?"
+                        kind = plan_item.check.value if plan_item.check is not None else "?"
                         written = _summary(payloads.reference_json)
                         candidate = _summary(payloads.candidate_json)
                         mark = "OK" if got_verdict == expected else "WRONG"

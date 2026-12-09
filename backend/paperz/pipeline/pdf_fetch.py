@@ -1,7 +1,7 @@
-"""PDF acquisition: candidate download, validation and blob storage (design §6.3). Owned by T5.
+"""PDF acquisition: candidate download, validation and blob storage (design §6.3).
 
 :func:`find_and_fetch_pdf` asks a :class:`~paperz.contracts.sources.PdfCandidateProvider` for the
-paper's OA PDF candidates (production: T3's ``SourcePdfCandidateProvider``, already in the §6.3
+paper's OA PDF candidates (production: ``SourcePdfCandidateProvider``, already in the §6.3
 order), downloads each one until one validates, and stores the bytes in the blob store under their
 sha256. A candidate is rejected when the download fails, the content type is HTML (Unpaywall
 sometimes hands out a landing page instead of a file), the ``%PDF-`` magic is missing, or the
@@ -10,7 +10,7 @@ created (deduplicated by sha256, so re-running the step never piles up rows) and
 ``paper.pdf_status`` becomes ``found``; when every candidate fails it becomes ``not_found``.
 
 The ``pdf_status`` transitions are **set on the ORM object but not flushed on the no-artifact
-path** (U2): the ``pdf_search`` step runs its ``on_needs_pdf`` hook (an LLM call that can take
+path**: the ``pdf_search`` step runs its ``on_needs_pdf`` hook (an LLM call that can take
 tens of seconds) after this function returns ``None``, and no ``papers`` row write may be pending
 across that call — the step sets ``pdf_status = not_found`` together with ``status = needs_pdf``
 and flushes once, after the hook. Only the success path flushes here.
@@ -18,7 +18,7 @@ and flushes once, after the hook. Only the success path flushes here.
 If the provider raises :class:`~paperz.contracts.sources.SourceUnavailable` it propagates: the
 pipeline defers the paper instead of parking it as ``needs_pdf`` during an outage.
 
-:func:`attach_uploaded_pdf` is the upload path (T8b exposes it as ``POST /papers/{id}/pdf``): the
+:func:`attach_uploaded_pdf` is the upload path (exposed as ``POST /papers/{id}/pdf``): the
 same validation and storage, with ``source = upload`` and ``pdf_status = uploaded``.
 
 Neither function commits: they run inside the caller's transaction (the pipeline runner commits
@@ -277,7 +277,7 @@ async def attach_uploaded_pdf(
 
     Same validation/storage as :func:`find_and_fetch_pdf`, with ``source = upload``,
     ``label = filename`` and ``paper.pdf_status = uploaded``. ``content_type`` (the upload's
-    declared media type, T8b passes it through) is checked by :func:`validate_pdf` so an HTML
+    declared media type, passed through by the API) is checked by :func:`validate_pdf` so an HTML
     page served as ``text/html`` is rejected even if its bytes happen to start with ``%PDF-``.
     Raises :class:`PaperNotFound` for an unknown paper id and :class:`InvalidPdfError` for
     bytes that are not a usable PDF.

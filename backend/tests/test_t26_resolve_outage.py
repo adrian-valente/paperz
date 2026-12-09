@@ -1,6 +1,6 @@
-"""T26 tests: landing-page *outages* raise :class:`SourceUnavailable` (so the resolve step's
+"""Tests for landing-page *outages* raise :class:`SourceUnavailable` (so the resolve step's
 runner defers the queue item instead of failing the paper), while *refusals* (403 etc.) keep
-F1's permanent-failure behaviour. All HTTP goes through respx — no live network.
+permanent-failure behaviour. All HTTP goes through respx — no live network.
 
 The pinned contract of the best-effort helper :func:`resolve_unresolved_url` (``None`` when the
 page cannot be fetched — see ``review_T4b``) is preserved: it swallows the outage error, while

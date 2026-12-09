@@ -1,10 +1,10 @@
 /**
- * T38 sprint-3 end-to-end scenario (planning/2026-11-30-sprint-3.md, T38 deliverable 2 /
- * objective 11).
+ * End-to-end scenario of label pools, LLM labelling, human overrides, the backfill, label
+ * merge/rename, review pages, the library's label filter and the graph highlight.
  *
  * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
- * mock GROBID + the T38 mock LLM answers for the sprint-3 tasks on the same mock service, two
- * worker replicas). The scenario:
+ * mock GROBID + mock LLM answers for the labelling and review tasks on the same mock service,
+ * two worker replicas). The scenario:
  *
  *   1. the admin creates a pool "Topics" (with guidance) in `/admin/labels`;
  *   2. a seed paper is added; it reaches `ready` and its paper page shows LLM label chips from
@@ -18,12 +18,12 @@
  *   5. `/labels`: the recently-created feed lists the LLM-created labels; one label is merged
  *      into another (the merged label's papers now carry the target) and the target is renamed
  *      (the old name stays as an alias);
- *   6. the label page: "Write review" (with the estimate; R2 — pages are opt-in, nothing
+ *   6. the label page: "Write review" (with the estimate; review pages are opt-in, nothing
  *      is built automatically) builds a review page whose `[@key]`
  *      citations render as links to the paper pages (the mock's invented key is stripped by the
  *      engine and never rendered); a human edit saves a new revision; the history shows the diff
  *      and restoring the LLM build works;
- *   7. the library (R4): filter by label via the one combobox over all pools (no pool select);
+ *   7. the library: filter by label via the one combobox over all pools (no pool select);
  *      the list shows only labelled papers and the URL round-trips label_id; the free-form
  *      search box finds papers by label name;
  *   8. the graph: highlighting the label dims every node that does not carry it (canvas state
@@ -338,13 +338,13 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   );
   expect(renamed!.aliases).toContain(mergeSource!.name); // the merge added the source's name as an alias
 
-  // 6. The label page: "Write review" (R2: the label has no page yet, and nothing builds
-  //    one automatically) — with the estimate — builds the review page; its citations link to
+  // 6. The label page: "Write review" (the label has no page yet, and nothing builds one
+  //    automatically) — with the estimate — builds the review page; its citations link to
   //    the papers; the invented key is not rendered. Then edit → revision, diff, restore.
   const labelId = human!.id;
   await page.goto(`/labels/${labelId}`);
   await expect(page.getByRole("heading", { name: RENAMED_LABEL, level: 1, exact: true })).toBeVisible();
-  // Sprint 5: the review card became the label's action bar, the review article and the
+  // The label page spreads the review over its action bar, the review article and the
   // revisions row; each check is scoped to the part that carries it.
   const labelActions = page.getByTestId("label-actions");
   const reviewArticle = page.getByRole("article", { name: "Review", exact: true });
@@ -432,13 +432,13 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     [...revisionsBefore.map((r) => r.trigger), "restore"].sort(),
   );
 
-  // 7. Library (R4): filter by label through the one combobox over every active pool (no pool
+  // 7. Library: filter by label through the one combobox over every active pool (no pool
   // select; the pool name is shown next to the label); only labelled papers are listed; the
   // URL round-trips label_id (and no pool_id). Then the free-form search box finds the label
   // by name.
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
-  // The removed controls are gone.
+  // The library has no pool, status, needs-PDF or unexplored-references controls.
   await expect(page.getByLabel("Pool")).toHaveCount(0);
   await expect(page.getByLabel("Status")).toHaveCount(0);
   await expect(page.getByLabel("Needs PDF only")).toHaveCount(0);
@@ -473,7 +473,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await expect(labelFilterButton).toHaveText(new RegExp(escapeRegExp(RENAMED_LABEL)));
   await expect(page.getByRole("group", { name: "Label filter" })).toBeVisible();
 
-  // The free-form search box (R4): searching the label's name finds the labelled papers —
+  // The free-form search box: searching the label's name finds the labelled papers —
   // every term matches the title, an author, the year or an effective label name/alias.
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
@@ -569,7 +569,7 @@ async function itemEvents(page: Page): Promise<ItemEvent[]> {
 
 /**
  * The graph canvas' node states, read from the Cytoscape instance Cytoscape registers on its
- * container element (`container._cyreg.cy`) — a state check like the sprint-2 spec's DOM counts,
+ * container element (`container._cyreg.cy`) — a state check like sprint2.spec.ts's DOM counts,
  * since the dimming itself is canvas pixels.
  */
 async function readCanvasNodeStates(

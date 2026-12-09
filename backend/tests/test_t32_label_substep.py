@@ -1,4 +1,4 @@
-"""T32 tests: the ``label`` analysis sub-step itself — design §6.5c, §4.5; planning sprint 3 T32.
+"""Tests for the ``label`` analysis sub-step itself — design §6.5c, §4.5; planning T32.
 
 All tests run against the rolled-back ``db_session`` with a
 :class:`~paperz.contracts.fakes.FakeLlmClient` whose ``embed`` is overridden to return vectors

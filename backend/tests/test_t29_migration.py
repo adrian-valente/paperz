@@ -1,8 +1,8 @@
-"""T29 migration tests (0012): up/down/up on an empty database, and on a database that simulates
-the **live instance at 0011** — migrated before T28 extended the contracts, so its ``llm_task`` /
-``setting_key`` enum types lack the sprint-3 values and the seven sprint-3 enum types do not exist,
-then filled with a paper, a classification and settings rows (including a custom ``llm.models``
-entry).
+"""Migration 0012 tests: up/down/up on an empty database, and on a database that simulates an
+**existing deployment at 0011** — migrated before the contracts gained the label/review values, so
+its ``llm_task`` / ``setting_key`` enum types lack them and the seven label/review enum types do
+not exist, then filled with a paper, a classification and settings rows (including a custom
+``llm.models`` entry).
 
 After ``upgrade 0012`` the new enum values, tables, indexes and seeded settings must exist and
 ``llm.models`` must keep custom entries; after ``downgrade 0011`` what 0012 created is gone
@@ -71,15 +71,15 @@ SPRINT3_SETTING_KEYS = {
     SettingKey.LABELS_TOP_K,
 }
 LATER_SETTING_KEYS = {
-    # Sprint 4 (T39 contract): a real database at 0011 never had it. 0012 adds every contract
-    # value that is missing, in contract order, so the simulated 0011 state must not contain it
-    # either (otherwise it would sit before the sprint-3 keys).
+    # Added to the contracts after 0012: a real database at 0011 never had it. 0012 adds every
+    # contract value that is missing, in contract order, so the simulated 0011 state must not
+    # contain it either (otherwise it would sit before the label/review keys).
     SettingKey.PDF_RESEARCH,
 }
 
-#: R6 (follow-up round): a real database at 0011/0017 never had the ``check_references``
-#: ``llm_task`` value — 0018 adds it with ``ALTER TYPE ... ADD VALUE IF NOT EXISTS``, so the
-#: simulated pre-R6 state must not contain it either.
+#: A real database at 0011/0017 never had the ``check_references`` ``llm_task`` value — 0018
+#: adds it with ``ALTER TYPE ... ADD VALUE IF NOT EXISTS``, so the simulated pre-0018 state must
+#: not contain it either.
 LATER_LLM_TASKS = {LlmTask.CHECK_REFERENCES}
 
 
@@ -173,8 +173,8 @@ class TempDb:
 
 async def _shrink_enum(db: TempDb, type_name: str, keep_values: Sequence[str]) -> None:
     """Recreate a PG enum type with only ``keep_values`` (simulating a database whose type was
-    created before T28 extended the contract enum): re-point every column of that type, then drop
-    the old type and rename."""
+    created before the contract enum gained its later values): re-point every column of that
+    type, then drop the old type and rename."""
     literals = ", ".join(repr(value) for value in keep_values)
     await db.execute(f"CREATE TYPE {type_name}__t29_old AS ENUM ({literals})")
     columns = await db.rows(
@@ -201,9 +201,9 @@ async def _assert_head_state(db: TempDb, *, custom_model_kept: bool) -> None:
     0013's prompt seeds, are tested by their own tasks)."""
     assert await db.scalar("SELECT version_num FROM alembic_version") == "0012"
     assert await db.public_tables() >= T29_TABLES
-    # The public enums match the live contracts exactly (new types + new enum values) — 0012
+    # The public enums match the current contracts exactly (new types + new enum values) — 0012
     # itself adds every contract value missing from llm_task / setting_key, so the shrunk
-    # pre-R6 state is already restored by the time we assert here.
+    # pre-0018 state is already restored by the time we assert here.
     assert await db.public_enums() == PG_ENUMS
     # Indexes: partial unique name indexes, the HNSW embedding index, label/paper lookups.
     indexes = {
@@ -244,7 +244,7 @@ async def _assert_head_state(db: TempDb, *, custom_model_kept: bool) -> None:
             "AND c.conname = 'fk_llm_usage_label_id_labels'"
         )
     ) in ("n", b"n")  # confdeltype 'n' = SET NULL (comes back as bytes via asyncpg)
-    # Seeded sprint-3 settings rows.
+    # Seeded label/review settings rows.
     assert (
         await db.scalar("SELECT value FROM settings WHERE key = 'reviews.schedule'::setting_key")
     ) == ReviewSchedule().model_dump()
@@ -298,7 +298,7 @@ async def _assert_0011_state(
                 {"type_name": type_name},
             )
         ) == 0
-    # The seeded sprint-3 settings rows are gone; the user's own values survive.
+    # The seeded label/review settings rows are gone; the user's own values survive.
     assert (
         await db.scalar(
             "SELECT count(*) FROM settings WHERE key IN ('reviews.schedule', 'labels.dedup', "
@@ -313,7 +313,7 @@ async def _assert_0011_state(
     )
     if custom_model_kept:
         assert models[LlmTask.SUMMARIZE.value] == "custom/small-model"
-    # ALTER TYPE values cannot be removed: llm_task still carries the sprint-3 members.
+    # ALTER TYPE values cannot be removed: llm_task still carries the label/review members.
     llm_task_values = (await db.public_enums())["llm_task"]
     assert {task.value for task in SPRINT3_LLM_TASKS} <= set(llm_task_values)
 
@@ -338,8 +338,8 @@ async def test_migration_0012_up_down_up_on_empty_database(settings: Settings) -
 
 @pytest.mark.db
 async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> None:
-    """A database migrated to 0011 **before** T28 extended the contracts (its ``llm_task`` /
-    ``setting_key`` types lack the sprint-3 values and the sprint-3 enum types do not exist),
+    """A database migrated to 0011 **before** the contracts gained the label/review values (its
+    ``llm_task`` / ``setting_key`` types lack them and the label/review enum types do not exist),
     filled with a paper, a classification and settings rows (custom ``llm.models`` entry,
     custom ``llm.max_parallel``): after ``upgrade head`` the new enum values, tables, indexes and
     seeded settings exist and ``llm.models`` keeps the custom entries; downgrade 0011 drops what
@@ -350,9 +350,9 @@ async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> 
         await db.alembic("upgrade", "0011")
         assert await db.scalar("SELECT version_num FROM alembic_version") == "0011"
 
-        # Simulate the live instance's enum state at 0011: drop the sprint-3 types (0002 created
-        # them here from the live contracts; a real pre-T29 database never had them) and shrink
-        # llm_task / setting_key to their pre-sprint-3 values.
+        # Simulate an existing deployment's enum state at 0011: drop the label/review types (0002
+        # created them here from the current contracts; a real pre-0012 database never had them)
+        # and shrink llm_task / setting_key to their pre-0012 values.
         await db.execute(
             "DROP TYPE IF EXISTS label_created_by, paper_label_source, review_author, "
             "review_trigger, review_build_mode, review_build_state, analysis_substep"
@@ -380,7 +380,7 @@ async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> 
             assert not ({task.value for task in SPRINT3_LLM_TASKS} & set(values))
             assert not ({task.value for task in LATER_LLM_TASKS} & set(values))
 
-        # Fill it like the live database: a paper, a classification, and settings rows with a
+        # Fill it like an existing database: a paper, a classification, and settings rows with a
         # custom model entry (the user changed summarize's model) and a custom max_parallel.
         await db.execute(
             "INSERT INTO papers (title, abstract, year, citation_key, status, pdf_status) "
@@ -415,7 +415,7 @@ async def test_migration_0012_on_live_like_0011_database(settings: Settings) -> 
         )
         assert (await db.scalar("SELECT count(*) FROM paper_classifications")) == 1
 
-        # --- upgrade head: the live-DB path (missing enum values + missing types + seeds) ---
+        # --- upgrade head: the existing-DB path (missing enum values + missing types + seeds) ---
         await db.alembic("upgrade", "0012")
         await _assert_head_state(db, custom_model_kept=True)
         # The pre-existing data is untouched.

@@ -1,11 +1,11 @@
 /**
- * Label pickers (design §4.5, §9.5; T30 contract): searchable selectors over a pool's labels,
- * matching names **and aliases** (a renamed/merged label still resolves, §9.5).
+ * Label pickers (design §4.5, §9.5): searchable selectors over a pool's labels, matching names
+ * **and aliases** (a renamed/merged label still resolves, §9.5).
  *
  * - {@link PoolLabelSearch} is the body of the paper page's "+ Add" popover for one pool: pick an
  *   existing label of the pool or create a new one (``pool_id`` + ``name``), which the parent
  *   sends as `POST /papers/{id}/labels`.
- * - {@link LabelCombobox} is the filter/highlight control (library, graph): pick one label of
+ * - {@link LabelCombobox} is the filter/highlight control (search, graph): pick one label of
  *   the selected pool or clear back to "all".
  *
  * Both fetch `GET /api/v1/label-pools/{pool_id}/labels` via `usePoolLabels`.

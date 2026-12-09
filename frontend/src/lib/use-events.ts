@@ -34,7 +34,7 @@ export interface UseEventsResult {
   status: EventsConnectionStatus;
   /** The most recent event received, for components that want to show live state. */
   lastEvent: PaperzEvent | null;
-  /** How many times we have (re)connected since mount. */
+  /** Connection attempts in the current (re)connect cycle (restarts at 1 after an open). */
   attempts: number;
 }
 

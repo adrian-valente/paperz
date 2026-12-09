@@ -1,9 +1,9 @@
 /**
  * Citation-type chips, the override form and the context card (design §4.3, §6.5(d), §11;
- * planning T23; sprint 5 slide 05): a chip per effective type with a bar in the type's theme
- * colour; while a human override is in effect the LLM answer shows as "LLM suggests …"; the
- * context card lists the in-text sentences with their section and "Read at p. N", the types and
- * who set them, and Change type, which saves through `PATCH /citations/{id}`.
+ * slide 05): a chip per effective type with a bar in the type's theme colour; while a human
+ * override is in effect the LLM answer shows as "LLM suggests …"; the context card lists the
+ * in-text sentences with their section and "Read at p. N", the types and who set them, and Change
+ * type, which saves through `PATCH /citations/{id}`.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

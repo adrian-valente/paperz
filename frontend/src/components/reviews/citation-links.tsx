@@ -22,11 +22,7 @@ import { ApiRequestError, type PaperDetail } from "@/components/papers/use-paper
 import { SkeletonBlock } from "@/components/primitives/skeletons";
 import { TypeTag } from "@/components/primitives/type-tag";
 import { unresolvedCitationLabel, parseCitationKey } from "@/components/reviews/author-year";
-import {
-  CitationPapersContext,
-  parseCitationGroupTokens,
-  type PaperListItem,
-} from "@/components/reviews/citations";
+import { CitationPapersContext, citationKeysOf, type PaperListItem } from "@/components/reviews/citations";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
@@ -67,7 +63,7 @@ const CARD_ACTION =
   "inline-flex h-7 items-center gap-1.5 rounded-sm px-2.5 text-[0.78125rem] font-[560] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/60 [&_svg]:size-3.5";
 
 /** The card's body: meta line, title, authors · venue, TL;DR, actions and key. */
-export function CitationCard({
+function CitationCard({
   paper,
   citationKey,
   open,
@@ -132,7 +128,7 @@ export function CitationCard({
 }
 
 /** A resolved citation: the author–year link to the paper, with its card. */
-export function CitationPaperLink({
+function CitationPaperLink({
   citationKey,
   paper,
   label,
@@ -279,10 +275,7 @@ function UnresolvedCitation({ citationKey }: { citationKey: string }) {
  */
 export function CitationLinks({ raw }: { raw: string }) {
   const { papers, labels } = useContext(CitationPapersContext);
-  const match = /^\[@([^[]+)\]$/.exec(raw);
-  const keys = (match ? parseCitationGroupTokens(match[1] ?? "") : []).flatMap((token) =>
-    token.type === "key" ? [token.key] : [],
-  );
+  const keys = citationKeysOf(raw);
   const readable = keys.some((key) => papers.has(key) || parseCitationKey(key) !== null);
   if (keys.length === 0 || !readable) return <>{raw}</>;
   return (

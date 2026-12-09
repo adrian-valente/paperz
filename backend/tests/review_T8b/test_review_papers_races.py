@@ -1,12 +1,11 @@
-"""Adversarial review tests for T8b's ``POST /papers`` race behaviour.
+"""Race behaviour of the ``POST /papers`` building blocks, and the queue overview's claim filter.
 
-The review question: when two requests add the *same* identifier / publisher URL
-concurrently, does the route create duplicate papers / exploration runs / open queue items?
-
-The tests reproduce the route's exact helper sequence (``paperz.api.papers``'s
-``_existing_by_landing_url`` / ``find_existing`` + ``upsert_paper`` + ``PgEnqueuer``) with two
-independent sessions and an ``asyncio.Barrier`` that forces both sessions to do their lookup
-*before* either inserts — the worst-case interleaving of two concurrent ``POST /papers``.
+When two requests add the *same* identifier / publisher URL concurrently, the add sequence
+(``paper_by_landing_url`` / ``find_existing`` + ``upsert_paper`` + ``PgEnqueuer``) must not create
+duplicate papers or open queue items, even without the route's own advisory lock: the tests run
+it with two independent sessions and an ``asyncio.Barrier`` that forces both sessions to do
+their lookup *before* either inserts — the worst-case interleaving. (The route-level sequence,
+lock included, is tested in ``test_api_papers.py``.)
 
 Data is committed (real transactions), so the interleaving is real; created rows are registered
 on ``committed_db`` for cleanup.
@@ -21,7 +20,6 @@ from uuid import UUID
 import pytest
 from sqlalchemy import delete, func, select, text
 
-from paperz.api.papers import _existing_by_landing_url
 from paperz.contracts.domain import PaperStatus, QueueItemKind, SourceName, UserRole
 from paperz.contracts.pipeline import Priority
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
@@ -30,7 +28,7 @@ from paperz.models.queue import ExplorationRun, QueueItem
 from paperz.models.users import User
 from paperz.pipeline.dedup import ID_COLUMNS, find_existing
 from paperz.pipeline.identifiers import parse_identifier
-from paperz.pipeline.upsert import upsert_paper
+from paperz.pipeline.upsert import paper_by_landing_url, upsert_paper
 from paperz.queue.enqueue import PgEnqueuer
 from tests.test_queue_support import CommittedDB
 from tests.test_queue_support import committed_db as committed_db  # fixture re-export
@@ -75,10 +73,10 @@ def _register(committed_db: CommittedDB, *papers: Paper) -> None:
 async def _add_publisher_url(
     committed_db: CommittedDB, user: User, barrier: asyncio.Barrier
 ) -> Paper:
-    """The ``UnresolvedUrl`` branch of ``POST /papers``, exactly as the route runs it."""
+    """The ``UnresolvedUrl`` branch of ``POST /papers``, without the route's advisory lock."""
     sm = committed_db.sm
     async with sm() as session, session.begin():
-        paper = await _existing_by_landing_url(session, PUBLISHER_URL)
+        paper = await paper_by_landing_url(session, PUBLISHER_URL)
         await barrier.wait()  # both requests have now looked up, neither has inserted
         created = False
         if paper is None:
@@ -111,7 +109,7 @@ async def _add_publisher_url(
 
 
 async def _add_doi(committed_db: CommittedDB, user: User, barrier: asyncio.Barrier) -> Paper:
-    """The known-identifier branch of ``POST /papers``, exactly as the route runs it."""
+    """The known-identifier branch of ``POST /papers``, without the route's advisory lock."""
     sm = committed_db.sm
     parsed = parse_identifier(DOI)
     assert not isinstance(parsed, UnresolvedUrl)
@@ -213,7 +211,8 @@ async def test_concurrent_same_publisher_url_creates_one_paper(
     )
     assert len(paper_ids) == 1
     assert items == 1, f"duplicate open queue items: {items}"
-    # an exploration run per POST is by design ("in all cases"); both link to the one paper
+    # this sequence creates a run per call (the route reuses the active one); both link to the
+    # one paper
     assert runs == 2
 
 

@@ -1,4 +1,4 @@
-"""Adversarial review tests for T16 (paperz.llm) — structured output, repair retry,
+"""Adversarial review tests for paperz.llm) — structured output, repair retry,
 error classification, key redaction, cache keys, cost accounting, throttling.
 
 Each test states the review question it tries to break. Tests that FAIL against the

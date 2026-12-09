@@ -1,4 +1,4 @@
-"""T33 API tests: the labels routes implemented on top of :mod:`paperz.labels.service`, the label
+"""Labels API tests: the labels routes implemented on top of :mod:`paperz.labels.service`, the label
 parts of :mod:`paperz.api.papers` (``PaperDetail.labels``, the ``GET /papers`` label/pool/type
 filters, the label chips, the reprocess ``substeps`` passthrough) and the labelling backfill.
 
@@ -143,7 +143,7 @@ def member(api_app: FastAPI) -> Any:
 async def test_pool_crud_round_trip(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    # R3: migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
+    # Migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
     # this test's rolled-back transaction so the exact-list assertions below stay meaningful.
     await db.execute(delete(LabelPool).where(LabelPool.name == "My labels"))
     await db.flush()
@@ -332,7 +332,7 @@ async def test_label_rename_and_merge_via_api(
     x_row = await db.get(Label, x.id)
     await db.refresh(x_row)
     assert x_row is not None and str(x_row.merged_into) == str(y.id)
-    # the review page: Y had none, so it inherits X's page content via the merge revision (R2),
+    # the review page: Y had none, so it inherits X's page content via the merge revision,
     # flagged for a full rebuild on its next manual update
     y_page = await db.get(ReviewPage, y.id)
     await db.refresh(y_page)
@@ -563,7 +563,7 @@ async def test_papers_list_filters_and_chips(
     chips = {i["title"]: {c["name"] for c in i["labels"]} for i in response.json()["items"]}
     assert chips["alpha one"] == {"la"}
     # p2 carries the merged label's own row (a labelling run racing a merge; a real merge
-    # repoints rows): the chip shows the merge target, like the label filter below (sprint 4)
+    # repoints rows): the chip shows the merge target, like the label filter below
     assert chips["beta two"] == {"la"}
     assert chips["gamma three"] == {"la", "lb"}
     assert chips["delta four"] == set()  # rejected
@@ -586,7 +586,7 @@ async def test_papers_list_filters_and_chips(
     assert titles(response) == {"gamma three"}
     response = await client.get("/api/v1/papers", params={"label_id": str(la.id), "limit": 2})
     assert len(response.json()["items"]) == 2
-    assert response.json()["next_cursor"] is not None  # opaque (a keyset since S1)
+    assert response.json()["next_cursor"] is not None  # opaque (a keyset)
     response = await client.get(
         "/api/v1/papers",
         params={"label_id": str(la.id), "limit": 2, "cursor": response.json()["next_cursor"]},

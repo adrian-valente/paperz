@@ -1,4 +1,4 @@
-"""Real multi-process tests for the Postgres repos (T3b acceptance criteria).
+"""Real multi-process tests for the Postgres repos in ``paperz.core.source_repos``.
 
 Two OS processes (``multiprocessing`` with the ``spawn`` start method) run against this
 worktree's test database (``make test`` sets ``PAPERZ_DATABASE_URL``; tests are marked ``db``)

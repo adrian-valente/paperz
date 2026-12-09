@@ -1,5 +1,5 @@
 /**
- * Activity's Usage view (`/queue?view=usage`, sprint 5 S2): the Queue · Usage switch (admins
+ * Activity's Usage view (`/queue?view=usage`): the Queue · Usage switch (admins
  * only, state in the URL), the date range driving both usage endpoints, the LLM section (four
  * numbers, breakdown by task / model / day) and the external APIs (one row per source, details
  * card, breaker state), with their empty and error states. The generated client is mocked with
@@ -262,7 +262,7 @@ describe("Usage view: date range", () => {
       expect(calledWith("/api/v1/usage/sources", { from: days7.from, to: days7.to })).toBe(true);
     });
 
-    // Custom starts from the range on screen; the days are typed as on the former usage page.
+    // Custom starts from the range on screen.
     await user.click(within(range).getByRole("radio", { name: "Custom" }));
     const from = screen.getByLabelText("From (inclusive)");
     const to = screen.getByLabelText(/^to \(exclusive\)$/i);

@@ -1,9 +1,9 @@
 /**
  * Search params of the graph view (`/graph?center=<paperId>&hops=1|2`, or no center for the
- * whole library). Validated here so the frozen route table stays typed; T24 owns this file.
+ * whole library). Validated here so the route table (`router.tsx`) stays typed.
  */
 
-export interface GraphSearch {
+interface GraphSearch {
   center?: string;
   hops?: 1 | 2;
 }

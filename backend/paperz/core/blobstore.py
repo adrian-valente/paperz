@@ -1,4 +1,4 @@
-"""Blob store implementations (design §3, §6.3). Owned by T5.
+"""Blob store implementation (design §3, §6.3).
 
 The :class:`~paperz.contracts.blobstore.BlobStore` contract is content-addressed: every blob is
 stored under :func:`~paperz.contracts.blobstore.content_key` (``pdf/ab/cd/<sha256>.pdf``), so the
@@ -6,8 +6,7 @@ same file is stored once no matter how many papers reference it, and ``put`` is 
 
 :class:`LocalBlobStore` writes to a local directory (``settings.blob_dir``, a Docker volume in
 the compose stack). Writes are atomic — temp file in the same directory, fsync, ``os.replace`` —
-so a crash never leaves a half-written blob under its final key. :class:`S3BlobStore` is the
-sprint-2 placeholder for the MinIO/S3 backend.
+so a crash never leaves a half-written blob under its final key.
 """
 
 import asyncio
@@ -135,33 +134,6 @@ class LocalBlobStore:
             except OSError:
                 return
             parent = parent.parent
-
-
-class S3BlobStore:
-    """Placeholder for the S3/MinIO backend (design §3; sprint 2). Same content-key layout."""
-
-    def __init__(
-        self, *, bucket: str, endpoint_url: str | None = None, region: str = "us-east-1"
-    ) -> None:
-        self.bucket = bucket
-        self.endpoint_url = endpoint_url
-        self.region = region
-
-    async def put(self, data: bytes, *, namespace: str, ext: str) -> StoredBlob:
-        raise NotImplementedError("S3 blob store lands in sprint 2; use LocalBlobStore")
-
-    async def get(self, key: str) -> bytes:
-        raise NotImplementedError("S3 blob store lands in sprint 2; use LocalBlobStore")
-
-    async def stream(self, key: str, chunk_size: int = 1 << 16) -> AsyncIterator[bytes]:
-        raise NotImplementedError("S3 blob store lands in sprint 2; use LocalBlobStore")
-        yield b""  # pragma: no cover - makes this an async generator for the type checker
-
-    async def exists(self, key: str) -> bool:
-        raise NotImplementedError("S3 blob store lands in sprint 2; use LocalBlobStore")
-
-    async def delete(self, key: str) -> None:
-        raise NotImplementedError("S3 blob store lands in sprint 2; use LocalBlobStore")
 
 
 def create_blob_store(settings: Settings) -> LocalBlobStore:

@@ -1,10 +1,10 @@
 /**
- * Data layer for the queue view (T11). All HTTP goes through the auth-aware generated client
+ * Data layer for the queue view. All HTTP goes through the auth-aware generated client
  * `@/lib/api` (never `@/api/client` directly) and all cache keys come from `@/lib/query-keys`,
- * so T9's `useEvents()` keeps the view live via SSE invalidation — there is deliberately no
+ * so `useEvents()` keeps the view live via SSE invalidation — there is deliberately no
  * polling (`refetchInterval` is never set).
  *
- * Semantics (T8a contract, design §6.7/§11):
+ * Semantics (design §6.7/§11):
  * - run next (the UI's "bump") → `PATCH /queue/items/{id}` with `{priority}` above everything
  *   else, so the item is claimed next;
  * - drop an item        → `PATCH` with `{state: "cancelled"}`;
@@ -25,7 +25,6 @@ export type QueueItemPatch = components["schemas"]["QueueItemPatch"];
 export type QueueItemState = components["schemas"]["QueueItemState"];
 export type ExplorationRunView = components["schemas"]["ExplorationRunView"];
 export type ExplorationRunCounts = components["schemas"]["ExplorationRunCounts"];
-export type PausedSource = components["schemas"]["PausedSource"];
 
 /** Turn an openapi-fetch error body into a displayable message. */
 function errorMessage(error: unknown, fallback: string): string {
@@ -53,8 +52,8 @@ export function useQueueOverview() {
   return useQuery({ queryKey: queryKeys.queue(), queryFn: fetchQueueOverview });
 }
 
-/** What the sidebar's Activity entry needs from the queue (sprint 5, A1): is it working? */
-export interface QueueActivity {
+/** What the sidebar's Activity entry needs from the queue: is it working? */
+interface QueueActivity {
   /** An item is running (the live ring turns). */
   busy: boolean;
   paused: boolean;
@@ -136,7 +135,7 @@ export function useResumeQueue() {
   });
 }
 
-export interface PatchQueueItemArgs {
+interface PatchQueueItemArgs {
   itemId: string;
   patch: QueueItemPatch;
 }
@@ -179,7 +178,7 @@ export function bumpPriority(overview: QueueOverview | null | undefined): number
   return Math.max(100, ...priorities) + 1;
 }
 
-export type ExplorationRunAction = "pause" | "resume" | "cancel";
+type ExplorationRunAction = "pause" | "resume" | "cancel";
 
 /** `POST /exploration-runs/{id}/pause|resume|cancel`. */
 export function useExplorationRunAction() {

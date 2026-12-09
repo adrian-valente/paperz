@@ -1,4 +1,4 @@
-"""External API usage (sprint 5 follow-up S2): ``GET /usage/sources?from=&to=&group=``.
+"""External API usage: ``GET /usage/sources?from=&to=&group=``.
 
 Aggregated from ``source_usage_daily`` (see :mod:`paperz.core.source_usage` for what each outcome
 means). ``requests`` counts the HTTP requests that left the process (every attempt: a retried

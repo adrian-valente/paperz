@@ -1,7 +1,7 @@
 /**
- * Tests for `readerArtifact` (`components/reader/pdf-source.ts`): T47's switch to T40's
- * `PaperDetail.reader` — the `reader` field wins when present; the artifacts lookup (a `pdf`
- * artifact with a `storage_key`) stays as the fallback for details that predate the field.
+ * Tests for `readerArtifact` (`components/reader/pdf-source.ts`): the `PaperDetail.reader`
+ * field wins when present; the artifacts lookup (a `pdf` artifact with a `storage_key`) stays as
+ * the fallback for details that predate the field.
  */
 import { describe, expect, it } from "vitest";
 

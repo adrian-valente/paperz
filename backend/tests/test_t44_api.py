@@ -1,5 +1,5 @@
-"""T44: the search API — ``GET /search`` (contract of T40, implemented here) and the embedding
-backfill ``POST /admin/search/embeddings`` (planning/2026-12-04-sprint-4.md T44).
+"""The search API — ``GET /search`` and the embedding backfill
+``POST /admin/search/embeddings``.
 
 Same fixtures as ``test_api_support``: the app with ``current_user`` overridden, the savepoint
 ``db`` session the routes also use, and the LLM dependency

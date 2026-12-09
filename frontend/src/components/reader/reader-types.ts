@@ -1,6 +1,5 @@
 /**
- * Extension points of the reader viewer (sprint 4 T43/T47; sprint 5 U5 adds the margin and the
- * page pointer). The viewer (`PdfViewer.tsx`) exposes:
+ * Extension points of the reader viewer. The viewer (`PdfViewer.tsx`) exposes:
  *
  * - `renderPageOverlay`: a per-page overlay slot drawn above the text layer, in page
  *   coordinates (absolute positioning inside the page box). The annotations draw normalized
@@ -68,7 +67,7 @@ export interface TextSelectionInfo {
 export type OnTextSelection = (selection: TextSelectionInfo | null) => void;
 
 /** The pointer over a page, in normalized page coordinates (`[0, 1]`, origin top-left). */
-export interface PagePointerEvent {
+interface PagePointerEvent {
   type: "move" | "leave" | "click";
   pageNumber: number;
   x: number;
@@ -92,7 +91,7 @@ export interface ReaderLayout {
 }
 
 /** One item of `getTextContent().items` (text items carry `str`; marked content does not). */
-export type PdfTextContentItem = { str: string; transform?: number[]; height?: number } | { type: string };
+type PdfTextContentItem = { str: string; transform?: number[]; height?: number } | { type: string };
 
 /**
  * The slice of the pdf.js document API the viewer uses. The `Document` component's
@@ -108,7 +107,7 @@ export interface PdfDocumentLike {
   getPageIndex(ref: unknown): Promise<number>;
 }
 
-export interface PdfPageLike {
+interface PdfPageLike {
   getViewport(options: { scale: number }): { width: number; height: number };
   /** The page's text (search in the PDF, text-layer detection). */
   getTextContent(): Promise<{ items: PdfTextContentItem[] }>;

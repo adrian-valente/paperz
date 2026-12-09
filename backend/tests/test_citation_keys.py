@@ -1,4 +1,4 @@
-"""Tests for ``paperz.pipeline.citation_keys`` (T4b): ``surnameYearFirstword`` keys with
+"""Tests for ``paperz.pipeline.citation_keys``: ``surnameYearFirstword`` keys with
 ASCII folding, leading-stopword skipping and ``a``, ``b``, ... suffixes on collision."""
 
 import pytest

@@ -1,9 +1,9 @@
 /**
- * `[@citation_key]` citations in review pages (design §6.8; T31 prompts make the LLM cite with
- * these keys). This module is the pure parsing core plus the rehype plugin that turns citations
- * into link anchors while the Markdown is still a tree:
+ * `[@citation_key]` citations in review pages (design §6.8; the review prompts make the LLM cite
+ * with these keys). This module is the pure parsing core plus the rehype plugin that turns
+ * citations into link anchors while the Markdown is still a tree:
  *
- * - `splitCitationKeys` / `parseCitationGroup` parse `[@key]` and grouped `[@a; @b]` / `[@a, @b]`
+ * - `splitCitationKeys` / `citationKeysOf` parse `[@key]` and grouped `[@a; @b]` / `[@a, @b]`
  *   (unit-tested directly).
  * - `rehypeCitationKeys` rewrites citation text nodes into `<a class="citation-ref">[@…]</a>`
  *   elements, so citations work inside headings, list items and table cells too (code spans are
@@ -25,47 +25,29 @@ export type PaperListItem = components["schemas"]["PaperListItem"];
 /** Matches one citation group: `[@key]`, `[@a; @b]`, `[@a, @b]`. The inner part may not contain brackets. */
 const CITATION_RE = /\[(@[^[]+)\]/g;
 
-export interface CitationTextSegment {
+interface CitationTextSegment {
   type: "text";
   text: string;
 }
 
-export interface CitationGroupSegment {
+interface CitationGroupSegment {
   type: "citation";
   /** The raw matched text, e.g. `[@a; @b]` — rendered verbatim when no key resolves. */
   raw: string;
   keys: string[];
 }
 
-export type CitationSegment = CitationTextSegment | CitationGroupSegment;
-
-/** One token inside `[@…]`: a citation key or the original separator text (kept verbatim). */
-export type CitationToken =
-  | { type: "key"; key: string }
-  | { type: "sep"; text: string };
-
-/**
- * Parse the inside of `[@…]` into key/separator tokens, preserving the original separators
- * (so `[@a, @b]` renders with its comma, not a normalized `"; "`).
- */
-export function parseCitationGroupTokens(inner: string): CitationToken[] {
-  const tokens: CitationToken[] = [];
-  for (const piece of inner.match(/\s*[;,]\s*|[^;,]+/g) ?? []) {
-    if (/^\s*[;,]\s*$/.test(piece)) {
-      tokens.push({ type: "sep", text: piece });
-    } else {
-      const key = piece.trim().replace(/^@+/, "");
-      if (key !== "") tokens.push({ type: "key", key });
-    }
-  }
-  return tokens;
-}
+type CitationSegment = CitationTextSegment | CitationGroupSegment;
 
 /** Parse the inside of `[@…]`: keys separated by `;` or `,`, each with a leading `@`. */
-export function parseCitationGroup(inner: string): string[] {
-  return parseCitationGroupTokens(inner)
-    .filter((token): token is { type: "key"; key: string } => token.type === "key")
-    .map((token) => token.key);
+function parseCitationGroup(inner: string): string[] {
+  const keys: string[] = [];
+  for (const piece of inner.match(/\s*[;,]\s*|[^;,]+/g) ?? []) {
+    if (/^\s*[;,]\s*$/.test(piece)) continue;
+    const key = piece.trim().replace(/^@+/, "");
+    if (key !== "") keys.push(key);
+  }
+  return keys;
 }
 
 /** Split a text node into plain-text and citation-group segments. */
@@ -161,7 +143,7 @@ function hastText(node: HastNode): string {
 }
 
 /** "What the label covers" → "what-the-label-covers"; citation markup and accents dropped. */
-export function headingSlug(text: string): string {
+function headingSlug(text: string): string {
   const slug = text
     .replace(/\[@[^\]]*\]/g, "")
     .normalize("NFKD")

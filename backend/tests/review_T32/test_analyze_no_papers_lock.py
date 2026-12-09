@@ -1,4 +1,4 @@
-"""Review test (T32): the ``analyze`` step must NOT hold the ``papers`` row lock across the
+"""Review test : the ``analyze`` step must NOT hold the ``papers`` row lock across the
 ``label`` sub-step's LLM call (focus (e): "no papers-row lock held across LLM calls").
 
 Contrast with ``test_hook_lock.py`` (the ``pdf_search`` hook, where the lock IS held). Here the

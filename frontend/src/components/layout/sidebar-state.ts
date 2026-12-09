@@ -68,7 +68,7 @@ export function setSidebarPreference(preference: SidebarPreference): void {
   for (const listener of [...preferenceListeners]) listener();
 }
 
-/** Forget the cached value (tests that clear `localStorage`). */
+/** Forget the cached values (tests that clear `localStorage`). */
 export function resetSidebarStateCache(): void {
   preferenceCache = undefined;
   poolsCache = undefined;

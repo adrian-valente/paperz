@@ -1,5 +1,5 @@
 /**
- * The per-page annotation overlay (planning T47; sprint 5 U5): drawn through the viewer's
+ * The per-page annotation overlay: drawn through the viewer's
  * `renderPageOverlay` slot (`components/reader/reader-types.ts`), above the text layer, in page
  * coordinates. Each annotation of the page whose artifact is the current PDF is drawn as
  * absolutely positioned boxes at `x0 * width`, `y0 * height`, … (the rects are normalized, so
@@ -29,10 +29,10 @@ const HANDLE_WIDTH_PX = 8;
 /** Minimum handle height, in px. */
 const HANDLE_MIN_HEIGHT_PX = 14;
 /** Width of the note opened under a selected highlight, and the room it needs below it. */
-export const PEEK_WIDTH_PX = 296;
+const PEEK_WIDTH_PX = 296;
 const PEEK_ROOM_PX = 200;
 
-export interface AnnotationOverlayProps {
+interface AnnotationOverlayProps {
   page: PageRenderInfo;
   /** All annotations of the current PDF (`PaperAnnotationsResponse.current`). */
   annotations: readonly AnnotationOut[];

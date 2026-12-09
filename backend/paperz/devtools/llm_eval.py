@@ -6,8 +6,7 @@ environment/.env) on a few papers and writes a Markdown report to
 human to judge prompt quality before the backfill. Never run in CI or tests: tests call
 :func:`run_eval` with ``paperz.contracts.fakes.FakeLlmClient``.
 
-Run by hand from ``backend/`` (the ``make llm-eval`` target is a hot-file change requested from the
-integrator in T17's HANDOFF):
+Run by hand from ``backend/`` (``make llm-eval`` runs it inside the dev stack's worker):
 
     uv run python -m paperz.devtools.llm_eval --paper <uuid> [--paper <uuid> ...] [--label smoke]
     uv run python -m paperz.devtools.llm_eval --library 5 --label library-sample
@@ -16,7 +15,7 @@ integrator in T17's HANDOFF):
 Paper sources:
 - ``--paper UUID`` (repeatable) and ``--library N`` read papers from the database at ``--db-url``
   (default: the settings URL): title, abstract, parsed ``paper_sections``, and outgoing
-  ``citations`` with their ``contexts``. Active ``prompt_templates`` rows are loaded through T16's
+  ``citations`` with their ``contexts``. Active ``prompt_templates`` rows are loaded through
   :class:`~paperz.llm.pg_repos.PgPromptRepo` and the active taxonomy rows from ``paper_types`` /
   ``citation_types``, so admin edits are what gets evaluated; the shipped defaults are the
   fallback for anything without an active DB row.
@@ -27,21 +26,22 @@ Per paper the harness runs, through the real :class:`~paperz.contracts.llm.LlmCl
 task — ``classify_type``, then ``summarize`` (full text when it fits ``--max-full-text-chars``,
 otherwise ``summarize_section_notes`` + ``summarize`` over the notes), a ``classify_citations``
 batch over a sample of ``--max-edges`` outgoing edges, and ``extract_artifacts`` over the
-availability sections plus a small regex pass over the full text (mirroring T20's regex pass,
-which owns the real one). Messages are rendered with T16's ``paperz.llm.prompts.render_prompt``
-and the ``prompt_version`` strings come from ``paperz.llm.prompts.prompt_version``, so the report
-records exactly what the pipeline would cache on.
+availability sections plus a small regex pass over the full text (a stand-in for the pipeline's
+:mod:`paperz.pipeline.artifacts_regex`). Messages are rendered with
+``paperz.llm.prompts.render_prompt`` and the ``prompt_version`` strings come from
+``paperz.llm.prompts.prompt_version``, so the report records exactly what the pipeline would
+cache on.
 
-Sprint 3 (T31): unless ``--skip-labels-reviews`` is passed, the report also has a **labels and
+Unless ``--skip-labels-reviews`` is passed, the report also has a **labels and
 reviews** section: the first up-to-5 papers are labelled with the ``label_paper`` task against a
 fixed fake pool (name, description, guidance, three candidate labels), the first proposed new
 label is checked against a candidate with ``label_dedup``, and a review page is built from them
 with ``review_update`` (empty current page) plus a one-cluster ``review_notes`` →
 ``review_rebuild`` full rebuild. The prompts, typed inputs and output models are the shipped ones
-from ``paperz.llm.defaults.labels`` / ``.reviews``, so the report shows exactly what T32/T34
-would send. Tests call :func:`run_eval` with ``FakeLlmClient``.
+from ``paperz.llm.defaults.labels`` / ``.reviews``, so the report shows exactly what the
+labelling and review steps would send. Tests call :func:`run_eval` with ``FakeLlmClient``.
 
-The real client is built by :func:`build_real_client` via T16's
+The real client is built by :func:`build_real_client` via
 ``paperz.llm.client.create_llm_client(settings)``.
 """
 
@@ -123,14 +123,14 @@ DEFAULT_OUT_DIR = REPO_ROOT / "planning" / "eval"
 #: Edges per ``classify_citations`` call (design §6.5d: ~20 edges per call).
 EDGES_PER_CALL = 20
 
-#: The chat tasks the harness runs (``embed`` returns vectors, no report section). Sprint 3 (T31)
-#: adds the five label/review tasks.
+#: The chat tasks whose active templates are loaded (every task with a shipped template;
+#: ``embed`` returns vectors and has none).
 CHAT_TASKS: tuple[LlmTask, ...] = tuple(ALL_DEFAULT_TEMPLATES_BY_TASK)
 
-#: Papers labelled / reviewed in the labels-and-reviews eval section (T31).
+#: Papers labelled / reviewed in the labels-and-reviews eval section.
 LABELS_REVIEWS_MAX_PAPERS = 5
 
-#: The fixed fake pool used by the labels-and-reviews eval section (T31).
+#: The fixed fake pool used by the labels-and-reviews eval section.
 EVAL_LABEL_POOL = LabelPoolView(
     name="Topics",
     description="The main research topics of the library, independent of method, venue, or year.",
@@ -198,7 +198,7 @@ class EvalPaper:
     paper_id: UUID | None = None
     citation_key: str | None = None
     """The paper's ``citation_key`` (DB papers) or a slug of the title (fixtures); used by the
-    labels-and-reviews section (T31) for the ``[@key]`` citations."""
+    labels-and-reviews section for the ``[@key]`` citations."""
 
     @property
     def full_text(self) -> str:
@@ -244,7 +244,7 @@ DEFAULT_TAXONOMY = EvalTaxonomy(
 @dataclass
 class EvalPaperResult:
     """What :func:`_eval_paper` produced for one paper — the input of the labels-and-reviews
-    section (T31)."""
+    section."""
 
     paper: EvalPaper
     primary_type: str
@@ -327,8 +327,9 @@ _ACCESSION_RE = re.compile(
 
 
 def find_regex_hits(text: str) -> list[dict[str, str]]:
-    """A small stand-in for T20's regex artifact pass: GitHub/GitLab/HuggingFace URLs, dataset
-    DOIs (Zenodo/Figshare/Dryad/OSF) and common database accessions, deduplicated in order."""
+    """A small stand-in for the pipeline's regex artifact pass: GitHub/GitLab/HuggingFace URLs,
+    dataset DOIs (Zenodo/Figshare/Dryad/OSF) and common database accessions, deduplicated in
+    order."""
     hits: list[dict[str, str]] = []
     seen: set[str] = set()
 
@@ -347,7 +348,7 @@ def find_regex_hits(text: str) -> list[dict[str, str]]:
     return hits
 
 
-# --- database loading (T14's models, T16's PgPromptRepo) -------------------------------------
+# --- database loading ------------------------------------------------------------------------
 
 
 def _paper_type_from_row(row: PaperTypeRow) -> PaperTypeDefault:
@@ -402,7 +403,7 @@ async def load_taxonomy(session: AsyncSession) -> EvalTaxonomy:
 
 
 async def load_templates(prompts: PgPromptRepo) -> dict[LlmTask, PromptTemplate]:
-    """The active ``prompt_templates`` row per chat task through T16's ``PgPromptRepo``, merged
+    """The active ``prompt_templates`` row per chat task through ``PgPromptRepo``, merged
     over the shipped defaults (a task with no active DB row keeps the default template)."""
     templates: dict[LlmTask, PromptTemplate] = dict(ALL_DEFAULT_TEMPLATES_BY_TASK)
     for task in CHAT_TASKS:
@@ -414,7 +415,7 @@ async def load_templates(prompts: PgPromptRepo) -> dict[LlmTask, PromptTemplate]
 
 
 def _edge_contexts(contexts: Any) -> list[dict[str, Any]]:
-    """``citations.contexts`` is a list of ``{sentence, section_kind, page, source}`` (the sprint-1
+    """``citations.contexts`` is a list of ``{sentence, section_kind, page, source}`` (the column
     default is the empty object ``{}``); normalize to the prompt's variable shape."""
     if not isinstance(contexts, list):
         return []
@@ -763,7 +764,7 @@ async def _eval_paper(
     return lines, usages, paper_result
 
 
-# --- labels and reviews eval section (T31) -----------------------------------------------------
+# --- labels and reviews eval section -----------------------------------------------------------
 
 
 def _review_paper_view(result: EvalPaperResult) -> ReviewPaperView:
@@ -785,7 +786,7 @@ async def run_labels_reviews(
     templates: Mapping[LlmTask, PromptTemplate],
     max_papers: int = LABELS_REVIEWS_MAX_PAPERS,
 ) -> tuple[list[str], list[LlmUsage]]:
-    """The opt-in labelling + review section of the eval (T31): label up to ``max_papers`` of the
+    """The opt-in labelling + review section of the eval: label up to ``max_papers`` of the
     eval papers against a fixed fake pool (``label_paper`` per paper), run one ``label_dedup``
     check on the first proposed new label, then build a review page from them (``review_update``
     on an empty current page, plus a one-cluster ``review_notes`` → ``review_rebuild`` full
@@ -990,8 +991,8 @@ async def run_eval(
     ``out_dir/<date>-<label>.md``. Returns the report path. Pure orchestration: safe to call with
     ``FakeLlmClient`` in tests (no network, no real provider).
 
-    With ``labels_reviews=True`` the report also gets the sprint-3 labels-and-reviews section
-    (:func:`run_labels_reviews`, T31) over the first papers; the CLI enables it unless
+    With ``labels_reviews=True`` the report also gets the labels-and-reviews section
+    (:func:`run_labels_reviews`) over the first papers; the CLI enables it unless
     ``--skip-labels-reviews`` is passed."""
     today = datetime.now(UTC).date().isoformat()
     await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
@@ -1046,7 +1047,7 @@ async def run_eval(
 
 
 def build_real_client(settings: Settings | None = None) -> LiteLlmClient:
-    """T16's fully wired real client (``paperz.llm.client.create_llm_client``): Postgres cache /
+    """The fully wired real client (``paperz.llm.client.create_llm_client``): Postgres cache /
     usage / prompt repos, settings reader, log redaction. Dispose with ``await client.aclose()``."""
     return create_llm_client(settings)
 
@@ -1054,7 +1055,7 @@ def build_real_client(settings: Settings | None = None) -> LiteLlmClient:
 async def _collect_db_inputs(
     db_url: str | None, paper_ids: list[UUID], library_n: int
 ) -> tuple[list[EvalPaper], dict[LlmTask, PromptTemplate], EvalTaxonomy]:
-    """Load papers, active prompt templates (via T16's ``PgPromptRepo``) and the active taxonomy
+    """Load papers, active prompt templates (via ``PgPromptRepo``) and the active taxonomy
     rows from the database; the shipped defaults fill any gap."""
     settings = Settings(database_url=db_url) if db_url else get_settings()
     engine = create_engine(settings)

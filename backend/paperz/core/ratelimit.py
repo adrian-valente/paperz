@@ -1,8 +1,8 @@
 """Per-source rate limits and cache TTLs (design §6.2, §13.2).
 
 The limits are enforced through the ``RateLimitRepo`` token bucket, which is shared by all
-processes (Postgres-backed once T1 lands; in-memory fakes until then). The values below are the
-conservative defaults each source asks for:
+processes (:class:`~paperz.core.source_repos.PgRateLimitRepo`; tests use the in-memory fakes).
+The values below are the conservative defaults each source asks for:
 
 - Semantic Scholar: 1 req/s unauthenticated (we never exceed it, with or without a key; license
   §5.1 forbids circumventing the limits, design §13.1).
@@ -13,7 +13,7 @@ conservative defaults each source asks for:
 - bioRxiv/medRxiv details API: 2 req/s.
 - NCBI E-utilities: 3 req/s without a key, 10 req/s with one (design §13.2).
 
-**AIMD for S2 (T26).** The S2 key observes a ~55-60% HTTP 429 rate *regardless of pace* (live
+**AIMD for S2.** The S2 key observes a ~55-60% HTTP 429 rate *regardless of pace* (live
 run, 2026-11-27), so a fixed rate cannot avoid throttling. Sources in
 :data:`ADAPTIVE_RATE_SOURCES` therefore get additive-increase / multiplicative-decrease on their
 shared bucket rate: every 429 halves the stored rate (down to a floor), every 2xx adds a small
@@ -67,7 +67,7 @@ def pubmed_rate(ncbi_api_key: str | None) -> RateLimitSpec:
     return NCBI_RATE_WITH_KEY if ncbi_api_key else NCBI_RATE_WITHOUT_KEY
 
 
-# --- AIMD (T26) ---------------------------------------------------------------------
+# --- AIMD ---------------------------------------------------------------------------
 
 #: Sources whose bucket rate is adapted with AIMD (see module docstring). S2's key is throttled
 #: ~55-60% of the time at any pace, so its rate must follow the observed 429s, not a fixed value.

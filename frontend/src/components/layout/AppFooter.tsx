@@ -1,8 +1,8 @@
 /**
  * The source attributions required by the data licenses (G5; design §13.1–13.2): S2 API license
  * §4 ("Paper data from Semantic Scholar", no S2 logo or marks) and the arXiv acknowledgement.
- * Sprint 5 (A1): at the foot of the sidebar; while the sidebar is a rail or a drawer, at the end
- * of the page instead, so it stays on every screen.
+ * At the foot of the sidebar (A1); while the sidebar is a rail or a drawer, at the end of the page
+ * instead, so it stays on every screen.
  */
 
 import { cn } from "@/lib/utils";

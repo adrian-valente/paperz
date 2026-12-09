@@ -1,4 +1,4 @@
-"""The written reference behind an S2 link check (R6b).
+"""The written reference behind an S2 link check.
 
 A ``link_check`` is an S2 link (short/generic or venue-like title, no confident pairing) whose
 ``reference_json`` used to be the S2 entry itself, so the LLM could only compare the entry with
@@ -25,7 +25,7 @@ Payload shape (all optional keys sit next to the usual ``title``/``authors``/...
   own contexts when there is no written evidence);
 - ``no_written_evidence``: explicit marker when no written entry is plausible - the prompt then
   judges the candidate's plausibility against the citing paper on its own;
-- ``strong_written_match`` (R6c): the primary written entry's title is equivalent or
+- ``strong_written_match``: the primary written entry's title is equivalent or
   near-equivalent to the S2 entry's title (the guard threshold
   :data:`STRONG_TITLE_SIMILARITY`) - only such an entry can contradict the candidate.
 """
@@ -64,7 +64,7 @@ MAX_WRITTEN_CANDIDATES = 3
 WRITTEN_CANDIDATE_FLOOR = 0.7
 
 #: Title similarity at or above which a written entry counts as a **strong** (equivalent or
-#: near-equivalent) title match of an S2 entry (R6c). This is the guard threshold of a
+#: near-equivalent) title match of an S2 entry. This is the guard threshold of a
 #: ``contradicting_written_entry`` unlink in :mod:`paperz.references.apply` - the same
 #: threshold the scorer's top title tier (:data:`_TITLE_SIM_090`) uses, so a written entry that
 #: scored the top tier (or an article-stripped title equality) is exactly a strong match.
@@ -170,7 +170,7 @@ def _title_similarity(a: str, b: str) -> float:
 
 
 def strong_title_match(written_title: str | None, candidate_title: str | None) -> bool:
-    """R6c: whether the written entry's title is **equivalent or near-equivalent** to the
+    """Whether the written entry's title is **equivalent or near-equivalent** to the
     candidate's (article-stripped equality, or title similarity >= :data:`STRONG_TITLE_SIMILARITY`)
     - the deterministic guard of a ``contradicting_written_entry`` unlink
     (:mod:`paperz.references.apply` uses this on the payload titles)."""
@@ -189,14 +189,14 @@ def strong_title_match(written_title: str | None, candidate_title: str | None) -
 
 #: A Semantic Scholar candidate whose title has at most this many words is a **generic record**
 #: ("Anomaly", "Google", "Cursor", "SIGNATURE VERIFICATION"): an encyclopedia entry, a book
-#: chapter or a placeholder that S2 matched to a specific reference (R9).
+#: chapter or a placeholder that S2 matched to a specific reference.
 GENERIC_TITLE_MAX_WORDS = 2
 
 _TITLE_WORD_RE = re.compile(r"[0-9a-z]+")
 
 
 def generic_candidate_title(title: str | None) -> bool:
-    """R9: whether an S2 candidate's title is a generic record title (at most
+    """Whether an S2 candidate's title is a generic record title (at most
     :data:`GENERIC_TITLE_MAX_WORDS` words). Together with the model's ``implausible_candidate``
     basis and the absence of an arXiv id, this is the deterministic guard that lets a
     ``pair_mismatch`` remove the S2 link (:mod:`paperz.references.apply`); a specific title

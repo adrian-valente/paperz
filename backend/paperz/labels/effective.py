@@ -1,4 +1,4 @@
-"""The one effective-label rule (design §3 "human overrides win", §9.5 merges; sprint 4 T48).
+"""The one effective-label rule (design §3 "human overrides win", §9.5 merges).
 
 A ``(paper, label)`` pair is **effective** when it has a non-rejected ``paper_labels`` row and
 **no** rejected row for the same pair: a human removal writes ``source = human, rejected = true``
@@ -16,9 +16,9 @@ executes a query):
 - :func:`effective_label_pairs` — a ``SELECT (paper_id, label_id)`` of the effective pairs of the
   given papers, each label resolved to its merge target.
 
-Callers: :mod:`paperz.labels.service` (the library label/pool filters, chips and counts),
-:mod:`paperz.reviews.queries` (the review build inputs) and :mod:`paperz.graph.local` (the graph
-node label ids). The search label filter (T44) uses the same module.
+Callers: :mod:`paperz.labels.service` (the library label/pool filters, chips and counts, also
+used by search), :mod:`paperz.library.query`, :mod:`paperz.reviews.queries` (the review build
+inputs) and :mod:`paperz.graph.local` (the graph node label ids).
 """
 
 from collections.abc import Sequence

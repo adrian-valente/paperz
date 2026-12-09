@@ -1,10 +1,8 @@
-"""Review finding (minor): a known citation key with a Pandoc locator is stripped whole.
+"""Citations with a Pandoc locator (design §8: ``[@citation_key, p. N]``).
 
-Design §8 uses ``[@citation_key, p. N]``; a review page that cites ``[@k1, p. 3]`` for a known key
-``k1`` currently loses the whole citation, because ``strip_unknown_citations`` splits the group on
-``;`` only and compares the whole remainder (``"k1, p. 3"``) against the known keys. Keeping
-``[@k1]`` would preserve the link; stripping it removes a valid citation (and is logged as an
-"unknown key", which it is not).
+``strip_unknown_citations`` matches a group element on its key alone: ``[@k1, p. 3]`` with a known
+``k1`` is kept (as ``[@k1]``) and not counted as an unknown key; an unknown key with a locator is
+stripped.
 """
 
 from paperz.reviews.citations import strip_unknown_citations

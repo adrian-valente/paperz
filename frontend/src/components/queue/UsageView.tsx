@@ -1,7 +1,7 @@
 /**
- * Activity's Usage view (`/queue?view=usage`, admins only; sprint 5 S2): what the pipeline used,
- * for a range of UTC days (last 7 days, last 30 days, or custom with the From / to day inputs of
- * the former usage page). Two calm sections in the 700 px column:
+ * Activity's Usage view (`/queue?view=usage`, admins only): what the pipeline used, for a range
+ * of UTC days (last 7 days, last 30 days, or custom with From / to day inputs). Two calm sections
+ * in the 700 px column:
  *
  * - **LLM** (`GET /admin/usage`): four numbers, the cost per day, the breakdown by task, model
  *   or day (`LlmUsageSection`);

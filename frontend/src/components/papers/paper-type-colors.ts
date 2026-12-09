@@ -1,11 +1,12 @@
 /**
  * Paper-type palette and the default paper types (design §6.5(a)). Node color in the graph
- * view (T24) and badge color on the paper page / library table both come from here, so a
+ * view and badge color on the paper page / library table both come from here, so a
  * type renders in the same color everywhere.
  *
  * The default types' summary field keys come from design §6.5(a); the API carries the actual
  * field definitions (label/description/order) on each `SummaryFieldOut`, so rendering never
- * depends on this list — it is used for the type override's options and for tests.
+ * depends on this list — it is used for the type override's and the type filters' options, and
+ * for tests.
  */
 
 import { fallbackTypeColor } from "@/components/papers/citation-type-colors";

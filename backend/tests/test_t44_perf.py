@@ -1,5 +1,5 @@
-"""T44 performance check: on a seeded database shaped like the live one (~4k papers, ~10k chunks
-with embeddings), the search's five ranked lists + fusion + snippets answer in p95 < 300 ms,
+"""Search performance check: on a seeded database of ~2k papers and ~10k chunks with embeddings,
+the search's five ranked lists + fusion + snippets answer in p95 < 300 ms,
 **excluding the query-embedding call** (the fake LLM answers instantly, so the measured
 ``run_search`` time is the engine time; the real embedding call is bounded separately by
 ``QUERY_EMBEDDING_TIMEOUT_S``).
@@ -10,7 +10,7 @@ itself (``SET LOCAL``), so the vector lists under a selective filter still find 
 
 Wall-clock limits are flaky on a loaded machine (the developer laptop also runs the live stack;
 CI runners vary), so by default the test only guards against gross regressions (a lost index or a
-sequential scan: p95 < ``DEFAULT_P95_LIMIT_MS``). The sprint's 300 ms target is asserted with
+sequential scan: p95 < ``DEFAULT_P95_LIMIT_MS``). The 300 ms target is asserted with
 ``PAPERZ_PERF_STRICT=1``, on an otherwise idle machine.
 """
 
@@ -21,7 +21,7 @@ import uuid
 from statistics import quantiles
 
 import pytest
-from sqlalchemy import insert, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.llm import DEFAULT_EMBED_MODEL
@@ -33,7 +33,7 @@ from tests.test_t44_support import StaticEmbedLlm, unit
 
 pytestmark = pytest.mark.db
 
-#: The sprint-4 target (objective 3), asserted only with ``PAPERZ_PERF_STRICT=1``.
+#: The target latency, asserted only with ``PAPERZ_PERF_STRICT=1``.
 STRICT_P95_LIMIT_MS = 300
 #: The default bound: catches plan regressions, tolerates a busy machine.
 DEFAULT_P95_LIMIT_MS = 1500
@@ -168,10 +168,6 @@ async def test_selective_filter_on_seeded_db_still_finds_its_papers(
     years = {r.paper.year for r in response.results}
     assert years <= set(range(1990, 1995))
     # Every result paper is within the filter — the filter was applied before ranking.
-    from sqlalchemy import select
-
-    from paperz.models.papers import Paper
-
     expected = {
         row[0]
         for row in (

@@ -47,7 +47,7 @@ export interface WindowedListOptions {
   initialRowCount?: number;
 }
 
-export interface WindowedRow {
+interface WindowedRow {
   index: number;
   /** Offset from the top of the list, px. */
   top: number;
@@ -55,7 +55,7 @@ export interface WindowedRow {
 
 export type ScrollAlign = "auto" | "start" | "center" | "end";
 
-export interface WindowedRowProps {
+interface WindowedRowProps {
   "data-index": number;
   tabIndex: 0 | -1;
   style: CSSProperties;
@@ -71,7 +71,6 @@ export interface WindowedList {
   };
   /** The rows to render, in index order. */
   rows: WindowedRow[];
-  totalHeight: number;
   /** The roving-focus row. */
   activeIndex: number;
   setActiveIndex: (index: number) => void;
@@ -104,7 +103,7 @@ export function computeRange(
   return { start: Math.max(0, first - overscan), end: Math.min(count - 1, last + overscan) };
 }
 
-/** The scroll delta that brings row `index` into view, 0 when already there (`auto`). */
+/** The scroll delta that brings the row at `rowTop` into view, 0 when already there (`auto`). */
 export function scrollDeltaForRow(
   rowTop: number,
   rowHeight: number,
@@ -288,7 +287,6 @@ export function useWindowedList({
       onKeyDown,
     },
     rows,
-    totalHeight: count * rowHeight,
     activeIndex,
     setActiveIndex: setActiveIndexState,
     getRowProps,

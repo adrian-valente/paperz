@@ -1,28 +1,28 @@
-"""Request-count regression tests for B1 (batch Semantic Scholar calls per exploration level).
+"""Request-count regression tests for batch Semantic Scholar calls per exploration level).
 
-Runs the **real** pipeline (T6 dispatcher + T7 steps built by ``build_steps``) with the **real**
+Runs the **real** pipeline (dispatcher + steps built by ``build_steps``) with the **real**
 :class:`~paperz.sources.semantic_scholar.SemanticScholarClient` (per-identifier cache over the
 in-memory ``CacheRepo``) and the real
 :class:`~paperz.sources.pdf_candidates.SourcePdfCandidateProvider`, against respx. The S2
 responses are *derived* from the recorded fixtures (no live network, no key):
 
 - the seed is BERT (``arXiv:1810.04805``), whose paper object is derived from the recorded
-  ``GET /paper/arXiv:1810.04805/references`` fixture's ``citingPaperInfo`` (plus derived
-  ``paperId``/``externalIds``/venue/abstract) and whose 63 references are the recorded
-  ``data[].citedPaper`` objects, embedded in the batch response exactly as S2 does when
-  ``references.*`` fields are requested;
+ ``GET /paper/arXiv:1810.04805/references`` fixture's ``citingPaperInfo`` (plus derived
+ ``paperId``/``externalIds``/venue/abstract) and whose 63 references are the recorded
+ ``data[].citedPaper`` objects, embedded in the batch response exactly as S2 does when
+ ``references.*`` fields are requested;
 - each reference answers batch lookups with a derived paper object (its own recorded metadata,
-  a derived ``openAccessPdf`` and, for the depth-2 scenario, one derived reference of its own).
+ a derived ``openAccessPdf`` and, for the depth-2 scenario, one derived reference of its own).
 
 Counting requests per host with respx, the mandatory assertions are:
 
 - adding the seed and running the real pipeline at **max depth 1** makes **2 S2 requests in
-  total** (seed batch + one prefetch batch for all cited papers), both ``POST /paper/batch``;
+ total** (seed batch + one prefetch batch for all cited papers), both ``POST /paper/batch``;
 - the **depth-2** scenario makes a bounded number of S2 requests — one batch per exploration
-  level plus one per expanding paper, i.e. proportional to ``ceil(papers/chunk)`` — and again
-  only ``POST /paper/batch``;
+ level plus one per expanding paper, i.e. proportional to ``ceil(papers/chunk)`` — and again
+ only ``POST /paper/batch``;
 - in both scenarios **zero** ``GET /paper/{id}`` (the PDF-candidate path's old redundant call)
-  and **zero** ``GET /paper/{id}/references`` are made.
+ and **zero** ``GET /paper/{id}/references`` are made.
 """
 
 import hashlib

@@ -1,5 +1,5 @@
 /**
- * Grouped artifacts tests (design §4.1, §6.4; planning T23): the paper page renders the API's
+ * Grouped artifacts tests (design §4.1, §6.4): the paper page renders the API's
  * `artifacts_by_kind` as sections in a fixed order (PDF, landing page, datasets, code,
  * supplementary, other), falling back to grouping the flat `artifacts` list client-side when
  * the grouped map is absent.

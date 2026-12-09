@@ -1,9 +1,9 @@
-"""Read-side services for analysis outputs (design §4.2-§4.4; T22).
+"""Read-side services for analysis outputs (design §4.2-§4.4).
 
 The API routes (``paperz.api.papers`` / ``citations`` / ``graph``) use these to render
 ``paper_classifications``, ``citation_classifications``, ``summaries`` and ``paper_sections``.
-Writers: T21a/T21b (analysis), T20 (parse), T22 (human overrides). All functions run in the
-caller's transaction and batch their queries (no per-row N+1).
+Writers: the ``analyze`` and ``parse`` steps, and the API's human overrides. All functions run in
+the caller's transaction and batch their queries (no per-row N+1).
 
 Effective values (design §3): the ``human`` row wins over the ``llm`` row when both exist; the
 LLM answer stays available as ``llm_suggestion``. ``primary_type`` on list items is resolved the
@@ -115,8 +115,8 @@ async def primary_type_refs(
     session: AsyncSession, paper_ids: list[UUID]
 ) -> dict[UUID, TypeRef | None]:
     """The effective primary type (``TypeRef``) of each paper, or ``None`` when unclassified —
-    one query for classifications plus one for the type rows, no N+1 (T19 contract: the library
-    list shows ``primary_type``)."""
+    one query for classifications plus one for the type rows, no N+1 (the library list shows
+    ``primary_type``)."""
     by_paper = await classifications_by_paper(session, paper_ids)
     primary_ids = [
         rows[ClassificationSource.HUMAN].primary_type_id
@@ -302,8 +302,8 @@ _OUTPUT_NAMES: dict[AnalysisSubstepName, AnalysisOutputName] = {
 
 
 async def analysis_outputs_out(session: AsyncSession, paper_id: UUID) -> list[AnalysisOutputOut]:
-    """The paper's per-output analysis staleness as the API renders it (PP polish round): one
-    entry per ``analyze`` sub-step, computed by the shared rule in
+    """The paper's per-output analysis staleness as the API renders it: one entry per
+    ``analyze`` sub-step, computed by the shared rule in
     :func:`paperz.admin.staleness.output_staleness` — the same comparisons the sub-steps'
     ``is_current`` make — so each marker says exactly what a re-run of the ``analyze`` step
     would redo (current outputs are skipped automatically)."""
@@ -321,7 +321,7 @@ async def analysis_outputs_out(session: AsyncSession, paper_id: UUID) -> list[An
 
 
 async def analysis_status(session: AsyncSession, paper: Paper) -> AnalysisStatus:
-    """Derived analysis lifecycle of a paper (T19 contract):
+    """Derived analysis lifecycle of a paper:
 
     - ``running``: an open queue item is in the ``analyze`` step (or the paper is ``analyzing``);
     - ``failed``: the paper is ``failed`` and ``analyze`` never completed
@@ -366,7 +366,8 @@ async def analysis_status(session: AsyncSession, paper: Paper) -> AnalysisStatus
     return AnalysisStatus.DONE
 
 
-# --------------------------------------------------------------------------- citation edges
+# ---------------------------------------------------------------------------
+# Citation edges
 # ---------------------------------------------------------------------------
 
 

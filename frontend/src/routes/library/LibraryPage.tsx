@@ -1,25 +1,23 @@
 /**
- * Library page (`/library`, sprint 5 / U2, slides 02 and 03): the view's serif title with its
+ * Library page (`/library`, design deck slides 02 and 03): the view's serif title with its
  * count and "Add paper", the filter bar (free-form filter, Type / Label / Origin / Year pills,
- * sort), and the A5 reading list grouped by day added, virtualized over every loaded page.
+ * sort), and the A5 reading list, virtualized over every loaded page.
  *
  * The URL is the state (`/library?seed=all&label_id=…&type=…&year_from=…&year_to=…&q=…&sort=…`),
  * so a filtered or sorted view is linkable and the sidebar's entries (Library, a label) are plain
  * links to it.
  * The free-form field is debounced: its text is written to the URL (replacing the history
  * entry) after a pause; pills and sort push an entry. The library route has no
- * `validateSearch` in the frozen route table, so the search is read loosely.
+ * `validateSearch` in the route table (`router.tsx`), so the search is read loosely.
  *
- * R4: the list shows the resolved papers only (the API's default scope); the removed controls
- * (status, needs-PDF, unexplored, pool) are gone and their old URL params are ignored.
+ * The list shows the resolved papers only (the API's default scope). The sort menu orders it by
+ * the day added, the year, the title or the first author (server-side), and the reading list's
+ * headings follow the order of the rows it shows.
  *
- * Follow-up S1: the sort menu orders the list by the day added, the year, the title or the first
- * author (server-side), and the reading list's headings follow the order of the rows it shows.
- *
- * Follow-up F1: the seeds are the default view everywhere (no `seed` param); the Origin pill
- * widens to Explored or All papers (`seed=explored`, `seed=all`), and the legacy `seed=seed` is
- * rewritten to no param. A seeds view that comes up empty under a label or another filter
- * offers to show all the papers that match instead.
+ * The seeds are the default view everywhere (no `seed` param); the Origin pill widens to
+ * Explored or All papers (`seed=explored`, `seed=all`), and the legacy `seed=seed` is rewritten
+ * to no param. A seeds view that comes up empty under a label or another filter offers to show
+ * all the papers that match instead.
  */
 
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -59,7 +57,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 const VIEW_TITLES = { all: "All papers", seeds: "Seeds", explored: "Explored" } as const;
 const VIEW_NOTES = { seeds: "added by you", explored: "found in references" } as const;
 
-/** A label view's count names its origin (F1): "3 seeds", "9 explored papers", "12 papers". */
+/** A label view's count names its origin: "3 seeds", "9 explored papers", "12 papers". */
 function labelCountLabel(count: number, origin: SeedFilter): string {
   if (origin === "seed") return `${count} ${count === 1 ? "seed" : "seeds"}`;
   if (origin === "explored") return `${count} explored ${count === 1 ? "paper" : "papers"}`;
@@ -71,7 +69,7 @@ export function LibraryPage() {
   const navigate = useNavigate();
   const state = useMemo(() => searchToFilters(search), [search]);
 
-  // F1: the pre-F1 `seed=seed` is the default now; drop it from the URL (same view).
+  // The legacy `seed=seed` is the default: drop it from the URL (same view).
   const legacySeed = isLegacySeedSearch(search);
   useEffect(() => {
     if (legacySeed) void navigate({ to: "/library", search: filtersToSearch(state), replace: true });
@@ -161,7 +159,7 @@ export function LibraryPage() {
   const openAddPaper = () => addPaperRef.current?.querySelector("button")?.click();
 
   const filtered = hasActiveFilters(state);
-  // F1: a seeds view narrowed by a label or another filter (its empty state offers all papers).
+  // A seeds view narrowed by a label or another filter (its empty state offers all papers).
   const seedsNarrowed = filtered && state.seed === DEFAULT_SEED;
   const labelOnly = labelFiltered && view.presetCount !== null;
   // All the label's library papers (`labels` omits a label no library paper carries: 0).

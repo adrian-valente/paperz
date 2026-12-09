@@ -1,5 +1,5 @@
 /**
- * Admin prompts page tests (T25): per-task system/user template editor (monospace), the
+ * Admin prompts page tests: per-task system/user template editor (monospace), the
  * template variables referenced by the template, save -> new version (PUT), version history from
  * `GET /prompts/{task}/versions` with diff and activate.
  */

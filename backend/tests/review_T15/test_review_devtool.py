@@ -1,4 +1,4 @@
-"""Review tests for ``paperz.devtools.record_grobid`` (T15)."""
+"""Tests for ``paperz.devtools.record_grobid``: manifest durability and argument slugs."""
 
 import json
 from pathlib import Path
@@ -35,9 +35,8 @@ async def test_manifest_written_even_when_a_later_pdf_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Recording several papers at once: if one PDF is rejected the script returns 1, but
-    the TEI files already recorded and their manifest entries must not be lost — currently
-    the manifest is only written after the whole loop, so everything recorded before the
-    failure is missing from the manifest."""
+    the TEI files already recorded and their manifest entries must not be lost (the manifest
+    is rewritten after every recorded PDF)."""
     monkeypatch.setattr(record_grobid, "GrobidHttpClient", FakeGrobid)
     pdf_a = tmp_path / "paper_a.pdf"
     pdf_b = tmp_path / "paper_b.pdf"
@@ -67,9 +66,8 @@ async def test_manifest_written_even_when_a_later_pdf_is_rejected(
 
 
 def test_slug_for_doi_argument_is_sane() -> None:
-    """The module docstring advertises ``doi:10.1038/xxx`` as an accepted argument form,
-    but ``_load_pdf`` only handles local paths and ``arxiv:``; a ``doi:`` argument crashes
-    with FileNotFoundError and ``_slug`` mangles it."""
+    """An identifier argument (``doi:<doi>``) is slugged verbatim into a safe file name: no
+    extension stripping, no path separators."""
     slug = _slug("doi:10.1038/s41586-020-2797-9")
     assert slug == "doi_10_1038_s41586_020_2797_9"
     assert ".." not in slug and "/" not in slug

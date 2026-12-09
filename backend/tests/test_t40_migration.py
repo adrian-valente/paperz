@@ -1,6 +1,6 @@
-"""T40 (sprint 4) migration tests (0016): up/down/up on an **empty** database, and on a database
-migrated to **0015 then filled with papers, authors and a summary** (simulating the live DB at
-0015, ~8.1k papers): after ``upgrade head`` the ``papers.search_tsv`` column is backfilled, the
+"""Migration 0016 tests: up/down/up on an **empty** database, and on a database migrated to
+**0015 then filled with papers, authors and a summary** (simulating an existing database at
+0015): after ``upgrade head`` the ``papers.search_tsv`` column is backfilled, the
 ``annotations`` table, the ``annotation_color`` enum and the triggers exist; after ``downgrade
 0015`` all of it is gone; upgrading again works.
 
@@ -213,7 +213,7 @@ async def _assert_0015_state(db: TempDb) -> None:
 
 
 async def _seed_live_like_data(db: TempDb) -> None:
-    """Fill the 0015 database like the live one: a user, papers with authors and a summary."""
+    """Fill the 0015 database like an existing one: a user, papers with authors and a summary."""
     await db.execute(
         "INSERT INTO users (id, email, password_hash, name) "
         f"VALUES ('{USER_ID}', 'ada@example.com', 'x', 'Ada Lovelace')"

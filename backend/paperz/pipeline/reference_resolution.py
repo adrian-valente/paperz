@@ -1,5 +1,4 @@
-"""Resolving a paper's unresolved (raw) citations by title search (design §6.4 step 3; the PR
-"resolve unresolved references" round).
+"""Resolving a paper's unresolved (raw) citations by title search (design §6.4 step 3).
 
 S2's reference lists contain entries **without any paper id** whose "title" is not a title at all
 (sentence fragments of the citing paper, e.g. BERT's S2 list carries "We provide examples of
@@ -46,7 +45,7 @@ citations of its own. This module gives both a way to become resolved edges:
    :class:`ResolutionStats`. Re-running is idempotent: resolved edges are no longer raw, and
    re-parsing matches the GROBID references onto them by title, so nothing is duplicated.
 
-   R1: a raw citation that **stays raw** keeps its structured fields (``citations.raw_*``) and
+   A raw citation that **stays raw** keeps its structured fields (``citations.raw_*``) and
    gains the title/year/first author this pass recovered where the columns are still NULL
    (:func:`_keep_raw_fields`) — resolved rows keep whatever was stored (the fields are ignored
    for them).
@@ -354,7 +353,7 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
     and not an author list; the first author is the first comma-chunk of the leading
     author-like segments. Returns all-``None`` fields when nothing usable is found.
 
-    Sprint 4 (T42): a segment that is an **author list** (e.g. "Bradley Efron, Robert J
+    A segment that is an **author list** (e.g. "Bradley Efron, Robert J
     Tibshirani" — see :func:`~paperz.pipeline.references.looks_like_author_list`) is never the
     title and never the search query; when no real title segment exists, the first name of the
     author list becomes the ``first_author`` instead, so the names are kept as authors.
@@ -417,7 +416,7 @@ _URL_RE = re.compile(r"https?://[^\s<>\"'\[\]()]+")
 
 
 def extract_url(raw: str) -> str | None:
-    """The first http(s) URL in a raw reference string (R1), with trailing sentence punctuation
+    """The first http(s) URL in a raw reference string, with trailing sentence punctuation
     (``.``, ``,``, ``;``, ``:``) stripped — e.g. ``"See https://doi.org/10.1/x."`` yields
     ``"https://doi.org/10.1/x"``. ``None`` when the string carries no http(s) URL."""
     match = _URL_RE.search(raw)
@@ -427,7 +426,7 @@ def extract_url(raw: str) -> str | None:
 
 
 def _keep_raw_fields(edge: Citation, fields: RawReferenceFields) -> None:
-    """R1: a raw citation that **stays raw** keeps its structured fields — and gains the ones the
+    """A raw citation that **stays raw** keeps its structured fields — and gains the ones the
     current pass recovered (the parsed document's precise title/year/first author via
     :func:`_fields_for_edge`) where the row's ``raw_*`` columns are still NULL. A plausible title
     only: a junk-looking extraction must not become the reference's displayed title."""
@@ -447,7 +446,7 @@ def _fields_for_edge(edge: Citation, doc: ParsedDocument | None) -> RawReference
     """The search fields of one raw citation: from the parsed document's reference whose title
     the raw string contains (precise — GROBID parsed it), else from the raw string itself.
 
-    A parsed reference whose title is an author list (T42) is skipped: its names are not a
+    A parsed reference whose title is an author list is skipped: its names are not a
     title, so the raw string's own parsing decides the fields (and keeps the names as authors).
     """
     raw = edge.raw_reference or ""
@@ -633,7 +632,7 @@ async def resolve_raw_references(
     stats = ResolutionStats()
     s2 = clients.get(SourceName.S2)
     crossref = clients.get(SourceName.CROSSREF)
-    # TitleMatchSource is a method-only runtime-checkable protocol (sprint 4 contract): check
+    # TitleMatchSource is a method-only runtime-checkable protocol: check
     # isinstance, not hasattr — see paperz.contracts.sources.TitleMatchSource.
     if s2 is not None and not isinstance(s2, TitleMatchSource):
         s2 = None

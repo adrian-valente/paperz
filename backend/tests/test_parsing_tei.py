@@ -1,4 +1,4 @@
-"""Tests for ``paperz.parsing.tei.parse_tei`` (T15).
+"""Tests for ``paperz.parsing.tei.parse_tei`` .
 
 The big case is the recorded GROBID 0.9.1-crf output for BERT (arXiv 1810.04805) with exactly the
 production request options — ``tests/fixtures/grobid/bert_arxiv_1810.04805.tei.xml``. The rest

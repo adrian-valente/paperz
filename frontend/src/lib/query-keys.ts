@@ -18,16 +18,16 @@ export const queryKeys = {
     detail: (paperId: string) => ["papers", "detail", paperId] as const,
     citations: (paperId: string, direction: string) =>
       ["papers", "citations", paperId, direction] as const,
-    /** R5: the caller's private human note on the paper (design §4.6). */
+    /** The caller's private human note on the paper (design §4.6). */
     notes: (paperId: string) => ["papers", "notes", paperId] as const,
-    /** Sprint 5 (U0b): library preset and per-label counts; refreshed with every paper event. */
+    /** Library preset and per-label counts; refreshed with every paper event. */
     counts: () => ["papers", "counts"] as const,
   },
   queue: () => ["queue"] as const,
   explorationRuns: () => ["exploration-runs"] as const,
   /** Source circuit-breaker state (events of type `source.paused`). */
   sources: () => ["sources"] as const,
-  /** Sprint 3: label pools, labels and the recently-created feed (design §4.5, §9.5). */
+  /** Label pools, labels and the recently-created feed (design §4.5, §9.5). */
   labels: {
     all: ["labels"] as const,
     pools: () => ["labels", "pools"] as const,
@@ -35,19 +35,18 @@ export const queryKeys = {
     detail: (labelId: string) => ["labels", "detail", labelId] as const,
     recent: () => ["labels", "recent"] as const,
   },
-  /** Sprint 3: live review pages, their revisions and the review build status (design §6.8). */
+  /** Live review pages, their revisions and the review build status (design §6.8). */
   reviews: {
-    all: ["reviews"] as const,
     page: (labelId: string) => ["reviews", "page", labelId] as const,
     revisions: (labelId: string) => ["reviews", "revisions", labelId] as const,
     status: () => ["reviews", "status"] as const,
   },
-  /** Sprint 4: a paper's PDF annotations (design §4.6, §9.3). */
+  /** A paper's PDF annotations (design §4.6, §9.3). */
   annotations: {
     all: ["annotations"] as const,
     paper: (paperId: string) => ["annotations", "paper", paperId] as const,
   },
-  /** Sprint 4: hybrid search results (design §7); `params` are the request's query params. */
+  /** Hybrid search results (design §7); `params` are the request's query params. */
   search: {
     all: ["search"] as const,
     results: (params: Record<string, unknown>) => ["search", "results", params] as const,

@@ -1,4 +1,4 @@
-"""Tests for ``paperz.pipeline.upsert.upsert_paper`` (T4b): fill-only updates with
+"""Tests for ``paperz.pipeline.upsert.upsert_paper``: fill-only updates with
 ``field_sources`` provenance, author merging, landing artifacts, citation keys, merge on ID
 conflict, and safety of concurrent inserts of the same DOI (API vs. worker)."""
 

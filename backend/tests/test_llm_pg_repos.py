@@ -1,4 +1,4 @@
-"""Tests for the Postgres LLM repos in ``paperz.llm.pg_repos`` (T16 part A) against T14's tables
+"""Tests for the Postgres LLM repos in ``paperz.llm.pg_repos`` against tables
 (``prompt_templates`` / ``llm_cache`` / ``llm_usage`` in ``paperz.models.llm``).
 
 Marked ``db``: they need the worktree's migrated test database (``make test`` sets

@@ -1,5 +1,5 @@
 /**
- * "Now" (A10, slide 10): the item the dispatcher is working on, its current step (with the
+ * "Now": the item the dispatcher is working on, its current step (with the
  * analyze sub-step, from the live `analysis.substep` events), the elapsed time ticking
  * client-side from `started_at`, where it came from, and the five-step track. When more items
  * run at once, a line says so. The item itself refreshes over SSE; the card keeps its height.

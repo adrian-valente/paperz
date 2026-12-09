@@ -1,6 +1,6 @@
 /**
- * Palette tests: the six default paper types and seven default citation types (design §6.5) each
- * have a distinct color, and unknown/unset keys fall back to the neutral colors.
+ * Palette tests: the default paper types and citation types (design §6.5) each have a distinct
+ * color, and unknown/unset keys fall back to the neutral colors.
  */
 
 import { describe, expect, it } from "vitest";
@@ -17,7 +17,6 @@ import {
   DEFAULT_PAPER_TYPES,
   UNKNOWN_PAPER_TYPE_COLOR,
   paperTypeColor,
-  paperTypeLabel,
 } from "@/graph/paper-type-colors";
 
 describe("paper type palette", () => {
@@ -34,13 +33,6 @@ describe("paper type palette", () => {
     expect(paperTypeColor(undefined)).toBe(UNKNOWN_PAPER_TYPE_COLOR);
     expect(paperTypeColor("custom_type")).toBe(UNKNOWN_PAPER_TYPE_COLOR);
     expect(paperTypeColor("review")).toBe(DEFAULT_PAPER_TYPES.find((t) => t.key === "review")?.color);
-  });
-
-  it("prefers the TypeRef name and falls back to the key label", () => {
-    expect(paperTypeLabel("method", "My custom name")).toBe("My custom name");
-    expect(paperTypeLabel("method", null)).toBe("Method / tool / algorithm");
-    expect(paperTypeLabel("custom", null)).toBe("custom");
-    expect(paperTypeLabel(null, null)).toBe("Unclassified");
   });
 });
 

@@ -1,10 +1,10 @@
-"""Pipeline steps (design §5, §6.7; T7 sprint-1 steps, T20 ``parse``, T21a/T21b ``analyze``).
+"""Pipeline steps (design §5, §6.7).
 
-``resolve``, ``pdf_search`` and ``explore`` are the sprint-1 steps; ``parse`` is T20's real
+``resolve``, ``pdf_search`` and ``explore`` are the initial steps; ``parse`` is the real
 :class:`~paperz.pipeline.steps.parse.ParseStep` whenever a GROBID client is available, and
-``analyze`` is T21a/T21b/T32's :class:`~paperz.pipeline.steps.analyze.AnalyzeStep` orchestrator
+``analyze`` is the :class:`~paperz.pipeline.steps.analyze.AnalyzeStep` orchestrator
 whenever an LLM client is available (both built in production, injected in tests). When an LLM
-client is available, ``pdf_search`` also gets the U2/T32/T44 ``on_needs_pdf`` hook
+client is available, ``pdf_search`` also gets the ``on_needs_pdf`` hook
 (:func:`_needs_pdf_classifier`): the abstract-basis type classification, **labelling and paper
 embedding** it runs right before parking a paper as ``needs_pdf``.
 
@@ -20,13 +20,13 @@ point ``PAPERZ_GROBID_URL`` at the mock), the blob store
 repos share the worker's engine). Tests inject fakes (``contracts.fakes``) through the keyword
 arguments instead — including ``grobid`` and ``llm``; when the source clients are injected and no
 ``grobid``/``llm`` is given, no GROBID/LLM client is built and ``parse``/``analyze`` keep the
-sprint-1 :class:`~paperz.pipeline.base.NoopStep` placeholders (tests that do not exercise
+:class:`~paperz.pipeline.base.NoopStep` placeholders (tests that do not exercise
 parsing/analysis).
 
 The returned :class:`StepRegistry` is a plain ``dict`` of steps plus the resources ``build_steps``
 itself created (the SQLAlchemy engine, the shared ``httpx.AsyncClient`` behind the source
 clients, the GROBID client and the LLM client): :meth:`StepRegistry.aclose` closes them, and the
-worker calls it on shutdown (T26), so no connection pool, HTTP connection or client is left
+worker calls it on shutdown, so no connection pool, HTTP connection or client is left
 dangling. Injected collaborators are never closed — the caller owns them.
 """
 
@@ -79,10 +79,10 @@ __all__ = [
 def _needs_pdf_classifier(
     llm: LlmClient, prompts: PromptRepo, settings_reader: SettingsReader
 ) -> NeedsPdfHook:
-    """U2/T32/T44 wiring: the hook ``pdf_search`` calls right before parking a paper as
+    """The hook ``pdf_search`` calls right before parking a paper as
     ``needs_pdf`` — the abstract-basis sub-steps run on the step's own session: first
-    ``classify_type`` (U2: classifies from the title + abstract), then ``label`` (T32: labels
-    into every active pool from the title + abstract) and ``embed`` (T44: the paper embedding
+    ``classify_type`` (classifies from the title + abstract), then ``label`` (labels
+    into every active pool from the title + abstract) and ``embed`` (the paper embedding
     from the title + abstract), each recording the basis as a ``|basis=abstract`` part of the
     row's ``prompt_version`` / of ``papers.embedding_model`` and each skipped when already
     current. Like the ``analyze`` step's sub-step loop, the hook publishes an
@@ -142,7 +142,7 @@ class StepRegistry(dict[StepName, Step]):
     Behaves exactly like the ``dict[StepName, Step]`` it is (the queue registry and
     :class:`~paperz.pipeline.base.Pipeline` consume it as a mapping); :meth:`aclose` additionally
     closes the engine, HTTP client, GROBID client and LLM client that ``build_steps`` built
-    itself, so a worker shutdown leaves nothing open (T26). Closing is idempotent.
+    itself, so a worker shutdown leaves nothing open. Closing is idempotent.
     """
 
     def __init__(
@@ -240,7 +240,7 @@ def build_steps(
             llm = owned_llm
     if blob_store is None:
         blob_store = create_blob_store(settings)
-    # U2/T32/T44: when an LLM client is available, pdf_search classifies the type, labels and
+    # When an LLM client is available, pdf_search classifies the type, labels and
     # embeds the paper from the title + abstract right before parking it as needs_pdf (the hook;
     # pdf_search itself never imports the analyze package). With no LLM client there is no
     # hook and parking behaves as before.
@@ -249,7 +249,7 @@ def build_steps(
     on_needs_pdf = _needs_pdf_classifier(llm, prompts_repo, reader) if llm is not None else None
     # The parse step runs only when a GROBID client is configured: the full build above always
     # builds one; a build with injected source collaborators and no ``grobid`` argument keeps the
-    # sprint-1 NoopStep placeholder for ``parse`` (tests that do not exercise parsing). The
+    # NoopStep placeholder for ``parse`` (tests that do not exercise parsing). The
     # source clients and the cache repo feed the parse step's raw-citation resolution pass
     # (title search at the end of the step).
     parse_step: Step = (

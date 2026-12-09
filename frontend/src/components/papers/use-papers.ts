@@ -1,5 +1,5 @@
 /**
- * Data hooks for the library, paper and needs-PDF views (T10). Every HTTP call goes through
+ * Data hooks for the library, paper and needs-PDF views. Every HTTP call goes through
  * `api` from `@/lib/api` (CSRF + 401 handling) and every cache entry uses a key from
  * `@/lib/query-keys`, so the SSE stream in `useEvents()` refreshes these views live
  * (`paper.status` events invalidate `["papers"]`).
@@ -30,10 +30,9 @@ export type CitationDirection = components["schemas"]["CitationDirection"];
 export type CitationsResponse = components["schemas"]["CitationsResponse"];
 export type CitationEdge = components["schemas"]["CitationEdge"];
 export type CitationTypeAssignment = components["schemas"]["CitationTypeAssignment"];
-export type CitationContext = components["schemas"]["CitationContext"];
-export type CitationPatchRequest = components["schemas"]["CitationPatchRequest"];
+type CitationPatchRequest = components["schemas"]["CitationPatchRequest"];
 export type PaperListResponse = components["schemas"]["PaperListResponse"];
-export type PdfUploadResponse = components["schemas"]["PdfUploadResponse"];
+type PdfUploadResponse = components["schemas"]["PdfUploadResponse"];
 export type AddPaperResponse = components["schemas"]["AddPaperResponse"];
 export type PaperClassificationOut = components["schemas"]["PaperClassificationOut"];
 export type TypeRef = components["schemas"]["TypeRef"];
@@ -41,22 +40,20 @@ export type SummaryOut = components["schemas"]["SummaryOut"];
 export type SummaryFieldOut = components["schemas"]["SummaryFieldOut"];
 export type AnalysisStatus = components["schemas"]["AnalysisStatus"];
 export type AnalysisOutputOut = components["schemas"]["AnalysisOutputOut"];
-export type AnalysisOutputName = components["schemas"]["AnalysisOutputName"];
-export type AnalysisOutputChange = components["schemas"]["AnalysisOutputChange"];
 export type StepName = components["schemas"]["StepName"];
-export type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
-export type ReprocessRequest = components["schemas"]["ReprocessRequest"];
-export type SeedPaperResponse = components["schemas"]["SeedPaperResponse"];
+type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
+type ReprocessRequest = components["schemas"]["ReprocessRequest"];
+type SeedPaperResponse = components["schemas"]["SeedPaperResponse"];
 
 /** Library page size; matches the API's default `limit`. */
-export const PAPERS_PAGE_SIZE = 50;
+const PAPERS_PAGE_SIZE = 50;
 /** Citations are listed in one page of the maximum size the API allows. */
 export const CITATIONS_PAGE_SIZE = 200;
 
-/** Filters of `GET /api/v1/papers`, as sent as query parameters. R4: the Library view sends
+/** Filters of `GET /api/v1/papers`, as sent as query parameters. The Library view sends
  * `q` (the free-form search: title, author, year, effective label), `is_seed`, `type`,
  * `label_id` and the year range; the API's default scope is resolved papers only. The
- * `status` / `pdf_status` / `pool_id` / `show_unexplored` parameters stay for other callers
+ * `status` / `pdf_status` / `pool_id` parameters stay for other callers
  * (the Needs-PDF page uses `status=needs_pdf`). */
 export interface LibraryFilters {
   status?: PaperStatus;
@@ -64,14 +61,14 @@ export interface LibraryFilters {
   is_seed?: boolean;
   year_from?: number;
   year_to?: number;
-  /** R4: the free-form search — every term must match the title, an author, the year or an
+  /** The free-form search — every term must match the title, an author, the year or an
    * effective label's name/alias (server-side; see `paperz.library.query`). */
   q?: string;
-  /** Sprint 3 (T30 contract): only papers carrying this label. */
+  /** Only papers carrying this label. */
   label_id?: string;
-  /** Sprint 3 (T30 contract): only papers carrying a label of this pool. */
+  /** Only papers carrying a label of this pool. */
   pool_id?: string;
-  /** Sprint 3 (T30 contract): only papers whose effective primary type has this key. */
+  /** Only papers whose effective primary type has this key. */
   type?: string;
 }
 
@@ -120,6 +117,10 @@ export async function unwrap<T>(result: Promise<{
  * all of them at once. `keepPreviousData`: while the pages of new filters load, the previous
  * filters' pages stand in (`isPlaceholderData`), so changing a filter never blanks the list.
  * `pageSize`: rows per request (the API allows up to 200).
+ *
+ * List rows carry `citing_count` (how many in-library papers cite the paper), computed by
+ * `GET /api/v1/papers` in one query, so pages like needs-PDF sort by it directly instead of
+ * issuing one `citations?direction=in` query per row.
  */
 export function usePaperList(
   filters: LibraryFilters,
@@ -169,13 +170,7 @@ export function useCitations(paperId: string, direction: CitationDirection) {
   });
 }
 
-/**
- * `POST /api/v1/papers` — paste an identifier; adds a seed or returns the existing paper.
- *
- * List rows carry `citing_count` (how many in-library papers cite the paper), computed by
- * `GET /api/v1/papers` in one query, so pages like needs-PDF sort by it directly instead of
- * issuing one `citations?direction=in` query per row.
- */
+/** `POST /api/v1/papers` — paste an identifier; adds a seed or returns the existing paper. */
 export function useAddPaper() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -238,7 +233,7 @@ export function usePatchPaper(paperId: string) {
 /**
  * `POST /api/v1/papers/{paper_id}/reprocess` — re-run pipeline steps for one paper (design §11).
  * `steps: null` (or an empty body) means all steps. The response is the updated detail with the
- * new `reprocess` queue item, which the queue panel then shows live.
+ * new `reprocess` queue item, which the Processing row then shows live.
  */
 export function useReprocessPaper(paperId: string) {
   const queryClient = useQueryClient();
@@ -259,7 +254,7 @@ export function useReprocessPaper(paperId: string) {
 }
 
 /**
- * `POST /api/v1/papers/{paper_id}/seed` — "Make seed" (follow-up F1): the paper becomes a seed
+ * `POST /api/v1/papers/{paper_id}/seed` — "Make seed": the paper becomes a seed
  * and is processed like a paper you add (its unprocessed references at depth 1). The response's
  * detail goes straight into the detail cache (the Seed mark appears, the button goes); every
  * `["papers"]` query is invalidated (the library lists and the sidebar's counts change), and
@@ -310,8 +305,8 @@ export function usePatchCitation() {
 
 /**
  * The paper detail from the cache only — `enabled: false`, so it never fires a request of its
- * own; it subscribes to the detail query the paper page owns. Used by the library table's
- * "analysis stale" indicator: a row shows stale once its detail is in the cache (visited page).
+ * own; it subscribes to the detail query the paper page owns. Used by the library rows' stale
+ * dot: a row shows stale once its detail is in the cache (visited page).
  */
 export function useCachedPaperDetail(paperId: string) {
   return useQuery({

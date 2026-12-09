@@ -1,14 +1,14 @@
-"""Runner and wiring tests for the ``analyze`` step (T21a + T21b).
+"""Runner and wiring tests for the ``analyze`` step (T21a + ).
 
 - Through the **real runner** (dispatcher claim + ``Pipeline``): a working fake LLM runs the
-  whole analyze step — all five sub-steps of ``ANALYSIS_ORDER`` — inside the runner-owned
-  transaction (the step never commits) and the item completes; an ``LlmUnavailable`` defers the
-  item (back to ``queued``, no attempt consumed, step rolled back) exactly like a source outage.
-- ``build_steps`` wiring: ``parse`` is T20's :class:`ParseStep` when a GROBID client is available
-  and ``analyze`` is the orchestrator when an LLM client is available (both built from the
-  registry's sessionmaker in production and closed by ``StepRegistry.aclose``); with injected
-  source collaborators and no ``grobid``/``llm``, both stay ``NoopStep`` (tests that do not
-  exercise parsing/analysis).
+ whole analyze step — all five sub-steps of ``ANALYSIS_ORDER`` — inside the runner-owned
+ transaction (the step never commits) and the item completes; an ``LlmUnavailable`` defers the
+ item (back to ``queued``, no attempt consumed, step rolled back) exactly like a source outage.
+- ``build_steps`` wiring: ``parse`` is :class:`ParseStep` when a GROBID client is available
+ and ``analyze`` is the orchestrator when an LLM client is available (both built from the
+ registry's sessionmaker in production and closed by ``StepRegistry.aclose``); with injected
+ source collaborators and no ``grobid``/``llm``, both stay ``NoopStep`` (tests that do not
+ exercise parsing/analysis).
 """
 
 import pytest

@@ -8,7 +8,7 @@ For papers with a PMCID, :meth:`PubMedClient.pmc_oa_pdf` looks up the open-acces
 Europe PMC's REST API (``PMC<id>`` search, ``resultType=core``), which mirrors PMC's OA subset
 and reports ``isOpenAccess`` plus a Europe PMC PDF link. NCBI's own ``oa.fcgi`` web service was
 retired in 2026 and the PMC web PDFs sit behind a bot challenge, so Europe PMC is the working
-route to the same PMC OA subset; candidates still go through T5's download validation.
+route to the same PMC OA subset; candidates still go through the download validation.
 """
 
 from datetime import date

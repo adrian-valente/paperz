@@ -1,4 +1,4 @@
-"""Review tests for ``paperz.parsing.tei`` / ``paperz.parsing.sections`` (T15).
+"""Review tests for ``paperz.parsing.tei`` / ``paperz.parsing.sections`` .
 
 Each test states an expectation derived from the task spec / contracts / real GROBID output;
 some currently FAIL against the implementation (that failure is the finding), the rest are

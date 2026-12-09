@@ -1,6 +1,6 @@
-"""T34 tests: the review build engine — selection, incremental vs full builds, the auto-full
-rule, clustering, citation-key stripping, the human-edit race, revisions, run bookkeeping,
-events, costs and ``LlmUnavailable`` (design §6.8; planning/2026-11-30-sprint-3.md T34).
+"""Review build engine tests: selection, incremental vs full builds, the auto-full rule,
+clustering, citation-key stripping, the human-edit race, revisions, run bookkeeping, events, costs
+and ``LlmUnavailable`` (design §6.8).
 
 All tests use the LLM fake, the in-memory prompt repo with the shipped templates and a frozen
 clock — no network, no real LLM, no sleeping.
@@ -42,7 +42,6 @@ from paperz.schemas.llm_outputs_labels import (
 from tests.test_t34_support import (
     FROZEN_NOW,
     Clock,
-    FakeDeferrer,
     add_paper_label,
     basis_vector,
     make_edge,
@@ -190,7 +189,6 @@ async def test_incremental_build_writes_page_revision_watermark_and_events(
     assert result.revision_id is not None
 
     page = await db_session.get(ReviewPage, label.id)
-    assert page is not None
     assert page is not None
     assert page.content_md == "# Review\n\nUpdated by the librarian."
     assert page.updated_by_llm is True and page.updated_by_user_id is None
@@ -465,7 +463,7 @@ async def test_more_than_20_new_papers_runs_full_rebuild(
 async def test_auto_full_rebuild_on_doubling(
     db_session: AsyncSession, engine: ReviewEngine, llm: FakeLlmClient
 ) -> None:
-    """R2: the "full rebuild when the label doubled" rule fires only within a manual build —
+    """The "full rebuild when the label doubled" rule fires only within a manual build —
     here the user pressed "Update now" (incremental requested) and the build becomes full."""
     label, _papers = await _setup_label_with_papers(db_session, 4)
     # last full build covered 2 papers; the label now has 4 (>= 2x and >= 4) -> auto full
@@ -712,7 +710,7 @@ async def test_manual_run_bookkeeping_cost_and_events(
     publisher: RecordingPublisher,
     clock: Clock,
 ) -> None:
-    """R2: the only runs are manual ones (one label per deferred job). The run row records the
+    """The only runs are manual ones (one label per deferred job). The run row records the
     outcome and cost, the events fire, and the label is no longer pending."""
     label, _papers = await _setup_label_with_papers(db_session, 1)
     run = await make_run(db_session, ReviewTrigger.MANUAL)
@@ -804,8 +802,8 @@ async def test_manual_rebuild_request_creates_run_and_defers_job(
     db_session: AsyncSession, engine: ReviewEngine, llm: FakeLlmClient, clock: Clock
 ) -> None:
     label, _papers = await _setup_label_with_papers(db_session, 2)
-    deferrer = FakeDeferrer()
-    # the API route: create + commit the run row first, then defer the job
+    # the API route: create + commit the run row first, then defer the job (the deferral itself is
+    # covered by test_t34_api.py)
     response = await service.request_rebuild(
         db_session, label_id=label.id, mode=ReviewBuildMode.FULL, now=clock.now
     )
@@ -814,8 +812,6 @@ async def test_manual_rebuild_request_creates_run_and_defers_job(
     run_id = response.run_id  # capture before commit (the test session expires on commit)
     label_id = label.id
     await db_session.commit()
-    await deferrer.defer_review_build(run_id=run_id, label_id=label_id, mode=ReviewBuildMode.FULL)
-    assert deferrer.calls == [(run_id, label_id, ReviewBuildMode.FULL)]
     run = await db_session.get(ReviewBuildRun, run_id)
     assert run is not None and run.trigger == ReviewTrigger.MANUAL
     # the worker picks the job up:
@@ -841,7 +837,6 @@ async def test_run_manual_run_recreates_a_lost_run_row(
     await engine.run_manual_run(run_id, label.id, ReviewBuildMode.INCREMENTAL)
     _expire(db_session)
     run = await db_session.get(ReviewBuildRun, run_id)
-    assert run is not None
     assert run is not None and run.trigger == ReviewTrigger.MANUAL and run.labels_built == 1
 
 

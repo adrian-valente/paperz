@@ -1,5 +1,5 @@
 /**
- * Theme tests (sprint 5, U0a): Light / Dark / Auto resolve, persist in localStorage, follow
+ * Theme tests: Light / Dark / Auto resolve, persist in localStorage, follow
  * `prefers-color-scheme` live under Auto and other tabs through `storage` events; the pre-paint
  * script of index.html applies the same rules before React loads (no flash).
  */
@@ -73,17 +73,15 @@ function setup({ stored, systemDark = false }: { stored?: string; systemDark?: b
   const storage = memoryStorage(stored === undefined ? {} : { [THEME_STORAGE_KEY]: stored });
   const root = document.createElement("html");
   const events = new EventTarget();
-  const deferred: Array<() => void> = [];
   const env: ThemeEnvironment = {
     storage,
     media: media as unknown as ThemeEnvironment["media"],
     root,
     events: events as unknown as ThemeEnvironment["events"],
-    defer: (callback) => void deferred.push(callback),
+    defer: () => {},
   };
   const store = createThemeStore(env);
-  const flush = () => deferred.splice(0).forEach((callback) => callback());
-  return { store, media, storage, root, events, flush };
+  return { store, media, storage, root, events };
 }
 
 describe("theme resolution", () => {

@@ -1,4 +1,4 @@
-"""U2 tests: the basis encoding in the composite ``prompt_version`` and the currency rule.
+"""Tests for the basis encoding in the composite ``prompt_version`` and the currency rule.
 
 The classification basis rides in the stored composite ``prompt_version`` as a ``|basis=abstract``
 part (no schema migration): :func:`~paperz.pipeline.steps.analyze.currency.with_basis` /
@@ -7,9 +7,9 @@ existing parsers (``prompt_version_template`` / ``prompt_version_entries``) must
 The currency rule (:func:`analysis_output_staleness`, the single implementation) then treats:
 
 - a ``needs_pdf`` paper with an abstract-basis classification at the current prompt/taxonomy/model
-  as **current**;
+ as **current**;
 - a paper that is not parked (e.g. parsed after a PDF upload) but only has an abstract-basis
-  classification as **not current**, with the reason "classified from abstract".
+ classification as **not current**, with the reason "classified from abstract".
 """
 
 import pytest

@@ -1,6 +1,6 @@
 /**
- * Adversarial review of F1 item 3 (the "Run next" bump UX) — focus: the priority sent when the
- * queue overview has not loaded yet (the paper page renders before `GET /queue` resolves).
+ * The "Run next" bump: the priority sent when the queue overview has not loaded yet (the paper
+ * page renders before `GET /queue` resolves).
  *
  * `bumpPriority(overview)` must degrade to a safe fallback when `overview` is undefined/null,
  * and the "Run next" button on the paper page must still fire the PATCH in that state. (The
@@ -118,7 +118,7 @@ describe("PaperPage — Run next while GET /queue is still loading", () => {
 
     renderAt("/papers/queued-1");
     await screen.findByRole("heading", { name: /A Queued Stub/ });
-    // Sprint 5: "Run next" sits in the status line under the action row.
+    // "Run next" sits in the status line under the action row.
     const statusLine = screen.getByTestId("paper-status-line");
     const runNext = within(statusLine).getByRole("button", { name: "Run next" });
     expect(runNext).toBeEnabled();

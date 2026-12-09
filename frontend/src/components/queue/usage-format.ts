@@ -1,4 +1,4 @@
-/** Display words and numbers of the Usage view's external API rows (sprint 5 S2). */
+/** Display words and numbers of the Usage view's external API rows. */
 
 import type { SourceOutcomeCounts } from "@/components/queue/usage-api";
 

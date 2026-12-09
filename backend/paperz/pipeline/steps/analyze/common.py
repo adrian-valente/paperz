@@ -1,5 +1,4 @@
-"""Shared helpers for the ``analyze`` sub-steps (design §6.5; T21a writes classify_type /
-summarize / embed, T21b reuses these for classify_citations / extract_artifacts).
+"""Shared helpers for the ``analyze`` sub-steps (design §6.5).
 
 Everything here runs inside the step's transaction (``ctx.session``) except the prompt loading,
 which goes through the injected :class:`~paperz.contracts.llm.PromptRepo` (in production
@@ -102,7 +101,7 @@ async def load_paper(session: AsyncSession, paper_id: UUID) -> Paper:
 
 
 async def has_parsed_text(session: AsyncSession, paper_id: UUID) -> bool:
-    """Whether the paper has a ``paper_texts`` row (T20's parse step wrote one)."""
+    """Whether the paper has a ``paper_texts`` row (the parse step wrote one)."""
     return (
         await session.execute(select(PaperText.paper_id).where(PaperText.paper_id == paper_id))
     ).first() is not None
@@ -111,7 +110,7 @@ async def has_parsed_text(session: AsyncSession, paper_id: UUID) -> bool:
 async def has_pdf(session: AsyncSession, paper: Paper) -> bool:
     """Whether the paper has a PDF: ``pdf_status`` ``found``/``uploaded`` or a ``pdf`` artifact
     row. Runner-independent (reads the paper's PDF state, not its in-step ``status``), so it can
-    key the U2 abstract-basis branch both in direct calls and through the real runner, where
+    key the abstract-basis branch both in direct calls and through the real runner, where
     ``_begin_step`` has already overwritten ``status`` with the in-step value."""
     if paper.pdf_status in (PdfStatus.FOUND, PdfStatus.UPLOADED):
         return True
@@ -149,7 +148,7 @@ async def load_active_paper_types(session: AsyncSession) -> list[PaperType]:
 
 
 async def load_active_citation_types(session: AsyncSession) -> list[CitationType]:
-    """The active ``citation_types`` rows (T21b renders them into ``classify_citations``)."""
+    """The active ``citation_types`` rows (rendered into ``classify_citations``)."""
     rows = (
         await session.execute(
             select(CitationType).where(CitationType.active.is_(True)).order_by(CitationType.key)
@@ -166,7 +165,7 @@ def paper_type_versions(types: Sequence[PaperType]) -> dict[str, int]:
 
 
 def citation_type_versions(types: Sequence[CitationType]) -> dict[str, int]:
-    """``{"citation_types:<key>": version}``, same idea for the citation taxonomy (T21b)."""
+    """``{"citation_types:<key>": version}``, same idea for the citation taxonomy."""
     return {f"citation_types:{t.key}": int(t.version) for t in types}
 
 
@@ -195,7 +194,7 @@ async def render_task_prompt(
 
 async def current_model(settings_reader: SettingsReader, task: LlmTask) -> str:
     """The LiteLLM model id currently configured for ``task`` (``llm.models`` setting, else the
-    sprint-2 default)."""
+    shipped default)."""
     return (await settings_reader.load()).model_for(task)
 
 

@@ -5,7 +5,7 @@ Docker stack: Vite serves the real frontend, Playwright's Chromium loads it, and
 `/api/v1/*` request is answered from typed fixtures. About 1 s per shot.
 
 ```sh
-node frontend/scripts/shots/shoot.mjs --port 5191 --out /tmp/paperz-shots/<task> \
+node frontend/scripts/shots/shoot.mjs --port 5191 --out /tmp/paperz-shots/<name> \
      [--routes library,paper-bert] [--themes light,dark] [--widths 1440,760] [--height 900] [--scale 1]
 node frontend/scripts/shots/shoot.mjs --list        # the routes and what they show
 ```
@@ -50,10 +50,10 @@ Chromium is in the user's Playwright cache). Pick a free `--port` per agent; 517
 }
 ```
 
-Actions (`lib/actions.ts`): `click`, `hover`, `press`, `fill`, `waitFor`, `scrollTo`, `sleep`,
-or any `async (page) => { … }`. `primitives` and `primitives-sheet` shoot the dev-only gallery
-(`gallery/`, served by Vite at `/scripts/shots/gallery/`, not an app route): every sprint-5
-primitive and the shadcn components on the tokens.
+Actions (`lib/actions.ts`): `click`, `hover`, `press`, `fill`, `waitFor`, `sleep`, or any
+`async (page) => { … }`. `primitives` and `primitives-sheet` shoot the dev-only gallery
+(`gallery/`, served by Vite at `/scripts/shots/gallery/`, not an app route): the primitives of
+`src/components/primitives` and the shadcn components on the tokens.
 
 ## Fixtures — `fixtures/`
 
@@ -62,15 +62,15 @@ One module per area, each exporting `routes: FixtureRoute[]` (plus overrides), c
 
 | Module | Serves |
 |---|---|
-| `auth.ts` | `/auth/me` (admin Adrian Valente), setup-required, tokens, invites, users; overrides `signedOut`, `setupOpen`, `signedInAsMember` |
-| `library.ts` | `GET /papers` over the 30 real sample rows with the list filters and cursor paging; `libraryItems(n)` for scale |
-| `papers.ts` | `BERT_ID` (ready, no labels, stale citation types), `FREEHAND_ID` (seed, labels, note, annotations, unresolved refs), every library row; citations both ways, notes, annotations, PATCH/reprocess |
-| `labels.ts` | label pools (Topics, Methods, My labels), labels, recent, label detail, review status |
-| `queue.ts` | idle queue; override `busyQueue` (running item + waiting list); external API usage (`/usage/sources`, 30 days per source), override `emptySourceUsage` |
+| `auth.ts` | `/auth/me` (admin Adrian Valente), setup-required, tokens, invites, users; overrides `signedOut`, `setupOpen`, `signedInAsMember`, `noTokensOrInvites`, `wrongPassword`, `setupAlreadyDone`, `inviteLinks` |
+| `library.ts` | `GET /papers` over the 30 real sample rows with the list filters, sort and cursor paging, `/papers/counts`; overrides `libraryWithLive`, `emptyLibrary`, `largeLibrary` (452 rows, for scale) |
+| `papers.ts` | `BERT_ID` (ready, no labels, stale citation types), `FREEHAND_ID` (seed, labels, note, annotations, unresolved refs), every library row; citations both ways, notes, annotations, PATCH, reprocess, Make seed; override `analyzingBert` |
+| `labels.ts` | label pools (Topics, Methods, My labels), labels, recent, label detail, review pages and revisions, review status; override `failedRun` |
+| `queue.ts` | idle queue; overrides `busyQueue` (running item + waiting list), `pausedQueue`; external API usage (`/usage/sources`, 30 days per source), override `emptySourceUsage` |
 | `search.ts` | `/search` results with highlighted passages |
-| `graph.ts` | `/graph/local` nodes and typed edges |
-| `reader.ts` | `/files/{id}`: a generated two-page PDF per paper (pdf.js renders real text) |
-| `admin.ts` | taxonomy, prompts, models, usage |
+| `graph.ts` | `/graph/local` nodes and typed edges; override `GRAPH_SELECTED_FIXTURES` |
+| `reader.ts` | `/files/{id}`: a generated PDF per paper (Freehand 30 pages, BERT 8; pdf.js renders real text); overrides `readerAnnotations` (Freehand's 20 annotations placed on that text), `scannedFreehand`, `brokenFreehand` |
+| `admin.ts` | taxonomy, prompts, models, usage, bulk reprocess; overrides `emptyUsage`, `modelsWithWarning`, `promptSaveRejected` |
 | `sample-data.ts` | the real library sample of 2026-12-07, trimmed (BERT, Freehand, 30 rows, vocabularies) |
 
 A handler is typed by its path in the API contract (`src/api/schema.d.ts`): the path must exist,
@@ -78,32 +78,29 @@ A handler is typed by its path in the API contract (`src/api/schema.d.ts`): the 
 for anything else, or `undefined` to fall through to the next matching route:
 
 ```ts
-import { get, post, reply, untyped, type FixtureRoute } from "../lib/fixture.ts";
+import { get, post, reply, type FixtureRoute } from "../lib/fixture.ts";
 
 export const routes: FixtureRoute[] = [
   get("/api/v1/papers/{paper_id}", ({ params }) => DETAILS.get(params.paper_id) ?? reply.status(404)),
   post("/api/v1/papers/{paper_id}/reprocess", () => reply.json(202, { queued: true })),
-  // Not in schema.d.ts yet (U0b): untyped until `make openapi` brings it in, then `get`.
-  untyped("get", "/api/v1/papers/counts", () => ({ all: 452, seeds: 41, explored: 411, needs_pdf: 37 })),
 ];
 ```
 
 Routes are tried in order (the route's own `fixtures` first), so put a specific handler before a
 generic one for the same path.
 
-**Adding a screen (wave-1 recipe):** add your fixtures to your area's module (or a new
-`fixtures/<area>.ts` registered in `fixtures/index.ts`), add a route in `routes.ts`, run
-`--routes <name>`, look at the PNGs. An endpoint not in the contract yet (another task's
-backend) goes in with `untyped(...)` until `make openapi` brings it into `schema.d.ts`.
+**Adding a screen:** add your fixtures to your area's module (or a new `fixtures/<area>.ts`
+registered in `fixtures/index.ts`), add a route in `routes.ts`, run `--routes <name>`, look at the
+PNGs. A handler's path must be in the contract: after a backend change, `make openapi` brings the
+endpoint into `schema.d.ts`.
 
-**Typecheck the harness** (it is outside the app's TypeScript project):
+**Typecheck the harness**: it is its own TypeScript project (`scripts/shots/tsconfig.json`),
+referenced from the root `tsconfig.json`, so `make lint` typechecks it (and runs ESLint on it). On
+its own:
 
 ```sh
 cd frontend && pnpm exec tsc -p scripts/shots    # schema drift in a fixture fails here
 ```
-
-`make lint` runs ESLint on these files; the typecheck joins `make lint` once the root
-`tsconfig.json` references `scripts/shots` (requested from the integrator).
 
 Fixture rules: deterministic (`uuid(group, n)`, `daysAgo(n)` from the frozen `NOW`), real data
 from `sample-data.ts` where it exists, small files (generate repeated rows), no network.

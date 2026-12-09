@@ -1,5 +1,5 @@
 /**
- * Adversarial review test for the T43 passage flash vs react-pdf's render ordering. In react-pdf
+ * The passage flash vs react-pdf's render ordering. In react-pdf
  * 11, `Page`'s `onRenderSuccess` fires when the CANVAS render task resolves (Page/Canvas.js), while
  * the text layer fills later and independently: `TextLayer` loads `page.getTextContent()` in a
  * `useEffect` and renders its spans afterwards (Page/TextLayer.js). `PageSlot` sets `rendered` from

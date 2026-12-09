@@ -1,5 +1,5 @@
 /**
- * R3 tests for the labels view (`/labels`, `LabelsPage.tsx`): manual pools (`auto_label = false`,
+ * Tests for the labels view (`/labels`, `LabelsPage.tsx`): manual pools (`auto_label = false`,
  * e.g. the seeded "My labels") are listed **first**, each with a "manual" badge, and their empty
  * state points at adding labels from a paper instead of waiting for LLM labelling.
  */
@@ -70,7 +70,7 @@ function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
   };
 }
 
-describe("LabelsPage — manual pools first (R3)", () => {
+describe("LabelsPage — manual pools first", () => {
   it("lists manual pools before auto-labelled ones, with a 'manual' badge", async () => {
     installLabelsApi(makeDb());
     renderAt("/labels");

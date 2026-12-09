@@ -1,4 +1,4 @@
-"""The ``embed`` analysis sub-step (design §6.5e; planning T21a, sprint-4 T44).
+"""The ``embed`` analysis sub-step (design §6.5e).
 
 Two kinds of vectors, both stored with the producing model in ``embedding_model``:
 
@@ -10,7 +10,7 @@ Two kinds of vectors, both stored with the producing model in ``embedding_model`
   produced by a different model — passed to the client in one call, which batches them internally
   (``llm.embed`` chunks by its embed batch size).
 
-**Sprint 4 (T44, objective 5): the sub-step also runs on ``needs_pdf`` papers** — the
+**The sub-step also runs on ``needs_pdf`` papers** — the
 ``analyze`` step's no-text/no-PDF branch and the ``pdf_search`` hook before parking call
 :meth:`EmbedSubstep.run_from_abstract`, which embeds from title + abstract only (there is no
 parsed text and no summary yet). The basis rides on ``papers.embedding_model`` as a

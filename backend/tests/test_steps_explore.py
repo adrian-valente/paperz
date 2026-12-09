@@ -1,4 +1,4 @@
-"""Unit tests for the ``explore`` step and exploration-run counts (T7).
+"""Unit tests for the ``explore`` step and exploration-run counts .
 
 The step runs against the rolled-back ``db_session`` with the recording fakes from
 ``contracts.fakes`` as ``ctx.enqueue`` / ``ctx.publish``. No live network.

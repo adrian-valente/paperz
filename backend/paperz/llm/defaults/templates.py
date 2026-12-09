@@ -1,13 +1,13 @@
-"""Default prompt templates (design §6.5, §12; T17).
+"""Default prompt templates (design §6.5, §12).
 
 One active ``prompt_templates`` row per chat task ships at version 1 (seeded by migration
-``0008_T17_seed_defaults``; ``embed`` has no template — it returns vectors). Higher versions
-(see :data:`DEFAULT_TEMPLATE_UPGRADES`, currently the P1 ``classify_type`` v2) are added by later
+``0008``; ``embed`` has no template — it returns vectors). Higher versions
+(see :data:`DEFAULT_TEMPLATE_UPGRADES`, currently the ``classify_type`` v2) are added by later
 migrations. Each template is a Jinja2 ``system`` + ``user`` pair, rendered by
-:func:`paperz.llm.prompts.render_prompt` (T16's renderer, shared with the DB rows) with
+:func:`paperz.llm.prompts.render_prompt` (the renderer, shared with the DB rows) with
 **StrictUndefined**, so a missing variable is a loud error, never an empty string.
 
-Variables per task (all mappings are plain dicts; T21a/T21b and the eval harness build them):
+Variables per task (all mappings are plain dicts; the sub-steps and the eval harness build them):
 
 - ``classify_type``: ``paper_types`` (list of ``{key, name, description}`` — the active taxonomy
   rows), ``title``, ``abstract``, ``intro``, ``conclusion``, ``headings`` (list of str).
@@ -82,8 +82,8 @@ Conclusion (truncated):
 Section headings: {{ headings | join("; ") }}
 """
 
-# Version 2 (P1): same task, with the experiment-vs-observation decision rule added to the
-# borderline rules. Inserted and activated by migration ``0011_P1_experiment_type`` only when
+# Version 2: same task, with the experiment-vs-observation decision rule added to the
+# borderline rules. Inserted and activated by migration ``0011`` only when
 # the active version-1 template is still the shipped one.
 CLASSIFY_TYPE_SYSTEM_V2 = """\
 You are a research librarian annotating papers for a personal research library. For each paper you
@@ -322,12 +322,12 @@ CLASSIFY_TYPE_TEMPLATE_V2 = PromptTemplate(
     system=CLASSIFY_TYPE_SYSTEM_V2,
     user=CLASSIFY_TYPE_USER_V2,
 )
-"""The P1 version-2 ``classify_type`` template: the v1 text plus the experiment-vs-observation
+"""The version-2 ``classify_type`` template: the v1 text plus the experiment-vs-observation
 decision rule in the system prompt."""
 
 DEFAULT_TEMPLATE_UPGRADES: tuple[PromptTemplate, ...] = (CLASSIFY_TYPE_TEMPLATE_V2,)
 """Template versions shipped **after** 0008's version-1 seed, one per later migration: migration
-``0011_P1_experiment_type`` inserts these rows (activating them only when the active row of the
+``0011`` inserts these rows (activating them only when the active row of the
 task is still the shipped version 1, so user-edited prompts are never overwritten)."""
 
 DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {

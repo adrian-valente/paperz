@@ -1,15 +1,14 @@
 /**
- * Review regression tests for T47 `note-markdown.tsx` — the note renderer must stay safe:
- * react-markdown without `rehype-raw` never renders raw HTML, and its default URL transform
- * strips `javascript:`/`data:` URLs from links. These tests pin that behavior (they should
- * PASS against a correct implementation).
+ * Regression tests for `note-markdown.tsx` — the note renderer must stay safe: react-markdown
+ * without `rehype-raw` never renders raw HTML, and its default URL transform strips
+ * `javascript:`/`data:` URLs from links. These tests pin that behavior.
  */
 import { render, screen } from "@testing-library/react";
 
 import { NoteMarkdown } from "@/components/annotations/note-markdown";
 import { MAX_NOTE_CHARS } from "@/components/annotations/use-annotations";
 
-describe("T47 review: note markdown safety", () => {
+describe("note markdown safety", () => {
   it("does not render raw HTML from the note (no script/img/onerror)", () => {
     const { container } = render(
       <NoteMarkdown content={"<script>alert(1)</script><img src=x onerror=alert(1)><b>bold?</b>"} />,

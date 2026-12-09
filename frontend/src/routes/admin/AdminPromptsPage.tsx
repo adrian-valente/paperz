@@ -1,6 +1,5 @@
 /**
- * Admin: prompt templates per LLM task, with version history and diff (design §12, §9.1). T25;
- * sprint 5 restyle (admin page frame, master–detail editor, history card).
+ * Admin: prompt templates per LLM task, with version history and diff (design §12, §9.1).
  *
  * Lists the active template of every task; selecting one shows the editor (system + user Jinja2
  * templates in monospace textareas, the referenced template variables, save -> new version) and

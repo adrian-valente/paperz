@@ -1,7 +1,8 @@
 """External metadata sources (design §6.1-§6.3).
 
-Producers: T3 (``SourceClient`` implementations), T4a (``Identifier`` parsing).
-Consumers: T4b (dedup/upsert), T5 (PDF candidates), T7 (pipeline steps).
+Producers: ``paperz.sources`` (``SourceClient`` implementations), ``paperz.pipeline.identifiers``
+(``Identifier`` parsing).
+Consumers: dedup/upsert, PDF fetching and the pipeline steps.
 """
 
 from datetime import date
@@ -150,7 +151,8 @@ class SourceUnavailable(SourceError, ServiceUnavailable):
 
 
 class SourceClient(Protocol):
-    """One external metadata source (S2, Crossref, arXiv, bioRxiv, PubMed). Implemented by T3.
+    """One external metadata source (S2, Crossref, arXiv, bioRxiv, PubMed). Implemented in
+    ``paperz.sources``.
 
     Methods return ``None`` for "not found" and raise ``SourceUnavailable`` for transient
     unavailability; other ``SourceError``s are permanent failures for that request.
@@ -175,8 +177,7 @@ class SourceClient(Protocol):
 
 @runtime_checkable
 class TitleMatchSource(Protocol):
-    """A source that can find the single best paper for a free-text title query (sprint 4
-    contract for what the reference-resolution pass already used). Implemented by
+    """A source that can find the single best paper for a free-text title query. Implemented by
     ``SemanticScholarClient`` (``GET /paper/search/match``); consumers check
     ``isinstance(client, TitleMatchSource)`` rather than ``hasattr`` (method-only, so
     ``issubclass`` works too)."""
@@ -189,7 +190,8 @@ class TitleMatchSource(Protocol):
 
 class PdfCandidateProvider(Protocol):
     """Returns open-access PDF candidates for a paper, in the design §6.3 order (adjusted to the
-    identifiers the paper has, design §17 Q6). Implemented by T3, consumed by T5."""
+    identifiers the paper has, design §17 Q6). Implemented by
+    ``paperz.sources.SourcePdfCandidateProvider``, consumed by ``paperz.pipeline.pdf_fetch``."""
 
     async def pdf_candidates(self, ids: ExternalIds) -> list[PdfCandidate]: ...
 

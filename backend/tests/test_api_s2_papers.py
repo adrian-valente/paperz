@@ -1,4 +1,4 @@
-"""T22: paper detail's sprint-2 fields, the type override (PATCH /papers/{id}), reprocess
+"""Paper detail's analysis fields, the type override (PATCH /papers/{id}), reprocess
 (POST /papers/{id}/reprocess), and the citations list (types, contexts, overrides).
 
 All tests run against the per-worktree Postgres inside a rolled-back transaction, with the
@@ -22,7 +22,7 @@ from paperz.contracts.domain import (
     SourceName,
 )
 from paperz.contracts.pipeline import StepName
-from paperz.models.analysis import PaperClassification
+from paperz.models.analysis import CitationClassification, PaperClassification
 from paperz.models.queue import QueueItem
 from paperz.schemas.analysis import AnalysisStatus
 from paperz.schemas.papers import CitationEdge, PaperDetail, PaperListResponse
@@ -47,8 +47,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture(autouse=True)
-async def _clear_t17_seeded_taxonomy(db: AsyncSession) -> None:
-    """T17's migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
+async def _clear_seeded_taxonomy(db: AsyncSession) -> None:
+    """Migration 0008 seeds version-1 active rows into ``paper_types`` / ``citation_types``
     / ``prompt_templates``. These tests create their own taxonomy rows with the same keys, so each
     test starts from empty tables (the outer transaction rolls the delete back)."""
     for table in ("prompt_templates", "citation_types", "paper_types"):
@@ -436,10 +436,6 @@ async def test_patch_citation_replaces_human_rows(
     assert out.types[0].confidence == 1.0
     assert out.types[0].rationale == "Adopts the method."
     assert [t.key for t in out.llm_suggestion] == ["uses_method"]  # the llm row is untouched
-
-    from sqlalchemy import select
-
-    from paperz.models.analysis import CitationClassification
 
     rows = (
         (

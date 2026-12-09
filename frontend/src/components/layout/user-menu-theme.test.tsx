@@ -1,8 +1,7 @@
 /**
- * The user menu (sprint 5): the Appearance item (U0a: Light / Dark / Auto, the current choice
- * checked, the menu kept open on a change, the theme applied and stored) and, U1, the trigger
- * with initials, name and role, and the Account / Settings and admin / Keyboard shortcuts /
- * Log out items.
+ * The user menu: the Appearance item (Light / Dark / Auto, the current choice checked, the menu
+ * kept open on a change, the theme applied and stored), the trigger with initials, name and role,
+ * and the Account / Settings and admin / Keyboard shortcuts / Log out items.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";

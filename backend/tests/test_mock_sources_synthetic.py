@@ -1,4 +1,4 @@
-"""Tests for the T12b opt-in synthetic mode of the mock-sources service.
+"""Tests for the opt-in synthetic mode of the mock-sources service.
 
 Synthetic mode answers otherwise-unknown lookups (S2 paper/batch/references, Crossref, arXiv,
 bioRxiv, PubMed/Europe PMC, Unpaywall, publisher landing pages) with deterministic small papers
@@ -123,7 +123,7 @@ async def test_synthetic_batch_answers_per_requested_id() -> None:
 
 
 async def test_synthetic_batch_embeds_references_when_fields_ask_for_them() -> None:
-    """B1: a batch request whose ``fields`` include ``references.*`` must answer each paper with
+    """A batch request whose ``fields`` include ``references.*`` must answer each paper with
     its reference list embedded as bare paper objects — from the recorded ``/references``
     fixture when one exists for that id (fixtures win), else from the synthetic generator."""
     from paperz.sources.semantic_scholar import BATCH_FIELDS
@@ -166,10 +166,9 @@ async def test_synthetic_batch_embeds_references_when_fields_ask_for_them() -> N
 
 
 async def test_synthetic_europepmc_render_url_respects_oa_in_synthetic_mode() -> None:
-    """B1: the PDF-candidate provider builds the Europe PMC render URL from the PMCID alone; in
+    """The PDF-candidate provider builds the Europe PMC render URL from the PMCID alone; in
     synthetic mode the mock only serves it when the article is deterministically OA."""
     app = create_app(synthetic=True)
-    oa_pmcid = _doi_with_oa(True).removeprefix(SYNTHETIC_DOI_PREFIX)  # any seed; scan for OA PMCID
     j = 0
     while not synthetic_is_oa(f"PMC{7000000 + j}"):
         j += 1
@@ -383,7 +382,7 @@ def _trgm_similarity(a: str, b: str) -> float:
 
 
 def test_synthetic_titles_do_not_fuzzy_collide() -> None:
-    """Dedup (T4b) fuzzy-matches on pg_trgm title similarity >= 0.9 + first author + year;
+    """Dedup fuzzy-matches on pg_trgm title similarity >= 0.9 + first author + year;
     distinct synthetic titles must stay well below that so synthetic papers never merge."""
     titles = [synthetic_s2_paper(f"DOI:{SYNTHETIC_DOI_PREFIX}sim{i}")["title"] for i in range(30)]
     for i, a in enumerate(titles):

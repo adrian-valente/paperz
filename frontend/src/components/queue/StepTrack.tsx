@@ -1,5 +1,5 @@
 /**
- * A10 step track (slide 10): the running item's five steps as five thin bars, the finished ones
+ * Step track: the running item's five steps as five thin bars, the finished ones
  * green, the current one partly filled (the analyze sub-step's share) and named in ink. The
  * fill moves with `transform: scaleX` only.
  */

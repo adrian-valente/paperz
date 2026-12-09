@@ -1,4 +1,4 @@
-"""Unit tests for the Postgres-backed repos in ``paperz.core.source_repos`` (T3b).
+"""Unit tests for the Postgres-backed repos in ``paperz.core.source_repos``.
 
 These tests need the worktree's migrated test database (``make test`` sets
 ``PAPERZ_DATABASE_URL``), so they are marked ``db``. They cannot use the rolled-back

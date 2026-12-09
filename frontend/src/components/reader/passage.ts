@@ -1,5 +1,5 @@
 /**
- * Passage matching for reader deep links (`?page=N&q=<text>`; planning T43): the text of a search
+ * Passage matching for reader deep links (`?page=N&q=<text>`): the text of a search
  * result or a citation context is flashed on the page it was found on. Everything here is pure
  * and unit-tested on real-looking PDF text with hyphenation and line breaks; `flash.ts` maps the
  * match back onto the text layer's DOM nodes.
@@ -68,7 +68,7 @@ function isLineBreakAhead(raw: string, index: number): boolean {
 }
 
 /** A match in normalized coordinates: `[start, end)` offsets into the normalized page text. */
-export interface PassageMatch {
+interface PassageMatch {
   start: number;
   end: number;
 }

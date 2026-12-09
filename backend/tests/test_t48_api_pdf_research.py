@@ -1,5 +1,5 @@
-"""T48: the PDF re-search API routes in :mod:`paperz.api.papers` (sprint 4): auth (any user for one
-paper, admin for all), the estimate, the enqueue at the lowest priority, and the skips (papers
+"""The PDF re-search API routes in :mod:`paperz.api.papers`: auth (any user for one paper, admin
+for all), the estimate, the enqueue at the lowest priority, and the skips (papers
 already queued/running; idempotence). Plus ``PaperListItem.pdf_searched_at`` on the list.
 
 Same fixtures as the other API tests (``test_api_support``): the route commits stay inside the

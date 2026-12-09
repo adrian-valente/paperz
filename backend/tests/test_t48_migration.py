@@ -1,5 +1,5 @@
-"""T48 migration tests (0017): up/down/up on an empty database, and on a database that simulates
-the **live instance at 0015** — migrated before T39 added ``SettingKey.PDF_RESEARCH`` to the
+"""Migration 0017 tests: up/down/up on an empty database, and on a database that simulates an
+**existing deployment at 0015** — migrated before ``SettingKey.PDF_RESEARCH`` was added to the
 contracts, so its ``setting_key`` enum type lacks the ``pdf.research`` value — then filled with a
 needs_pdf paper, a label with a review revision and a custom ``settings`` row.
 
@@ -35,7 +35,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 PDF_RESEARCH = SettingKey.PDF_RESEARCH.value
 SEED = PdfResearchSchedule().model_dump()
 
-#: The setting_key values a pre-T39 database has (everything except pdf.research).
+#: The setting_key values of a database created before pdf.research existed (all but that one).
 PRE_T39_SETTING_KEYS = [
     member.value for member in SettingKey if member is not SettingKey.PDF_RESEARCH
 ]
@@ -130,7 +130,7 @@ class TempDb:
 
 async def _shrink_setting_key_enum(db: TempDb) -> None:
     """Recreate ``setting_key`` without ``pdf.research`` (simulating a database whose type was
-    created before T39 extended the contracts)."""
+    created before the contracts gained ``pdf.research``)."""
     literals = ", ".join(repr(value) for value in PRE_T39_SETTING_KEYS)
     await db.execute(f"CREATE TYPE setting_key__t48_old AS ENUM ({literals})")
     await db.execute(
@@ -269,9 +269,10 @@ async def test_t48_migration_0017_up_down_up_on_empty_database(settings: Setting
 
 @pytest.mark.db
 async def test_t48_migration_0017_on_live_like_0015_database(settings: Settings) -> None:
-    """A database at 0015 whose ``setting_key`` enum lacks ``pdf.research`` (the live instance's
-    state before T39's contracts): 0017 must add the value in an autocommit block, seed the row and
-    keep all data; downgrade removes what it created and keeps the rest."""
+    """A database at 0015 whose ``setting_key`` enum lacks ``pdf.research`` (an existing
+    deployment created before the contracts gained it): 0017 must add the value in an
+    autocommit block, seed the row and keep all data; downgrade removes what it created and keeps
+    the rest."""
     db = TempDb(settings)
     await db.create()
     try:

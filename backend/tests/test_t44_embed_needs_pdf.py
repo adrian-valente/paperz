@@ -1,8 +1,8 @@
-"""T44 (objective 5): the ``embed`` sub-step runs on ``needs_pdf`` papers from title + abstract
+""": the ``embed`` sub-step runs on ``needs_pdf`` papers from title + abstract
 (abstract basis, ``|basis=abstract`` on ``papers.embedding_model``), and the embedding is redone
 from the full text after a parse (currency rule) — wired into the ``analyze`` step's needs_pdf
 branch and the ``pdf_search`` abstract hook, and selected by the backfill
-(planning/2026-12-04-sprint-4.md).
+(the sprint plan).
 """
 
 from uuid import UUID

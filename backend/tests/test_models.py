@@ -1,4 +1,4 @@
-"""Model tests for the T1 schema, run against the worktree's migrated test Postgres.
+"""Model tests for the core schema, run against the worktree's migrated test Postgres.
 
 Each test runs inside the ``db_session`` fixture's transaction, which is rolled back after the
 test, so nothing here persists.
@@ -313,7 +313,7 @@ async def test_settings_table_is_writable(db_session: AsyncSession) -> None:
             select(Setting).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
         )
     ).scalar_one()
-    assert setting.value == 1  # seeded 2 by migration 0002, moved to 1 by 0006 (C1)
+    assert setting.value == 1  # seeded 2 by migration 0002, moved to 1 by 0006
     setting.value = 3
     await db_session.flush()
     db_session.expire_all()

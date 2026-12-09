@@ -1,5 +1,5 @@
 /**
- * The app shell (sprint 5 A1, slides 12 and 13): the collapse button folds the sidebar to the
+ * The app shell (A1, slides 12 and 13): the collapse button folds the sidebar to the
  * 56 px rail and back (remembered), the default form by window width, the drawer under 900 px
  * (opened from the top bar, closed by Esc and by picking a place), the reader folding to the rail,
  * the global shortcuts (`/`, `?`, ⌘\), the keyboard help, and the page turn on path changes.
@@ -165,7 +165,7 @@ describe("drawer (under 900 px)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sidebar" })).not.toBeInTheDocument());
   });
 
-  it("⌘\\ opens and closes the drawer", async () => {
+  it("⌘\\ opens the drawer and Close sidebar closes it", async () => {
     width = stubWindowWidth(760);
     renderApp("/settings");
     await screen.findByRole("button", { name: "Open sidebar" });

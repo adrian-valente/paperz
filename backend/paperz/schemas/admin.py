@@ -1,10 +1,10 @@
-"""API schemas for the sprint-2 admin endpoints: versioned taxonomies (paper types, citation
-types), prompt templates, the model per LLM task, bulk reprocess with its cost estimate, and
-the LLM usage dashboard (design §4.3-§4.4, §6.7, §9.1, §12; planning/2026-11-28-sprint-2.md T19).
+"""API schemas for the admin endpoints: versioned taxonomies (paper types, citation types), prompt
+templates, the model per LLM task, bulk reprocess with its cost estimate, and the LLM usage
+dashboard (design §4.3-§4.4, §6.7, §9.1, §12).
 
 Versioning rule (design §12): taxonomies and prompts are never edited in place — saving
 creates ``version + 1`` and activating a version marks the dependent outputs (classifications,
-summaries) stale. T22 implements the routes; T19 ships the contract.
+summaries) stale.
 """
 
 from datetime import datetime

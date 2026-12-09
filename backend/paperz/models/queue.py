@@ -1,7 +1,7 @@
 """Exploration runs, the paper queue and step timings (design §4.6, §6.6, §6.7).
 
-The dispatcher and runner are T6's job; this module only defines the tables, including the
-columns T6 needs beyond design §4.6: ``queue_items.not_before`` (retry backoff),
+The dispatcher and runner live in :mod:`paperz.queue`; this module only defines the tables,
+including the columns they need beyond design §4.6: ``queue_items.not_before`` (retry backoff),
 ``queue_items.heartbeat_at`` (liveness) and ``queue_items.start_step`` (where a kind of item
 starts, see ``contracts.pipeline.DEFAULT_START_STEP``).
 """
@@ -39,8 +39,8 @@ from paperz.models.enums import (
 
 
 class ExplorationRun(Base):
-    """design §4.6 ``exploration_runs``: one row per seed a user added (T8b creates it); T7
-    keeps ``counts`` (discovered/queued/ready/needs_pdf/failed) up to date incrementally."""
+    """design §4.6 ``exploration_runs``: one row per seed a user added; the pipeline keeps
+    ``counts`` (discovered/queued/ready/needs_pdf/failed) up to date incrementally."""
 
     __tablename__ = "exploration_runs"
     __table_args__ = (Index("ix_exploration_runs_seed_paper_id", "seed_paper_id"),)
@@ -60,7 +60,7 @@ class ExplorationRun(Base):
 
 
 class QueueItem(Base):
-    """design §4.6/§6.7 ``queue_items`` plus T6's ``not_before``, ``heartbeat_at``, ``start_step``.
+    """design §4.6/§6.7 ``queue_items`` plus ``not_before``, ``heartbeat_at`` and ``start_step``.
 
     Invariant: at most one **non-terminal** item per paper (``uq_queue_items_open_paper``),
     matching the ``Enqueuer`` contract — enqueueing a paper that already has a queued/running/
@@ -93,9 +93,9 @@ class QueueItem(Base):
     )
     # For kind=reprocess: the subset of pipeline steps to run (design §4.6). NULL = all steps.
     steps: Mapped[list[StepName] | None] = mapped_column(ARRAY(step_name))
-    # T29 (sprint 3, migration 0012): for kind=reprocess, the subset of *analysis sub-steps* to
-    # run (e.g. the labelling backfill enqueues ``[label]`` and never the other, possibly stale,
-    # sub-steps). NULL = all sub-steps. Honoured by the analyze orchestrator (T32).
+    # Migration 0012: for kind=reprocess, the subset of *analysis sub-steps* to run (e.g. the
+    # labelling backfill enqueues ``[label]`` and never the other, possibly stale, sub-steps).
+    # NULL = all sub-steps. Honoured by the analyze orchestrator.
     analysis_substeps: Mapped[list[AnalysisSubstepName] | None] = mapped_column(
         ARRAY(analysis_substep)
     )
@@ -120,9 +120,9 @@ class QueueItem(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # T6: earliest time the item may be claimed again after a failed step (backoff).
+    # Earliest time the item may be claimed again after a failed step (backoff).
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # T6: liveness heartbeat while running (updated every ~10 s); stale running items are reset
+    # Liveness heartbeat while running (updated every ~10 s); stale running items are reset
     # to queued on worker startup.
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

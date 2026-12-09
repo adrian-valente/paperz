@@ -3,7 +3,7 @@
 Pure functions: no I/O, no settings, no network. :func:`parse_identifier` maps a pasted string
 to a normalized :class:`~paperz.contracts.sources.Identifier`, or to an
 :class:`~paperz.contracts.sources.UnresolvedUrl` when the URL is a publisher page that only
-T4b can resolve (by fetching its ``citation_*`` meta tags).
+the resolve step can resolve (by fetching its ``citation_*`` meta tags).
 
 The normalization rules are the ones in the ``Identifier`` docstring (``contracts/sources.py``):
 
@@ -93,7 +93,7 @@ def _parse_url(url: str) -> Identifier | UnresolvedUrl:
         return _ncbi_identifier(host, parts.path, url)
     if _host_is(host, "semanticscholar.org"):
         return _s2_identifier(_s2_id_from_path(parts.path, url))
-    # Any other URL (publisher landing page, ...): T4b resolves it via meta tags.
+    # Any other URL (publisher landing page, ...): the resolve step resolves it via meta tags.
     return UnresolvedUrl(url=url)
 
 

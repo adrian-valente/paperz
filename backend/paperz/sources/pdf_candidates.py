@@ -7,7 +7,7 @@ then S2's ``openAccessPdf`` taken from the **per-identifier cache** (no HTTP cal
 other candidate exists**. Duplicates are removed by URL, keeping the first (best) occurrence.
 
 Building candidates from ids needs no API call where the URL is derivable (arXiv, bioRxiv/medRxiv,
-Europe PMC render); T5's download validation rejects the ones that are not real PDFs (e.g. a PMC
+Europe PMC render); the download validation rejects the ones that are not real PDFs (e.g. a PMC
 article outside the OA subset). This keeps the PDF search off the metadata APIs entirely — in
 particular it makes no ``GET /paper/{id}`` call to S2 just to read ``openAccessPdf``.
 

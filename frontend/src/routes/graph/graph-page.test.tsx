@@ -343,15 +343,7 @@ describe("GraphPage — controls", () => {
     expect(nodes).toHaveTextContent("needs PDF");
   });
 
-  it("switches the layout to by-year", async () => {
-    const user = userEvent.setup();
-    renderAt(`/graph?center=${CENTER}`);
-    await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
-    await user.click(screen.getByRole("radio", { name: /By year/ }));
-    expect(adapter().layouts.at(-1)?.layout).toBe("by-year");
-  });
-
-  it("passes the ego center id to every layout run, and null in library scope", async () => {
+  it("switches the layout to by-year, passing the ego center id to every layout run", async () => {
     const user = userEvent.setup();
     renderAt(`/graph?center=${CENTER}`);
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
@@ -607,7 +599,7 @@ describe("GraphPage — side panel authors", () => {
   }
 });
 
-describe("GraphPage — highlight label (T36)", () => {
+describe("GraphPage — highlight label", () => {
   /** The `dimmed` flags of the current adapter node elements, by node id. */
   function dimmedByNode(): Record<string, boolean> {
     const out: Record<string, boolean> = {};

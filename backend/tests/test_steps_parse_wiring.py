@@ -1,4 +1,4 @@
-"""Tests for the parse-step wiring in ``paperz.pipeline.steps.build_steps`` (T20).
+"""Tests for the parse-step wiring in ``paperz.pipeline.steps.build_steps`` .
 
 The real :class:`~paperz.pipeline.steps.parse.ParseStep` is registered for ``StepName.PARSE``,
 and the GROBID client ``build_steps`` builds itself (full settings-based build) is registered on

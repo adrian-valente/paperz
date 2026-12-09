@@ -1,4 +1,4 @@
-"""B1 review: explore prefetch behaviour (database tests, respx for S2).
+"""review: explore prefetch behaviour (database tests, respx for S2).
 
 Checks from the brief: the prefetch must not fail the step under throttling (SourceUnavailable,
 rate limiter, circuit breaker), and must not waste batch capacity by sending several ids per

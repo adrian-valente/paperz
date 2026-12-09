@@ -1,5 +1,5 @@
 /**
- * Markdown renderer for annotation notes (planning T47): `react-markdown` + `remark-gfm`, no
+ * Markdown renderer for annotation notes: `react-markdown` + `remark-gfm`, no
  * raw HTML (react-markdown never renders raw HTML unless `rehype-raw` is added). Element styling
  * is minimal — notes are short — and links open in a new tab.
  */

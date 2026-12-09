@@ -1,4 +1,4 @@
-"""Tests for the papers API (``paperz.api.papers``, T8b): auth, ``POST /papers`` (identifier and
+"""Tests for the papers API (``paperz.api.papers``): auth, ``POST /papers`` (identifier and
 publisher-URL paths, dedup, seed/exploration-run/enqueue side effects), the filtered and
 cursor-paginated list, the detail endpoint, citations in both directions, and the PDF upload.
 
@@ -78,7 +78,7 @@ async def _queue_item(db: AsyncSession, paper: Paper, **kwargs: object) -> Queue
 
 async def _mark_resolved(db: AsyncSession, paper: Paper) -> None:
     """The resolve step completed once for this paper (a ``step_timings`` row, as the runner
-    writes on every step commit) — R4: the Library lists resolved papers only."""
+    writes on every step commit): the Library lists resolved papers only."""
     db.add(StepTiming(paper_id=paper.id, step=StepName.RESOLVE, duration_ms=5))
     await db.flush()
 
@@ -133,7 +133,7 @@ async def test_add_paper_by_doi_creates_seed_run_and_queue_item(
         .all()
     )
     assert len(runs) == 1
-    assert runs[0].max_depth == 1  # seeded exploration.max_depth (migration 0006, C1)
+    assert runs[0].max_depth == 1  # seeded exploration.max_depth (migration 0006)
     assert runs[0].state.value == "active"
     items = (
         (await db.execute(select(QueueItem).where(QueueItem.paper_id == stored.id))).scalars().all()
@@ -294,7 +294,7 @@ async def _library(db: AsyncSession) -> dict[str, Paper]:
         min_depth=1,
     )
     stub = await _paper(db, title="Stubborn Graph Paper", year=2020, status=PaperStatus.QUEUED)
-    # The three processed papers resolved once; the stub never did (R4: hidden by default).
+    # The three processed papers resolved once; the stub never did (hidden by default).
     for processed in (seed, ref, paywalled):
         await _mark_resolved(db, processed)
     # seed cites ref and paywalled; ref cites paywalled too (citing_count of paywalled = 2)
@@ -319,7 +319,7 @@ async def test_list_papers_filters_and_citing_count(
 ) -> None:
     papers = await _library(db)
     body = PaperListResponse.model_validate((await client.get("/api/v1/papers")).json())
-    # R4: only the resolved papers are listed by default; the queued stub needs
+    # Only the resolved papers are listed by default; the queued stub needs
     # show_unexplored=true.
     assert len(body.items) == 3
     by_id = {item.id: item for item in body.items}
@@ -364,7 +364,7 @@ async def test_list_papers_filters_and_citing_count(
     )
     assert [i.id for i in found.items] == [papers["seed"].id]
 
-    # R4 free-form search: an author term, the year term and a quoted phrase.
+    # Free-form search: an author term with a year term, and a year term alone.
     by_author = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"q": "vaswani 2017"})).json()
     )
@@ -647,7 +647,7 @@ async def test_upload_pdf_unknown_paper_404_and_invalid_pdf_422(
     ).scalars().all() == []
 
 
-# --------------------------------------------------------------------------- review fixes
+# ------------------------------------------- URL normalization, concurrent adds, upload limits
 # ---------------------------------------------------------------------------
 
 

@@ -1,4 +1,4 @@
-"""FastAPI auth dependencies. Owned by T2 (design §13).
+"""FastAPI auth dependencies (design §13).
 
 ``current_user`` resolves the authenticated caller, or raises 401:
 

@@ -1,5 +1,5 @@
 /**
- * The review build confirm dialog (design §6.8; R2: the only way a review page is built — "Write
+ * The review build confirm dialog (design §6.8; the only way a review page is built — "Write
  * review" when the label has none, "Update now" / "Full rebuild" otherwise). The dialog fetches
  * the cost estimate (`POST .../review/rebuild {estimate_only: true}`) when it opens and shows
  * papers / estimated calls / estimated cost — and the *effective* mode when it differs from the
@@ -13,8 +13,6 @@
  */
 
 import { useEffect, useState } from "react";
-// (DialogContent below only mounts while the dialog is open, so the body's mount effect runs
-// exactly when the dialog opens.)
 
 import { formatUsd } from "@/components/admin/format";
 import { Button } from "@/components/ui/button";

@@ -1,20 +1,20 @@
-"""Seed rows and helpers for the default taxonomies and prompt templates (T17, extended by P1).
+"""Seed rows and helpers for the default taxonomies and prompt templates.
 
-Migration ``0008_T17_seed_defaults`` and the test/fixture helper :func:`ensure_defaults` both use
-this module, so the rows exist exactly once. The tables themselves are created by T14's migration
+Migration ``0008`` and the test/fixture helper :func:`ensure_defaults` both use
+this module, so the rows exist exactly once. The tables themselves are created by migration
 ``0007`` (``paperz.models.analysis`` / ``paperz.models.llm``); this module deliberately does **not**
 import those models — it declares lightweight ``sa.table(...)`` clauses with the binding column
-names of the shared schema agreement, so it works before and after T14 merges. Migration
-``0011_P1_experiment_type`` adds the P1 rows (the ``experiment`` type, the ``classify_type``
-template v2) on top of 0008's seed; migration ``0013_T31_label_review_prompts`` (T31, sprint 3) adds
+names, so it works regardless of model-module layout. Migration
+``0011`` adds the ``experiment`` type rows (the ``classify_type``
+template v2) on top of 0008's seed; migration ``0013`` adds
 the version-1 rows of the five label/review task templates; :func:`ensure_defaults` ensures all of
 them.
 
 Column notes:
-- ``prompt_templates.task`` is the native PG enum ``llm_task`` (T14 creates the type from
+- ``prompt_templates.task`` is the native PG enum ``llm_task`` (created from
   ``LlmTask``). The clause below types the column as that enum (``create_type=False``) so inserts
   render the proper cast under asyncpg; the enum name follows the ``<snake_case>_...`` convention
-  of the sprint-1 enums (``paper_status``, ``queue_item_state``, ...).
+  of the other enums (``paper_status``, ``queue_item_state``, ...).
 - ``id``, ``created_at``, ``updated_at`` and ``created_by`` are left to their server defaults.
 """
 
@@ -45,7 +45,7 @@ LLM_TASK_ENUM = postgresql.ENUM(
     name="llm_task",
     create_type=False,
 )
-"""Reference to T14's ``llm_task`` PG enum (created by migration 0007, not here)."""
+"""Reference to the ``llm_task`` PG enum (created by migration 0007, not here)."""
 
 paper_types_table = sa.table(
     "paper_types",
@@ -115,23 +115,23 @@ def prompt_template_row(template: PromptTemplate, *, active: bool = True) -> dic
 
 
 LABEL_REVIEW_TEMPLATES: tuple[PromptTemplate, ...] = LABEL_TEMPLATES + REVIEW_TEMPLATES
-"""The five sprint-3 label/review task templates (``label_paper``, ``label_dedup``,
+"""The five label/review task templates (``label_paper``, ``label_dedup``,
 ``review_update``, ``review_notes``, ``review_rebuild``) at version 1 — the rows migration
-``0013_T31_label_review_prompts`` seeds (T31)."""
+``0013`` seeds."""
 
 REFERENCE_SEED_TEMPLATES: tuple[PromptTemplate, ...] = REFERENCE_TEMPLATES
-"""The R6 ``check_references`` task template at version 2 — the row migration
-``0018_R6_reference_checks`` seeds."""
+"""The ``check_references`` task template at version 2 — the row migration
+``0018`` seeds."""
 
 
 def label_review_seed_rows() -> list[dict[str, Any]]:
-    """The version-1 active ``prompt_templates`` insert rows for the sprint-3 label/review tasks
+    """The version-1 active ``prompt_templates`` insert rows for the label/review tasks
     (binding column names), in task order — the rows migration ``0013`` inserts."""
     return [prompt_template_row(t) for t in LABEL_REVIEW_TEMPLATES]
 
 
 def reference_seed_rows() -> list[dict[str, Any]]:
-    """The active ``prompt_templates`` insert rows for the R6 reference-check task (version 2,
+    """The active ``prompt_templates`` insert rows for the reference-check task (version 2,
     binding column names) — the row migration ``0018`` inserts."""
     return [prompt_template_row(t) for t in REFERENCE_SEED_TEMPLATES]
 
@@ -139,9 +139,9 @@ def reference_seed_rows() -> list[dict[str, Any]]:
 def default_seed_rows() -> SeedRows:
     """The default rows to insert, in table order.
 
-    Only the **version-1** rows of migration ``0008_T17_seed_defaults``: paper types come from
+    Only the **version-1** rows of migration ``0008``: paper types come from
     :data:`~paperz.llm.defaults.paper_types.DEFAULT_PAPER_TYPES_V1` (the original six — later
-    types such as P1's ``experiment`` are added by their own migrations, so a downgrade of those
+    types such as ``experiment`` are added by their own migrations, so a downgrade of those
     migrations removes exactly what they inserted)."""
     return SeedRows(
         paper_types=[paper_type_row(t) for t in DEFAULT_PAPER_TYPES_V1],
@@ -246,11 +246,11 @@ async def _ensure_p1_rows(session: AsyncSession) -> None:
 
 async def ensure_defaults(session: AsyncSession) -> None:
     """Idempotently insert the missing default rows into ``paper_types``, ``citation_types`` and
-    ``prompt_templates`` (the tables of T14's migration 0007): the version-1 active rows of
-    migration ``0008_T17_seed_defaults`` plus the rows of migration ``0011_P1_experiment_type``
+    ``prompt_templates`` (the tables of migration 0007): the version-1 active rows of
+    migration ``0008`` plus the rows of migration ``0011``
     (the ``experiment`` type and the ``classify_type`` template v2, activated only when the active
-    template is still the shipped v1) **plus the sprint-3 label/review template rows of migration
-    ``0013_T31_label_review_prompts``** (T31).
+    template is still the shipped v1) **plus the label/review template rows of migration
+    ``0013``**.
 
     Existing rows are left untouched — including rows a user deactivated (``active=false``): the
     defaults are only a starting point, and re-running this must never re-activate or overwrite a

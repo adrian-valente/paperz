@@ -1,5 +1,5 @@
 /**
- * Activity (`/queue`; sprint 5 A10, slide 10): the queue as one calm page. The running item as
+ * Activity (`/queue`): the queue as one calm page. The running item as
  * a five-step track with its ticking elapsed time; four numbers (up next, time to empty, LLM cost
  * remaining, concurrency; the counts by state and depth one click away); the next items as a
  * windowed list with Run next / Drop / Retry; the exploration runs and the paused sources below;
@@ -7,8 +7,8 @@
  * `explorationRuns()` / `sources()`, which the root's `useEvents()` invalidates on SSE events —
  * no polling — and every block keeps its place while it updates.
  *
- * Sprint 5 S2: admins switch between two views in the header, Queue and Usage (LLM and external
- * API usage, `/queue?view=usage`, loaded lazily); members only have the queue.
+ * Admins switch between two views in the header, Queue and Usage (LLM and external API usage,
+ * `/queue?view=usage`, loaded lazily); members only have the queue.
  */
 
 import { lazy, Suspense } from "react";

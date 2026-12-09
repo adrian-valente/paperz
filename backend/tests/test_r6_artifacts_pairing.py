@@ -1,4 +1,4 @@
-"""R6 unit tests: the parsing-artifact triage with real fixture cases
+"""Unit tests: the parsing-artifact triage with real fixture cases
 (``paperz.references.artifacts``), and the pairing rules (``paperz.references.pairing``).
 
 Every case is a real labelled item of ``tests/fixtures/reference_eval`` (addressed by GROBID's

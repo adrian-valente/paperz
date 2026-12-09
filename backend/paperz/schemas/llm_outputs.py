@@ -1,4 +1,4 @@
-"""Pydantic output models for the LLM tasks (design §6.5, §12; planning T17).
+"""Pydantic output models for the LLM tasks (design §6.5, §12).
 
 Every LLM call is structured (``paperz.contracts.llm.LlmClient.complete_structured``): the client
 sends the output model's JSON schema as the response format and validates the answer against the
@@ -12,17 +12,18 @@ model. The models here are therefore written for **strict JSON-schema mode**:
   whose output is type-directed (``summarize``) therefore does **not** ship a static ``fields``
   dict model; instead :func:`summarize_output_model` builds the model dynamically from the paper
   type's ``summary_schema`` with :func:`pydantic.create_model`, so every field is a typed,
-  described, required property. The caller (T21a) passes the effective primary type's schema plus
+  described, required property. The caller passes the effective primary type's schema plus
   the secondary types' ``secondary_fields`` (merged by
   ``paperz.llm.defaults.merged_summary_schema``).
 
 Field-level ``description``s are taken from the type's schema properties, so the response schema
 the model sees carries the same labels/tooltips the frontend renders.
 
-Consumers: T16 (sends ``output_model.model_json_schema()``), T21a/T21b (pass the model — the
-classification models are built per call with the active taxonomy keys as a ``Literal`` enum,
-see :func:`classify_type_output_model` / :func:`classify_citations_output_model`), T17's eval
-harness and tests (validate with ``FakeLlmClient``).
+Consumers: the LLM client (sends ``output_model.model_json_schema()``), the analyze sub-steps
+(pass the model — the classification models are built per call with the active taxonomy keys as
+a ``Literal`` enum, see :func:`classify_type_output_model` /
+:func:`classify_citations_output_model`), the eval harness and tests (validate with
+``FakeLlmClient``).
 """
 
 from collections.abc import Mapping, Sequence

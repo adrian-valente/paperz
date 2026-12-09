@@ -1,7 +1,8 @@
 /**
- * The frame of the auth pages (login, setup, invite; sprint 5): one centred card on the page
- * background with the app mark, a serif title, a one-line description and the form; an optional
- * note under the card, and the source attribution at the foot (G5: visible on every screen).
+ * The frame of the auth pages (login, setup, invite): one centred card on the page background
+ * with the app mark, a serif title, a one-line description and the form; an optional note under
+ * the card, and the source attribution at the foot, visible on every screen (Semantic Scholar
+ * licence, design §13.1).
  * Fields show their error inline under the input; errors that belong to no field sit above the
  * submit button (`FormError`).
  */

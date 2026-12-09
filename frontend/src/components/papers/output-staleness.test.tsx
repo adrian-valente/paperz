@@ -1,7 +1,7 @@
 /**
- * Per-output staleness tests (PP polish round; design §6.5, §9.1; sprint 5 A4): each analysis
- * output is marked individually from `PaperDetail.analysis_outputs` — one amber dot on the page
- * row it affects (`staleRowLabel`), inside the row the reason and a re-run of that output only
+ * Per-output staleness tests (design §6.5, §9.1; A4): each analysis output is marked
+ * individually from `PaperDetail.analysis_outputs` — one amber dot on the page row it affects
+ * (`staleRowLabel`), inside the row the reason and a re-run of that output only
  * (`StaleOutputNote`, `ReprocessOutputButton`: `{steps: ["analyze"], substeps: [<its sub-step>]}`),
  * every output in the Analysis row (`AnalysisOutputsList`), and `ReprocessAnalysisButton`
  * re-running the `analyze` step. Pure helpers are covered too.

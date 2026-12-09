@@ -2,7 +2,7 @@
  * The reading list under live updates (slide 12, "nothing below moves"): a paper that arrives
  * in view makes the rows below it glide from where they were (FLIP, transform only) instead of
  * jumping a row down, and the new row fades in; an in-place update moves nothing; a paper that
- * arrives above the view (common in the sorted orders, S1) moves nothing on screen: the scroll
+ * arrives above the view (common in the sorted orders) moves nothing on screen: the scroll
  * position follows it.
  */
 

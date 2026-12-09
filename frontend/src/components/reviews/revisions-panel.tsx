@@ -23,7 +23,7 @@ import {
 } from "@/components/reviews/use-reviews";
 import { cn } from "@/lib/utils";
 
-/** "Last built 5 Dec, 14:20 · built through 4 Dec, 09:00 · last full build 1 Dec, 10:00 (12 papers)". */
+/** "Last built 5 Dec, 14:20 · papers through 4 Dec, 09:00 · last full build 1 Dec, 10:00 (12 papers)". */
 function BuildLine({ page }: { page: ReviewPageOut }) {
   const parts: string[] = [];
   if (page.last_built_at != null) parts.push(`Last built ${formatWhen(page.last_built_at)}`);
@@ -182,8 +182,8 @@ function RevisionRow({
           </Button>
         </span>
       </div>
-      {/* Sprint 4 (T48): the LLM build's change summary under the header; the full text stays
-          available as the tooltip when it is long. */}
+      {/* The LLM build's change summary under the header; the full text stays available as the
+          tooltip when it is long. */}
       {revision.change_summary && (
         <p className="mt-1 line-clamp-2 text-xs text-ink-2" title={revision.change_summary}>
           {revision.change_summary}

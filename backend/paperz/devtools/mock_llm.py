@@ -1,4 +1,4 @@
-"""Mock LLM endpoint (T18): an OpenAI/Mistral-compatible ``/v1/chat/completions`` and
+"""Mock LLM endpoint: an OpenAI/Mistral-compatible ``/v1/chat/completions`` and
 ``/v1/embeddings`` that answer **deterministically and schema-validly**, so the E2E stack can
 run the full analysis pipeline with no real provider and no network.
 
@@ -22,14 +22,15 @@ per input** and differ across inputs. Enums pick a hash-based member.
 
 Edge-id echo: when the schema has an array whose items carry a string ``edge_id`` (or ``id``)
 field and the prompt's user message contains a JSON list of edge ids (strings, or objects with
-an ``edge_id``/``id`` key — how T21b's ``classify_citations`` prompt batches edges), the mock
+an ``edge_id``/``id`` key — how the ``classify_citations`` prompt batches edges), the mock
 returns **one array item per edge id**, in order, with that field set to the id.
 
-Sprint-3 task answerers (T38): requests whose ``response_format.json_schema.name`` is one of
-the sprint-3 output models (``LabelPaperOutput``, ``LabelDedupOutput``, ``ReviewUpdateOutput``,
-``ReviewNotesOutput``, ``ReviewRebuildOutput``) are answered by a **semantic answerer** that
-parses the rendered prompt (the default templates of :mod:`paperz.llm.defaults.labels` /
-:mod:`paperz.llm.defaults.reviews`) and produces a plausible, deterministic answer on top of
+Semantic answerers: requests whose ``response_format.json_schema.name`` is a key of
+:data:`SCHEMA_ANSWERERS` (``LabelPaperOutput``, ``LabelDedupOutput``, ``ReviewUpdateOutput``,
+``ReviewNotesOutput``, ``ReviewRebuildOutput``, ``CheckReferencesOutput``) are answered by a
+**semantic answerer** that parses the rendered prompt (the default templates of
+:mod:`paperz.llm.defaults.labels`, :mod:`paperz.llm.defaults.reviews` and
+:mod:`paperz.llm.defaults.references`) and produces a plausible, deterministic answer on top of
 :func:`generate_from_schema` (so the result is always schema-valid):
 
 - ``label_paper`` assigns existing candidate labels whose name (or an alias) shares a word with
@@ -40,7 +41,8 @@ parses the rendered prompt (the default templates of :mod:`paperz.llm.defaults.l
 - ``review_update`` / ``review_rebuild`` write Markdown with the default sections (design §6.8)
   citing only the allowed ``[@key]``s parsed from the prompt, plus one invented key
   (:data:`INVENTED_CITATION_KEY`) so the engine's key-stripping path is exercised end to end;
-  ``review_notes`` answers short notes plus themes.
+  ``review_notes`` answers short notes plus themes;
+- ``check_references`` answers one item per ``item_id`` (see :func:`check_references_answer`).
 
 The response is the OpenAI chat-completion shape LiteLLM expects (``choices[0].message.content``
 holds the JSON string) with a ``usage`` object (tokens approximated at 4 chars/token). No API key
@@ -101,8 +103,8 @@ LLM_EMBEDDING_PATHS = tuple(
     path.replace("chat/completions", "embeddings") for path in LLM_CHAT_PATHS
 )
 
-#: Property names treated as the per-item id when echoing edge ids (T21b's batch prompt and
-#: R6's check_references batch prompt).
+#: Property names treated as the per-item id when echoing edge ids (the ``classify_citations``
+#: and ``check_references`` batch prompts).
 ECHO_ID_PROPERTIES = ("edge_id", "id", "item_id")
 
 _STRING_WORDS = (
@@ -215,7 +217,6 @@ def _string_value(schema: dict[str, Any], *, seed: str, field: str) -> str:
         )
     ):
         value = value + " padding" * (min_length // 8 + 1)
-        value = value[: max(min_length, len(value))]
     max_length = schema.get("maxLength")
     if isinstance(max_length, int) and fmt is None and len(value) > max_length > 0:
         value = value[:max_length]
@@ -391,9 +392,7 @@ def generate_from_schema(
         return _number_value(schema, seed=f"{seed}:{path}")
     if type_value == "boolean":
         return _hash_int(f"{seed}:{path}:bool") % 2 == 0
-    if type_value == "null":
-        return None
-    return None
+    return None  # "null" or an unknown type
 
 
 def extract_echo_ids(messages: Sequence[Any]) -> list[str]:
@@ -439,10 +438,10 @@ def extract_echo_ids(messages: Sequence[Any]) -> list[str]:
     return ids
 
 
-# --- sprint-3 semantic answerers (T38) ----------------------------------------------------
+# --- semantic answerers -------------------------------------------------------------------
 #
-# The sprint-3 tasks get answers derived from the rendered prompt (the default templates), not
-# from the generic generator: labels must be plausible names built from the paper's title, and
+# These tasks get answers derived from the rendered prompt (the default templates), not from
+# the generic generator: labels must be plausible names built from the paper's title, and
 # review pages must cite only the allowed keys. Each answerer starts from
 # :func:`generate_from_schema` so the result always satisfies the request's schema, then
 # overrides the semantic fields.
@@ -487,7 +486,7 @@ _LABEL_STOPWORDS = frozenset(
     }
 )
 
-#: The default review-page sections (design §6.8, ``REVIEW_DEFAULT_STRUCTURE``).
+#: The default review-page sections (design §6.8).
 _REVIEW_SECTIONS = (
     "Overview",
     "Main threads",
@@ -765,7 +764,7 @@ def _shared_word_share(a: str | None, b: str | None) -> float:
 
 
 def check_references_answer(schema: Any, messages: Sequence[Any], seed: str) -> Any:
-    """``CheckReferencesOutput`` (R6/R6c): one item per echoed ``item_id``; ``same_work`` when
+    """``CheckReferencesOutput``: one item per echoed ``item_id``; ``same_work`` when
     the reference and candidate titles share most words, else ``different_work``; an item without
     a candidate and without a title is ``not_a_reference``. A ``different_work`` states its
     ``basis``: ``contradicting_written_entry`` when the item's block carries a STRONG WRITTEN

@@ -57,7 +57,7 @@ export function contextCount(edge: CitationEdge): number {
 }
 
 /** Display labels for the `SectionKind` values of a citation context. */
-export const SECTION_KIND_LABELS: Record<string, string> = {
+const SECTION_KIND_LABELS: Record<string, string> = {
   abstract: "Abstract",
   intro: "Introduction",
   methods: "Methods",

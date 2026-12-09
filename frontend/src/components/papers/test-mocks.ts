@@ -1,5 +1,5 @@
 /**
- * Shared test doubles for the T10 page tests: a mock of the `@/lib/api` client (`api`) plus
+ * Shared test doubles for the page tests: a mock of the `@/lib/api` client (`api`) plus
  * fixture factories and a small in-memory implementation of the papers/citations endpoints, so
  * the tests exercise the real query plumbing (filters, cursor pagination, directions) without
  * any network. Every test file wires the mock in with:
@@ -191,13 +191,13 @@ interface FakeBackendOptions {
   papers: PaperDetail[];
   /** (citing_id, cited_id | null, edge overrides) */
   citations?: Array<[string, string | null, Partial<CitationEdge>?]>;
-  /** Served for `GET /api/v1/queue` (the paper page's queue panel reads it); default: empty. */
+  /** Served for `GET /api/v1/queue` (the paper page's Run next reads it); default: empty. */
   queueOverview?: QueueOverview;
-  /** Sprint 3: served for `GET /api/v1/label-pools` (default: no pools). */
+  /** Served for `GET /api/v1/label-pools` (default: no pools). */
   pools?: LabelPoolOut[];
-  /** Sprint 3: served for `GET /api/v1/label-pools/{pool_id}/labels` (filtered by pool). */
+  /** Served for `GET /api/v1/label-pools/{pool_id}/labels` (filtered by pool). */
   poolLabels?: LabelOut[];
-  /** Sprint 5: when given, `GET /api/v1/papers/{paper_id}/notes` serves these notes (by paper id;
+  /** When given, `GET /api/v1/papers/{paper_id}/notes` serves these notes (by paper id;
    * no entry = no note) and `GET /api/v1/papers/{paper_id}/annotations` an empty list. */
   notes?: Record<string, string>;
 }
@@ -211,7 +211,7 @@ interface CallOptions {
 
 /**
  * Install an in-memory implementation of the papers + citations GET endpoints on `mockApi.GET`,
- * mirroring the T8a stub semantics (filters, offset-as-cursor pagination, citation directions).
+ * with simplified API semantics (filters, offset-as-cursor pagination, citation directions).
  */
 export function installFakeBackend({
   papers,
@@ -226,7 +226,7 @@ export function installFakeBackend({
   const byId = (id: string | null | undefined): PaperListItem | null =>
     id == null ? null : ((listItems.get(id) ?? null) as PaperListItem | null);
 
-  // The detail's `labels` are grouped by pool; the list rows carry flat chips (T30 contract),
+  // The detail's `labels` are grouped by pool; the list rows carry flat chips,
   // without the human-removed ones.
   const toChips = (paper: PaperDetail): PaperLabelChip[] =>
     (paper.labels ?? []).flatMap((group) =>
@@ -260,7 +260,7 @@ export function installFakeBackend({
           (paper) => paper.title != null && paper.title.toLowerCase().includes(needle),
         );
       }
-      // Sprint 3 (T30 contract) server-side filters: label, pool and effective primary type.
+      // Server-side filters: label, pool and effective primary type.
       if (typeof query.label_id === "string")
         items = items.filter((paper) =>
           toChips(paper).some((chip) => chip.label_id === query.label_id),

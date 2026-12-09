@@ -1,6 +1,5 @@
 /**
- * Labels overview (`/labels`; sprint 5, slide 09's "All labels"; design §9.1/§9.5; R3 manual
- * pools):
+ * Labels overview (`/labels`; slide 09's "All labels"; design §9.1/§9.5):
  *
  *   Labels  111 in 3 pools                                  [+ New label]
  *   ( Filter names, aliases, descriptions )        Show archived      (filter above 20 labels)
@@ -49,7 +48,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
 
 /** The filter field appears above this many labels. */
-export const FILTER_MIN_LABELS = 20;
+const FILTER_MIN_LABELS = 20;
 /** Recently created labels shown before "Show more". */
 const RECENT_SHOWN = 3;
 const RECENT_MAX = 10;
@@ -61,7 +60,7 @@ function labelHaystack(label: LabelOut): string {
   return [label.name, ...(label.aliases ?? []), label.description ?? ""].join("\n").toLowerCase();
 }
 
-/** Manual pools first (R3: "My labels" style, never labelled by the LLM), then by name. */
+/** Manual pools first ("My labels" style, never labelled by the LLM), then by name. */
 function poolOrder(a: LabelPoolOut, b: LabelPoolOut): number {
   return Number(a.auto_label) - Number(b.auto_label) || a.name.localeCompare(b.name);
 }

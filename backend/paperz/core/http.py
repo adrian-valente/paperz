@@ -1,6 +1,6 @@
 """Shared HTTP layer for all external source clients (design §6.2, §13.1-§13.2).
 
-Every request from ``paperz.sources`` goes through :class:`SourceHttpClient`, which layers four
+Every request from ``paperz.sources`` goes through :class:`SourceHttpClient`, which layers five
 mechanisms on top of a plain ``httpx.AsyncClient``:
 
 1. **Response cache** (``CacheRepo``): GET (and batched POST) responses are stored keyed by
@@ -16,23 +16,23 @@ mechanisms on top of a plain ``httpx.AsyncClient``:
    breaker trips and all calls to that source raise :class:`SourceUnavailable` for 10 minutes
    (shared across processes), so the pipeline waits instead of hammering the source. A 404 or
    any other 4xx is a definitive answer, not a failure, and resets the counter.
-5. **Usage** (``SourceUsageRecorder``, sprint 5 S2): every HTTP attempt, cache hit and breaker
+5. **Usage** (``SourceUsageRecorder``): every HTTP attempt, cache hit and breaker
    rejection is counted per UTC day, source and outcome (``source_usage_daily``), with the
    attempt's wall time. Counts only, never a URL, key or body; a failing recorder is logged and
    ignored, so it can never fail a request.
 
-**S2 throttling vs. outages (T26).** S2's key answers ~55-60% of requests with 429 *at any pace*
+**S2 throttling vs. outages.** S2's key answers ~55-60% of requests with 429 *at any pace*
 (live run, 2026-11-27). Those 429s still count towards the circuit breaker, but S2's *default*
 threshold is raised to :data:`S2_BREAKER_FAILURE_THRESHOLD`: at a 55% 429 rate, 5 consecutive 429s
 occur by chance every few requests and kept the breaker tripping even though the source was up,
-while 20 consecutive failures need a sustained outage (P(20 straight 429s at 55% ≈ 6e-6).
+while 20 consecutive failures need a sustained outage (P(20 straight 429s at 55%) ≈ 6e-6).
 Throttling itself is handled by the AIMD rate adaptation (see :mod:`paperz.core.ratelimit`) plus
 the usual backoff; repeated hard failures (5xx, timeouts) still open the breaker. The configured
 rate remains the ceiling the bucket never exceeds (license §5.1, design §13.1); there is never a
 fallback to unauthenticated requests.
 
 The repos are the frozen contracts from ``paperz.contracts.repos``; the Postgres-backed
-implementations land with T1, tests use the in-memory fakes.
+implementations are in :mod:`paperz.core.source_repos`, tests use the in-memory fakes.
 """
 
 import asyncio
@@ -75,17 +75,14 @@ MAX_DELAY_S = 300.0
 BREAKER_FAILURE_THRESHOLD = 5
 BREAKER_OPEN_S = 600.0
 
-#: S2's default breaker threshold (T26). The key observes a ~55-60% 429 rate at any pace (live
-#: run, 2026-11-27): with the plain threshold of 5, five consecutive 429s happen by chance every
-#: few requests and kept the breaker tripping although the source was up. 20 consecutive failures
-#: need a sustained outage (P(20 straight 429s at 55% ≈ 6e-6), so throttling no longer opens the
-#: breaker — AIMD + backoff handle it — while repeated hard failures (5xx, timeouts) still do.
+#: S2's default breaker threshold: high enough that its chance 429 runs do not open the breaker,
+#: while a sustained outage still does (see "S2 throttling vs. outages" in the module docstring).
 S2_BREAKER_FAILURE_THRESHOLD = 20
 
 
 def default_breaker_threshold(source: SourceName) -> int:
     """The circuit-breaker failure threshold used when the caller does not pass one explicitly:
-    :data:`S2_BREAKER_FAILURE_THRESHOLD` for S2 (see T26 note above), the plain
+    :data:`S2_BREAKER_FAILURE_THRESHOLD` for S2 (see the module docstring), the plain
     :data:`BREAKER_FAILURE_THRESHOLD` for every other source."""
     return S2_BREAKER_FAILURE_THRESHOLD if source == SourceName.S2 else BREAKER_FAILURE_THRESHOLD
 
@@ -120,7 +117,7 @@ def create_http_client(
     """The one shared ``httpx.AsyncClient`` factory for all sources.
 
     Dev/E2E only: when ``settings.http_mock_url`` is set (``PAPERZ_HTTP_MOCK_URL``), every
-    outbound request is rewritten to the T12a mock-sources service via
+    outbound request is rewritten to the mock-sources service via
     :class:`MockSourcesTransport`, so source clients and PDF downloads alike are served from
     the recorded fixtures instead of the live network.
     """
@@ -136,7 +133,7 @@ def create_http_client(
 
 
 class MockSourcesTransport(httpx.AsyncBaseTransport):
-    """Dev/E2E transport (T12a): rewrite every request to the mock-sources service.
+    """Dev/E2E transport: rewrite every request to the mock-sources service.
 
     ``GET https://api.crossref.org/works/10.1038%2Fnature09634?mailto=a@b.c`` becomes
     ``GET {mock_url}/_/api.crossref.org/works/10.1038%2Fnature09634?mailto=a@b.c`` — the
@@ -388,16 +385,14 @@ class SourceHttpClient:
                             ttl_s=ttl_s if ttl_s is not None else self._cache_ttl_s,
                         )
                     return response
-                if response.status_code == 404 or (
-                    400 <= response.status_code < 500 and response.status_code != 429
-                ):
+                if 400 <= response.status_code < 500 and response.status_code != 429:
                     # Definitive answer (not found, bad request, ...): not a source failure.
                     await self._breaker.record_success(self.source)
                     return response
                 last_error = f"HTTP {response.status_code}"
                 # 429 or 5xx: count towards the circuit breaker (S2's default threshold is
                 # higher — see S2_BREAKER_FAILURE_THRESHOLD) and, for adaptive sources, feed
-                # the AIMD rate adaptation (T26).
+                # the AIMD rate adaptation.
                 failures = await self._breaker.record_failure(self.source)
                 if failures >= self._breaker_threshold:
                     until = self._clock() + timedelta(seconds=self._breaker_open_s)

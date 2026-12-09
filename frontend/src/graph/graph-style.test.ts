@@ -1,5 +1,5 @@
 /**
- * The graph's Cytoscape stylesheet and its palette (sprint 5, slide 06): every default paper type
+ * The graph's Cytoscape stylesheet and its palette (slide 06): every default paper type
  * and citation type is coloured from the palette read off the theme tokens (so a theme change is
  * a restyle), keys without a token keep the mapping's `data(color)`, and the quiet-label, centre,
  * needs-PDF and selection rules are present, edges have no arrowheads, labels are sized for the

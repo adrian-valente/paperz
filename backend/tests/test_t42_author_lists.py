@@ -1,20 +1,20 @@
-"""T42 tests: an author list is never a reference title (sprint-4 follow-up).
+"""Tests for an author list is never a reference title (follow-up).
 
 The live-DB case: a reference whose stored title is "Bradley Efron, Robert J Tibshirani" (the
 book *An Introduction to the Bootstrap*) — an author list where the title should be. The rules:
 
 - :func:`paperz.pipeline.references.looks_like_author_list` recognizes person-name lists
-  (capitalized given names/initials + family names, separated by commas / "and" / "&", no
-  lowercase function words) and is conservative: real titles with commas ("Deep, Wide and
-  Sparse: ...", "Mastering the game of Go ...") still pass;
+ (capitalized given names/initials + family names, separated by commas / "and" / "&", no
+ lowercase function words) and is conservative: real titles with commas ("Deep, Wide and
+ Sparse: ...", "Mastering the game of Go ...") still pass;
 - :func:`~paperz.pipeline.reference_resolution.parse_raw_reference` never returns an author list
-  as the title — and keeps the names as authors (``first_author``) when there is no title;
+ as the title — and keeps the names as authors (``first_author``) when there is no title;
 - the title-search pass (:func:`_fields_for_edge`) never searches for an author list;
 - GROBID references whose title field holds an author list are normalized to authors
-  (:func:`~paperz.pipeline.references.normalize_parsed_reference`), so a raw citation never gets
-  the author list as ``raw_title``;
+ (:func:`~paperz.pipeline.references.normalize_parsed_reference`), so a raw citation never gets
+ the author list as ``raw_title``;
 - the ``TitleMatchSource`` contract check is an ``isinstance`` (not ``hasattr``), exercised with
-  :class:`~paperz.contracts.fakes.FakeTitleMatchSourceClient`.
+ :class:`~paperz.contracts.fakes.FakeTitleMatchSourceClient`.
 
 Pure unit tests plus db tests for the reference-matching and resolution passes. No network.
 """

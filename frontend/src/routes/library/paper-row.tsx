@@ -121,7 +121,7 @@ function Sep() {
 }
 
 /** The labels of the meta line: pool-coloured dots and names, the filtered label first and bold. */
-export function MetaLabels({
+function MetaLabels({
   item,
   priorityLabelId,
 }: {

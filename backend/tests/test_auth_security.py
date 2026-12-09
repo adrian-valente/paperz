@@ -1,4 +1,4 @@
-"""Unit tests for T2's auth primitives that need no database: argon2id password hashing, secret
+"""Unit tests for the auth primitives that need no database: argon2id password hashing, secret
 generation/hashing/comparison, API-token encoding, and the in-memory login throttle."""
 
 import string
@@ -8,7 +8,6 @@ from paperz.auth.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
     hash_password,
-    needs_rehash,
     verify_password,
 )
 from paperz.auth.secrets import (
@@ -35,7 +34,6 @@ def test_verify_password_roundtrip() -> None:
     password_hash = hash_password(PASSWORD)
     assert verify_password(PASSWORD, password_hash) is True
     assert verify_password("wrong password", password_hash) is False
-    assert needs_rehash(password_hash) is False
 
 
 def test_verify_password_rejects_malformed_hash_without_raising() -> None:

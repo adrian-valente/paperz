@@ -2,10 +2,10 @@
 
 Works by DOI only, plus a bibliographic **search** (:meth:`CrossrefClient.search_bibliographic`,
 ``GET /works?query.bibliographic=...``) used as the fallback when a publisher landing page blocks
-automated access (F1): the title words of the pasted URL's slug are searched and a confident
+automated access: the title words of the pasted URL's slug are searched and a confident
 match's DOI continues normal resolution. Also an **alternative-id lookup**
 (:meth:`CrossrefClient.lookup_by_alternative_id`, ``GET /works?filter=alternative-id:...``) used
-to resolve Elsevier PII URLs without fetching the page (U1): PIIs are registered as
+to resolve Elsevier PII URLs without fetching the page: PIIs are registered as
 ``alternative-id`` values, so ``filter=alternative-id:<PII>`` finds the work directly. When a
 contact email is configured it is sent as the ``mailto`` query parameter, which puts us in
 Crossref's polite pool. The email is scrubbed from cache keys and logs by ``paperz.core.http``.
@@ -137,8 +137,8 @@ def _item_to_paper(item: dict[str, Any]) -> SourcePaper:
 
 class CrossrefClient(BaseSourceClient):
     """``SourceClient`` for Crossref. Supports DOI identifiers only, plus the bibliographic
-    title search :meth:`search_bibliographic` (the blocked-landing-page fallback, F1) and the
-    alternative-id lookup :meth:`lookup_by_alternative_id` (Elsevier PII URLs, U1)."""
+    title search :meth:`search_bibliographic` (the blocked-landing-page fallback) and the
+    alternative-id lookup :meth:`lookup_by_alternative_id` (Elsevier PII URLs)."""
 
     def __init__(
         self,
@@ -253,7 +253,7 @@ class CrossrefClient(BaseSourceClient):
         """``GET /works?query.bibliographic=<query>&rows=<rows>`` — a bibliographic (title)
         search, most relevant first (design §6.2).
 
-        This is the fallback for landing pages that block automated access (F1): the caller
+        This is the fallback for landing pages that block automated access: the caller
         passes the title words derived from the pasted URL's slug and matches the results with
         :func:`paperz.pipeline.resolve_url.match_title_candidate`. Goes through the same HTTP
         layer as every other call (rate limit, response cache, polite ``mailto``). Each hit
@@ -297,7 +297,7 @@ class CrossrefClient(BaseSourceClient):
         self, alternative_id: str, *, rows: int = ALTERNATIVE_ID_ROWS_DEFAULT
     ) -> list[SourcePaper]:
         """``GET /works?filter=alternative-id=<id>&rows=<rows>`` — look works up by an
-        alternative id (U1: Elsevier PIIs are registered as ``alternative-id`` values, so a
+        alternative id (Elsevier PIIs are registered as ``alternative-id`` values, so a
         ``cell.com``/``sciencedirect.com`` PII URL resolves without fetching the page).
 
         Goes through the same HTTP layer as every other call (rate limit, response cache,

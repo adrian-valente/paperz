@@ -50,7 +50,7 @@ describe("buildEntries", () => {
     expect(entries).toHaveLength(5 + PENDING_ROWS);
   });
 
-  it("drops the headings for other orders", () => {
+  it("has no headings without a grouping", () => {
     const entries = buildEntries(items, { grouping: "none", hasMore: false, now: NOW });
     expect(entries.map((entry) => entry.kind)).toEqual(["paper", "paper", "paper"]);
   });
@@ -63,7 +63,7 @@ describe("buildEntries", () => {
   });
 });
 
-describe("buildEntries — the groups of the other orders (S1)", () => {
+describe("buildEntries — the groups of the other orders", () => {
   const headings = (entries: ReturnType<typeof buildEntries>) =>
     entries.flatMap((entry) => (entry.kind === "group" ? [`${entry.label} ${entry.count}${entry.partial ? "+" : ""}`] : []));
 

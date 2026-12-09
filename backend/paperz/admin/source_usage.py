@@ -1,4 +1,4 @@
-"""External API usage aggregation (sprint 5 follow-up S2; ``GET /usage/sources``).
+"""External API usage aggregation (``GET /usage/sources``).
 
 Reads ``source_usage_daily`` (written by :class:`paperz.core.source_usage.PgSourceUsageRecorder`)
 for a range of UTC days and folds the rows into per-source or per-day buckets in Python: the

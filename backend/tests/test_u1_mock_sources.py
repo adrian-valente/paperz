@@ -1,10 +1,11 @@
-"""U1: the mock-sources routes for URL-derived identifier resolution.
+"""The mock-sources routes for URL-derived identifier resolution.
 
-In synthetic mode (the E2E stack), a ``GET /works?filter=alternative-id:<PII>`` lookup (U1's
-Elsevier PII resolution) must be answered with exactly one synthetic work whose DOI derives
-from the PII, so a pasted ``cell.com``/``sciencedirect.com`` URL resolves end to end without a
-page fetch. The bibliographic title search keeps answering "no match". Without ``--synthetic``
-the alternative-id request is an ordinary miss (404), like any unrecorded request.
+In synthetic mode (the E2E stack), a ``GET /works?filter=alternative-id:<PII>`` lookup (the
+Elsevier PII resolution of :mod:`paperz.pipeline.resolve_url`) must be answered with exactly one
+synthetic work whose DOI derives from the PII, so a pasted ``cell.com``/``sciencedirect.com`` URL
+resolves end to end without a page fetch. The bibliographic title search keeps answering "no
+match". Without ``--synthetic`` the alternative-id request is an ordinary miss (404), like any
+unrecorded request.
 """
 
 from paperz.devtools.mock_sources import (

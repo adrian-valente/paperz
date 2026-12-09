@@ -1,7 +1,7 @@
-"""The ``extract_artifacts`` analysis sub-step (design §6.4; planning T21b).
+"""The ``extract_artifacts`` analysis sub-step (design §6.4).
 
 The LLM pass over the paper's **availability sections** (``paper_sections`` with kind
-``data_availability`` / ``code_availability``) plus the **regex candidates** left by T20's parse
+``data_availability`` / ``code_availability``) plus the **regex candidates** left by the parse
 step (``artifacts`` rows with ``source = regex_extracted``, the matched string in ``label``).
 One structured call classifies every candidate as dataset / code / supplementary / irrelevant,
 adds a short label, and may add URLs found in the availability sections that the regex pass
@@ -15,7 +15,7 @@ Write semantics (binding; see the ``Artifact`` docstring in :mod:`paperz.models.
   the row is the verdict, so there is at most one artifact per ``(paper_id, url)``. The verdict's
   ``reference`` (URL, DOI or accession) is stored in ``url`` **as a usable, normalized link**:
   DOIs and accessions are mapped to their resolver URLs and repository URLs are normalized by
-  :func:`resolver_url` (which reuses T20's regex-pass URL builders, so a ``.git``/``www.`` variant
+  :func:`resolver_url` (which reuses the regex-pass URL builders, so a ``.git``/``www.`` variant
   of a candidate's URL maps to the same link), and the raw identifier is kept in ``label``. That
   makes the dedupe key a link and stable across runs — duplicate verdict references update the
   row written earlier in the same loop instead of inserting twins; ``label`` carries the LLM's
@@ -73,7 +73,7 @@ _DATASET_DOI_RE = re.compile(
 
 def _match_type(reference: str) -> str:
     """The regex-pass category of a candidate reference, for the prompt's ``match_type``
-    (mirrors T17's eval-harness regex pass: url / dataset_doi / accession)."""
+    (the same url / dataset_doi / accession fields as the regex pass)."""
     if _URL_HOST_RE.match(reference):
         return "url"
     if _DATASET_DOI_RE.match(reference):
@@ -88,7 +88,7 @@ def _reference_of(artifact: Artifact) -> str:
 
 async def _active_template(session: AsyncSession, task: LlmTask) -> ContractPromptTemplate:
     """The active ``prompt_templates`` row for ``task`` as the frozen contract template; the
-    shipped T17 default when the table has no active row (same fallback as the eval harness)."""
+    shipped default when the table has no active row."""
     row = (
         await session.execute(
             select(PromptTemplate).where(

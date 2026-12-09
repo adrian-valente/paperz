@@ -1,5 +1,5 @@
 /**
- * Paper page (`/papers/$paperId`; sprint 5 "Reading Room", slides 04, 05, 13): one column that
+ * Paper page (`/papers/$paperId`; "Reading Room", slides 04, 05, 13): one column that
  * unfolds only where you ask.
  *
  * - The essentials header (A2, `PaperHeader`): type, title, authors, year · venue, the action row

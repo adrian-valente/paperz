@@ -1,6 +1,6 @@
 """The committed ``backend/openapi.json`` is the API contract (CI runs ``make openapi-check``).
-These tests pin the sprint-1 endpoints and response models into the schema and check the
-committed file against the app, so drift fails locally even before anything is committed."""
+These tests pin the papers/queue/events endpoints and response models into the schema and check
+the committed file against the app, so drift fails locally even before anything is committed."""
 
 import json
 from pathlib import Path

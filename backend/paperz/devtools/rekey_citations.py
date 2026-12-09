@@ -5,7 +5,7 @@ hand:
     uv run python -m paperz.devtools.rekey_citations --dry-run [--db-url URL] [--sample N]
     uv run python -m paperz.devtools.rekey_citations --apply  [--db-url URL] [--sample N]
 
-Why: before R7, a paper added by identifier got a *placeholder* key at add time (``anon`` +
+Why: a paper added by identifier used to get a *placeholder* key at add time (``anon`` +
 ``nd`` + ``paper`` + suffix, because it had no title/author/year yet) — e.g. ``anonndpaperbe``
 for Clipstral. Keys were computed once and never recomputed, so 69 library papers kept
 placeholder keys, and the add request could block on the citation-key unique index while the
@@ -26,8 +26,8 @@ What this tool does, for every paper that has a ``citation_key``:
 ``--dry-run`` prints the counts and a sample of the renames and writes nothing; ``--apply``
 writes (the CLI commits its own transaction; tests run inside their rolled-back test
 transaction). Idempotent: after an apply, no placeholder keys remain, so a second run reports
-zero changes. The integrator runs this on the live database (dry run first, then apply);
-tests run it on the test database through :func:`rekey`.
+zero changes. Run the dry run first, then apply; tests run it on the test database through
+:func:`rekey`.
 """
 
 import argparse

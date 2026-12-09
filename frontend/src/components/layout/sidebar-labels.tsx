@@ -5,9 +5,9 @@
  * pool); the busiest labels come first, the rest one click away. Open groups are remembered per
  * browser; the first pool starts open.
  *
- * Follow-up F1: a label's count follows its view — the seeds carrying it (`label_seeds`), what a
- * click on it lists by default; a label no seed carries shows 0 (never hidden). The busiest are
- * still ranked by all the library papers carrying them (`labels`).
+ * A label's count follows its view: the seeds carrying it (`label_seeds`), what a click on it
+ * lists by default; a label no seed carries shows 0 (never hidden). The busiest are still ranked
+ * by all the library papers carrying them (`labels`).
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -30,7 +30,7 @@ import type { LibraryCounts } from "@/lib/use-library-counts";
 import { cn } from "@/lib/utils";
 
 /** Labels shown before "Show all" in an open pool. */
-export const POOL_PREVIEW_LABELS = 5;
+const POOL_PREVIEW_LABELS = 5;
 
 /** The sidebar's own cache entry (the other label hooks shape `labels.list` differently); under
  * `["labels"]`, so `label.created` events refresh it. */

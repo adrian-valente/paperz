@@ -1,4 +1,4 @@
-"""The server-side ``display_title`` of a citation edge (R6, "Reference display" decision).
+"""The server-side ``display_title`` of a citation edge.
 
 Every reference shows what the paper wrote: the S2/stub title when the edge is linked and the
 cited paper has one; otherwise GROBID's title (``citations.raw_title``); otherwise a title

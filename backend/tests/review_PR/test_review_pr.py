@@ -2,11 +2,11 @@
 
 Focus areas from the review brief:
 (a) false-positive matches — ``is_confident_match`` and the GROBID<->edge
-    ``titles_close`` + author/year rule must never attach a reference to the WRONG paper
-    (near-duplicate titles: 'X' vs 'X in French', versions, same first author);
+ ``titles_close`` + author/year rule must never attach a reference to the WRONG paper
+ (near-duplicate titles: 'X' vs 'X in French', versions, same first author);
 (b) the junk filter must never drop a reference that has any id;
 (c) idempotency, the <=60-search cap, and failure handling (breaker open must not fail the
-    parse step);
+ parse step);
 (d) the out-of-lane wiring in ``pipeline/steps/__init__.py``.
 
 No live network: respx via ``tests.fixture_support.mocked_sources``, in-memory repos, fakes.

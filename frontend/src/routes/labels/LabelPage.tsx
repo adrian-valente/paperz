@@ -1,5 +1,5 @@
 /**
- * Label page (`/labels/$labelId`; sprint 5 A7, slide 09): a page you read.
+ * Label page (`/labels/$labelId`; A7, slide 09): a page you read.
  *
  * - The header (`LabelHeader`): pool and creator, the serif title, aliases and description, one
  *   quiet meta line, one action row (the build action and the More menu with every other tool),

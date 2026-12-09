@@ -1,6 +1,6 @@
 /**
- * T12b sprint-1 end-to-end scenario (planning/2026-11-26-sprint.md, objective 9: one Playwright
- * test covering objectives 3-7 against mocked external sources).
+ * End-to-end scenario of the core loop (seed, exploration, queue controls, needs_pdf resume) in one
+ * Playwright test, against mocked external sources.
  *
  * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
  * two worker replicas). The scenario:
@@ -19,7 +19,7 @@
  *      item although 2 workers run, and never any depth-3 item.
  *
  * The stack runs with `exploration.max_depth = 2` pinned explicitly by `make e2e` (SQL on the
- * e2e postgres after migrations; the seeded default is 1 since C1, migration 0006), so the
+ * e2e postgres after migrations; the seeded default is 1, migration 0006), so the
  * suite keeps enough queued items to exercise pause/bump and keeps testing "no queue item
  * deeper than max depth".
  *
@@ -58,7 +58,7 @@ test("sprint 1 end-to-end: seed to ready, exploration, queue controls, needs_pdf
   }
 });
 
-async function runScenario(page: import("@playwright/test").Page, watch: InvariantWatch): Promise<void> {
+async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // 1. Bootstrap the admin through /setup (first signup becomes admin).
   await setupAdmin(page);
 
@@ -71,17 +71,17 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
   const seedId = await addPaperViaUi(page, SEED_IDENTIFIER);
 
   // 3. Watch the seed reach `ready` in the library UI (live updates, no reloads).
-  // R4: the Library lists resolved papers only, so the row appears once the seed's resolve
+  // The Library lists resolved papers only, so the row appears once the seed's resolve
   // step has completed (hence the generous timeout), then flips to Ready via SSE.
-  // Sprint 5 (U2): the reading list shows status only when unusual; each row carries it.
+  // The reading list only shows unusual statuses; every row carries its status in data-status.
   const seedRow = page.getByRole("listitem", { name: SEED_TITLE });
   await expect(seedRow).toBeVisible({ timeout: 180_000 });
   await expect(seedRow).toHaveAttribute("data-status", "ready", { timeout: 180_000 });
-  // Objective 4: the OA seed got its PDF downloaded and stored.
+  // The OA seed got its PDF downloaded and stored.
   await expect
     .poll(async () => (await getPaper(page, seedId)).pdf_status, { timeout: 30_000 })
     .toBe("found");
-  // Objective 5: the seed's references were discovered as an exploration run.
+  // The seed's references were discovered as an exploration run.
   await expect
     .poll(
       async () => {
@@ -266,7 +266,6 @@ async function runScenario(page: import("@playwright/test").Page, watch: Invaria
     "alive",
   );
 }
-
 
 /** Pause the queue through the UI (button + confirm dialog) and wait for the paused banner. */
 async function pauseQueueViaUi(page: Page): Promise<void> {

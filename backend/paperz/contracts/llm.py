@@ -1,8 +1,9 @@
-"""LLM contract (design §6.5, §12; planning/2026-11-28-sprint-2.md).
+"""LLM contract (design §6.5, §12).
 
-Producers: T16 (``LlmClient`` over LiteLLM, Postgres ``LlmCacheRepo``/``UsageRecorder``,
-``PromptRepo``), T17 (default prompt templates and output models).
-Consumers: T21a/T21b (analysis sub-steps), T17's eval harness, T22 (cost estimates).
+Producers: :mod:`paperz.llm` (``LlmClient`` over LiteLLM, Postgres ``LlmCacheRepo`` /
+``UsageRecorder`` / ``PromptRepo``, default prompt templates) and ``paperz.schemas.llm_outputs*``
+(output models).
+Consumers: the analysis sub-steps, the review engine, the eval harness and cost estimates.
 
 Rules:
 - Every call is **structured**: the caller passes a Pydantic output model; the client sends its
@@ -27,8 +28,8 @@ from paperz.contracts.domain import LlmTask
 from paperz.contracts.errors import ServiceUnavailable
 
 DEFAULT_LLM_MODEL = "mistral/mistral-large-4"
-"""LiteLLM id used for every chat task unless ``llm.models`` says otherwise (sprint-2 decision;
-LiteLLM's price table has it with response-schema support)."""
+"""LiteLLM id used for every chat task unless ``llm.models`` says otherwise (LiteLLM's price
+table has it with response-schema support)."""
 
 DEFAULT_EMBED_MODEL = "mistral/mistral-embed"
 EMBEDDING_DIM = 1024
@@ -92,8 +93,8 @@ class LlmClient(Protocol):
     ) -> LlmResult[OutputT]:
         """One structured call. ``prompt_version`` identifies the template and taxonomy
         versions that produced ``messages`` (stored with the output, part of the cache key).
-        ``paper_id`` / ``label_id`` only attribute the ``llm_usage`` row (sprint 3: review-page
-        calls set ``label_id``); they are not part of the cache key."""
+        ``paper_id`` / ``label_id`` only attribute the ``llm_usage`` row (review-page calls set
+        ``label_id``); they are not part of the cache key."""
         ...
 
     async def embed(self, texts: Sequence[str], *, paper_id: UUID | None = None) -> EmbeddingResult:

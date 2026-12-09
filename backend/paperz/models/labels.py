@@ -1,12 +1,13 @@
-"""Label pools, labels, aliases and per-paper labellings (design §4.5, §6.5c, §9.5;
-planning/2026-11-30-sprint-3.md T29; migration 0012).
+"""Label pools, labels, aliases and per-paper labellings (design §4.5, §6.5c, §9.5; migration
+0012).
 
-Producers: T32 (the labelling sub-step) writes ``labels`` (proposed new labels, with embedding),
-``paper_labels`` and ``paper_pool_labelings``; T33 (labels service/API) writes human rows, renames
-(aliases) and merges. Consumers: T33 (labels API, library filters), T34 (review pages select labels
-with new papers since ``review_pages.built_through``), T35/T36 (frontend).
+Producers: the ``label`` analysis sub-step writes ``labels`` (proposed new labels, with
+embedding), ``paper_labels`` and ``paper_pool_labelings``; the labels service
+(:mod:`paperz.labels`) writes human rows, renames (aliases) and merges. Consumers: the labels API
+and library filters, the review engine (selects labels with new papers since
+``review_pages.built_through``) and the frontend.
 
-Representation choices (binding for T32/T33, design §3 "human overrides win", §9.5):
+Representation choices (design §3 "human overrides win", §9.5):
 
 - **Human and LLM rows coexist on ``paper_labels``** because ``source``
   (``paper_label_source``: ``llm`` | ``human``) is part of the uniqueness key
@@ -19,7 +20,7 @@ Representation choices (binding for T32/T33, design §3 "human overrides win", �
   (``|basis=full_text`` / ``|basis=abstract``, like the abstract-based type classification), so a
   paper parked at ``needs_pdf`` is labelled from title + abstract and relabelled from the full
   text once parsed. ``pool_version`` + ``stale`` implement "editing a pool bumps its version and
-  marks its labellings stale" (sprint-3 decision; relabel is a manual bulk action).
+  marks its labellings stale" (relabel is a manual bulk action).
 - **``labels``** are unique per ``(pool_id, lower(name))`` among non-merged labels (partial unique
   index): a merged label keeps its row (``merged_into`` points at the target) and its name becomes
   free again. ``label_aliases`` (from renames and merges) are unique per pool on ``lower(alias)``;
@@ -59,12 +60,13 @@ from paperz.models.enums import label_created_by, paper_label_source
 class LabelPool(Base):
     """design §4.5 ``label_pools``: a user-defined label pool ("Topics", "Organisms / systems").
 
-    paperz starts with no pools (sprint-3 decision); the user creates them in the UI. Editing
-    ``description`` or ``guidance`` bumps ``version`` and marks that pool's
-    ``paper_pool_labelings`` stale (T33). Archiving sets ``archived_at`` instead of deleting, and
-    frees the name: the partial unique index on ``lower(name)`` covers only non-archived pools.
+    Apart from the seeded manual "My labels" pool (migration 0015), paperz starts with no pools;
+    the user creates them in the UI. Editing ``description`` or ``guidance`` bumps ``version`` and
+    marks that pool's ``paper_pool_labelings`` stale. Archiving sets ``archived_at`` instead of
+    deleting, and frees the name: the partial unique index on ``lower(name)`` covers only
+    non-archived pools.
 
-    ``auto_label = false`` is a **manual pool** (R3, e.g. the seeded "My labels"): the LLM never
+    ``auto_label = false`` is a **manual pool** (e.g. the seeded "My labels"): the LLM never
     labels it — the ``label`` sub-step and the ``pdf_search`` abstract hook skip it, its labelling
     is always current (no ``paper_pool_labelings`` row is needed), and "Label existing papers"
     refuses it. Only humans put its labels on papers. Changing ``auto_label`` does not bump
@@ -87,12 +89,12 @@ class LabelPool(Base):
     description: Mapped[str | None] = mapped_column(Text)
     # Free-form guidance rendered into the ``label_paper`` prompt (design §6.5c).
     guidance: Mapped[str | None] = mapped_column(Text)
-    # R3: false = manual pool, never labelled by the LLM (migration 0015).
+    # False = manual pool, never labelled by the LLM (migration 0015).
     auto_label: Mapped[bool] = mapped_column(Boolean, server_default="true")
     max_labels_per_paper: Mapped[int] = mapped_column(
         Integer, server_default=str(DEFAULT_MAX_LABELS_PER_PAPER)
     )
-    # Bumped by T33 whenever description/guidance changes; stored on ``paper_pool_labelings``.
+    # Bumped whenever description/guidance changes; stored on ``paper_pool_labelings``.
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -137,7 +139,7 @@ class Label(Base):
     description: Mapped[str | None] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     embedding_model: Mapped[str | None] = mapped_column(Text)
-    # Set by a merge (T33): this label was merged into the target; its name/aliases moved over and
+    # Set by a merge: this label was merged into the target; its name/aliases moved over and
     # its review page was appended to the target's revision history (design §9.5).
     merged_into: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("labels.id", ondelete="SET NULL")
@@ -187,7 +189,7 @@ class PaperLabel(Base):
     ``rejected``, ``model`` and ``prompt_version`` to the design sketch.
 
     **Human overrides** (design §3): ``source`` is part of the uniqueness key, so one ``llm`` and
-    one ``human`` row coexist per (paper, label). (Re)labelling (T32) replaces the ``llm`` rows of a
+    one ``human`` row coexist per (paper, label). (Re)labelling replaces the ``llm`` rows of a
     pool and never touches ``human`` rows; a human removal writes
     ``source = human, rejected = true`` and the LLM never re-adds that label to the paper. The
     kept ``llm`` row lets the UI show "LLM suggested, you removed".
@@ -221,20 +223,20 @@ class PaperLabel(Base):
 
 
 class PaperPoolLabeling(Base):
-    """Migration 0012 / sprint-3 decision: one row per ``(paper_id, pool_id)`` — the record that
+    """Migration 0012: one row per ``(paper_id, pool_id)`` — the record that
     makes a labelling "current" even when it produced no label (the LLM may assign zero labels).
 
-    ``pool_version`` is the ``label_pools.version`` the run saw and ``stale`` is set by T33 when
-    the pool is edited (version bump); ``prompt_version`` carries the basis, so an abstract-basis
-    labelling is redone from the full text once the paper is parsed (U2 predicate, like the
-    abstract-based type classification). Currency (T32, ``analyze/currency.py``): model,
-    prompt version, pool version and basis match and not stale.
+    ``pool_version`` is the ``label_pools.version`` the run saw and ``stale`` is set when the
+    pool is edited (version bump); ``prompt_version`` carries the basis, so an abstract-basis
+    labelling is redone from the full text once the paper is parsed (like the abstract-based type
+    classification). Currency (``pipeline/steps/analyze/currency.py``): model, prompt version,
+    pool version and basis match and not stale.
     """
 
     __tablename__ = "paper_pool_labelings"
     __table_args__ = (
         Index("uq_paper_pool_labelings_paper_pool", "paper_id", "pool_id", unique=True),
-        # T33 marks a whole pool's labellings stale on a version bump.
+        # A version bump marks a whole pool's labellings stale.
         Index("ix_paper_pool_labelings_pool_id", "pool_id"),
     )
 

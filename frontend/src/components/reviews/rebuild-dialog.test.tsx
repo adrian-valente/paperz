@@ -1,9 +1,10 @@
 /**
- * Rebuild dialog tests (design §6.8; R2: the build buttons are the only way a page is built).
+ * Rebuild dialog tests (design §6.8; the build buttons are the only way a page is built).
  * Opening "Update now" / "Full rebuild" / "Write review" fetches the estimate
  * (`estimate_only=true`) and shows papers / calls / cost — plus the effective mode when it
  * differs from the requested one — in the confirm dialog before anything starts; confirming
- * posts `estimate_only=false` with the mode and shows the enqueued run id.
+ * posts `estimate_only=false` with the mode and shows the enqueued run id, and closing without
+ * confirming never starts a build.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -104,6 +105,26 @@ describe("RebuildReviewDialog", () => {
     ]);
   });
 
+  it("opening and closing the dialog only ever fetches the estimate (estimate_only=true)", async () => {
+    installLabelsApi(makeDb());
+    renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="full">Full rebuild</RebuildReviewButton>);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Full rebuild" }));
+    const dialog = await screen.findByRole("dialog");
+    // The estimate arrives and is shown before anything can start.
+    expect(await within(dialog).findByText("Estimate")).toBeInTheDocument();
+    expect(within(dialog).getByText("$0.42")).toBeInTheDocument();
+
+    // Close without confirming (the footer Close button; the X icon button is also named "Close").
+    await user.click(within(dialog).getAllByRole("button", { name: "Close" })[0] as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const calls = mockApi.POST.mock.calls as [string, { body: { estimate_only: boolean } }][];
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[1].body.estimate_only).toBe(true);
+  });
+
   it("full rebuild sends mode=full", async () => {
     installLabelsApi(makeDb());
     renderWithProviders(<RebuildReviewButton labelId={LABEL.id} mode="full">Full rebuild</RebuildReviewButton>);
@@ -149,9 +170,8 @@ describe("RebuildReviewDialog", () => {
   it("shows the effective mode in the estimate when it differs from the requested one (label doubled)", async () => {
     // The fake answers every estimate with mode=full although incremental was requested — like
     // the API does when the label's paper count doubled since its last full build.
-    const db = makeDb();
+    installLabelsApi(makeDb());
     const original = mockApi.POST.getMockImplementation();
-    installLabelsApi(db);
     mockApi.POST.mockImplementation((path: string, options?: { body?: Record<string, unknown> }) => {
       if (path === "/api/v1/labels/{label_id}/review/rebuild" && options?.body?.estimate_only === true) {
         return Promise.resolve(

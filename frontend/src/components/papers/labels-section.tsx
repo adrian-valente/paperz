@@ -1,10 +1,10 @@
 /**
- * The labels line of the paper header (A2, slides 04, 13; sprint 3 / T36, design §4.5, §9.5):
- * the paper's labels grouped by pool ("TOPICS Agent Harness ✦ METHODS …") as round chips, then
- * "+ Add". With no labels the line says "LABELS None yet".
+ * The labels line of the paper header (A2, slides 04, 13; design §4.5, §9.5): the paper's labels
+ * grouped by pool ("TOPICS Agent Harness ✦ METHODS …") as round chips, then "+ Add". With no
+ * labels the line says "LABELS None yet".
  *
- * - A chip marks an LLM suggestion with a small spark (a human label has no marker; manual pools,
- *   R3, never show LLM markers). Its hover card and tooltip give the source, the confidence, the
+ * - A chip marks an LLM suggestion with a small spark (a human label has no marker; manual pools
+ *   never show LLM markers). Its hover card and tooltip give the source, the confidence, the
  *   rationale and the "from abstract" hint. Hover or keyboard focus reveals its remove badge (×);
  *   a removal shows an undo toast.
  * - Labels a human removed stay reachable as a quiet "removed (LLM suggested): …" button per
@@ -13,8 +13,8 @@
  *   that pool's labels by name or alias, with "Create …" for a new label.
  * - An out-of-date labelling (the `labels` analysis output) is one amber dot at the end (A4).
  *
- * Mutations are `POST/DELETE /papers/{id}/labels` (T30 contract): a human add/remove is never
- * undone by reprocessing, and the backend keeps the LLM suggestion on a removal.
+ * Mutations are `POST/DELETE /papers/{id}/labels`: a human add/remove is never undone by
+ * reprocessing, and the backend keeps the LLM suggestion on a removal.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -43,8 +43,8 @@ const CHIP =
   "relative inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-surface px-[11px] text-[0.8125rem] whitespace-nowrap text-ink shadow-xs";
 
 /** One label chip: name, LLM spark, hover card, and the remove badge revealed on hover / focus.
- * `manual` (R3, the chip's pool is a manual pool) hides the LLM markers. */
-export function LabelChip({
+ * `manual` (the chip's pool is a manual pool) hides the LLM markers. */
+function LabelChip({
   label,
   onRemove,
   removeDisabled = false,
@@ -280,7 +280,7 @@ export function PaperLabelsRow({
       ) : (
         ordered.map((group, index) => {
           const pool = pools.find((candidate) => candidate.id === group.pool_id);
-          // R3: a manual pool (auto_label = false) shows no LLM markers.
+          // A manual pool (auto_label = false) shows no LLM markers.
           const manual = pool !== undefined && !pool.auto_label;
           const labels = group.labels ?? [];
           const active = labels.filter((label) => !label.rejected);

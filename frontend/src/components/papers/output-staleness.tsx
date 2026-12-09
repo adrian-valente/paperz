@@ -1,11 +1,11 @@
 /**
- * Per-output staleness of the paper page (PP polish round; design §6.5, §9.1; sprint 5 A4).
+ * Per-output staleness of the paper page (design §6.5, §9.1; A4).
  *
  * The API sends `PaperDetail.analysis_outputs`: one entry per analysis output (type, summary,
  * labels, reference checks, citation types, artifacts, embeddings), each with `stale`, the
  * `changed` inputs (prompt / taxonomy / model / inputs / missing) and a human-readable `reason`.
- * Sprint 5: staleness is one amber dot on the row it affects (`staleRowLabel`), and inside the
- * row a quiet note with the reason and a re-run of that output only
+ * Staleness is one amber dot on the row it affects (`staleRowLabel`), and inside the row a quiet
+ * note with the reason and a re-run of that output only
  * (`POST /papers/{id}/reprocess {steps: ["analyze"], substeps: [<its sub-step>]}`). The Analysis
  * row lists every output with its state and re-runs the stale ones.
  */
@@ -51,7 +51,7 @@ export function AnalysisOutputBadge({
 }
 
 /** Re-runs one analysis output (its analyze sub-step only). */
-export function ReprocessOutputButton({
+function ReprocessOutputButton({
   paperId,
   output,
   className,

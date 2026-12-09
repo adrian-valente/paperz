@@ -1,4 +1,4 @@
-"""R7 tests for the post-resolve citation-key computation in ``paperz.pipeline.steps.resolve``:
+"""tests for the post-resolve citation-key computation in ``paperz.pipeline.steps.resolve``:
 the key is computed once the step fills the paper's metadata, and recomputed when the stored
 key was a placeholder (built while author/year/title was missing)."""
 

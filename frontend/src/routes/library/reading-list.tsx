@@ -7,7 +7,7 @@
  * newly resolved one at the top of Today) does not make the rows below it jump: they glide to
  * their new offset from where they were (FLIP, transform only, slide 12) while it fades in. A
  * paper that arrives (or leaves) above the view, which the alphabetical and year orders make
- * common (follow-up S1), moves nothing on screen: the list keeps the first row the reader sees
+ * common, moves nothing on screen: the list keeps the first row the reader sees
  * where it was (the scroll position follows the change), and the new row waits above.
  *
  * Keyboard (slide 03): the paper rows are one roving tab stop (headings are skipped); ↑/↓,
@@ -58,7 +58,7 @@ import { DURATION, EASING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /** Every entry's height (`--height-list-row`). */
-export const READING_LIST_ROW_HEIGHT = 60;
+const READING_LIST_ROW_HEIGHT = 60;
 /** Fetch the next page when the rendered window reaches this close to the end. */
 const PREFETCH_ROWS = 12;
 /** Live arrivals move the rows on screen by a row or two (a day heading); a longer move is a new

@@ -1,4 +1,4 @@
-"""T48: the ``pdf_search`` step records ``papers.pdf_searched_at`` on every search it runs (sprint
+"""the ``pdf_search`` step records ``papers.pdf_searched_at`` on every search it runs (sprint
 4; migration 0017) — found or not — and leaves it untouched when the paper already has a PDF (no
 search runs). Same harness as ``test_steps_pdf_search.py``: respx-mocked downloads, in-memory blob
 store, no live network.

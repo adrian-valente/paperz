@@ -1,7 +1,8 @@
 """Paper pipeline and queue contract (design §5, §6.7).
 
-Producers: T6 (runner, dispatcher, ``Enqueuer`` implementation), T7 (real steps).
-Consumers: T7, T8b (enqueue from the API), T4b (queue-aware merges).
+Producers: ``paperz.queue`` (dispatcher, ``Enqueuer`` and ``EventPublisher`` implementations),
+``paperz.pipeline`` (runner and steps).
+Consumers: the steps, the API (enqueue) and the upsert/merge logic (queue-aware merges).
 """
 
 from collections.abc import Mapping
@@ -31,7 +32,7 @@ PIPELINE_ORDER: tuple[StepName, ...] = (
     StepName.ANALYZE,
     StepName.EXPLORE,
 )
-"""Steps in execution order. ``parse`` and ``analyze`` are no-ops in sprint 1."""
+"""Steps in execution order."""
 
 STEP_PAPER_STATUS: Mapping[StepName, PaperStatus] = {
     StepName.RESOLVE: PaperStatus.RESOLVING,
@@ -107,7 +108,7 @@ class StepResult:
 
 
 class Enqueuer(Protocol):
-    """Adds work to the paper queue. Implemented by T6.
+    """Adds work to the paper queue. Implemented by ``paperz.queue.enqueue.PgEnqueuer``.
 
     If a non-terminal item already exists for ``paper_id``, it is updated instead (max priority,
     min depth) and its id returned -- callers never create duplicates. Runs inside the caller's
@@ -130,7 +131,7 @@ class Enqueuer(Protocol):
 
 
 class EventPublisher(Protocol):
-    """Publishes an event on ``paperz_events`` (delivered on transaction commit). T6 implements."""
+    """Publishes an event on ``paperz_events`` (delivered on transaction commit)."""
 
     async def __call__(self, event: Event) -> None: ...
 

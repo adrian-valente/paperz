@@ -1,5 +1,5 @@
-"""Fixtures for the T2 review tests: same pattern as ``tests/test_auth.py`` (truncate the auth
-tables around each db test, reset the in-memory login throttle)."""
+"""Fixtures for the auth/users regression tests: same pattern as ``tests/test_auth.py``
+(truncate the auth tables around each db test, reset the in-memory login throttle)."""
 
 from collections.abc import AsyncIterator
 

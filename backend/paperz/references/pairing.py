@@ -1,4 +1,4 @@
-"""Pairing of Semantic Scholar's reference list with GROBID's (R6, design §6.4 step 3).
+"""Pairing of Semantic Scholar's reference list with GROBID's (design §6.4 step 3).
 
 When the paper was parsed, S2's list and GROBID's ``listBibl`` describe the same references
 twice; today ~250 references are listed twice because the pairing failed. This module pairs
@@ -277,10 +277,6 @@ def _years_compatible(a: int | None, b: int | None) -> bool:
     return abs(a - b) <= 1
 
 
-#: Author lists longer than this are only trusted when the first authors match (which the
-#: strict rule requires anyway) - huge collaboration lists produce spurious surname overlap.
-HUGE_AUTHOR_LIST = 30
-
 #: Minimum fraction of the shorter author-token list that must be shared for the strict
 #: author-overlap rule (>= 50% of the shorter list).
 STRICT_OVERLAP_FRACTION = 2
@@ -292,11 +288,10 @@ def _strict_author_match(
     s2_authors: Sequence[str],
     s2_year: int | None,
 ) -> bool:
-    """The strict author rule (fix3 policy) for pairing a GROBID entry without a usable title
+    """The strict author rule for pairing a GROBID entry without a usable title
     with an S2 entry: first-author surname equality AND compatible year AND a substantial
-    author overlap (>= 50% of the shorter token list). Lists longer than
-    :data:`HUGE_AUTHOR_LIST` names only count through the first-author match, which this rule
-    requires anyway - common surnames (Wu, Chen, Li) in two big lists are not evidence."""
+    author overlap (>= 50% of the shorter token list) - one common surname (Wu, Chen, Li) in
+    two lists is not evidence."""
     if not g_authors or not s2_authors:
         return False
     a = _first_surname(g_authors)

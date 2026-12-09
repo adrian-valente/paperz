@@ -1,4 +1,4 @@
-"""The embedding-coverage backfill (objective 5 of planning/2026-12-04-sprint-4.md; T44).
+"""The embedding-coverage backfill.
 
 ``POST /admin/search/embeddings`` counts the **library** papers (the ``scope=library`` predicate)
 whose ``embed`` analysis output is missing or stale — the same currency rule the ``embed``
@@ -6,14 +6,13 @@ sub-step's ``is_current`` uses
 (:func:`paperz.pipeline.steps.analyze.currency.analysis_output_staleness` with
 ``substeps=[embed]``), so the estimate and the enqueue can never disagree — and, with
 ``estimate_only=false``, enqueues one ``reprocess`` queue item per paper restricted to the
-``embed`` sub-step (``queue_items.analysis_substeps = [embed]``, like T33's labelling backfill),
+``embed`` sub-step (``queue_items.analysis_substeps = [embed]``, like the labelling backfill),
 so a needs_pdf paper gets its abstract-basis embedding and a parsed paper a full-text re-embed.
 
 The cost estimate prices the tokens the backfill will embed (title + abstract + latest tldr per
 paper, plus the not-yet-embedded chunk texts) at the observed per-input-token price of ``embed``
 calls in ``llm_usage`` when there is one, else at LiteLLM's bundled price for the embed model (via
-:func:`paperz.llm.cost.cost_usd`). The LiteLLM import is lazy: the API process does not import
-litellm at startup.
+:func:`paperz.llm.cost.cost_usd`).
 """
 
 from uuid import UUID
@@ -26,6 +25,7 @@ from paperz.admin.reprocess import enqueue_reprocess
 from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import LlmTask, PaperStatus, QueueItemState
 from paperz.contracts.pipeline import StepName
+from paperz.llm.cost import cost_usd
 from paperz.models.analysis import PaperSection
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
@@ -153,8 +153,6 @@ async def _price_per_input_token(session: AsyncSession, embed_model: str) -> tup
             f"observed average cost per input token of {LlmTask.EMBED.value} calls in "
             f"llm_usage ({float(total_cost):.6f} USD over {int(total_tokens)} tokens)"
         )
-    from paperz.llm.cost import cost_usd  # lazy: pulls in litellm
-
     per_mtok = cost_usd(
         model=embed_model,
         input_tokens=1_000_000,

@@ -1,7 +1,7 @@
 /**
- * The Annotations row of the paper page (A3 Yours group; planning T47): the preview ("5
- * highlights, 2 notes · pages 1, 2 and 6") and the panel listing the paper's annotations by page,
- * each linking into the reader at `/papers/$paperId/read?annotation=<id>`. Uses the reader's query
+ * The Annotations row of the paper page (A3 Yours group): the preview ("5 highlights, 2 notes ·
+ * pages 1, 2 and 6") and the panel listing the paper's annotations by page, each linking into
+ * the reader at `/papers/$paperId/read?annotation=<id>`. Uses the reader's query
  * (`queryKeys.annotations.paper`), so the `annotation.changed` SSE event refreshes it live here
  * too. The preview only loads the list when the detail's `annotation_count` says there is one.
  */
@@ -10,7 +10,7 @@ import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpenTextIcon } from "lucide-react";
 
-import { COLOR_DOT_CLASS } from "@/components/annotations/colors";
+import { COLOR_SWATCH_CLASS } from "@/components/annotations/colors";
 import { formatRelativeTime } from "@/components/annotations/format";
 import { firstRectY0 } from "@/components/annotations/rects";
 import { allAnnotations, usePaperAnnotations } from "@/components/annotations/use-annotations";
@@ -69,7 +69,7 @@ export function PaperAnnotationsPanel({ paper }: { paper: PaperDetail }) {
               >
                 <span
                   aria-hidden
-                  className={cn("inline-block size-2.5 self-center rounded-full", COLOR_DOT_CLASS[annotation.color])}
+                  className={cn("inline-block size-2.5 self-center rounded-full", COLOR_SWATCH_CLASS[annotation.color])}
                 />
                 <span className="text-xs text-ink-2 tabular-nums">p. {annotation.page}</span>
                 <span className="min-w-0">

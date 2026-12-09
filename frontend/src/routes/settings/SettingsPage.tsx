@@ -1,9 +1,9 @@
 /**
- * Settings page (`/settings`, sprint 5, slide 10 right): one column of disclosure rows, each with
- * a one-line preview while closed. "You": the account, personal API tokens (create / show-once /
- * revoke) and the appearance switch; "People" (admins): invites and users; then the
- * Administration list (U1's, `id="administration"`), the way into the admin pages. The open rows
- * are remembered (scope `settings`).
+ * Settings page (`/settings`): one column of disclosure rows, each with a one-line preview while
+ * closed. "You": the account, personal API tokens (create / show-once / revoke) and the
+ * appearance switch; "People" (admins): invites and users; then the Administration list
+ * (`id="administration"`, the target of the admin pages' back link), the way into the admin
+ * pages. The open rows are remembered (scope `settings`).
  */
 
 import { Contrast, KeyRound, Mail, Moon, Sun, SunMoon, UserRound, UsersRound } from "lucide-react";
@@ -36,7 +36,7 @@ function preview<T>(query: { isPending: boolean; isError: boolean; data: T | und
   return render(query.data);
 }
 
-/** Light / Dark / Auto, the same preference as the user menu's Appearance (A11). */
+/** Light / Dark / Auto, the same preference as the user menu's Appearance. */
 function AppearanceRow() {
   const { preference, resolved, setPreference } = useTheme();
   return (

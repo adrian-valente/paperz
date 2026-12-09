@@ -1,8 +1,8 @@
 /**
- * R4: the labels of **every active pool** in one query, for the Library's label filter
- * combobox (which no longer needs a pool select). Each entry pairs the label with its pool,
- * so the combobox can show the pool name next to each label. Keyed under `["labels", …]` so
- * the SSE `label.created` / label-change events invalidate it like the other label queries.
+ * The labels of **every active pool** in one query, for the Library's label filter combobox.
+ * Each entry pairs the label with its pool, so the combobox can show the pool name next to each
+ * label. Keyed under `["labels", …]` so the SSE `label.created` / label-change events
+ * invalidate it like the other label queries.
  *
  * Fetches `GET /api/v1/label-pools/{pool_id}/labels` per active pool (there is no all-pools
  * labels endpoint; that route returns the whole pool unpaginated).

@@ -1,5 +1,5 @@
 /**
- * Tests for `useLibraryCounts` (sprint 5): it reads `GET /api/v1/papers/counts` under the
+ * Tests for `useLibraryCounts`: it reads `GET /api/v1/papers/counts` under the
  * `["papers", "counts"]` key (so paper events refresh it).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

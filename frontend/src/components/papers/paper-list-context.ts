@@ -1,5 +1,5 @@
 /**
- * The list a paper page was opened from (sprint 5, J / K on the paper page).
+ * The list a paper page was opened from (J / K on the paper page).
  *
  * A list that links to paper pages (the library, search results, a paper's references) records
  * its paper ids in order, a short label and its own URL when the user opens one of them:

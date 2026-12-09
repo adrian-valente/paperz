@@ -1,11 +1,11 @@
 /**
- * The "by year" **lane layout** (design §9.2, user feedback: the old dagre-snapped layout
- * superposed nodes within a year). One column per publication year, chronological left to right,
- * papers without a year in a trailing "unknown" column; nodes inside a column occupy separate
- * lanes (rows) so node boxes never overlap; edges run between columns. Columns are centred
- * vertically (so edges from a lone paper to a busy year fan out instead of running along one
- * line) under one row of year headers above the tallest column, the timeline's axis. The grid is
- * as tight as the drawn nodes allow, so a whole ego timeline fits the window at a readable zoom.
+ * The "by year" **lane layout** (design §9.2). One column per publication year, chronological
+ * left to right, papers without a year in a trailing "unknown" column; nodes inside a column
+ * occupy separate lanes (rows) so node boxes never overlap; edges run between columns. Columns
+ * are centred vertically (so edges from a lone paper to a busy year fan out instead of running
+ * along one line) under one row of year headers above the tallest column, the timeline's axis.
+ * The grid is as tight as the drawn nodes allow, so a whole ego timeline fits the window at a
+ * readable zoom.
  *
  * Like git-graph/commit-graph tools: within each column the lane order is chosen by a few barycenter
  * sweeps over the neighboring columns (minimizing edge crossings), with the ego center pinned to
@@ -27,7 +27,7 @@ export const LANE_ROW_HEIGHT = 52;
 /** Label of the trailing column for papers without a publication year. */
 export const UNKNOWN_YEAR_LABEL = "unknown";
 /** Number of down+up barycenter sweeps over the columns (edge-crossing reduction). */
-export const LANE_CROSSING_ITERATIONS = 4;
+const LANE_CROSSING_ITERATIONS = 4;
 
 /** A node as the layout sees it: identity, year column and drawn diameter (ring included). */
 export interface LaneNode {
@@ -42,15 +42,15 @@ export interface LaneEdge {
   target: string;
 }
 
-export interface LanePosition {
+interface LanePosition {
   x: number;
   y: number;
 }
 
 /** Column key: the publication year, or `"unknown"` for the trailing column. */
-export type LaneColumnKey = number | "unknown";
+type LaneColumnKey = number | "unknown";
 
-export interface LaneColumn {
+interface LaneColumn {
   key: LaneColumnKey;
   /** Column header text: the year, or "unknown". */
   label: string;
@@ -61,28 +61,22 @@ export interface LaneColumn {
 }
 
 /** A column-header element (year axis): one row for all, a lane above the tallest column. */
-export interface LaneHeader {
+interface LaneHeader {
   id: string;
   label: string;
   position: LanePosition;
 }
 
-export interface LaneLayout {
+interface LaneLayout {
   /** Node id → position (the `preset` layout input). */
   positions: Map<string, LanePosition>;
   columns: LaneColumn[];
   headers: LaneHeader[];
-  /** Bounding box of node positions (for tests/debugging). */
-  width: number;
-  height: number;
 }
 
-export interface LaneLayoutOptions {
+interface LaneLayoutOptions {
   /** Ego center paper id: pinned to the top lane of its column. */
   centerId?: string | null;
-  columnWidth?: number;
-  rowHeight?: number;
-  iterations?: number;
 }
 
 function columnKey(year: number | null): LaneColumnKey {
@@ -99,9 +93,6 @@ export function computeLaneLayout(
   edges: readonly LaneEdge[],
   options: LaneLayoutOptions = {},
 ): LaneLayout {
-  const columnWidth = options.columnWidth ?? LANE_COLUMN_WIDTH;
-  const rowHeight = options.rowHeight ?? LANE_ROW_HEIGHT;
-  const iterations = options.iterations ?? LANE_CROSSING_ITERATIONS;
   const centerId = options.centerId ?? null;
 
   // Group into columns: known years sorted ascending, "unknown" last.
@@ -163,7 +154,7 @@ export function computeLaneLayout(
     columns[columnIndex] = scored.map((entry) => entry.node);
     indexLanes();
   };
-  for (let iteration = 0; iteration < iterations; iteration++) {
+  for (let iteration = 0; iteration < LANE_CROSSING_ITERATIONS; iteration++) {
     for (let c = 1; c < columns.length; c++) reorder(c, c - 1);
     for (let c = columns.length - 2; c >= 0; c--) reorder(c, c + 1);
   }
@@ -173,15 +164,13 @@ export function computeLaneLayout(
   const positions = new Map<string, LanePosition>();
   const columnOut: LaneColumn[] = [];
   const headers: LaneHeader[] = [];
-  let height = 0;
   const tallest = Math.max(0, ...columns.map((column) => column.length));
-  const headerY = (-(tallest - 1) / 2) * rowHeight - rowHeight;
+  const headerY = (-(tallest - 1) / 2) * LANE_ROW_HEIGHT - LANE_ROW_HEIGHT;
   columns.forEach((column, columnIndex) => {
-    const x = columnIndex * columnWidth;
-    const top = (-(column.length - 1) / 2) * rowHeight;
-    height = Math.max(height, column.length * rowHeight);
+    const x = columnIndex * LANE_COLUMN_WIDTH;
+    const top = (-(column.length - 1) / 2) * LANE_ROW_HEIGHT;
     column.forEach((node, lane) => {
-      positions.set(node.id, { x, y: top + lane * rowHeight });
+      positions.set(node.id, { x, y: top + lane * LANE_ROW_HEIGHT });
     });
     const key = keys[columnIndex]!;
     columnOut.push({ key, label: key === "unknown" ? UNKNOWN_YEAR_LABEL : String(key), x, nodeIds: column.map((n) => n.id) });
@@ -192,17 +181,11 @@ export function computeLaneLayout(
     });
   });
 
-  return {
-    positions,
-    columns: columnOut,
-    headers,
-    width: Math.max(0, (columns.length - 1) * columnWidth),
-    height,
-  };
+  return { positions, columns: columnOut, headers };
 }
 
 /** The lane layout as a `preset` layout input: id → position map plus the column headers. */
-export interface LaneLayoutPlan {
+interface LaneLayoutPlan {
   positions: Record<string, LanePosition>;
   columns: LaneColumn[];
   headers: LaneHeader[];

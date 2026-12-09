@@ -1,16 +1,16 @@
-"""Read queries of the review engine (design §4.5, §6.8; planning sprint 3 T34).
+"""Read queries of the review engine (design §4.5, §6.8).
 
 Selection and input loading for review builds:
 
 - **pending labels** — non-merged labels with at least one effective ``paper_labels`` row
   (the shared rule of :mod:`paperz.labels.effective`: non-rejected, no rejected sibling)
   created/updated after the page's ``built_through``, or flagged ``needs_full_rebuild``
-  (set by a merge/rename);
+  (set by a merge);
 - **the label's papers** — the effective ``paper_labels`` rows joined to their papers, with the
   "labelled at" watermark timestamp (``greatest(created_at, updated_at)``);
 - **review eligibility** — a paper feeds a review build when it was analyzed (it has a
   ``summaries`` row: tldr + contributions) or when it is abstract-only (parked at ``needs_pdf``
-  with an abstract), per the sprint-3 decision;
+  with an abstract);
 - **typed citation edges among the label's papers** — ``citations`` with both endpoints in the
   label, typed by the *effective* ``citation_classifications`` rows (human over LLM, like every
   other human override in paperz).
@@ -22,6 +22,7 @@ from uuid import UUID
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from paperz.contracts.domain import ClassificationSource
 from paperz.labels import effective
@@ -79,10 +80,10 @@ def _labelled_at(row: PaperLabel) -> datetime:
     return max(row.created_at, row.updated_at)
 
 
-async def pending_labels(session: AsyncSession) -> list[Label]:
-    """The labels with pending papers (newly labelled since ``built_through``, or flagged
-    ``needs_full_rebuild`` by a merge), oldest first (deterministic)."""
-    pending_exists = (
+def _pending_rows_count() -> ScalarSelect[int]:
+    """Correlated count of a label's effective ``paper_labels`` rows newer than its page's
+    ``built_through`` (the query must outer-join ``review_pages`` on ``labels``)."""
+    return (
         select(func.count())
         .select_from(PaperLabel)
         .where(
@@ -94,36 +95,30 @@ async def pending_labels(session: AsyncSession) -> list[Label]:
         )
         .scalar_subquery()
     )
+
+
+async def pending_labels(session: AsyncSession) -> list[Label]:
+    """The labels with pending papers (newly labelled since ``built_through``, or flagged
+    ``needs_full_rebuild`` by a merge), oldest first (deterministic)."""
     stmt = (
         select(Label)
         .outerjoin(ReviewPage, ReviewPage.label_id == Label.id)
         .where(Label.merged_into.is_(None))
-        .where(or_(ReviewPage.needs_full_rebuild.is_(True), pending_exists > 0))
+        .where(or_(ReviewPage.needs_full_rebuild.is_(True), _pending_rows_count() > 0))
         .order_by(Label.created_at, Label.id)
     )
     return list((await session.execute(stmt)).scalars().all())
 
 
 async def pending_label_count(session: AsyncSession) -> int:
-    pending_exists = (
-        select(func.count())
-        .select_from(PaperLabel)
-        .where(
-            PaperLabel.label_id == Label.id,
-            PaperLabel.rejected.is_(False),
-            effective.effective_row(),
-            func.greatest(PaperLabel.created_at, PaperLabel.updated_at)
-            > func.coalesce(ReviewPage.built_through, BUILT_THROUGH_EPOCH),
-        )
-        .scalar_subquery()
-    )
+    """How many labels :func:`pending_labels` would return (``GET /reviews/status``)."""
     stmt = (
         select(func.count())
         .select_from(Label)
         .outerjoin(ReviewPage, ReviewPage.label_id == Label.id)
         .where(
             Label.merged_into.is_(None),
-            or_(ReviewPage.needs_full_rebuild.is_(True), pending_exists > 0),
+            or_(ReviewPage.needs_full_rebuild.is_(True), _pending_rows_count() > 0),
         )
     )
     return int((await session.execute(stmt)).scalar_one())
@@ -147,12 +142,10 @@ async def label_paper_rows(session: AsyncSession, label_id: UUID) -> list[Labell
     ]
 
 
-async def pending_paper_count(
-    session: AsyncSession, label_id: UUID, built_through: datetime | None
-) -> int:
-    """How many of the label's papers were labelled (or relabelled) after ``built_through`` —
-    the papers an incremental build would integrate (``None`` = no page yet: all of them)."""
-    del built_through  # the comparison happens in SQL via the coalesce below
+async def pending_paper_count(session: AsyncSession, label_id: UUID) -> int:
+    """How many of the label's papers were labelled (or relabelled) after its page's
+    ``built_through`` — the papers an incremental build would integrate (no page yet: all of
+    them)."""
     stmt = (
         select(func.count())
         .select_from(PaperLabel)
@@ -233,7 +226,7 @@ async def label_edges(
         .where(Citation.citing_id.in_(paper_ids), Citation.cited_id.in_(paper_ids))
     )
     # Effective per (edge, type): a human row wins over the LLM row.
-    effective: dict[tuple[UUID, UUID, UUID], str] = {}
+    effective_types: dict[tuple[UUID, UUID, UUID], str] = {}
     human: set[tuple[UUID, UUID, UUID]] = set()
     for citing, cited, type_id, source, key in (await session.execute(stmt)).all():
         if cited is None:  # unresolved references are not in-label edges
@@ -241,11 +234,11 @@ async def label_edges(
         edge = (citing, cited, type_id)
         if source == ClassificationSource.HUMAN:
             human.add(edge)
-            effective[edge] = key
-        elif edge not in effective and edge not in human:
-            effective[edge] = key
+            effective_types[edge] = key
+        elif edge not in effective_types and edge not in human:
+            effective_types[edge] = key
     types_by_pair: dict[tuple[UUID, UUID], set[str]] = {}
-    for (citing, cited, _type_id), key in effective.items():
+    for (citing, cited, _type_id), key in effective_types.items():
         types_by_pair.setdefault((citing, cited), set()).add(key)
     return [
         (citing, cited, tuple(sorted(types)))
@@ -287,9 +280,8 @@ def review_paper_view(
 
 def is_review_eligible(paper: Paper, has_summary: bool) -> bool:
     """Whether a paper feeds a review build: analyzed (has a summary — tldr + contributions) or
-    abstract-only (an abstract is available, e.g. a paper parked at ``needs_pdf`` — the
-    sprint-3 abstract-basis case; such papers are sent with their abstract and flagged
-    ``abstract_basis``)."""
+    abstract-only (an abstract is available, e.g. a paper parked at ``needs_pdf``; such papers
+    are sent with their abstract and flagged ``abstract_basis``)."""
     return has_summary or paper.abstract is not None
 
 

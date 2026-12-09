@@ -1,8 +1,8 @@
 /**
- * The primitives gallery of the screenshot harness (routes `primitives`, `primitives-sheet`): every
- * sprint-5 primitive and the unedited shadcn components on the Reading Room tokens, in the theme
- * the harness stored (lib/theme applies it). Dev-only: served by Vite at /scripts/shots/gallery/,
- * never built or routed.
+ * The primitives gallery of the screenshot harness (routes `primitives`, `primitives-sheet`): the
+ * primitives of `src/components/primitives` and the unedited shadcn components on the Reading Room
+ * tokens, in the theme the harness stored (`@/lib/theme` applies it). Dev-only: served by Vite at
+ * /scripts/shots/gallery/, never built or routed.
  */
 
 import { StrictMode } from "react";

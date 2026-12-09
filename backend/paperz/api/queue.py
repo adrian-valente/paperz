@@ -1,7 +1,7 @@
-"""Queue and exploration-run API (design §6.7, §11). Owned by T8a/T8b.
+"""Queue and exploration-run API (design §6.7, §11).
 
-T8b wires the T8a contract to T6's queue service (``paperz.queue.service``): every route requires
-auth (``CurrentUser``), mutations run in the request session and **commit in the route**, so the
+The routes wrap the queue service (``paperz.queue.service``): every route requires auth
+(``CurrentUser``), mutations run in the request session and **commit in the route**, so the
 service's ``paperz_events`` NOTIFY payloads are delivered on commit. ``LookupError`` from the
 service maps to 404, ``ValueError`` to 409. ``GET /queue`` additionally passes the app's Postgres
 ``CircuitBreakerRepo`` (wired in ``main.py``'s lifespan) so the overview lists paused sources.
@@ -202,12 +202,7 @@ async def list_exploration_runs(
     )
 
 
-async def _run_action(
-    run_id: UUID,
-    action: str,
-    user: CurrentUser,
-    session: AsyncSession,
-) -> ExplorationRunView:
+async def _run_action(run_id: UUID, action: str, session: AsyncSession) -> ExplorationRunView:
     try:
         if action == "pause":
             run = await service.pause_run(session, run_id)
@@ -232,7 +227,7 @@ async def pause_exploration_run(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ExplorationRunView:
     """Pause the run; its queued items are skipped while paused."""
-    return await _run_action(run_id, "pause", user, session)
+    return await _run_action(run_id, "pause", session)
 
 
 @router.post("/exploration-runs/{run_id}/resume", response_model=ExplorationRunView)
@@ -242,7 +237,7 @@ async def resume_exploration_run(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ExplorationRunView:
     """Resume a paused run."""
-    return await _run_action(run_id, "resume", user, session)
+    return await _run_action(run_id, "resume", session)
 
 
 @router.post("/exploration-runs/{run_id}/cancel", response_model=ExplorationRunView)
@@ -252,4 +247,4 @@ async def cancel_exploration_run(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ExplorationRunView:
     """Cancel the run and cancel its pending (queued/parked) items."""
-    return await _run_action(run_id, "cancel", user, session)
+    return await _run_action(run_id, "cancel", session)

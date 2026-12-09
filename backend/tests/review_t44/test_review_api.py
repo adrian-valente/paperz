@@ -1,5 +1,5 @@
-"""Adversarial review tests for T44 — the API layer: the query-embedding failure modes with the
-REAL LLM client (no API key configured: LlmError before any network), admin-only backfill,
+"""Search API edge cases: the query-embedding failure modes with the REAL LLM client (no API
+key configured: LlmError before any network), admin-only backfill,
 backfill idempotency/semantics, NUL bytes at the HTTP layer, and scope equivalence with
 GET /papers."""
 
@@ -136,9 +136,8 @@ async def test_fulltext_without_api_key_works_and_the_client_is_cached_on_app_st
         assert response.json()["degraded"] is None
     client = getattr(no_key_app.state, "llm_client", None)
     assert client is not None  # built once, cached on app.state
-    first = client
     await no_key_client.get(SEARCH_PATH, params={"q": "attention", "mode": "fulltext"})
-    assert no_key_app.state.llm_client is first  # same object reused
+    assert no_key_app.state.llm_client is client  # same object reused
 
 
 # --------------------------------------------------------------------- API-level odd inputs
@@ -253,8 +252,8 @@ async def test_backfill_requires_admin(
 async def test_backfill_default_body_estimates_only(
     authed: None, db: AsyncSession, client: httpx.AsyncClient
 ) -> None:
-    # Abstract-only (no PDF): the embed sub-step can serve it (integrator: the backfill leaves
-    # out PDF-but-unparsed papers, which the analyze step skips).
+    # Abstract-only (no PDF): the embed sub-step can serve it (the backfill leaves out
+    # PDF-but-unparsed papers, which the analyze step skips).
     await make_paper(
         db,
         title="No embedding paper",
@@ -364,8 +363,8 @@ async def test_scope_library_matches_get_papers_default(
                 analysis_substeps=None,
             )
         )
-        # It resolved once before being re-queued (R4: a resolved paper stays listed even
-        # while its status is back to ``queued``).
+        # It resolved once before being re-queued (a resolved paper stays listed even while its
+        # status is back to ``queued``).
         db.add(
             StepTiming(
                 id=uuid.uuid4(),

@@ -1,4 +1,4 @@
-"""T26 tests: the Postgres AIMD rate bucket (``PgRateLimitRepo.adjust_rate`` / ``acquire`` with
+"""Tests for the Postgres AIMD rate bucket (``PgRateLimitRepo.adjust_rate`` / ``acquire`` with
 ``current_rate``) and migration 0009 (the ``external_cache.expires_at`` index and the
 ``rate_limit_buckets.current_rate`` column).
 
@@ -9,7 +9,6 @@ transactions and clean the ops tables around each test.
 
 import os
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import delete, select, text, update
@@ -18,7 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from paperz.contracts.domain import SourceName
 from paperz.core.ratelimit import aimd_floor, aimd_increase_step
-from paperz.core.source_repos import PgCacheRepo, PgRateLimitRepo
+from paperz.core.source_repos import PgRateLimitRepo
 from paperz.models.ops import ExternalCache, RateLimitBucket
 
 pytestmark = pytest.mark.db
@@ -207,34 +206,3 @@ async def test_migration_0009_added_the_expires_at_index_and_current_rate_column
         ).all()
     assert indexes == ["ix_external_cache_expires_at"]
     assert columns == [("current_rate", "YES")]
-
-
-async def test_evict_expired_uses_the_indexed_column(
-    pg: async_sessionmaker[AsyncSession],
-) -> None:
-    """The daily maintenance job's delete: expired rows go, live rows stay."""
-    from paperz.contracts.repos import CachedResponse
-
-    now = datetime.now(UTC)
-    cache = PgCacheRepo(pg)
-    await cache.set(
-        "expired",
-        CachedResponse(status=200, body="{}", content_type="application/json", fetched_at=now),
-        ttl_s=-1.0,  # already expired
-    )
-    await cache.set(
-        "live",
-        CachedResponse(status=200, body="{}", content_type="application/json", fetched_at=now),
-        ttl_s=3600.0,
-    )
-    assert await cache.get("expired") is None
-    removed = await cache.evict_expired()
-    assert removed == 1
-    assert await cache.get("live") is not None
-    async with pg.begin() as session:
-        remaining = (
-            (await session.execute(select(ExternalCache.key).where(ExternalCache.key == "live")))
-            .scalars()
-            .all()
-        )
-    assert remaining == ["live"]

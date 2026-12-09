@@ -4,7 +4,7 @@
  * implementation dependency-free and deterministic.
  */
 
-export type DiffLineKind = "add" | "remove" | "same";
+type DiffLineKind = "add" | "remove" | "same";
 
 export interface DiffLine {
   kind: DiffLineKind;

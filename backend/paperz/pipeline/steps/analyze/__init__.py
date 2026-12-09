@@ -1,9 +1,8 @@
 """The ``analyze`` pipeline step: an orchestrator of :class:`AnalysisSubstep` sub-steps
-(design §6.5; planning/2026-11-28-sprint-2.md T21a/T21b).
+(design §6.5).
 
-T21a implements ``classify_type``, ``summarize`` and ``embed`` here; T21b implements
-``classify_citations`` and ``extract_artifacts`` in this same package; sprint 3's T32 implements
-``label`` here. All code against this
+This package implements ``classify_type``, ``summarize``, ``embed``, ``classify_citations``,
+``extract_artifacts``, ``label`` and ``check_references``. All code against this
 module only. The orchestrator runs the sub-steps it was given
 in :data:`~paperz.contracts.analysis.ANALYSIS_ORDER` (type → summary → citation types → artifacts
 → embeddings; the order matters because the summary uses the effective type and the embedding
@@ -15,18 +14,18 @@ Behaviour:
 - A paper **without parsed text and without a PDF** (no ``paper_texts`` row AND ``pdf_status``
   not ``found``/``uploaded`` AND no ``pdf`` artifact — the state of a paper parked at
   ``pdf_search``) is **not fully analyzed** (summaries, citation types, artifacts and embeddings
-  need the text), but the step runs **the abstract-basis sub-steps** — type classification (U2),
-  labelling (T32) and the paper embedding (T44) — from title + abstract, recorded as
+  need the text), but the step runs **the abstract-basis sub-steps** — type classification,
+  labelling and the paper embedding — from title + abstract, recorded as
   ``|basis=abstract`` in the rows' ``prompt_version`` / on ``papers.embedding_model``, so existing
   parked papers can be backfilled with a reprocess of ``analyze``. The branch is keyed on the
   paper's text/PDF state, **not** on ``paper.status``:
   the runner's ``_begin_step`` commits the in-step status (``analyzing``) before the step body
   runs, so a parked paper must be recognizable here through the real runner too. When those rows
   are already current the step does nothing.
-- The step honours its queue item's ``analysis_substeps`` (T29/T32): when set, only those
+- The step honours its queue item's ``analysis_substeps``: when set, only those
   sub-steps run (still each skipped when current) — the labelling backfill enqueues
   ``[label]`` so it never re-runs the other, possibly stale, sub-steps.
-- A paper with a PDF but without parsed text (no ``paper_texts`` row — T20's parse step has not
+- A paper with a PDF but without parsed text (no ``paper_texts`` row — the parse step has not
   run for it), or with a ``paper_texts`` row but **zero body sections** (GROBID returned no body;
   analysis needs text) is **not analyzed**: the step returns ``StepResult.proceed()`` and the
   pipeline continues (explore still expands its references).
@@ -55,11 +54,6 @@ an INSERT into a ``papers``-referencing table takes a FOR KEY SHARE lock on the 
 LLM call (e.g. ``label``'s). Rows staged by an earlier sub-step of the same run are still visible
 to the later ones through the ``include_pending=True`` reads (``common.py`` / ``currency.py``).
 
-T21b integration: T21b's two sub-steps (``classify_citations``, ``extract_artifacts``) live in
-this package next to T21a's and are imported below by module path; ``default_substeps`` is the
-single place where they are added to the default list, so the default is the full
-:data:`~paperz.contracts.analysis.ANALYSIS_ORDER`. :class:`AnalyzeStep` also takes an explicit
-``substeps`` argument for tests.
 """
 
 from collections.abc import Sequence
@@ -98,11 +92,10 @@ def default_substeps(
     (classify_type, summarize, label, check_references, classify_citations, extract_artifacts,
     embed).
 
-    T21a's sub-steps and T32's ``label`` take the injected ``prompts`` / ``settings_reader``
-    collaborators; T21b's two read the active template and the model-per-task from the step's
+    Some sub-steps take the injected ``prompts`` / ``settings_reader``
+    collaborators; the others read the active template and the model-per-task from the step's
     own session (``prompt_templates`` / the ``llm.models`` setting), so they take no constructor
-    arguments — that is the integration contract between the two halves. R6's
-    ``check_references`` follows the same session-based pattern.
+    arguments.
     """
     return [
         ClassifyTypeSubstep(prompts=prompts, settings_reader=settings_reader),
@@ -141,7 +134,7 @@ class AnalyzeStep:
 
     async def _allowed_substeps(self, ctx: StepContext) -> set[AnalysisSubstepName] | None:
         """The sub-steps this run may execute: ``None`` = all of ``ANALYSIS_ORDER``, else the
-        queue item's ``analysis_substeps`` (T29/T32: a reprocess restricted to e.g.
+        queue item's ``analysis_substeps`` (a reprocess restricted to e.g.
         ``[label]`` never runs the other, possibly stale, sub-steps)."""
         item = await ctx.session.get(QueueItem, ctx.queue_item_id)
         if item is None or item.analysis_substeps is None:
@@ -151,7 +144,7 @@ class AnalyzeStep:
     async def _run_needs_pdf(
         self, ctx: StepContext, paper: Paper, allowed: set[AnalysisSubstepName] | None
     ) -> StepResult:
-        """U2/T32/T44: a paper with no parsed text and no PDF (a paper parked at ``pdf_search``)
+        """A paper with no parsed text and no PDF (a paper parked at ``pdf_search``)
         gets only the abstract-basis sub-steps — **classify_type, label and embed** (all three
         run from the title + abstract, recorded as ``|basis=abstract`` in the rows'
         ``prompt_version`` / on ``papers.embedding_model``); the other sub-steps need the parsed
@@ -218,7 +211,7 @@ class AnalyzeStep:
         ).first() is not None
         if not has_text and not await has_pdf(session, paper):
             # No parsed text and no PDF (a paper parked at pdf_search): only the abstract-basis
-            # sub-steps can run (U2 classify_type, T32 label, T44 embed). Keyed on the paper's
+            # sub-steps can run (classify_type, label, embed). Keyed on the paper's
             # text/PDF state, not on ``status`` — through the real runner the paper carries the
             # in-step status (``analyzing``) here, and a reprocess of analyze backfills the type,
             # the labels and the embedding.

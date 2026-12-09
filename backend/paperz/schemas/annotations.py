@@ -1,9 +1,8 @@
-"""API schemas for PDF annotations (design §4.6, §9.3; planning/2026-12-04-sprint-4.md).
+"""API schemas for PDF annotations (design §4.6, §9.3).
 
-The API contract for T40; T45 implements the routes. Geometry and limits come from the frozen
-``paperz.contracts.annotations`` (``NormalizedRect``, ``AnnotationColor``, ``MAX_RECTS``,
-``MAX_QUOTE_CHARS``, ``MAX_NOTE_CHARS``) so the API, the schema and the frontend generated client
-share one definition.
+Geometry and limits come from the frozen ``paperz.contracts.annotations`` (``NormalizedRect``,
+``AnnotationColor``, ``MAX_RECTS``, ``MAX_QUOTE_CHARS``, ``MAX_NOTE_CHARS``) so the API, the
+schema and the frontend generated client share one definition.
 """
 
 from datetime import datetime
@@ -27,7 +26,7 @@ __all__ = [
     "PaperAnnotationsResponse",
 ]
 
-#: Field docstrings become OpenAPI descriptions (the frontend agents code against this contract).
+#: Field docstrings become OpenAPI descriptions (the frontend codes against this contract).
 _DOCSTRINGS_AS_DESCRIPTIONS = ConfigDict(use_attribute_docstrings=True)
 
 

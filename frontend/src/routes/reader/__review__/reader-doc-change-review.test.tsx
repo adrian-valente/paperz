@@ -1,9 +1,8 @@
 /**
- * Adversarial review test (T43): navigating between two papers' readers keeps the same route
- * component mounted (only the `$paperId` param changes), so `PdfViewer` receives a new `file`
- * without remounting. The deep link of the NEW paper (`?page=N`) must still be applied and the
- * passage flash must still work — the viewer's one-shot flags (`deepLinkAppliedRef`,
- * `flashConsumed`) must reset when the document changes.
+ * Navigating between two papers' readers keeps the same route component mounted (only the
+ * `$paperId` param changes), so `PdfViewer` receives a new `file` without remounting. The deep
+ * link of the NEW paper (`?page=N`) must still be applied — the viewer's per-document state
+ * (`appliedFileRef`) must reset when the document changes.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";

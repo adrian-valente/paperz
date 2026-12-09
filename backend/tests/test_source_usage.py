@@ -1,4 +1,4 @@
-"""Sprint 5 follow-up S2: external API usage (``source_usage_daily``, ``GET /usage/sources``).
+"""External API usage (``source_usage_daily``, ``GET /usage/sources``).
 
 - Recording in ``SourceHttpClient`` (respx + in-memory repos + a recording usage double, no
   network): one event per HTTP attempt with its outcome and latency (success, 404, other 4xx,

@@ -1,4 +1,4 @@
-"""R6c tests: a ``link_check`` ``different_work`` unlinks the S2 edge only with positive
+"""Tests for a ``link_check`` ``different_work`` unlinks the S2 edge only with positive
 evidence - the model-stated ``basis`` must be allowed
 (:func:`paperz.contracts.references.basis_allows_unlink`) and a
 ``contradicting_written_entry`` basis additionally requires the payload's best written entry

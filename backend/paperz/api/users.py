@@ -1,4 +1,4 @@
-"""Users API (design §11 ``/admin/…``, §13). Owned by T2 (planning/2026-11-26-sprint.md).
+"""Users API (design §11 ``/admin/…``, §13).
 
 - ``GET   /users``        admin — list all users;
 - ``PATCH /users/{id}``   admin — change a user's role (``{role}``), refusing to demote the
@@ -42,7 +42,7 @@ async def update_user(
 ) -> UserOut:
     """Change a user's role. The last admin cannot be demoted (409)."""
     # Serialize with setup and all other role changes: the admin count + role update must be
-    # atomic with respect to other admin-set mutations (review finding: TOCTOU race).
+    # atomic with respect to other admin-set mutations (otherwise a TOCTOU race).
     await db.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": ADMIN_GUARD_LOCK_KEY}
     )

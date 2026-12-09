@@ -1,13 +1,13 @@
-"""The ``classify_type`` analysis sub-step (design §6.5a; planning T21a; U2 basis fallback).
+"""The ``classify_type`` analysis sub-step (design §6.5a).
 
-Input (per T17's ``classify_type`` template): the active ``paper_types`` rows (``{key, name,
+Input (per the shipped ``classify_type`` template): the active ``paper_types`` rows (``{key, name,
 description}``), the title, the abstract (``papers.abstract``, else the parsed abstract section),
 the introduction and conclusion sections truncated, and the section headings. Output
 (:class:`~paperz.schemas.llm_outputs.ClassifyTypeOutput`): ``primary_type``, ``secondary_types``,
 ``confidence``, ``rationale`` — the type keys are validated against the active taxonomy here (the
 output model cannot, admins can add types).
 
-**Basis (U2):** the same prompt and taxonomy are used for both bases, only the inputs differ.
+**Basis:** the same prompt and taxonomy are used for both bases, only the inputs differ.
 The full-text path (:meth:`ClassifyTypeSubstep.run`, papers with parsed text) sends the
 intro/conclusion/headings and stores the plain composite ``prompt_version``. The abstract path
 (:meth:`ClassifyTypeSubstep.run_from_abstract` — ``pdf_search`` right before parking a paper as
@@ -98,7 +98,7 @@ class ClassifyTypeSubstep:
         — the single implementation of "is this output current", which the API's per-output
         staleness markers also read. Current when the ``llm`` row exists, is not stale, and was
         produced with the current model, the active template + taxonomy versions (the composite
-        ``prompt_version``, basis part included — U2: ``|basis=abstract`` for a parked
+        ``prompt_version``, basis part included — ``|basis=abstract`` for a parked
         ``needs_pdf`` paper) and the still-active version of its primary type."""
         states = await analysis_output_staleness(
             ctx.session,
@@ -121,7 +121,7 @@ class ClassifyTypeSubstep:
         await self._run(ctx, ClassificationBasis.FULL_TEXT)
 
     async def run_from_abstract(self, ctx: AnalysisContext) -> None:
-        """The U2 abstract path: the same template and taxonomy, but only title + abstract — no
+        """The abstract path: the same template and taxonomy, but only title + abstract — no
         section text. Used by ``pdf_search`` right before parking a paper as ``needs_pdf`` and by
         the ``analyze`` step when it meets a parked paper (a reprocess backfills the type). The
         row's ``prompt_version`` gets the ``|basis=abstract`` part."""

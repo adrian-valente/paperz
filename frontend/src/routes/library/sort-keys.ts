@@ -1,5 +1,5 @@
 /**
- * Sort keys of the library's orders (follow-up S1) and of the paper page's reference lists: the
+ * Sort keys of the library's orders and of the paper page's reference lists: the
  * family name in an author name, the first author of a reference as the paper wrote it
  * ("A. Radford, J. W. Kim et al."), the letter heading of a title or a name, and the
  * comparison of two keys.

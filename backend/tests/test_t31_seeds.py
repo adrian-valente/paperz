@@ -1,17 +1,17 @@
-"""Tests for the sprint-3 seed rows and migration ``0013_T31_label_review_prompts`` (T31).
+"""Tests for the seed rows and migration ``0013_T31_label_review_prompts`` .
 
 Database tests (``@pytest.mark.db``, run against this worktree's migrated test database inside a
 rolled-back transaction):
 
 - at head, the five label/review template rows exist, version 1, active, with exactly the shipped
-  text;
+ text;
 - :func:`paperz.llm.defaults.ensure_defaults` re-inserts them when missing, is idempotent, never
-  re-activates a deactivated row and never overwrites a user-edited row;
+ re-activates a deactivated row and never overwrites a user-edited row;
 - migration 0013's ``upgrade``/``downgrade`` run up/down/up cleanly (driven in-process through
-  alembic's ``Operations.context``, so no subprocess is needed), insert only missing
-  ``(task, version)`` rows, and leave user-edited rows alone on downgrade.
+ alembic's ``Operations.context``, so no subprocess is needed), insert only missing
+ ``(task, version)`` rows, and leave user-edited rows alone on downgrade.
 
-The migration file ships with ``down_revision = "0012"`` (T29's migration, written in parallel;
+The migration file ships with ``down_revision = "0012"`` (migration, written in parallel;
 the integrator chains it at merge), so these tests drive the module's functions directly instead
 of shelling out to ``alembic``.
 """

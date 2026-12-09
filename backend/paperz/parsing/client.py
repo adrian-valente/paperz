@@ -8,7 +8,7 @@ rewriting): a plain ``httpx.AsyncClient`` against ``get_settings().grobid_url``.
 
 - ``POST {base}/api/processFulltextDocument`` as multipart form: the PDF in the ``input`` file
   field, plus ``consolidateHeader=0``, ``consolidateCitations=0`` (paperz resolves references
-  itself, T20), ``segmentSentences=1`` and the ``teiCoordinates`` field repeated for ``s``,
+  itself), ``segmentSentences=1`` and the ``teiCoordinates`` field repeated for ``s``,
   ``ref`` and ``head`` (page numbers).
 - The GROBID version comes from ``GET {base}/api/version`` and is cached on the instance.
 - Timeouts are generous (large PDFs take 30+ s to parse): 180 s read, 10 s connect.

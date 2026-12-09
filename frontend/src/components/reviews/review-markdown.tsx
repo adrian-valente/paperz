@@ -36,7 +36,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
 
 /** Keys outside the label looked up per page (a review cites its own label's papers). */
-export const MAX_MISSING_LOOKUPS = 12;
+const MAX_MISSING_LOOKUPS = 12;
 
 /** The `a` override: citation anchors become `CitationLinks`, other links open in a new tab. */
 function Anchor({
@@ -176,13 +176,11 @@ export function ReviewMarkdown({
   papers,
   variant = "article",
   resolveMissing = false,
-  className,
 }: {
   content: string;
   papers?: ReadonlyMap<string, PaperListItem>;
   variant?: "article" | "compact";
   resolveMissing?: boolean;
-  className?: string;
 }) {
   const known = useMemo(() => papers ?? new Map<string, PaperListItem>(), [papers]);
   const found = useMissingCitationPapers(content, known, resolveMissing);
@@ -199,7 +197,6 @@ export function ReviewMarkdown({
         className={cn(
           "min-w-0 font-serif text-ink",
           variant === "article" ? "text-reading" : "text-[0.96875rem] leading-[25px]",
-          className,
         )}
       >
         <Markdown

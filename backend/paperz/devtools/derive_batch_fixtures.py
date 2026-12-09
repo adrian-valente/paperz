@@ -1,8 +1,8 @@
 """Derive the S2 ``POST /paper/batch`` fixture *with embedded references* from the recorded
-single-paper and ``/references`` fixtures (task B1, item 7).
+single-paper and ``/references`` fixtures.
 
 The live S2 API was **not** re-recorded for this (no key in this environment, and S2 throttles):
-the batch-with-references response is derived deterministically from what T3 already recorded:
+the batch-with-references response is derived deterministically from the recorded fixtures:
 
 - each requested id's paper object comes from its recorded ``GET /graph/v1/paper/{id}``
   fixture (fields = the plain paper fields);

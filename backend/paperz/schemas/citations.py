@@ -1,10 +1,9 @@
-"""API schemas for citation classifications and citation contexts (design §4.3, §6.5(d);
-planning/2026-11-28-sprint-2.md T19).
+"""API schemas for citation classifications and citation contexts (design §4.3, §6.5(d)).
 
-``CitationEdge`` (in :mod:`paperz.schemas.papers`) carries the new sprint-2 fields built from
-these models. Like paper types, a human-set citation type is never overwritten by reprocessing:
-the effective rows are returned in ``types`` (``source == human`` wins) and the stored LLM rows
-in ``llm_suggestion``.
+``CitationEdge`` (in :mod:`paperz.schemas.papers`) carries the fields built from these models.
+Like paper types, a human-set citation type is never overwritten by reprocessing: the effective
+rows are returned in ``types`` (``source == human`` wins) and the stored LLM rows in
+``llm_suggestion``.
 """
 
 from pydantic import BaseModel, Field

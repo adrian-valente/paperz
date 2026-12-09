@@ -1,4 +1,4 @@
-"""Tests for ``paperz.parsing.sections`` heading heuristics (T15)."""
+"""Tests for ``paperz.parsing.sections`` heading heuristics ."""
 
 import pytest
 

@@ -1,4 +1,4 @@
-"""R3 tests: manual label pools (``auto_label = false``, e.g. the seeded "My labels") are never
+"""Tests for manual label pools (``auto_label = false``, e.g. the seeded "My labels") are never
 labelled by the LLM — the ``label`` sub-step (full-text and abstract paths) skips them, and the
 currency rule ignores them.
 

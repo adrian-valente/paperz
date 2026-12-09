@@ -1,6 +1,6 @@
 /**
  * A highlighted snippet: the API returns the matching text as segments `[{text, match}]`
- * (T40 contract — never HTML), and the matched pieces are rendered with `<mark>` in the deck's
+ * (never HTML), and the matched pieces are rendered with `<mark>` in the design's
  * soft green (slide 07). React escapes the text, so a snippet can never inject markup.
  */
 

@@ -1,4 +1,5 @@
-"""Content-addressed file storage (design §3, §6.3). Implemented by T5 (``LocalBlobStore``)."""
+"""Content-addressed file storage (design §3, §6.3), implemented by
+``paperz.core.blobstore.LocalBlobStore``."""
 
 import hashlib
 from collections.abc import AsyncIterator

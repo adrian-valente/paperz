@@ -2,12 +2,12 @@
 case.
 
 - The map-step group cap must be bounded by the model's usable context (the full-text budget);
-  today it is a fixed 32k tokens, so with a small-context model configured for ``summarize`` a
-  map call can exceed the model's context window and fail permanently (LlmError -> item failed).
+ today it is a fixed 32k tokens, so with a small-context model configured for ``summarize`` a
+ map call can exceed the model's context window and fail permanently (LlmError -> item failed).
 - ``group_sections`` unit behavior (single oversized section forms its own group).
 - A paper with a ``paper_texts`` row but zero ``paper_sections`` (reachable via T20 when GROBID
-  returns no body) currently makes the whole analyze step fail with LlmError instead of being
-  skipped like unparsed papers.
+ returns no body) currently makes the whole analyze step fail with LlmError instead of being
+ skipped like unparsed papers.
 """
 
 import uuid

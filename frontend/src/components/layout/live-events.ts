@@ -18,7 +18,7 @@ export function publishLiveEvent(event: PaperzEvent): void {
   for (const listener of [...listeners]) listener(event);
 }
 
-/** Subscribe to the live events for the lifetime of the component; returns nothing. */
+/** Subscribe to the live events for the lifetime of the component. */
 export function useLiveEvent(handler: Listener): void {
   const handlerRef = useRef(handler);
   useEffect(() => {

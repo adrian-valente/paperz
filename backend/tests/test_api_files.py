@@ -1,10 +1,10 @@
-"""Tests for ``GET /api/v1/files/{artifact_id}`` (T5, design §11/§13): the route requires
+"""Tests for ``GET /api/v1/files/{artifact_id}`` (design §11/§13): the route requires
 ``paperz.auth.deps.CurrentUser`` (401 without it), streams the stored blob with the artifact's
 content type and a ``Content-Disposition`` filename built from the paper's citation key, and is
 404 for unknown artifacts, artifacts without a stored blob, and blobs missing from the store.
 
-The app is built with a temp ``blob_dir``; ``current_user`` is overridden as the docs describe,
-and the 401 test uses the un-overridden app.
+The app is built with a temp ``blob_dir``; ``current_user`` is overridden, and the 401 test
+uses the un-overridden app.
 """
 
 import uuid
@@ -101,7 +101,7 @@ async def make_pdf_artifact(
 
 
 async def test_download_requires_auth(client: httpx.AsyncClient) -> None:
-    """Without the current_user override the route is 401 (until T2 implements auth)."""
+    """Without the current_user override the route is 401."""
     response = await client.get(f"/api/v1/files/{uuid.uuid4()}")
     assert response.status_code == 401
 

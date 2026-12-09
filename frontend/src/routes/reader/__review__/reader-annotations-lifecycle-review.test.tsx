@@ -1,5 +1,5 @@
 /**
- * Adversarial review tests for T47 reader wiring (`reader-annotations.tsx` + `ReaderPage.tsx`):
+ * Edge cases of the reader's annotation wiring (`reader-annotations.tsx` + `ReaderPage.tsx`):
  *
  * - the selection popover is anchored to the selection's client rect; when the reader scrolls
  *   or zooms while it is open, the anchor moves with the page, so the fixed-position popover
@@ -72,7 +72,7 @@ function renderAt(path: string) {
   return { router, queryClient, ...utils };
 }
 
-/** Select the text of page 1's text layer span (jsdom has no layout; give the range geometry). */
+/** Select the text of `page`'s text layer span (jsdom has no layout; give the range geometry). */
 function selectPageText(page: number): void {
   const span = document.querySelector(`[data-reader-page="${page}"] .textLayer span`);
   if (span == null) throw new Error("page span not rendered");
@@ -107,7 +107,7 @@ beforeEach(() => {
   installAnnotationsApi({ annotations: [A_PAGE1, A_OTHER_PDF], currentArtifactId: ARTIFACT_CURRENT });
 });
 
-describe("T47 review: popover vs scroll/zoom, deep-link edges", () => {
+describe("reader annotations: popover vs scroll/zoom, deep-link edges", () => {
   it("closes the selection popover when the reader scrolls while it is open", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });

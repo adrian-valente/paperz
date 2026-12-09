@@ -1,8 +1,7 @@
-"""T34 tests: the review API routes in :mod:`paperz.api.reviews` (design §11; planning sprint 3
-T34; R2: manual builds only) — page get/save with the overwrite flag, revisions
-(list/get/restore), rebuild estimate and defer, and the status (no schedule since R2). Same
-fixtures as the other API tests (``test_api_support``); the prompt repo and the
-maintenance-queue deferrer are overridden with fakes.
+"""The review API routes in :mod:`paperz.api.reviews` (design §11; manual builds only) — page
+get/save with the overwrite flag, revisions (list/get/restore), rebuild estimate and defer, and the
+status (no schedule). Same fixtures as the other API tests (``test_api_support``); the prompt repo
+and the maintenance-queue deferrer are overridden with fakes.
 """
 
 from collections.abc import Iterator
@@ -73,7 +72,7 @@ async def test_get_review_page_without_page_is_empty_with_pending_count(
     body = response.json()
     assert body["label_id"] == str(label.id)
     assert body["content_md"] == ""
-    assert body["has_page"] is False  # R2: no page until one is explicitly built
+    assert body["has_page"] is False  # no page until one is explicitly built
     assert body["pending_papers"] == 3
     assert body["built_through"] is None
     assert body["needs_full_rebuild"] is False
@@ -278,7 +277,7 @@ async def test_review_status_defaults(
     response = await client.get("/api/v1/reviews/status")
     assert response.status_code == 200
     body = response.json()
-    # R2: no schedule fields — pages are built only on explicit request.
+    # No schedule fields: pages are built only on explicit request.
     assert "schedule" not in body
     assert "next_run_at" not in body
     assert body["labels_pending"] == 1

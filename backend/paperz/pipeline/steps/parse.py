@@ -1,4 +1,4 @@
-"""The ``parse`` pipeline step (design §5, §6.4; T20).
+"""The ``parse`` pipeline step (design §5, §6.4).
 
 For a paper with a stored PDF the step:
 
@@ -17,7 +17,7 @@ For a paper with a stored PDF the step:
    it — e.g. a reprocess with ``steps=[parse]``), the step extends its own item so the runner
    continues into ``analyze`` restricted to the ``embed`` sub-step
    (``queue_items.analysis_substeps = [..., embed]``): the embed sub-step then runs **in the same
-   queue item** and no chunk stays without an embedding (T42). A normal pipeline run chains
+   queue item** and no chunk stays without an embedding. A normal pipeline run chains
    parse → analyze anyway, so nothing is scheduled there.
 5. matches the parsed references to the paper's citations and merges the in-text mentions into
    ``citations.contexts`` (:mod:`paperz.pipeline.references`);
@@ -49,7 +49,7 @@ to the blob store *before* that transaction commits: the store is content-addres
 -> same key), so a step that fails or is rolled back later leaves at most an orphan blob under
 the TEI namespace, which is harmless and simply overwritten on the next successful parse.
 ``build_steps`` registers the step only when a ``GrobidClient`` is configured (the production
-build always builds one from ``settings.grobid_url``); without one it keeps the sprint-1
+build always builds one from ``settings.grobid_url``); without one it keeps the
 ``NoopStep`` placeholder.
 """
 
@@ -204,7 +204,7 @@ class ParseStep:
         chunks = build_chunks(doc.sections, mentions=doc.mentions)
         n_chunks = await store_chunks(session, paper.id, section_ids, chunks)
         n_unembedded = await self._schedule_embed_for_unembedded_chunks(ctx, paper)
-        # R6: reconcile S2's reference list with GROBID's. The list is read without the
+        # Reconcile S2's reference list with GROBID's. The list is read without the
         # network (response cache, else the paper's current S2 edges); the plan decides the
         # clear cases deterministically and records the ambiguous ones as pending checks for
         # the check_references sub-step (which runs before explore, so a wrong link is never
@@ -274,7 +274,7 @@ class ParseStep:
         return StepResult.proceed()
 
     async def _schedule_embed_for_unembedded_chunks(self, ctx: StepContext, paper: Paper) -> int:
-        """T42: make sure a re-parse never leaves chunks without an embedding.
+        """Make sure a re-parse never leaves chunks without an embedding.
 
         :func:`~paperz.pipeline.chunking.store_chunks` keeps the embedding of every chunk whose
         text is unchanged, so only the changed chunks come back unembedded. When this queue item

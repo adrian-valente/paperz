@@ -1,5 +1,5 @@
 /**
- * "Read" button tests (planning T43 entry point; sprint 5 A2): the filled button of the paper
+ * "Read" button tests (A2): the filled button of the paper
  * header. With a stored PDF (kind `pdf` with a `storage_key`, the same rule the reader uses) it
  * links to `/papers/$paperId/read`; without one it stays in place, disabled, and says why (by
  * PDF status) in its tooltip and accessible description.

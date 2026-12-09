@@ -1,4 +1,4 @@
-"""API schemas for the local citation graph (design §9.2; planning/2026-11-28-sprint-2.md T19).
+"""API schemas for the local citation graph (design §9.2).
 
 ``GET /graph/local`` returns the compact node/edge arrays the Cytoscape view renders: node color
 = primary paper type, node size = ``in_library_citations``, dashed = ``needs_pdf`` (the

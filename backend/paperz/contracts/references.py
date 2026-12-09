@@ -1,6 +1,4 @@
-"""Shared vocabulary for the R6 reference reconciliation and LLM check (design §6.2-§6.4;
-planning/2026-12-04-sprint-4.md, "Follow-up round R4-R7", rows References and Reference
-display).
+"""Shared vocabulary for the reference reconciliation and LLM check (design §6.2-§6.4).
 
 The deterministic layer (``paperz.references``) decides the clear cases - identifier
 validation, parsing artifacts, confident pairings - and records every ambiguous item as a
@@ -85,9 +83,9 @@ class DifferentWorkBasis(StrEnum):
 
 
 def basis_allows_unlink(basis: str | DifferentWorkBasis | None) -> bool:
-    """Whether a ``different_work`` verdict with this basis may unlink a ``link_check`` edge
-    (R6c policy): only :data:`DifferentWorkBasis.CONTRADICTING_WRITTEN_ENTRY` (additionally
-    guarded by a strong title match in ``paperz.references.apply``) and
+    """Whether a ``different_work`` verdict with this basis may unlink a ``link_check`` edge:
+    only :data:`DifferentWorkBasis.CONTRADICTING_WRITTEN_ENTRY` (additionally guarded by a
+    strong title match in ``paperz.references.apply``) and
     :data:`DifferentWorkBasis.IMPLAUSIBLE_CANDIDATE` carry positive evidence that the link is
     wrong."""
     if basis is None:

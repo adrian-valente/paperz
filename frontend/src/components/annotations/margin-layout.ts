@@ -21,7 +21,7 @@ export interface MarginItem {
   height: number;
 }
 
-export interface MarginLayout {
+interface MarginLayout {
   /** Top of each placed card, by id. */
   tops: Map<string, number>;
   /** Cards left out (in reading order), summed up in the summary line. */
@@ -30,7 +30,7 @@ export interface MarginLayout {
   summaryTop: number | null;
 }
 
-export interface MarginLayoutOptions {
+interface MarginLayoutOptions {
   /** Bottom of the band, px from the page top. */
   limit: number;
   gap?: number;

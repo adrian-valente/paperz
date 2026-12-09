@@ -1,17 +1,17 @@
 /**
- * Sprint 4 (planning/2026-12-04-sprint-4.md).
+ * The PDF reader, annotations and search.
  *
- * T39 smoke (kept): the pdf.js plumbing works on the production build behind Caddy. A synthetic
+ * Smoke test: the pdf.js plumbing works on the production build behind Caddy. A synthetic
  * open-access seed gets its mock PDF stored; the reader renders page 1 with pdf.js (worker from
  * our bundle, text layer filled), and the pdf.js data files under /pdfjs/ are real files with
  * usable content types (not the SPA's index.html fallback).
  *
- * T49 scenario (objective 7): after `setupAdmin` and adding the synthetic OA seed, once it is
- * analyzed (chunks embedded):
+ * Scenario: after `setupAdmin` and adding the synthetic OA seed, once it is analyzed (chunks
+ * embedded):
  *
  *   1. paper page "Read" button → the reader: page 1 renders (canvas + text layer), the page
  *      indicator shows N pages (the synthetic mock PDF has ≥ 3), zoom in/out keeps the page,
- *      the page jump works;
+ *      the page jump and the outline work;
  *   2. select text in the text layer → pick a color → add a note → save: the highlight overlay is
  *      drawn, the sidebar lists it with the note, a reload keeps both, and the paper page shows
  *      "1 note" on its Annotations row;
@@ -20,10 +20,11 @@
  *      and the passage flashes (`mark.passage-flash` in the text layer);
  *   4. semantic search (`mode=semantic`, the "Meaning" tab) with the exact text of that chunk —
  *      the mock LLM's embeddings are hash-based, so only the identical text shares the chunk's
- *      vector — the seed is the first result;
+ *      vector — the seed is found, and is the first result when scoped to papers citing one of
+ *      its references (`cites`);
  *   5. search the annotation's note text: an annotation passage appears; clicking it opens the
  *      reader with that annotation selected in the sidebar and drawn in the overlay;
- *   6. the header search box: `/` focuses it, Enter navigates to `/search?q=…`.
+ *   6. the global search box: `/` focuses it, Enter navigates to `/search?q=…`.
  *
  * All waits are condition-based (waitFor / expect polling); the pipeline waits are generous only
  * where the queue runs.
@@ -46,7 +47,7 @@ import {
 /** Open access in synthetic mode (`synthetic_is_oa`), so its mock PDF is downloaded and stored. */
 const SEED_DOI = "10.9999/paperz-sprint4-seed";
 
-/** The T49 scenario's own seed (also deterministically OA), so the two tests never share a paper. */
+/** The scenario's own seed (also deterministically OA), so the two tests never share a paper. */
 const SCENARIO_DOI = "10.9999/paperz-sprint4-e2e";
 
 const PDFJS_FILES: { path: string; contentType?: string }[] = [
@@ -82,7 +83,7 @@ test("sprint 4 smoke: a stored PDF renders in the reader with pdf.js served by C
   await page.goto(`/papers/${paperId}/read`);
   await expect(page.getByRole("heading", { name: "Reader" })).toBeVisible();
   const viewer = page.getByTestId("pdf-viewer");
-  // T49: the synthetic mock PDF is realistic now — several pages, not just one.
+  // The synthetic mock PDF has several pages.
   await expect(viewer).toHaveAttribute("data-page-count", /^[3-9]\d*$/, { timeout: 60_000 });
   await expect(viewer.locator("canvas").first()).toBeVisible();
   await expect(viewer.locator(".textLayer").first()).toContainText("paperz mock sources PDF");
@@ -270,15 +271,15 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   );
   await expect(page.getByTestId(`annotation-${annotation.id}`)).toBeVisible({ timeout: 60_000 });
 
-  // --- 6. the header search box: "/" focuses it, Enter navigates to /search?q=… -----------
+  // --- 6. the global search box: "/" focuses it, Enter navigates to /search?q=… -----------
   await page.goto("/library");
   await page.keyboard.press("/");
-  // R4: the library page has its own search box, so the global field (sprint 5: in the
-  // sidebar) is found by its exact name.
-  const headerBox = page.getByRole("searchbox", { name: "Search", exact: true });
-  await expect(headerBox).toBeFocused();
-  await headerBox.fill("zeppelin");
-  await headerBox.press("Enter");
+  // The library page has its own search box, so the global field (in the sidebar) is found by
+  // its exact name.
+  const globalSearchBox = page.getByRole("searchbox", { name: "Search", exact: true });
+  await expect(globalSearchBox).toBeFocused();
+  await globalSearchBox.fill("zeppelin");
+  await globalSearchBox.press("Enter");
   await expect(page).toHaveURL(/\/search\?q=zeppelin/);
   await expect(page.getByTestId("search-results")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("search-result").first()).toContainText(title);

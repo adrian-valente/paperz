@@ -1,8 +1,5 @@
 """Citations of a paper with their types and contexts; human citation-type overrides (design §11).
 
-Registered by T13; schemas and route stubs by T19; implemented by T22. Do not register routers
-anywhere else.
-
 ``PATCH /citations/{id}`` replaces the ``citation_classifications`` rows with ``source = human``
 for the edge (reprocessing never overwrites them; the LLM rows stay visible as
 ``llm_suggestion``) and returns the updated edge. 404 for an unknown citation id or an unknown
@@ -84,6 +81,6 @@ async def patch_citation(
     await session.flush()
     await session.commit()
     edge = (await analysis.edges_out(session, [row]))[0]
-    # R6: the server-side display title (what the paper wrote) on the returned edge.
+    # The server-side display title (what the paper wrote) on the returned edge.
     edge.display_title = display_title(row, edge.cited.title if edge.cited is not None else None)
     return edge

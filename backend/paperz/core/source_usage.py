@@ -1,4 +1,4 @@
-"""External API usage recording (sprint 5 follow-up S2).
+"""External API usage recording.
 
 Every call of :class:`paperz.core.http.SourceHttpClient` ends in one :class:`SourceOutcome`, which
 is counted in ``source_usage_daily`` (one row per UTC day, source and outcome; migration 0019):

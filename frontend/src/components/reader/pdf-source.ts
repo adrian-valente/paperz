@@ -1,6 +1,5 @@
 /**
- * Which PDF the reader opens for a paper, and its file URL (planning T43; T47 switches to
- * T40's `PaperDetail.reader`).
+ * Which PDF the reader opens for a paper, and its file URL.
  *
  * `PaperDetail.reader` (`{artifact_id, mime, page_count}`, the stored PDF the reader opens) wins
  * when present; the artifacts lookup stays as the fallback for paper details that predate the
@@ -10,7 +9,7 @@
 import type { PaperDetail } from "@/components/papers/use-papers";
 
 /** The part of the PDF artifact the reader needs: its id (served by `/files/{id}`). */
-export interface ReaderArtifactRef {
+interface ReaderArtifactRef {
   id: string;
 }
 

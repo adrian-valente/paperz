@@ -1,10 +1,10 @@
 /**
- * Adversarial review tests (T35, focus (b)): the editor's behavior across an SSE
- * `review.updated` refetch (the event invalidates `queryKeys.reviews.page(labelId)`, so the
- * `ReviewSection` re-renders `ReviewEditor` with a new `page` prop).
+ * Adversarial tests of the editor's behavior across an SSE `review.updated` refetch (the event
+ * invalidates `queryKeys.reviews.page(labelId)`, so the `ReviewSection` re-renders
+ * `ReviewEditor` with a new `page` prop).
  *
  * - While the user is editing, the textarea must NOT be wiped; the save then sends the old
- *   `base_updated_at` and the server's `overwrote_newer` warning shows. (regression test)
+ *   `base_updated_at` and the server's `overwrote_newer` warning shows.
  * - When the user has NO unsaved edits, the editor must follow the new page: the textarea shows
  *   the new content, the Save button stays disabled, and nothing is ever PUT. A phantom
  *   "unsaved changes" state here would let one click clobber the fresh LLM build with the stale

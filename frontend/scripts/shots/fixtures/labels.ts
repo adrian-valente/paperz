@@ -3,7 +3,7 @@
  * Labels come from the real sample; their ids are stable so library rows and papers can point
  * at them (`labelByName`).
  *
- * Sprint 5 (U6, slide 09): the label pages. "Explicit Dynamics" (the slide's label, its five real
+ * The label pages (slide 09): "Explicit Dynamics" (the slide's label, its five real
  * sample papers) has a long review (six sections, illustrative prose) citing them by key, two
  * papers pending, four revisions with a change summary and diffable contents; "Agent Harness"
  * and "AI Benchmark" have short, up-to-date reviews; "Neural Operator" needs a full rebuild; every
@@ -27,7 +27,7 @@ type PdfStatus = components["schemas"]["PdfStatus"];
 type ReviewPageOut = components["schemas"]["ReviewPageOut"];
 type ReviewRevisionOut = components["schemas"]["ReviewRevisionOut"];
 
-export const POOLS: LabelPoolOut[] = LABEL_POOLS.map(({ pool, labels }, index) => ({
+const POOLS: LabelPoolOut[] = LABEL_POOLS.map(({ pool, labels }, index) => ({
   id: uuid(0x1a, index + 1),
   name: pool,
   description: pool === "My labels" ? "Labels you add by hand." : `${pool} found across the library.`,
@@ -79,7 +79,7 @@ export function poolOf(label: LabelOut): LabelPoolOut {
   return POOLS.find((pool) => pool.id === label.pool_id) ?? POOLS[0]!;
 }
 
-// --------------------------------------------------------------------------- label pages (U6)
+// --------------------------------------------------------------------------- label pages
 
 /** The library's paper id of a sample row (the same as `library.ts`, which this leaf cannot import). */
 const rowPaperId = (index: number) => uuid(0xb0, index + 1);
@@ -161,7 +161,7 @@ const ED_KEYS = {
 };
 
 /** The Explicit Dynamics review (illustrative prose, real papers): six sections, a list, a quotation. */
-export const ED_REVIEW = `## What the label covers
+const ED_REVIEW = `## What the label covers
 
 Explicit dynamics integrates the equations of motion forward in time without solving a global system at every step, which makes it the workhorse for short, violent events such as crash and impact. The oldest paper here sets out explicit algorithms for the nonlinear dynamics of shells [@${ED_KEYS.belytschko}], the element family that still dominates vehicle models.
 
@@ -201,7 +201,7 @@ const ED_PREVIOUS = ED_REVIEW.replace(
 const ED_RUN_ID = uuid(0x1e, 1);
 export const ED_ID = ED.id;
 export const NO_REVIEW_LABEL = labelByName("Structural Crashworthiness");
-export const AGENT_HARNESS = labelByName("Agent Harness");
+const AGENT_HARNESS = labelByName("Agent Harness");
 
 function page(labelId: string, overrides: Partial<ReviewPageOut> = {}): ReviewPageOut {
   return {

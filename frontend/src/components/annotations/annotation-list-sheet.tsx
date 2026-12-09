@@ -1,5 +1,5 @@
 /**
- * The per-page annotation list in a sheet (sprint 5, slide 08): from the right, under the
+ * The per-page annotation list in a sheet (slide 08): from the right, under the
  * reader's toolbar, or from the bottom of a window narrower than 760 px; above the attribution
  * line under the reader (`SideSheet`). Below 1100 px of viewer
  * width it is the annotations' place, one click away; beside the margin notes it is "All N", and
@@ -15,7 +15,7 @@ import { SideSheet } from "@/components/primitives/side-sheet";
 import { cn } from "@/lib/utils";
 
 /** The window width under which the list comes from the bottom. */
-export const BOTTOM_SHEET_QUERY = "(max-width: 759px)";
+const BOTTOM_SHEET_QUERY = "(max-width: 759px)";
 
 /** Marks the toolbar control that toggles the sheet (a click on it is not an outside click). */
 export const LIST_TOGGLE_ATTRIBUTE = "data-annotation-list-toggle";

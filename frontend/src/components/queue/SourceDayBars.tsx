@@ -1,5 +1,5 @@
 /**
- * A source's requests per day as a small bar sparkline (sprint 5 S2): one bar per day of the
+ * A source's requests per day as a small bar sparkline: one bar per day of the
  * range, scaled to the source's busiest day, the day's errors and rate-limited answers stacked
  * on top in amber. Plain SVG on the theme tokens (no chart library, no animation); each bar has a
  * native tooltip with the day's numbers.

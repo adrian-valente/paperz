@@ -1,4 +1,4 @@
-"""Unit tests for the ``resolve`` step (``paperz.pipeline.steps.resolve``; T7).
+"""Unit tests for the ``resolve`` step (``paperz.pipeline.steps.resolve``; ).
 
 The step runs against the rolled-back ``db_session`` with fake source clients
 (``contracts.fakes``); the URL-only path mocks the publisher page with respx using the recorded

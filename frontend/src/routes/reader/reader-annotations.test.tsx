@@ -1,5 +1,5 @@
 /**
- * Reader-level tests for the annotations wiring (planning T47; sprint 5 U5): through the real
+ * Reader-level tests for the annotations wiring: through the real
  * router with the pdf.js fake, the reader mounts the annotation overlay on the pages, the
  * per-page list one click away (the toolbar's Annotations toggle) below 1100 px and the margin
  * notes from 1100 px, shows the selection popover on a text selection (mouseup with a selection
@@ -134,7 +134,7 @@ beforeEach(() => {
   installAnnotationsApi({ annotations: [A_PAGE1, A_PAGE2], currentArtifactId: ARTIFACT_CURRENT });
 });
 
-describe("ReaderPage annotations (T47)", () => {
+describe("ReaderPage annotations", () => {
   it("draws the annotations of each page in the overlay and lists them one click away", { timeout: 20000 }, async () => {
     renderAt("/papers/seed-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
@@ -253,7 +253,7 @@ describe("ReaderPage annotations (T47)", () => {
   });
 });
 
-describe("ReaderPage margin notes (sprint 5, A6)", () => {
+describe("ReaderPage margin notes (A6)", () => {
   beforeEach(() => {
     pdfjsFake.containerWidth = 1300;
   });

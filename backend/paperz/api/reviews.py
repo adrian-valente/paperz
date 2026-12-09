@@ -1,12 +1,11 @@
 """Live literature review pages, revisions and rebuilds (design §4.5, §6.8, §11).
 
-Implemented by T34 (review page engine, planning/2026-11-30-sprint-3.md); since R2 the pages are
-built only on explicit request: the route bodies call :mod:`paperz.reviews.service`, the page
-routes live under ``/labels/{label_id}/review`` (design §11 sketch), and the global status under
-``/reviews``. The build itself runs on the worker's ``maintenance`` lane (see
+Pages are built only on explicit request: the route bodies call :mod:`paperz.reviews.service`,
+the page routes live under ``/labels/{label_id}/review`` (design §11 sketch), and the global
+status under ``/reviews``. The build itself runs on the worker's ``maintenance`` lane (see
 :mod:`paperz.reviews.engine` and :mod:`paperz.worker`); ``POST .../rebuild`` with
 ``estimate_only=false`` only creates the ``review_build_runs`` row and defers the job. There is
-no schedule route anymore (R2: no nightly build).
+no scheduled (nightly) build.
 
 Permissions: reading a page, its revisions, editing/restoring, rebuild and the status are for any
 signed-in user.

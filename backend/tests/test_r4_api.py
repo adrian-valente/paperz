@@ -1,4 +1,4 @@
-"""R4 tests: ``GET /papers`` — the free-form ``q`` search (title, author, year, effective label
+"""``GET /papers`` — the free-form ``q`` search (title, author, year, effective label
 name/alias; every term must match one of them) and the resolved-only default scope
 (:func:`paperz.search.scope.library_predicate`), including a paper being re-resolved.
 

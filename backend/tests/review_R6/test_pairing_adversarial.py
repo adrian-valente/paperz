@@ -1,4 +1,4 @@
-"""Review tests (R6): pairing must never merge two *different* works, while years stay weak.
+"""Review tests: pairing must never merge two *different* works, while years stay weak.
 
 The task spec names these cases explicitly: "The fifth PASCAL..." vs "The seventh PASCAL...",
 same-author different papers, preprint vs journal versions with different titles; and

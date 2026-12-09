@@ -1,13 +1,12 @@
-"""API schemas for the live literature review pages (design §4.5, §6.8, §9.5, §11;
-planning/2026-11-30-sprint-3.md T30, R2).
+"""API schemas for the live literature review pages (design §4.5, §6.8, §9.5, §11).
 
 This is the API contract for the routes in :mod:`paperz.api.reviews`. Page routes live under
 ``/labels/{label_id}/review`` (design §11 sketch); the global review status under ``/reviews``.
 The enums are the frozen shared vocabulary of :mod:`paperz.contracts.labels`.
 
-Since R2, pages are built only on explicit request: there is no ``PUT /reviews/schedule`` route
-and no schedule/next-run fields in the status anymore (the frozen
-:class:`~paperz.contracts.labels.ReviewSchedule` stays in the contracts, unused).
+Pages are built only on explicit request: there is no schedule route and no schedule/next-run
+fields in the status (the frozen :class:`~paperz.contracts.labels.ReviewSchedule` stays in the
+contracts, unused).
 
 Permissions: reading a page, its revisions, editing/restoring, rebuild and the status are for any
 signed-in user.

@@ -1,7 +1,7 @@
 /**
  * The signed-in user's menu at the foot of the sidebar (G4; A11, slides 02, 10 and 13): the
  * trigger shows the initials, name and role; the menu has Account, Settings and admin (admins),
- * Keyboard shortcuts, Appearance (Light / Dark / Auto, U0a's `AppearanceMenuGroup`) and Log out.
+ * Keyboard shortcuts, Appearance (Light / Dark / Auto, `AppearanceMenuGroup`) and Log out.
  * Logout POSTs `/api/v1/auth/logout`, clears the query cache, and the root gate then redirects
  * to `/login`. In the rail the trigger is the initials alone.
  */

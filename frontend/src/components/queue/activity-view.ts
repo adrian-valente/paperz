@@ -1,8 +1,7 @@
 /**
- * Activity's two views (sprint 5 S2): the queue (`/queue`) and, for admins, the usage
- * (`/queue?view=usage`). The `/queue` route has no `validateSearch` in the frozen route table, so
- * the param is read loosely and written through `navigate` / `Link` with this search object; the
- * default view leaves the URL clean.
+ * Activity's two views: the queue (`/queue`) and, for admins, the usage (`/queue?view=usage`).
+ * The `/queue` route has no `validateSearch`, so the param is read loosely and written through
+ * `navigate` / `Link` with this search object; the default view leaves the URL clean.
  */
 
 export type ActivityView = "queue" | "usage";
