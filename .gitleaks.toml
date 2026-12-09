@@ -1,0 +1,62 @@
+# gitleaks configuration for paperz (docs/open-source-audit.md, "Leak checks").
+# Extends gitleaks' default rules with paperz's secret settings and token format. Allowlists hold
+# documented false positives only, each with a description saying why it is safe. Used by the
+# pre-commit hook, the CI `leaks` job and manual runs (gitleaks picks up .gitleaks.toml from the
+# scanned directory; CI also passes it explicitly with --config).
+
+title = "paperz"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "paperz-env-secret"
+description = "PAPERZ_* key, secret, password or token setting with a literal value"
+regex = '''PAPERZ_[A-Z0-9_]*(?:KEY|SECRET|PASSWORD|PASSWD|TOKEN)[A-Z0-9_]*["']?[ \t]*[=:][ \t]*["']?([^\s"'$<{}]{8,})'''
+secretGroup = 1
+keywords = ["paperz_"]
+
+  [[rules.allowlists]]
+  description = "Fake values: tests and the E2E stack mark them with 'not-a-real'"
+  regexes = ['''not-a-real''']
+
+[[rules]]
+id = "paperz-api-token"
+description = "paperz personal API token (pz_ followed by 43 URL-safe characters)"
+regex = '''(?:^|[^A-Za-z0-9_])(pz_[A-Za-z0-9_-]{43})(?:[^A-Za-z0-9_-]|$)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["pz_"]
+
+[[rules]]
+id = "mistral-api-key"
+description = "Mistral API key assigned to a mistral-named setting"
+regex = '''(?i)mistral[\w.-]{0,40}?(?:key|token|secret)["']?\s*[=:]\s*["']?([A-Za-z0-9]{32})(?:[^A-Za-z0-9]|$)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["mistral"]
+
+[[rules]]
+id = "semantic-scholar-api-key"
+description = "Semantic Scholar API key (x-api-key header or S2 key setting)"
+regex = '''(?i)(?:x-api-key|s2[_-]?api[_-]?key|semantic[_-]?scholar[\w.-]{0,20}?key)["']?\s*[=:,]\s*["']?([A-Za-z0-9]{30,50})(?:[^A-Za-z0-9]|$)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["x-api-key", "api_key", "api-key", "apikey", "semantic"]
+
+[[rules]]
+id = "ncbi-api-key"
+description = "NCBI E-utilities API key (36 hex characters)"
+regex = '''(?i)(?:ncbi[\w.-]{0,20}?key["']?\s*[=:]\s*["']?|[?&]api_key=)([0-9a-f]{36})(?:[^0-9a-f]|$)'''
+secretGroup = 1
+keywords = ["ncbi", "api_key="]
+
+[[allowlists]]
+description = """BibTeX-style citation keys (author + year + word, e.g. devlin2019bert) assigned to \
+citation_key / citing_key / citationKey / data-key in tests, mockups and screenshot fixtures: \
+generic-api-key reads them as keys. Not secrets."""
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = [
+  '''(?i)(?:citation_?key|citing_?key|data-key)["']?\s*(?:===?|[:=])\s*["'][a-z][a-z-]*[0-9]{4}[a-z0-9]*["']?''',
+]

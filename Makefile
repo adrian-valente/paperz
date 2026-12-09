@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 # backend/uv.lock must stay portable (CI, Docker): resolve against public PyPI even on machines
-# whose global config points uv/pip at a corporate mirror.
+# whose global config points uv/pip at a private package mirror.
 export UV_DEFAULT_INDEX := https://pypi.org/simple
 unexport UV_INDEX_URL PIP_INDEX_URL UV_EXTRA_INDEX_URL
 
@@ -21,7 +21,7 @@ E2E_WEB_PORT ?= 18080
 
 .PHONY: help install dev dev-db dev-api dev-web migrate lint lint-backend lint-frontend fmt \
 	test test-backend test-frontend test-db-up test-db-down openapi openapi-check \
-	e2e e2e-down llm-eval
+	e2e e2e-down llm-eval leaks
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
@@ -83,6 +83,9 @@ openapi: ## Regenerate backend/openapi.json and the frontend API client
 
 openapi-check: openapi ## Fail if the committed API contract is out of date
 	git diff --exit-code -- backend/openapi.json frontend/src/api/schema.d.ts
+
+leaks: ## Leak check of the tracked files (docs/open-source-audit.md); gitleaks runs in pre-commit/CI
+	sh scripts/check_leaks.sh
 
 # Each `make e2e` run starts from a clean stack (volumes wiped), so the suite always exercises
 # the fresh-bootstrap path (admin setup included).

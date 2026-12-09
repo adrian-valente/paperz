@@ -1,0 +1,31 @@
+# Leak-avoidance hooks (docs/open-source-audit.md, "Leak checks").
+# Install once per clone: `pipx install pre-commit` (or run it as `uvx pre-commit`), then
+# `pre-commit install`. Check everything: `pre-commit run --all-files`.
+minimum_pre_commit_version: "3.2.0"
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      # Staged changes, with the repo's .gitleaks.toml (paperz rules + documented allowlist).
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        # Newly added files only. The largest test fixtures are ~320 KB; the design mockup PNGs
+        # (up to 1.35 MB) predate this hook and are reported in docs/open-source-audit.md.
+        args: ["--maxkb=512"]
+      - id: check-merge-conflict
+      - id: forbid-new-submodules
+
+  - repo: local
+    hooks:
+      - id: check-leaks
+        name: check leaks (scripts/check_leaks.sh)
+        entry: sh scripts/check_leaks.sh
+        language: system
+        pass_filenames: false
+        always_run: true

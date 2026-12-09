@@ -1,0 +1,29 @@
+# Known false positives of scripts/check_leaks.sh (see docs/open-source-audit.md, "Leak checks").
+#
+# Format: one POSIX extended regular expression per line, matched against "CHECK:FILE:MATCH":
+#   CHECK  the check name the script prints (email, env-secret, token-sk, db-password, ...)
+#   FILE   the path from the repository root
+#   MATCH  the matched text (for email: the address)
+# Rules: anchor every entry (^...$), scope it to one file and the exact value, never allowlist a
+# whole check or directory, and put a comment above each entry saying why it is safe. Blank lines
+# and lines starting with # are ignored. Secrets are never allowlisted: remove them instead.
+
+# Placeholder addresses in a cache-key test (x.io/y.io are not reserved example domains).
+^email:backend/tests/test_http_layer\.py:(a@x\.io|b@y\.io)$
+
+# GROBID's default config, copied verbatim from the grobid/grobid image, shows a dummy address.
+^email:docker/grobid/grobid\.yaml:toto@titi\.tutu$
+
+# Dummy credentials in a database-URL parsing test; no such database exists.
+^db-password:backend/tests/test_health\.py:postgresql\+asyncpg://x:y@$
+
+# Corresponding-author addresses printed in published papers and kept verbatim in recorded GROBID
+# TEI and PubMed / Europe PMC responses (test fixtures). Public paper metadata, not contributors.
+^email:backend/tests/fixtures/grobid/arxiv_1706_03762_attention\.tei\.xml:(avaswani@google\.com|illia\.polosukhin@gmail\.com|lukaszkaiser@google\.com|nikip@google\.com)$
+^email:backend/tests/fixtures/grobid/bert_arxiv_1810\.04805\.tei\.xml:(jacobdevlin@google\.com|kentonl@google\.com|mingweichang@google\.com)$
+^email:backend/tests/fixtures/grobid/biorxiv_2020_notch_tlr_monocytes\.tei\.xml:limbourg\.florian@mh-hannover\.de$
+^email:backend/tests/fixtures/grobid/cell_2019_ms4a3_fate_mapping\.tei\.xml:(florent_ginhoux|Florent_ginhoux)@immunol\.a-star\.edu\.sg$
+^email:backend/tests/fixtures/grobid/ncomms_2016_monocyte_notch\.tei\.xml:limbourg\.florian@mh-hannover\.de$
+^email:backend/tests/fixtures/grobid/plosone_2012_tmprss2_hat\.tei\.xml:(elizabeth\.soilleux@ndcls\.ox\.ac\.uk|s\.poehlmann@dpz\.eu)$
+^email:backend/tests/fixtures/pubmed/GET_eutils_ncbi_nlm_nih_gov_entrez_eutils_efetch_fcgi_tool_paperz_retmode_xml_db_pubmed_id_499d0a41\.json:(mhoffmann|spoehlmann)@dpz\.eu$
+^email:backend/tests/fixtures/pubmed/GET_www_ebi_ac_uk_europepmc_webservices_rest_search_query_7102627_format_json_resultType_c_1d109258\.json:(mhoffmann|spoehlmann)@dpz\.eu$
