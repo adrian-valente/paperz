@@ -4,7 +4,9 @@
  *
  * - A segmented control filters by citation type (All, each type present with its count — for
  *   references from the detail's `reference_counts.by_type`, so the bar is right before the list
- *   arrives — and Unresolved); a menu sorts by list order, year or title.
+ *   arrives — and Unresolved); a menu sorts by list order, year, title or first author
+ *   (follow-up S1: the linked paper's first author's family name, else the first name the paper
+ *   wrote in the reference; no author last; ties by title — the library's rules, `sort-keys`).
  * - The first ten rows, then "Show all N": the full list, windowed (`useWindowedList`, fixed
  *   56 px rows), so a paper with hundreds of references stays fast.
  * - A linked row (`library` or `stub` edge): the serif title linking to the paper page, first
@@ -55,6 +57,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { compareByAuthor, familyName, firstWrittenAuthorFamily } from "@/routes/library/sort-keys";
 
 /** Rows shown before "Show all N". */
 export const INITIAL_CITATION_ROWS = 10;
@@ -65,7 +68,7 @@ const UNRESOLVED_TOOLTIP =
   "Not found in Semantic Scholar or Crossref; shown as written in this paper's reference list";
 
 type Segment = "all" | "unresolved" | `type:${string}`;
-type SortOrder = "list" | "year" | "title";
+type SortOrder = "list" | "year" | "title" | "author";
 
 /** Google Scholar title search — the fallback link when the reference has no URL of its own. */
 function scholarSearchUrl(title: string): string {
@@ -92,6 +95,13 @@ function edgeYear(edge: CitationEdge, direction: CitationDirection): number | nu
   return otherSide(edge, direction)?.year ?? edge.raw_year ?? null;
 }
 
+/** The first author's family name of the other side: its first author when it is a paper
+ * with authors, else the first name written in the reference ("A. Radford, J. W. Kim et al."). */
+function edgeFamily(edge: CitationEdge, direction: CitationDirection): string | null {
+  const name = otherSide(edge, direction)?.authors[0]?.name;
+  return (name === undefined ? null : familyName(name)) ?? firstWrittenAuthorFamily(edge.raw_authors);
+}
+
 function matchesSegment(edge: CitationEdge, direction: CitationDirection, segment: Segment): boolean {
   if (segment === "all") return true;
   if (segment === "unresolved") return otherSide(edge, direction) === null;
@@ -101,6 +111,12 @@ function matchesSegment(edge: CitationEdge, direction: CitationDirection, segmen
 
 function sortEdges(edges: CitationEdge[], direction: CitationDirection, order: SortOrder): CitationEdge[] {
   if (order === "list") return edges;
+  if (order === "author") {
+    return edges
+      .map((edge) => ({ edge, key: { family: edgeFamily(edge, direction), title: shownTitle(edge, direction) } }))
+      .sort((a, b) => compareByAuthor(a.key, b.key))
+      .map(({ edge }) => edge);
+  }
   const sorted = [...edges];
   if (order === "year") {
     sorted.sort((a, b) => (edgeYear(b, direction) ?? -Infinity) - (edgeYear(a, direction) ?? -Infinity));
@@ -359,6 +375,7 @@ function SortMenu({ order, onChange, direction }: { order: SortOrder; onChange: 
           <DropdownMenuRadioItem value="list">{direction === "out" ? "Reference order" : "Library order"}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="year">Year, newest first</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="title">Title</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="author">First author (A–Z)</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>

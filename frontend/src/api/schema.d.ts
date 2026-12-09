@@ -1136,7 +1136,7 @@ export interface paths {
         };
         /**
          * List Papers
-         * @description The library list: all filters, the free-form search and cursor (offset) pagination.
+         * @description The library list: all filters, the free-form search, the sort and keyset pagination.
          *
          *     By default only **resolved** papers are listed — the resolve step completed at least once
          *     (:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):
@@ -1152,6 +1152,11 @@ export interface paths {
          *     Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
          *     :mod:`paperz.labels.service`), and every row carries its label chips
          *     (``PaperListItem.labels``).
+         *
+         *     Follow-up S1: ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a
+         *     keyset on that order's keys (ending on the paper id): the next page is the rows strictly
+         *     after the previous page's last row, so a page boundary inside equal years, titles or family
+         *     names never repeats or skips a row, and arrivals between two requests shift nothing.
          */
         get: operations["list_papers_api_v1_papers_get"];
         put?: never;
@@ -1622,6 +1627,29 @@ export interface paths {
          *     ``degraded`` set, and ``semantic`` answers 503.
          */
         get: operations["search_api_v1_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source Usage
+         * @description Usage of the external metadata APIs (Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed,
+         *     Unpaywall) on the UTC days ``[from, to)``: per source (``group=source``, with each source's
+         *     days and breaker state) or per day (``group=day``), plus the totals. 422 when ``to`` is not
+         *     after ``from``.
+         */
+        get: operations["get_source_usage_api_v1_usage_sources_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3181,7 +3209,9 @@ export interface components {
         };
         /**
          * PaperListResponse
-         * @description Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue.
+         * @description Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with
+         *     the same ``sort``). ``GET /papers`` uses a keyset cursor (follow-up S1): pages never repeat
+         *     or skip a row, even when papers arrive between two page requests.
          */
         PaperListResponse: {
             /** Items */
@@ -3189,6 +3219,22 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /**
+         * PaperListSort
+         * @description Follow-up S1: the orders of the library list (``GET /papers?sort=``).
+         *
+         *     - ``recent`` (default): newest first (``created_at`` descending).
+         *     - ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.
+         *     - ``title``: alphabetic by title (case- and accent-insensitive); titles that do not start
+         *       with a Latin letter (digits, punctuation, other scripts) after Z, untitled papers last.
+         *     - ``author``: alphabetic by the first author's family name (the last word of the stored
+         *       name, or the part before a comma), then title; names that do not start with a Latin
+         *       letter after Z, papers without authors last.
+         *
+         *     Ties always end on the paper id, so the order is total and the keyset cursor exact.
+         * @enum {string}
+         */
+        PaperListSort: "recent" | "year_desc" | "year_asc" | "title" | "author";
         /**
          * PaperNote
          * @description ``GET/PUT /papers/{id}/notes`` response: the **caller's own** note on the paper (design
@@ -4327,6 +4373,52 @@ export interface components {
          */
         SourceName: "s2" | "crossref" | "arxiv" | "biorxiv" | "pubmed" | "unpaywall" | "upload" | "extension" | "regex_extracted" | "llm_extracted" | "human";
         /**
+         * SourceOutcomeCounts
+         * @description Events per outcome.
+         */
+        SourceOutcomeCounts: {
+            /**
+             * Breaker Open
+             * @default 0
+             */
+            breaker_open: number;
+            /**
+             * Cache Hit
+             * @default 0
+             */
+            cache_hit: number;
+            /**
+             * Client Error
+             * @default 0
+             */
+            client_error: number;
+            /**
+             * Network Error
+             * @default 0
+             */
+            network_error: number;
+            /**
+             * Not Found
+             * @default 0
+             */
+            not_found: number;
+            /**
+             * Ok
+             * @default 0
+             */
+            ok: number;
+            /**
+             * Rate Limited
+             * @default 0
+             */
+            rate_limited: number;
+            /**
+             * Server Error
+             * @default 0
+             */
+            server_error: number;
+        };
+        /**
          * SourcePaused
          * @description A source's circuit breaker opened (``until`` set) or closed (``until`` is None).
          */
@@ -4339,6 +4431,93 @@ export interface components {
             type: "source.paused";
             /** Until */
             until: string | null;
+        };
+        /**
+         * SourceUsageBucket
+         * @description One source (``group=source``) or one UTC day (``group=day``).
+         */
+        SourceUsageBucket: {
+            /** Breaker Open Until */
+            breaker_open_until?: string | null;
+            /** Cache Hit Rate */
+            cache_hit_rate?: number | null;
+            /** Cache Hits */
+            cache_hits: number;
+            /** Days */
+            days?: components["schemas"]["SourceUsageDay"][];
+            /** Errors */
+            errors: number;
+            /** Key */
+            key: string;
+            /** Mean Latency Ms */
+            mean_latency_ms?: number | null;
+            outcomes: components["schemas"]["SourceOutcomeCounts"];
+            /** Rate Limited */
+            rate_limited: number;
+            /** Requests */
+            requests: number;
+        };
+        /**
+         * SourceUsageDay
+         * @description One UTC day of one source (the per-day series of a ``source`` bucket).
+         */
+        SourceUsageDay: {
+            /** Cache Hits */
+            cache_hits: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Errors */
+            errors: number;
+            /** Rate Limited */
+            rate_limited: number;
+            /** Requests */
+            requests: number;
+        };
+        /**
+         * SourceUsageGroup
+         * @description ``source``: one bucket per external source (with its days and breaker state);
+         *     ``day``: one bucket per UTC day, all sources together.
+         * @enum {string}
+         */
+        SourceUsageGroup: "source" | "day";
+        /**
+         * SourceUsageResponse
+         * @description ``GET /usage/sources``. With ``group=source``, every external source has a bucket (zeros
+         *     when it was not called), in a fixed order: Semantic Scholar, Crossref, arXiv, bioRxiv,
+         *     PubMed, Unpaywall, then any other recorded source. With ``group=day``, only days with events
+         *     have a bucket, oldest first.
+         */
+        SourceUsageResponse: {
+            /** Buckets */
+            buckets: components["schemas"]["SourceUsageBucket"][];
+            /** From */
+            from?: string | null;
+            group: components["schemas"]["SourceUsageGroup"];
+            /** To */
+            to?: string | null;
+            totals: components["schemas"]["SourceUsageStats"];
+        };
+        /**
+         * SourceUsageStats
+         * @description The numbers of one bucket (or of the whole range).
+         */
+        SourceUsageStats: {
+            /** Cache Hit Rate */
+            cache_hit_rate?: number | null;
+            /** Cache Hits */
+            cache_hits: number;
+            /** Errors */
+            errors: number;
+            /** Mean Latency Ms */
+            mean_latency_ms?: number | null;
+            outcomes: components["schemas"]["SourceOutcomeCounts"];
+            /** Rate Limited */
+            rate_limited: number;
+            /** Requests */
+            requests: number;
         };
         /**
          * StepName
@@ -6281,7 +6460,9 @@ export interface operations {
                 type?: string | null;
                 /** @description R4: lift the library restriction — by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs. */
                 show_unexplored?: boolean;
-                /** @description Opaque cursor from a previous response. */
+                /** @description Follow-up S1: the order — `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort. */
+                sort?: components["schemas"]["PaperListSort"];
+                /** @description Opaque keyset cursor from a previous response of the same `sort` (another sort's cursor is a 422). */
                 cursor?: string | null;
                 limit?: number;
             };
@@ -6995,6 +7176,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_usage_api_v1_usage_sources_get: {
+        parameters: {
+            query?: {
+                group?: components["schemas"]["SourceUsageGroup"];
+                /** @description Inclusive first UTC day (YYYY-MM-DD). */
+                from?: string | null;
+                /** @description Exclusive last UTC day (YYYY-MM-DD). */
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceUsageResponse"];
                 };
             };
             /** @description Validation Error */

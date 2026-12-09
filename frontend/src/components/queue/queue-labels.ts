@@ -1,6 +1,6 @@
 /** Display words for the Activity page (A10): item kinds, sources, the enqueued-by audit trail. */
 
-import type { ExplorationRunView, PausedSource, QueueItemView } from "@/components/queue/api";
+import type { ExplorationRunView, QueueItemView } from "@/components/queue/api";
 
 export function kindLabel(kind: QueueItemView["kind"]): string {
   switch (kind) {
@@ -22,7 +22,8 @@ const SOURCE_NAMES: Record<string, string> = {
   unpaywall: "Unpaywall",
 };
 
-export function sourceName(source: PausedSource["source"]): string {
+/** "Semantic Scholar" for `s2`; an unknown source keeps its key. */
+export function sourceName(source: string): string {
   return SOURCE_NAMES[source] ?? source;
 }
 

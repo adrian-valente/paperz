@@ -16,6 +16,10 @@ mechanisms on top of a plain ``httpx.AsyncClient``:
    breaker trips and all calls to that source raise :class:`SourceUnavailable` for 10 minutes
    (shared across processes), so the pipeline waits instead of hammering the source. A 404 or
    any other 4xx is a definitive answer, not a failure, and resets the counter.
+5. **Usage** (``SourceUsageRecorder``, sprint 5 S2): every HTTP attempt, cache hit and breaker
+   rejection is counted per UTC day, source and outcome (``source_usage_daily``), with the
+   attempt's wall time. Counts only, never a URL, key or body; a failing recorder is logged and
+   ignored, so it can never fail a request.
 
 **S2 throttling vs. outages (T26).** S2's key answers ~55-60% of requests with 429 *at any pace*
 (live run, 2026-11-27). Those 429s still count towards the circuit breaker, but S2's *default*
@@ -34,7 +38,9 @@ implementations land with T1, tests use the in-memory fakes.
 import asyncio
 import hashlib
 import json
+import logging
 import random
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -53,6 +59,9 @@ from paperz.core.ratelimit import (
     acquire_token,
 )
 from paperz.core.settings import Settings
+from paperz.core.source_usage import SourceOutcome, SourceUsageRecorder, outcome_for_status
+
+logger = logging.getLogger(__name__)
 
 USER_AGENT_APP = "paperz/0.1.0"
 DEFAULT_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
@@ -89,6 +98,8 @@ Sleep = Callable[[float], Awaitable[None]]
 Rng = Callable[[float, float], float]
 OnTrip = Callable[[SourceName, datetime], Awaitable[None]]
 OnFetch = Callable[[str, str, httpx.Response], None]
+#: A monotonic clock in seconds (``time.perf_counter``), for the latency of each attempt.
+Timer = Callable[[], float]
 
 
 def utcnow() -> datetime:
@@ -234,6 +245,8 @@ class SourceHttpClient:
         on_fetch: OnFetch | None = None,
         breaker_threshold: int | None = None,
         breaker_open_s: float = BREAKER_OPEN_S,
+        usage: SourceUsageRecorder | None = None,
+        timer: Timer = time.perf_counter,
     ) -> None:
         self.source = source
         self._client = client
@@ -254,6 +267,38 @@ class SourceHttpClient:
             else default_breaker_threshold(source)
         )
         self._breaker_open_s = breaker_open_s
+        self._usage = usage
+        self._timer = timer
+
+    async def _record(self, outcome: SourceOutcome, *, elapsed_ms: int = 0, count: int = 1) -> None:
+        """Count ``count`` events of ``outcome`` for this source on today's UTC day. Never raises:
+        a recording failure is logged (without the exception's text, which could quote a
+        statement) and the request goes on."""
+        if self._usage is None:
+            return
+        now = self._clock()
+        try:
+            await self._usage.record(
+                self.source.value,
+                outcome,
+                # A naive clock reads as UTC, like the timestamps elsewhere in this layer.
+                day=(now if now.tzinfo is None else now.astimezone(UTC)).date(),
+                elapsed_ms=elapsed_ms,
+                count=count,
+            )
+        except Exception as exc:  # recording must never break a request
+            logger.warning(
+                "usage of %s not recorded (%s): %s",
+                self.source.value,
+                outcome.value,
+                type(exc).__name__,
+            )
+
+    async def record_cache_hit(self, count: int = 1) -> None:
+        """Count ``count`` requests a client-level cache answered instead of this client (S2's
+        per-identifier cache); the response cache inside :meth:`request` counts its own."""
+        if count > 0:
+            await self._record(SourceOutcome.CACHE_HIT, count=count)
 
     async def _note_rate_outcome(self, *, throttled: bool) -> None:
         """Feed one response outcome to the AIMD rate adaptation, when the source has one and
@@ -295,11 +340,13 @@ class SourceHttpClient:
         if key is not None:
             cached = await self._cache.get(key)
             if cached is not None:
+                await self._record(SourceOutcome.CACHE_HIT)
                 request = httpx.Request(method, url, params=params)
                 return _response_from_cache(cached, request)
 
         until = await self._breaker.open_until(self.source)
         if until is not None:
+            await self._record(SourceOutcome.BREAKER_OPEN)
             retry_after_s = max(0.0, (until - self._clock()).total_seconds())
             raise SourceUnavailable(self.source, retry_after_s)
 
@@ -310,11 +357,19 @@ class SourceHttpClient:
             request = self._client.build_request(
                 method, url, params=params, json=json_body, headers=headers
             )
+            started = self._timer()
             try:
                 response = await self._client.send(request)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
                 response = None
+            elapsed_ms = max(0, round((self._timer() - started) * 1000))
+            await self._record(
+                outcome_for_status(response.status_code)
+                if response is not None
+                else SourceOutcome.NETWORK_ERROR,
+                elapsed_ms=elapsed_ms,
+            )
             if response is not None:
                 if self._on_fetch is not None:
                     self._on_fetch(method, str(request.url), response)

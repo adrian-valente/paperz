@@ -35,6 +35,7 @@ from paperz.models import (  # noqa: E402
     reviews,
     sessions,
     source_breakers,
+    source_usage,
     users,
 )
 
@@ -53,5 +54,6 @@ __all__ = [
     "reviews",
     "sessions",
     "source_breakers",
+    "source_usage",
     "users",
 ]

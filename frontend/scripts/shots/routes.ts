@@ -43,7 +43,7 @@ import {
 } from "./fixtures/labels.ts";
 import { analyzingBert, ANALYZING_BERT_EVENTS, BERT_ID, EXPLORED_ID, FREEHAND_ID, NO_PDF_ID } from "./fixtures/papers.ts";
 import { ATTENTION_ID, GRAPH_SELECTED_FIXTURES, selectGraphNode } from "./fixtures/graph.ts";
-import { busyQueue, pausedQueue } from "./fixtures/queue.ts";
+import { busyQueue, emptySourceUsage, pausedQueue } from "./fixtures/queue.ts";
 import {
   brokenFreehand,
   holdReaderFile,
@@ -99,6 +99,9 @@ const ifPresent =
 
 /** The paper page has loaded (its loading state has an off-screen "Paper" heading). */
 const PAPER_READY = '[data-testid="paper-stack"]';
+
+/** The Usage view has loaded (lazily) and both of its sections are on screen. */
+const USAGE_READY = 'role=table[name="External API usage by source"]';
 
 /** Paper shots start with every disclosure row closed: the harness keeps one `localStorage` per
  * theme, and the rows remember their open state per paper. */
@@ -287,6 +290,37 @@ export const ROUTES: ShotRoute[] = [
     ready: 'text="No seed carries this label."',
   },
   {
+    name: "library-sort-menu",
+    path: "/library?seed=all",
+    description: "S1: the sort menu open: Recently added, Year (newest / oldest first), Title, First author",
+    ready: 'role=list[name="Papers"]',
+    actions: [click('role=button[name="Sort: Recently added"]'), waitFor('role=menuitemradio[name=/First author/]')],
+  },
+  {
+    name: "library-sort-year",
+    path: "/library?seed=all&sort=year_desc",
+    description: "S1: All papers by year, newest first, under year headings",
+    ready: 'role=list[name="Papers"]',
+  },
+  {
+    name: "library-sort-year-asc",
+    path: "/library?seed=all&sort=year_asc",
+    description: "S1: All papers by year, oldest first",
+    ready: 'role=list[name="Papers"]',
+  },
+  {
+    name: "library-sort-title",
+    path: "/library?seed=all&sort=title",
+    description: "S1: All papers by title, A to Z, under letter headings",
+    ready: 'role=list[name="Papers"]',
+  },
+  {
+    name: "library-sort-author",
+    path: "/library?seed=all&sort=author",
+    description: "S1: All papers by the first author's family name, under letter headings",
+    ready: 'role=list[name="Papers"]',
+  },
+  {
     name: "paper-bert",
     path: `/papers/${BERT_ID}`,
     ready: PAPER_READY,
@@ -323,6 +357,19 @@ export const ROUTES: ShotRoute[] = [
       closedRows,
       click('role=button[name=/^References/]'),
       click('role=radio[name=/^Unresolved/]'),
+      scrollToRow("references", -24),
+    ],
+  },
+  {
+    name: "paper-freehand-references-author",
+    path: `/papers/${FREEHAND_ID}`,
+    ready: PAPER_READY,
+    description: "S1: Freehand's references sorted by first author (linked and unresolved rows alike)",
+    actions: [
+      closedRows,
+      click('role=button[name=/^References/]'),
+      click('role=button[name="Sort the list"]'),
+      click('role=menuitemradio[name="First author (A–Z)"]'),
       scrollToRow("references", -24),
     ],
   },
@@ -511,6 +558,73 @@ export const ROUTES: ShotRoute[] = [
     fixtures: busyQueue,
     ready: 'role=heading[name="Activity"]',
     actions: [scrollIntoView("role=button[name=/^Error:/]"), click("role=button[name=/^Error:/]"), waitFor("text=Last error")],
+  },
+  {
+    name: "activity-usage",
+    path: "/queue?view=usage",
+    description: "Activity's Usage view (admins): the last 30 days of LLM usage, then the external APIs",
+    ready: USAGE_READY,
+  },
+  {
+    name: "activity-usage-full",
+    path: "/queue?view=usage",
+    description: "The Usage view, the whole page: cost per day, breakdown by task, one row per external API",
+    ready: USAGE_READY,
+    fullPage: true,
+  },
+  {
+    name: "activity-usage-sources",
+    path: "/queue?view=usage",
+    description: "Usage: the external APIs (amber errors and rate limits, Unpaywall paused, sparklines)",
+    ready: USAGE_READY,
+    actions: [scrollIntoView('role=heading[name="External APIs"]')],
+  },
+  {
+    name: "activity-usage-source-details",
+    path: "/queue?view=usage",
+    description: "Usage: a source's outcomes and its open breaker, one click from its row",
+    ready: USAGE_READY,
+    actions: [
+      scrollIntoView('role=heading[name="External APIs"]'),
+      click('role=button[name="Unpaywall paused"]'),
+      waitFor("text=Circuit breaker"),
+    ],
+  },
+  {
+    name: "activity-usage-model",
+    path: "/queue?view=usage",
+    description: "Usage: the LLM breakdown by model",
+    ready: USAGE_READY,
+    actions: [
+      click('role=radio[name="By model"]'),
+      waitFor("text=mistral/mistral-embed"),
+      scrollIntoView('role=heading[name="Breakdown"]'),
+    ],
+  },
+  {
+    name: "activity-usage-day",
+    path: "/queue?view=usage",
+    description: "Usage: the LLM breakdown by day (the former page's by-day table)",
+    ready: USAGE_READY,
+    actions: [
+      click('role=radio[name="By day"]'),
+      waitFor('role=columnheader[name="Day"]'),
+      scrollIntoView('role=heading[name="Breakdown"]'),
+    ],
+  },
+  {
+    name: "activity-usage-custom",
+    path: "/queue?view=usage",
+    description: "Usage: a custom range, the From / to days filled in from the last 7 days",
+    ready: USAGE_READY,
+    actions: [click('role=radio[name="Last 7 days"]'), click('role=radio[name="Custom"]'), waitFor("#usage-from")],
+  },
+  {
+    name: "activity-usage-empty",
+    path: "/queue?view=usage",
+    description: "Usage on a fresh install: no LLM call, no external API request",
+    fixtures: [...emptyUsage, ...emptySourceUsage],
+    ready: "text=No requests to external APIs in the last 30 days",
   },
   { name: "needs-pdf", path: "/needs-pdf", description: "Papers without a PDF" },
   { name: "labels", path: "/labels", description: "Label pools and labels" },
@@ -857,7 +971,6 @@ export const ROUTES: ShotRoute[] = [
   { name: "admin-taxonomy", path: "/admin/taxonomy", description: "Paper and citation types" },
   { name: "admin-prompts", path: "/admin/prompts", description: "Prompt templates" },
   { name: "admin-models", path: "/admin/models", description: "Models per task" },
-  { name: "admin-usage", path: "/admin/usage", description: "LLM usage" },
   {
     name: "admin-taxonomy-invalid",
     path: "/admin/taxonomy",
@@ -929,24 +1042,6 @@ export const ROUTES: ShotRoute[] = [
       press("Escape"),
       waitFor("text=Follow on Activity"),
     ],
-  },
-  {
-    name: "admin-usage-model",
-    path: "/admin/usage",
-    description: "Usage by model",
-    actions: [click('role=radio[name="By model"]'), waitFor("text=mistral/mistral-embed")],
-  },
-  {
-    name: "admin-usage-day",
-    path: "/admin/usage",
-    description: "Usage by day (one accent series)",
-    actions: [click('role=radio[name="By day"]'), waitFor('role=columnheader[name="Day"]')],
-  },
-  {
-    name: "admin-usage-empty",
-    path: "/admin/usage",
-    description: "Usage with no LLM call recorded yet",
-    fixtures: emptyUsage,
   },
   {
     name: "admin-labels",

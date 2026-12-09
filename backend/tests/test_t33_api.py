@@ -586,7 +586,7 @@ async def test_papers_list_filters_and_chips(
     assert titles(response) == {"gamma three"}
     response = await client.get("/api/v1/papers", params={"label_id": str(la.id), "limit": 2})
     assert len(response.json()["items"]) == 2
-    assert response.json()["next_cursor"] == "2"
+    assert response.json()["next_cursor"] is not None  # opaque (a keyset since S1)
     response = await client.get(
         "/api/v1/papers",
         params={"label_id": str(la.id), "limit": 2, "cursor": response.json()["next_cursor"]},

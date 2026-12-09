@@ -30,7 +30,7 @@ describe("route tree", () => {
     ["/admin/taxonomy", "Taxonomy"],
     ["/admin/prompts", "Prompts"],
     ["/admin/models", "Models"],
-    ["/admin/usage", "Usage"],
+    ["/admin/usage", "Activity"], // redirects to /queue?view=usage (sprint 5 S2)
     ["/labels", "Labels"],
     ["/labels/123", "Label"],
     ["/admin/labels", "Label pools"],

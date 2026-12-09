@@ -222,7 +222,7 @@ describe("SettingsPage — administration list", () => {
       ["Taxonomy", "/admin/taxonomy"],
       ["Prompts", "/admin/prompts"],
       ["Models", "/admin/models"],
-      ["Usage", "/admin/usage"],
+      ["Usage", "/queue?view=usage"],
       ["Label pools", "/admin/labels"],
     ] as const) {
       const link = within(list).getByRole("link", { name });

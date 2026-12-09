@@ -2,8 +2,9 @@
  * The References / Cited-by panel (`CitationsPanel`, slide 05; R1, R6): unresolved references
  * shown as written (italic title, "unresolved" tag, Open link or Search Scholar, Show raw), linked
  * references (in library / not in library, linked to their page), the citation-type segments with
- * Unresolved, the first ten rows then "Show all N" (windowed), sorting, the list recorded for
- * J / K when a paper is opened, and the loading / empty states.
+ * Unresolved, the first ten rows then "Show all N" (windowed), sorting (S1: by first author, for
+ * linked and unresolved rows alike), the list recorded for J / K when a paper is opened, and the
+ * loading / empty states.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -245,6 +246,73 @@ describe("CitationsPanel — segments, Show all, sort", () => {
     await waitFor(() =>
       expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Reference 03"),
     );
+  });
+});
+
+describe("CitationsPanel — sort by first author (S1)", () => {
+  const titles = () =>
+    screen.getAllByRole("listitem").map((item) => within(item).getAllByText(/./)[0]?.textContent ?? "");
+
+  async function sortByAuthor(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Sort the list" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "First author (A–Z)" }));
+  }
+
+  it("orders linked rows by their first author's family name, unresolved ones by the first name written; no author last", async () => {
+    installFakeBackend({
+      papers: [CITING, CITED, STUB],
+      citations: [
+        ["paper-1", null, { raw_title: "Whisper", raw_reference: "W.", raw_authors: "A. Radford, J. W. Kim et al." }],
+        ["paper-1", null, { raw_title: "No authors at all", raw_reference: "N.", raw_authors: null }],
+        ["paper-1", "cited-1", { kind: "library", raw_reference: null }], // Kaiming He
+        ["paper-1", null, { raw_title: "Attention", raw_reference: "A.", raw_authors: "Vaswani A, Shazeer N" }],
+        ["paper-1", null, { raw_title: "Only et al.", raw_reference: "E.", raw_authors: "et al." }],
+        ["paper-1", "stub-1", { kind: "stub", raw_reference: null }], // Ada Lovelace
+        ["paper-1", null, { raw_title: "BERT", raw_reference: "B.", raw_authors: "Devlin, J., Chang, M.-W." }],
+        ["paper-1", null, { raw_title: "CLIP", raw_reference: "C.", raw_authors: "Radford A., Kim J.W." }],
+      ],
+    });
+    await renderPanel();
+    await waitForRows();
+    const user = userEvent.setup();
+    await sortByAuthor(user);
+    await waitFor(() =>
+      expect(titles()).toEqual([
+        "BERT", // Devlin
+        "Deep Residual Learning", // He
+        "A Stub Paper", // Lovelace
+        "CLIP", // Radford, then by title
+        "Whisper", // Radford
+        "Attention", // Vaswani
+        "No authors at all", // no author: last, by title
+        "Only et al.",
+      ]),
+    );
+    // The order stays while the row is open: another segment, then All again.
+    const segments = screen.getByRole("radiogroup", { name: "Citation type" });
+    await user.click(within(segments).getByRole("radio", { name: /Unresolved/ }));
+    expect(titles()[0]).toBe("BERT");
+    await user.click(within(segments).getByRole("radio", { name: /All/ }));
+    expect(titles()[1]).toBe("Deep Residual Learning");
+    await user.click(screen.getByRole("button", { name: "Sort the list" }));
+    expect(await screen.findByRole("menuitemradio", { name: "First author (A–Z)" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("orders the Cited by list by the citing papers' first authors", async () => {
+    const zed = makeDetail({ id: "citing-z", title: "By Zulu", authors: [{ id: "z", name: "Zed Zulu" }] });
+    const ann = makeDetail({ id: "citing-a", title: "By Abbott", authors: [{ id: "a", name: "Abbott, Ann" }] });
+    installFakeBackend({
+      papers: [CITED, zed, ann],
+      citations: [
+        ["citing-z", "cited-1", { kind: "library", raw_reference: null }],
+        ["citing-a", "cited-1", { kind: "library", raw_reference: null }],
+      ],
+    });
+    await renderPanel(CITED, "in");
+    await waitForRows();
+    expect(titles()).toEqual(["By Zulu", "By Abbott"]);
+    await sortByAuthor(userEvent.setup());
+    await waitFor(() => expect(titles()).toEqual(["By Abbott", "By Zulu"]));
   });
 });
 

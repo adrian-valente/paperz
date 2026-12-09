@@ -16,14 +16,19 @@
  * URL params; the view helpers below name the page ("All papers", "Seeds", a label…) and tell
  * which preset count of `GET /papers/counts` applies. The year range only accepts the years the
  * API validates (1000–3000), so a half-typed year never reaches it. The sort vocabulary lists
- * the orders `GET /papers` supports: only "Recently added" (`created_at` descending) today.
+ * the orders `GET /papers` supports.
  * Follow-up F1: the library shows **seeds by default**, everywhere (label views, the free-form
  * filter, type and year): no `seed` param = seeds, `seed=explored`, `seed=all`. The old
  * `seed=seed` URLs still read as seeds (the page rewrites them to no param).
+ * Follow-up S1: the API sorts (`sort`: recently added, year either way, title, first author)
+ * with a keyset cursor, so every order pages correctly; `sort` is in the URL (the default
+ * omitted) and each order names the headings the reading list groups its rows under.
  */
 
+import type { components } from "@/api/schema";
 import type { LibraryFilters, PaperListItem, PaperStatus } from "@/components/papers/use-papers";
 import type { LibraryCounts } from "@/lib/use-library-counts";
+import type { ReadingListGrouping } from "@/routes/library/reading-list-entries";
 
 /** The Origin filter: seeds (the default), explored papers, or every library paper. */
 export type SeedFilter = "seed" | "explored" | "all";
@@ -50,17 +55,34 @@ export const YEAR_MIN = 1000;
 export const YEAR_MAX = 3000;
 
 /**
- * The list orders `GET /api/v1/papers` supports. The API orders by `created_at` descending only
- * (no `sort` parameter), and sorting a cursor-paginated list client-side would be wrong, so
- * "Recently added" is the one order until the API offers others (title, year, citations).
+ * The list orders of `GET /api/v1/papers` (`sort`, follow-up S1), sorted server-side over the
+ * whole library: a cursor-paginated list cannot be sorted on the client. Each order groups the
+ * reading list its own way (`grouping`): by the day added, the year, or the first letter of the
+ * title or of the first author's family name.
  */
-export type LibrarySort = "recent";
+export type LibrarySort = components["schemas"]["PaperListSort"];
 
-export const LIBRARY_SORTS: readonly { value: LibrarySort; label: string; description: string }[] = [
-  { value: "recent", label: "Recently added", description: "Newest first, grouped by the day added" },
+export interface LibrarySortOption {
+  value: LibrarySort;
+  label: string;
+  description: string;
+  grouping: ReadingListGrouping;
+}
+
+export const LIBRARY_SORTS: readonly LibrarySortOption[] = [
+  { value: "recent", label: "Recently added", description: "Newest first, grouped by day added", grouping: "day" },
+  { value: "year_desc", label: "Year (newest first)", description: "Latest first, grouped by year", grouping: "year" },
+  { value: "year_asc", label: "Year (oldest first)", description: "Earliest first, grouped by year", grouping: "year" },
+  { value: "title", label: "Title (A–Z)", description: "Alphabetical, grouped by letter", grouping: "title" },
+  { value: "author", label: "First author (A–Z)", description: "By family name, then title", grouping: "author" },
 ];
 
 export const DEFAULT_SORT: LibrarySort = "recent";
+
+/** The reading list's headings under an order. */
+export function sortGrouping(sort: LibrarySort): ReadingListGrouping {
+  return LIBRARY_SORTS.find((option) => option.value === sort)?.grouping ?? "none";
+}
 
 /**
  * Human-readable status labels. R4: the Library view no longer has a Status select, but the
@@ -113,8 +135,9 @@ export function parseYear(value: string): number | undefined {
  * resolved papers only (the resolve step completed at least once), so no scope parameter is
  * sent; `status` / `pdf_status` / `show_unexplored` / `pool_id` stay available for other
  * callers (the Needs-PDF page uses `status=needs_pdf`) but the Library view does not use them.
+ * S1: plus `sort` (omitted for the default); `usePaperList` sends every field it is given.
  */
-export type LibraryQueryFilters = LibraryFilters;
+export type LibraryQueryFilters = LibraryFilters & { sort?: LibrarySort };
 
 /** UI filter state → API query parameters. */
 export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters {
@@ -129,6 +152,7 @@ export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters
     label_id: state.labelId === LABEL_FILTER_ALL ? undefined : state.labelId,
     year_from: parseYear(state.yearFrom),
     year_to: parseYear(state.yearTo),
+    sort: state.sort === DEFAULT_SORT ? undefined : state.sort,
   };
 }
 

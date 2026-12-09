@@ -11,7 +11,8 @@ the ``CacheRepo`` as a per-identifier ``SourcePaper`` cache (batch results with 
 references are stored under every id of the paper and of its references, so resolve/explore/pdf
 candidates rarely re-ask S2). When the circuit breaker trips, a ``source.paused`` event is
 published through the optional ``publish`` callback so the queue view can show the pause
-(design §6.2).
+(design §6.2). With a ``usage`` recorder (sprint 5 S2: ``PgSourceUsageRecorder`` in production),
+every client counts its requests, cache hits and breaker rejections per day and outcome.
 """
 
 from collections.abc import Awaitable, Callable
@@ -27,6 +28,7 @@ from paperz.contracts.sources import PdfCandidateProvider, SourceClient
 from paperz.core.http import SourceHttpClient, create_http_client
 from paperz.core.ratelimit import CACHE_TTL_S, RATE_LIMITS, RateLimitSpec, pubmed_rate
 from paperz.core.settings import Settings
+from paperz.core.source_usage import SourceUsageRecorder
 from paperz.sources.arxiv import ArxivClient
 from paperz.sources.biorxiv import BiorxivClient
 from paperz.sources.crossref import CrossrefClient
@@ -66,6 +68,7 @@ def build_sources(
     breaker: CircuitBreakerRepo,
     http_client: httpx.AsyncClient | None = None,
     publish: Publish | None = None,
+    usage: SourceUsageRecorder | None = None,
 ) -> SourceClients:
     """Build all clients from ``settings``. Base URLs are overridable per client constructor,
     which is how the T12a mock-sources service is plugged in."""
@@ -85,6 +88,7 @@ def build_sources(
             rate=rate,
             cache_ttl_s=CACHE_TTL_S[source],
             on_trip=on_trip if publish is not None else None,
+            usage=usage,
         )
 
     contact_email = settings.contact_email

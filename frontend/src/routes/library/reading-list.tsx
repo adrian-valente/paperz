@@ -1,11 +1,14 @@
 /**
  * The A5 reading list (slides 02, 03, 13), shared by the library and the Needs PDF page: fixed
- * 60 px entries (paper rows, day headings, skeleton rows for the page being fetched) windowed by
- * `useWindowedList`, across every loaded page of the infinite query; the next page is fetched
+ * 60 px entries (paper rows, group headings, skeleton rows for the page being fetched) windowed
+ * by `useWindowedList`, across every loaded page of the infinite query; the next page is fetched
  * when the rendered window nears the end. Live updates replace a row's content in place (rows
- * are keyed by paper id at a fixed offset), so nothing shifts. A paper that arrives above the rows
- * on screen (a newly resolved one at the top of Today) does not make them jump: they glide to
- * their new offset from where they were (FLIP, transform only, slide 12) while it fades in.
+ * are keyed by paper id at a fixed offset), so nothing shifts. A paper that arrives in view (a
+ * newly resolved one at the top of Today) does not make the rows below it jump: they glide to
+ * their new offset from where they were (FLIP, transform only, slide 12) while it fades in. A
+ * paper that arrives (or leaves) above the view, which the alphabetical and year orders make
+ * common (follow-up S1), moves nothing on screen: the list keeps the first row the reader sees
+ * where it was (the scroll position follows the change), and the new row waits above.
  *
  * Keyboard (slide 03): the paper rows are one roving tab stop (headings are skipped); ↑/↓,
  * Home/End and PageUp/PageDown move, Enter opens the paper, R reads it (when it has a PDF), G
@@ -34,7 +37,12 @@ import {
   useCurrentHref,
 } from "@/components/papers/paper-list-context";
 import type { PaperListItem } from "@/components/papers/use-papers";
-import { scrollContainerOf, viewportRect } from "@/components/primitives/dom";
+import {
+  scrollByInstant,
+  scrollContainerOf,
+  scrollPaddingTopOf,
+  viewportRect,
+} from "@/components/primitives/dom";
 import { SkeletonListRow } from "@/components/primitives/skeletons";
 import { playFlip, type FlipSnapshot } from "@/components/primitives/use-flip";
 import { useWindowedList } from "@/components/primitives/use-windowed-list";
@@ -43,6 +51,7 @@ import {
   nearestPaperIndex,
   papersCountLabel,
   type ReadingListEntry,
+  type ReadingListGrouping,
 } from "@/routes/library/reading-list-entries";
 import { hasPdf, rowMetaId, rowTitleId } from "@/routes/library/reading-row-model";
 import { DURATION, EASING } from "@/lib/motion";
@@ -67,8 +76,13 @@ export interface ReadingListProps {
   label: string;
   /** What the paper page's back link says when a paper is opened from here ("All papers"). */
   backLabel: string;
-  /** Day headings ("Recently added"); other orders drop them. */
-  groupByDay: boolean;
+  /** The headings: the order's groups (day, year, letter), or none (the default). */
+  grouping?: ReadingListGrouping;
+  /** Shorthand for `grouping="day"` (`false`: no headings); `grouping` wins when both are given. */
+  groupByDay?: boolean;
+  /** What the list shows (its filters and order): rows never glide or hold their place across a
+   * change of view, only across live updates of the same view. */
+  viewKey?: string;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   /** The last next-page fetch failed: stop fetching and offer a retry. */
@@ -87,11 +101,58 @@ function snapToPaper(entries: readonly ReadingListEntry[], index: number, direct
   return preferred !== -1 ? preferred : nearestPaperIndex(entries, index, direction === 1 ? -1 : 1);
 }
 
+/** Where the rows were at the last render of a view, to move them smoothly on the next. */
+interface Placement {
+  /** The rendered entries' offsets (list coordinates), by key. */
+  tops: Map<string, number>;
+  /** Every entry's key (rendered or not), to tell an arrival from a row scrolled into view. */
+  keys: ReadonlySet<string>;
+  entries: readonly ReadingListEntry[];
+  grouping: ReadingListGrouping;
+  viewKey: string | undefined;
+}
+
+/**
+ * The scroll change that keeps the reader's first visible row in place across an update of
+ * the same view, or 0: when the reader is at the top of the list, when that row is gone, or when
+ * a new row lands in view (it glides in instead).
+ */
+function holdPlace(
+  listElement: HTMLElement,
+  previous: Placement,
+  entries: readonly ReadingListEntry[],
+  tops: ReadonlyMap<string, number>,
+): number {
+  const container = scrollContainerOf(listElement);
+  const visibleTop =
+    viewportRect(container).top + scrollPaddingTopOf(container) - listElement.getBoundingClientRect().top;
+  if (visibleTop <= 0) return 0;
+  let anchor: string | null = null;
+  let anchorTop = Infinity;
+  for (const [key, top] of previous.tops) {
+    if (top >= visibleTop && top < anchorTop) {
+      anchor = key;
+      anchorTop = top;
+    }
+  }
+  if (anchor === null) return 0;
+  const index = entries.findIndex((entry) => entry.key === anchor);
+  if (index === -1) return 0;
+  const shift = index * READING_LIST_ROW_HEIGHT - anchorTop;
+  if (shift === 0) return 0;
+  for (const [key, top] of tops) {
+    if (!previous.keys.has(key) && top >= visibleTop) return 0;
+  }
+  return shift;
+}
+
 export function ReadingList({
   items,
   label,
   backLabel,
-  groupByDay,
+  grouping: groupingProp,
+  groupByDay = false,
+  viewKey,
   hasNextPage,
   isFetchingNextPage,
   nextPageError = false,
@@ -102,16 +163,19 @@ export function ReadingList({
 }: ReadingListProps) {
   const [mountedAt] = useState(() => new Date());
   const now = nowProp ?? mountedAt;
+  const grouping = groupingProp ?? (groupByDay ? "day" : "none");
   const entries = useMemo(
-    () => buildEntries(items, { groupByDay, hasMore: hasNextPage, now }),
-    [items, groupByDay, hasNextPage, now],
+    () => buildEntries(items, { grouping, hasMore: hasNextPage, now }),
+    [items, grouping, hasNextPage, now],
   );
+  const entryKeys = useMemo(() => new Set(entries.map((entry) => entry.key)), [entries]);
   const list = useWindowedList({ count: entries.length, rowHeight: READING_LIST_ROW_HEIGHT });
   const [listElement, setListElement] = useState<HTMLElement | null>(null);
 
   // Rows that change offset between two renders of the same view (entries inserted or removed
-  // above them) glide from where they were; the rows that appear meanwhile fade in.
-  const placed = useRef<{ tops: Map<string, number>; groupByDay: boolean } | null>(null);
+  // above them) glide from where they were; the rows that appear meanwhile fade in. A change
+  // above the view moves the scroll position with it instead (`holdPlace`).
+  const placed = useRef<Placement | null>(null);
   useLayoutEffect(() => {
     if (listElement === null) return;
     const previous = placed.current;
@@ -125,8 +189,15 @@ export function ReadingList({
       tops.set(entry.key, index * READING_LIST_ROW_HEIGHT);
       elements.set(entry.key, child);
     }
-    placed.current = dimmed ? null : { tops, groupByDay };
-    if (previous === null || dimmed || previous.groupByDay !== groupByDay) return;
+    placed.current = dimmed ? null : { tops, keys: entryKeys, entries, grouping, viewKey };
+    if (previous === null || dimmed || previous.entries === entries) return;
+    if (previous.grouping !== grouping || previous.viewKey !== viewKey) return;
+    // A change above the view: the scroll position follows it and nothing on screen moves.
+    const shift = holdPlace(listElement, previous, entries, tops);
+    if (shift !== 0) {
+      scrollByInstant(scrollContainerOf(listElement), shift);
+      return;
+    }
     const first: FlipSnapshot = new Map();
     const entering: HTMLElement[] = [];
     for (const [key, top] of tops) {
@@ -248,7 +319,7 @@ export function ReadingList({
         if (entry === undefined) return null;
         const rowProps = list.getRowProps(index);
         const { style } = rowProps;
-        if (entry.kind === "day") {
+        if (entry.kind === "group") {
           return (
             <div
               key={entry.key}
@@ -257,7 +328,9 @@ export function ReadingList({
               style={style}
               className="flex items-end gap-2.5 border-b border-line px-1 pb-1.5"
             >
-              <h3 className="text-sm font-semibold text-ink">{entry.label}</h3>
+              <h3 className="text-sm font-semibold text-ink" aria-label={entry.spokenLabel}>
+                {entry.label}
+              </h3>
               <span className="text-xs text-ink-2">{papersCountLabel(entry.count, entry.partial)}</span>
             </div>
           );

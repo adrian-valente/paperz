@@ -315,6 +315,11 @@ def _refs_key(identifier: Identifier) -> str:
     return f"s2:refs:{identifier.kind.value}:{identifier.value}"
 
 
+def _chunks(count: int, size: int) -> int:
+    """How many requests of at most ``size`` ids ``count`` ids take."""
+    return -(-count // size)
+
+
 def _encode(value: Any) -> str:
     """Serialize a cached value (``SourcePaper``, ``list[SourceRef]`` or ``None``) to JSON."""
     if value is None:
@@ -474,6 +479,7 @@ class SemanticScholarClient(BaseSourceClient):
         self._check_supported(identifier)
         found, paper = await self._cache_get(identifier, full_only=False)
         if found:
+            await self._http.record_cache_hit()
             return paper
         response = await self._http.request(
             "GET",
@@ -529,6 +535,10 @@ class SemanticScholarClient(BaseSourceClient):
                 results[index] = paper
             else:
                 missing.append(index)
+        # Usage: the batch requests the per-identifier cache saved (chunks that were not sent).
+        await self._http.record_cache_hit(
+            _chunks(len(identifiers), self.batch_size) - _chunks(len(missing), self.batch_size)
+        )
         for start in range(0, len(missing), self.batch_size):
             chunk_indices = missing[start : start + self.batch_size]
             chunk = [identifiers[index] for index in chunk_indices]
@@ -629,11 +639,14 @@ class SemanticScholarClient(BaseSourceClient):
             found, paper = await self._cache_get(identifier, full_only=False)
             if found:
                 if paper is None:
+                    await self._http.record_cache_hit()
                     return None
                 if paper.references is not None:
+                    await self._http.record_cache_hit()
                     return paper.references
             cached_refs = await self._cache.get(_refs_key(identifier))
             if cached_refs is not None:
+                await self._http.record_cache_hit()
                 return _decode_refs(cached_refs)
         references: list[SourceRef] = []
         offset = 0

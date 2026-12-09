@@ -3303,7 +3303,7 @@
         "type": "object"
       },
       "PaperListResponse": {
-        "description": "Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue.",
+        "description": "Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with\nthe same ``sort``). ``GET /papers`` uses a keyset cursor (follow-up S1): pages never repeat\nor skip a row, even when papers arrive between two page requests.",
         "properties": {
           "items": {
             "items": {
@@ -3329,6 +3329,18 @@
         ],
         "title": "PaperListResponse",
         "type": "object"
+      },
+      "PaperListSort": {
+        "description": "Follow-up S1: the orders of the library list (``GET /papers?sort=``).\n\n- ``recent`` (default): newest first (``created_at`` descending).\n- ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.\n- ``title``: alphabetic by title (case- and accent-insensitive); titles that do not start\n  with a Latin letter (digits, punctuation, other scripts) after Z, untitled papers last.\n- ``author``: alphabetic by the first author's family name (the last word of the stored\n  name, or the part before a comma), then title; names that do not start with a Latin\n  letter after Z, papers without authors last.\n\nTies always end on the paper id, so the order is total and the keyset cursor exact.",
+        "enum": [
+          "recent",
+          "year_desc",
+          "year_asc",
+          "title",
+          "author"
+        ],
+        "title": "PaperListSort",
+        "type": "string"
       },
       "PaperNote": {
         "description": "``GET/PUT /papers/{id}/notes`` response: the **caller's own** note on the paper (design\n\u00a74.6 ``user_paper_state.note_md``). Notes are private to their author \u2014 the API never returns\nor modifies another user's note.",
@@ -5668,6 +5680,61 @@
         "title": "SourceName",
         "type": "string"
       },
+      "SourceOutcomeCounts": {
+        "description": "Events per outcome.",
+        "properties": {
+          "breaker_open": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Breaker Open",
+            "type": "integer"
+          },
+          "cache_hit": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cache Hit",
+            "type": "integer"
+          },
+          "client_error": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Client Error",
+            "type": "integer"
+          },
+          "network_error": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Network Error",
+            "type": "integer"
+          },
+          "not_found": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Not Found",
+            "type": "integer"
+          },
+          "ok": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Ok",
+            "type": "integer"
+          },
+          "rate_limited": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Rate Limited",
+            "type": "integer"
+          },
+          "server_error": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Server Error",
+            "type": "integer"
+          }
+        },
+        "title": "SourceOutcomeCounts",
+        "type": "object"
+      },
       "SourcePaused": {
         "description": "A source's circuit breaker opened (``until`` set) or closed (``until`` is None).",
         "properties": {
@@ -5698,6 +5765,251 @@
           "until"
         ],
         "title": "SourcePaused",
+        "type": "object"
+      },
+      "SourceUsageBucket": {
+        "description": "One source (``group=source``) or one UTC day (``group=day``).",
+        "properties": {
+          "breaker_open_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breaker Open Until"
+          },
+          "cache_hit_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Rate"
+          },
+          "cache_hits": {
+            "minimum": 0.0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/SourceUsageDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "errors": {
+            "minimum": 0.0,
+            "title": "Errors",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "mean_latency_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Latency Ms"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/SourceOutcomeCounts"
+          },
+          "rate_limited": {
+            "minimum": 0.0,
+            "title": "Rate Limited",
+            "type": "integer"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "cache_hits",
+          "errors",
+          "rate_limited",
+          "outcomes",
+          "key"
+        ],
+        "title": "SourceUsageBucket",
+        "type": "object"
+      },
+      "SourceUsageDay": {
+        "description": "One UTC day of one source (the per-day series of a ``source`` bucket).",
+        "properties": {
+          "cache_hits": {
+            "minimum": 0.0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "errors": {
+            "minimum": 0.0,
+            "title": "Errors",
+            "type": "integer"
+          },
+          "rate_limited": {
+            "minimum": 0.0,
+            "title": "Rate Limited",
+            "type": "integer"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "requests",
+          "cache_hits",
+          "errors",
+          "rate_limited"
+        ],
+        "title": "SourceUsageDay",
+        "type": "object"
+      },
+      "SourceUsageGroup": {
+        "description": "``source``: one bucket per external source (with its days and breaker state);\n``day``: one bucket per UTC day, all sources together.",
+        "enum": [
+          "source",
+          "day"
+        ],
+        "title": "SourceUsageGroup",
+        "type": "string"
+      },
+      "SourceUsageResponse": {
+        "description": "``GET /usage/sources``. With ``group=source``, every external source has a bucket (zeros\nwhen it was not called), in a fixed order: Semantic Scholar, Crossref, arXiv, bioRxiv,\nPubMed, Unpaywall, then any other recorded source. With ``group=day``, only days with events\nhave a bucket, oldest first.",
+        "properties": {
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/SourceUsageBucket"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "group": {
+            "$ref": "#/components/schemas/SourceUsageGroup"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SourceUsageStats"
+          }
+        },
+        "required": [
+          "group",
+          "buckets",
+          "totals"
+        ],
+        "title": "SourceUsageResponse",
+        "type": "object"
+      },
+      "SourceUsageStats": {
+        "description": "The numbers of one bucket (or of the whole range).",
+        "properties": {
+          "cache_hit_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Rate"
+          },
+          "cache_hits": {
+            "minimum": 0.0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "errors": {
+            "minimum": 0.0,
+            "title": "Errors",
+            "type": "integer"
+          },
+          "mean_latency_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Latency Ms"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/SourceOutcomeCounts"
+          },
+          "rate_limited": {
+            "minimum": 0.0,
+            "title": "Rate Limited",
+            "type": "integer"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "cache_hits",
+          "errors",
+          "rate_limited",
+          "outcomes"
+        ],
+        "title": "SourceUsageStats",
         "type": "object"
       },
       "StepName": {
@@ -8677,7 +8989,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, the free-form search and cursor (offset) pagination.\n\nBy default only **resolved** papers are listed \u2014 the resolve step completed at least once\n(:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):\npapers waiting in the queue and unexplored reference stubs are hidden. Pass\n``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /\n``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes\n(the Needs-PDF page uses ``status=needs_pdf``).\n\n``q`` is the R4 free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE\nanymore.\n\nSprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,\n:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).",
+        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nBy default only **resolved** papers are listed \u2014 the resolve step completed at least once\n(:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):\npapers waiting in the queue and unexplored reference stubs are hidden. Pass\n``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /\n``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes\n(the Needs-PDF page uses ``status=needs_pdf``).\n\n``q`` is the R4 free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE\nanymore.\n\nSprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,\n:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\nFollow-up S1: ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -8853,7 +9165,18 @@
             }
           },
           {
-            "description": "Opaque cursor from a previous response.",
+            "description": "Follow-up S1: the order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PaperListSort",
+              "default": "recent",
+              "description": "Follow-up S1: the order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort."
+            }
+          },
+          {
+            "description": "Opaque keyset cursor from a previous response of the same `sort` (another sort's cursor is a 422).",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -8866,7 +9189,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Opaque cursor from a previous response.",
+              "description": "Opaque keyset cursor from a previous response of the same `sort` (another sort's cursor is a 422).",
               "title": "Cursor"
             }
           },
@@ -10098,6 +10421,87 @@
         "summary": "Search",
         "tags": [
           "search"
+        ]
+      }
+    },
+    "/api/v1/usage/sources": {
+      "get": {
+        "description": "Usage of the external metadata APIs (Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed,\nUnpaywall) on the UTC days ``[from, to)``: per source (``group=source``, with each source's\ndays and breaker state) or per day (``group=day``), plus the totals. 422 when ``to`` is not\nafter ``from``.",
+        "operationId": "get_source_usage_api_v1_usage_sources_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SourceUsageGroup",
+              "default": "source"
+            }
+          },
+          {
+            "description": "Inclusive first UTC day (YYYY-MM-DD).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive first UTC day (YYYY-MM-DD).",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Exclusive last UTC day (YYYY-MM-DD).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive last UTC day (YYYY-MM-DD).",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceUsageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Source Usage",
+        "tags": [
+          "admin"
         ]
       }
     },

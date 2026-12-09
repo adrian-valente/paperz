@@ -363,8 +363,30 @@ class PaperPatchRequest(BaseModel):
     rationale: str | None = None
 
 
+class PaperListSort(StrEnum):
+    """Follow-up S1: the orders of the library list (``GET /papers?sort=``).
+
+    - ``recent`` (default): newest first (``created_at`` descending).
+    - ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.
+    - ``title``: alphabetic by title (case- and accent-insensitive); titles that do not start
+      with a Latin letter (digits, punctuation, other scripts) after Z, untitled papers last.
+    - ``author``: alphabetic by the first author's family name (the last word of the stored
+      name, or the part before a comma), then title; names that do not start with a Latin
+      letter after Z, papers without authors last.
+
+    Ties always end on the paper id, so the order is total and the keyset cursor exact."""
+
+    RECENT = "recent"
+    YEAR_DESC = "year_desc"
+    YEAR_ASC = "year_asc"
+    TITLE = "title"
+    AUTHOR = "author"
+
+
 class PaperListResponse(BaseModel):
-    """Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue."""
+    """Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with
+    the same ``sort``). ``GET /papers`` uses a keyset cursor (follow-up S1): pages never repeat
+    or skip a row, even when papers arrive between two page requests."""
 
     items: list[PaperListItem]
     next_cursor: str | None = None

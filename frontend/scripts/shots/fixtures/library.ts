@@ -11,10 +11,14 @@
  * F1: the library lists the seeds by default, so today's two live rows are seeds you just added
  * (still processing); the counts carry `label_seeds` (the sample's seeds per label), and
  * `NO_SEED_LABEL_ID` is a label only explored papers carry (its seeds view is empty).
+ *
+ * Follow-up S1: `GET /papers` honours `sort` (recently added, year either way, title, first
+ * author) with the API's rules, through the app's own sort keys.
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
 import type { Action } from "../lib/actions.ts";
+import { compareByAuthor, compareSortText, familyName } from "../../../src/routes/library/sort-keys.ts";
 import { daysAgo, get, NOW, uuid, type FixtureRoute } from "../lib/fixture.ts";
 import type { ScriptedEvent } from "../lib/sse.ts";
 import { labelByName } from "./labels.ts";
@@ -93,13 +97,37 @@ function matches(item: PaperListItem, query: URLSearchParams): boolean {
   return true;
 }
 
-/** `GET /papers` over `items` with the page's filters and cursor paging. */
+/** No year last, whichever the direction. */
+function compareYears(a: number | null | undefined, b: number | null | undefined, direction: 1 | -1): number {
+  if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1;
+  return (a - b) * direction;
+}
+
+/** The API's orders (`paperz.library.sort`); ties end on the id, as there. */
+function compareItems(sort: string | null): (a: PaperListItem, b: PaperListItem) => number {
+  const byKeys = (a: PaperListItem, b: PaperListItem): number => {
+    switch (sort) {
+      case "year_desc":
+      case "year_asc":
+        return compareYears(a.year, b.year, sort === "year_desc" ? -1 : 1) || compareSortText(a.title, b.title);
+      case "title":
+        return compareSortText(a.title, b.title);
+      case "author":
+        return compareByAuthor(
+          { family: familyName(a.authors[0]?.name), title: a.title },
+          { family: familyName(b.authors[0]?.name), title: b.title },
+        );
+      default:
+        return b.created_at.localeCompare(a.created_at);
+    }
+  };
+  return (a, b) => byKeys(a, b) || a.id.localeCompare(b.id);
+}
+
+/** `GET /papers` over `items` with the page's filters, its sort and cursor paging. */
 export function listRoute(items: readonly PaperListItem[]): FixtureRoute {
   return get("/api/v1/papers", ({ query }) => {
-    // The API orders by `created_at` descending.
-    const filtered = items
-      .filter((item) => matches(item, query))
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const filtered = items.filter((item) => matches(item, query)).sort(compareItems(query.get("sort")));
     const offset = Number(query.get("cursor") ?? 0);
     const limit = Number(query.get("limit") ?? 50);
     const page = filtered.slice(offset, offset + limit);

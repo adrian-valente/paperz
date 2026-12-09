@@ -14,7 +14,14 @@ from paperz.core.settings import Settings
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
-    return create_async_engine(settings.database_url, pool_pre_ping=True)
+    # JIT off: the library list's filter makes the planner's cost estimate cross the JIT
+    # threshold, and compiling the query costs 70-120 ms per request at 10k papers, several
+    # times the query itself.
+    return create_async_engine(
+        settings.database_url,
+        pool_pre_ping=True,
+        connect_args={"server_settings": {"jit": "off"}},
+    )
 
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

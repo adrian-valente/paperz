@@ -1,18 +1,34 @@
 /**
- * The entries of the A5 reading list (slide 02): paper rows, the day headings of the default
- * sort ("Today", "Saturday 5 December" with the day's count), and the skeleton rows reserved at
- * the end while more pages exist. Every entry has the same fixed height, so the list is one
- * index space for `useWindowedList` and nothing moves when a page arrives.
+ * The entries of the A5 reading list (slide 02): paper rows, the group headings of the order
+ * (with the group's count), and the skeleton rows reserved at the end while more pages exist.
+ * Every entry has the same fixed height, so the list is one index space for `useWindowedList`
+ * and nothing moves when a page arrives.
  *
- * Days are the reader's local calendar days. The list is ordered by `created_at` descending, so
- * a day's papers are contiguous; the last day of the loaded pages may continue on the next page,
- * so its count is shown as a lower bound ("12+ papers") until that page arrives.
+ * Groups follow the library's sort (follow-up S1): the day added under "Recently added"
+ * ("Today", "Saturday 5 December", the reader's local calendar days), the year under the year
+ * orders ("2019", "No year"), the first letter under the alphabetical ones ("A"…"Z", "#" for
+ * the others; the first author's family name, or "No author", under First author). The list
+ * arrives in that order from the API, so a group's papers are contiguous; the last group of the
+ * loaded pages may continue on the next page, so its count is shown as a lower bound
+ * ("12+ papers") until that page arrives.
  */
 
 import type { PaperListItem } from "@/components/papers/use-papers";
+import { familyName, letterGroup } from "@/routes/library/sort-keys";
+
+/** How the list is grouped: by the order it is in, or not at all. */
+export type ReadingListGrouping = "none" | "day" | "year" | "title" | "author";
 
 export type ReadingListEntry =
-  | { kind: "day"; key: string; label: string; count: number; partial: boolean }
+  | {
+      kind: "group";
+      key: string;
+      label: string;
+      /** The heading's accessible name when the label alone says too little ("#"). */
+      spokenLabel?: string;
+      count: number;
+      partial: boolean;
+    }
   | { kind: "paper"; key: string; item: PaperListItem }
   | { kind: "pending"; key: string };
 
@@ -53,41 +69,75 @@ export function dayLabel(key: string, now: Date): string {
   return date.getFullYear() === now.getFullYear() ? label : `${label} ${parts.year ?? ""}`;
 }
 
+/** The heading "#" stands for every initial that is not a Latin letter. */
+const OTHER_INITIALS = "Other initials";
+
+/** The group of a paper under `grouping` (its heading's key and words), or null. */
+export function groupOf(
+  item: PaperListItem,
+  grouping: ReadingListGrouping,
+  now: Date,
+): { key: string; label: string; spokenLabel?: string } | null {
+  switch (grouping) {
+    case "none":
+      return null;
+    case "day": {
+      const day = dayKey(item.created_at);
+      return { key: `day:${day}`, label: dayLabel(day, now) };
+    }
+    case "year":
+      return item.year == null
+        ? { key: "year:none", label: "No year" }
+        : { key: `year:${item.year}`, label: String(item.year) };
+    case "title":
+    case "author": {
+      const text = grouping === "title" ? item.title : familyName(item.authors[0]?.name);
+      if (grouping === "author" && text === null) return { key: "author:none", label: "No author" };
+      const letter = letterGroup(text);
+      return letter === "#"
+        ? { key: "letter:#", label: "#", spokenLabel: OTHER_INITIALS }
+        : { key: `letter:${letter}`, label: letter };
+    }
+  }
+}
+
 export interface BuildEntriesOptions {
-  /** Day headings (the default sort, "Recently added"). */
-  groupByDay: boolean;
-  /** More pages exist: reserve skeleton rows and mark the last day's count as partial. */
+  /** The headings: the order's groups, or none. */
+  grouping: ReadingListGrouping;
+  /** More pages exist: reserve skeleton rows and mark the last group's count as partial. */
   hasMore: boolean;
   now: Date;
 }
 
 export function buildEntries(
   items: readonly PaperListItem[],
-  { groupByDay, hasMore, now }: BuildEntriesOptions,
+  { grouping, hasMore, now }: BuildEntriesOptions,
 ): ReadingListEntry[] {
   const entries: ReadingListEntry[] = [];
-  if (!groupByDay) {
-    for (const item of items) entries.push({ kind: "paper", key: item.id, item });
-  } else {
-    let heading: Extract<ReadingListEntry, { kind: "day" }> | null = null;
-    let headingDay: string | null = null;
-    // A day seen again further down (out-of-order rows) gets its own heading with a unique key.
-    const seen = new Map<string, number>();
-    for (const item of items) {
-      const day = dayKey(item.created_at);
-      if (heading === null || headingDay !== day) {
-        const repeat = seen.get(day) ?? 0;
-        seen.set(day, repeat + 1);
-        const key = repeat === 0 ? `day:${day}` : `day:${day}:${repeat}`;
-        heading = { kind: "day", key, label: dayLabel(day, now), count: 0, partial: false };
-        headingDay = day;
-        entries.push(heading);
-      }
-      heading.count += 1;
-      entries.push({ kind: "paper", key: item.id, item });
+  let heading: Extract<ReadingListEntry, { kind: "group" }> | null = null;
+  let headingKey: string | null = null;
+  // A group seen again further down (out-of-order rows) gets its own heading with a unique key.
+  const seen = new Map<string, number>();
+  for (const item of items) {
+    const group = groupOf(item, grouping, now);
+    if (group !== null && (heading === null || headingKey !== group.key)) {
+      const repeat = seen.get(group.key) ?? 0;
+      seen.set(group.key, repeat + 1);
+      heading = {
+        kind: "group",
+        key: repeat === 0 ? group.key : `${group.key}:${repeat}`,
+        label: group.label,
+        ...(group.spokenLabel === undefined ? {} : { spokenLabel: group.spokenLabel }),
+        count: 0,
+        partial: false,
+      };
+      headingKey = group.key;
+      entries.push(heading);
     }
-    if (heading !== null && hasMore) heading.partial = true;
+    if (heading !== null) heading.count += 1;
+    entries.push({ kind: "paper", key: item.id, item });
   }
+  if (heading !== null && hasMore) heading.partial = true;
   if (hasMore) {
     for (let index = 0; index < PENDING_ROWS; index += 1) {
       entries.push({ kind: "pending", key: `pending:${index}` });

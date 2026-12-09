@@ -66,7 +66,7 @@ One module per area, each exporting `routes: FixtureRoute[]` (plus overrides), c
 | `library.ts` | `GET /papers` over the 30 real sample rows with the list filters and cursor paging; `libraryItems(n)` for scale |
 | `papers.ts` | `BERT_ID` (ready, no labels, stale citation types), `FREEHAND_ID` (seed, labels, note, annotations, unresolved refs), every library row; citations both ways, notes, annotations, PATCH/reprocess |
 | `labels.ts` | label pools (Topics, Methods, My labels), labels, recent, label detail, review status |
-| `queue.ts` | idle queue; override `busyQueue` (running item + waiting list) |
+| `queue.ts` | idle queue; override `busyQueue` (running item + waiting list); external API usage (`/usage/sources`, 30 days per source), override `emptySourceUsage` |
 | `search.ts` | `/search` results with highlighted passages |
 | `graph.ts` | `/graph/local` nodes and typed edges |
 | `reader.ts` | `/files/{id}`: a generated two-page PDF per paper (pdf.js renders real text) |

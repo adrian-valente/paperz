@@ -50,6 +50,13 @@ from paperz.library.counts import (
     paper_note_preview,
     paper_reference_counts,
 )
+from paperz.library.sort import (
+    InvalidCursor,
+    decode_cursor,
+    encode_cursor,
+    library_order,
+    paginate,
+)
 from paperz.models.analysis import (
     CitationClassification,
     CitationType,
@@ -95,6 +102,7 @@ from paperz.schemas.papers import (
     LibraryCounts,
     PaperDetail,
     PaperListResponse,
+    PaperListSort,
     PaperNote,
     PaperNoteUpdate,
     PaperPatchRequest,
@@ -477,12 +485,30 @@ async def list_papers(
             )
         ),
     ] = False,
+    sort: Annotated[
+        PaperListSort,
+        Query(
+            description=(
+                "Follow-up S1: the order — `recent` (newest first, the default), `year_desc` / "
+                "`year_asc` (then title; no year last), `title` (A to Z, case- and "
+                "accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the "
+                "first author's family name, then title; no authors last). Composes with every "
+                "filter; see paperz.library.sort."
+            )
+        ),
+    ] = PaperListSort.RECENT,
     cursor: Annotated[
-        str | None, Query(description="Opaque cursor from a previous response.")
+        str | None,
+        Query(
+            description=(
+                "Opaque keyset cursor from a previous response of the same `sort` (another "
+                "sort's cursor is a 422)."
+            )
+        ),
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> PaperListResponse:
-    """The library list: all filters, the free-form search and cursor (offset) pagination.
+    """The library list: all filters, the free-form search, the sort and keyset pagination.
 
     By default only **resolved** papers are listed — the resolve step completed at least once
     (:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):
@@ -497,8 +523,19 @@ async def list_papers(
 
     Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
     :mod:`paperz.labels.service`), and every row carries its label chips
-    (``PaperListItem.labels``)."""
-    offset = _parse_cursor(cursor)
+    (``PaperListItem.labels``).
+
+    Follow-up S1: ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a
+    keyset on that order's keys (ending on the paper id): the next page is the rows strictly
+    after the previous page's last row, so a page boundary inside equal years, titles or family
+    names never repeats or skips a row, and arrivals between two requests shift nothing."""
+    order = library_order(sort)
+    try:
+        after = None if cursor is None else decode_cursor(cursor, order)
+    except InvalidCursor:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid cursor"
+        ) from None
     stmt = select(Paper)
     if status is not None:
         stmt = stmt.where(Paper.status == status)
@@ -525,10 +562,9 @@ async def list_papers(
         # once) — the same predicate the search's ``scope=library`` applies, so the two can
         # never drift; see :func:`paperz.search.scope.library_predicate`.
         stmt = stmt.where(await library_predicate(session))
-    stmt = stmt.order_by(Paper.created_at.desc(), Paper.id.desc()).offset(offset).limit(limit + 1)
-    papers = (await session.execute(stmt)).scalars().all()
-    has_more = len(papers) > limit
-    page = papers[:limit]
+    rows = (await session.execute(paginate(stmt, order, after, limit))).all()
+    has_more = len(rows) > limit
+    page = [row[0] for row in rows[:limit]]
     authors = await authors_by_paper(session, [p.id for p in page])
     counts = await citing_counts(session, [p.id for p in page])
     items = [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in page]
@@ -536,7 +572,8 @@ async def list_papers(
     items = await analysis.attach_primary_types(session, items)
     # Sprint 3 (T33): the label chips of each row, in one batched query (no N+1).
     items = await label_service.attach_label_chips(session, items)
-    return PaperListResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
+    next_cursor = encode_cursor(order, tuple(rows[limit - 1][1:])) if has_more else None
+    return PaperListResponse(items=items, next_cursor=next_cursor)
 
 
 @router.get("/papers/counts", response_model=LibraryCounts)

@@ -143,7 +143,8 @@ async def test_acquire_refills_with_the_stored_current_rate(
     # Refill = 5 s * 0.1 = 0.5 tokens < 1 -> wait (1 - 0.5) / 0.1 = 5 s. With the configured
     # max (0.8) the bucket would have refilled to the burst cap and granted the token.
     wait = await repo.acquire(SourceName.S2, max_rate, burst=1)
-    assert wait == pytest.approx(5.0, abs=0.2)
+    # Elapsed time after the backdating only lowers the wait (see the test below).
+    assert 4.5 < wait <= 5.0 + 0.2
 
 
 async def test_acquire_clamps_a_stored_rate_above_the_configured_max(
@@ -169,8 +170,11 @@ async def test_acquire_without_stored_rate_uses_the_configured_rate(
     repo = PgRateLimitRepo(pg)
     assert await repo.acquire(SourceName.S2, 0.8, burst=1) == 0.0
     await _set_updated_at(pg, SourceName.S2, 0.5)
-    # 0.5 s * 0.8 = 0.4 tokens -> wait (1 - 0.4) / 0.8 = 0.75 s.
-    assert await repo.acquire(SourceName.S2, 0.8, burst=1) == pytest.approx(0.75, abs=0.05)
+    # 0.5 s * 0.8 = 0.4 tokens -> wait (1 - 0.4) / 0.8 = 0.75 s. Time spent between the backdating
+    # and the acquire only refills the bucket further, so the wait can only come out lower (slow
+    # CI runners); a wrong rate would land far outside the bounds (0.1/s: 9.5 s, 1.6/s: 0.125 s).
+    wait = await repo.acquire(SourceName.S2, 0.8, burst=1)
+    assert 0.5 < wait <= 0.75 + 0.05
 
 
 # --- migration 0009 --------------------------------------------------------------------

@@ -6,18 +6,35 @@
  * pause / resume at the top. All data comes from TanStack Query keyed under `queryKeys.queue()` /
  * `explorationRuns()` / `sources()`, which the root's `useEvents()` invalidates on SSE events —
  * no polling — and every block keeps its place while it updates.
+ *
+ * Sprint 5 S2: admins switch between two views in the header, Queue and Usage (LLM and external
+ * API usage, `/queue?view=usage`, loaded lazily); members only have the queue.
  */
 
+import { lazy, Suspense } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+
+import { activityView, activityViewSearch, type ActivityView } from "@/components/queue/activity-view";
 import { ExplorationRunsPanel } from "@/components/queue/ExplorationRunsPanel";
 import { PausedSources } from "@/components/queue/PausedSources";
 import { QueueControls } from "@/components/queue/QueueControls";
 import { QueueStats } from "@/components/queue/QueueStats";
 import { RunningItemCard } from "@/components/queue/RunningItemCard";
 import { UpNextList } from "@/components/queue/UpNextList";
+import { UsageSkeleton } from "@/components/queue/UsageSkeleton";
 import { useExplorationRuns, useQueueOverview, type QueueOverview } from "@/components/queue/api";
+import { SegmentedControl } from "@/components/primitives/segmented-control";
 import { SkeletonBlock, SkeletonList } from "@/components/primitives/skeletons";
 import { StatusDot } from "@/components/primitives/status-dot";
 import { Button } from "@/components/ui/button";
+import { useSession } from "@/lib/auth";
+
+const UsageView = lazy(() => import("@/components/queue/UsageView").then((module) => ({ default: module.UsageView })));
+
+const VIEWS: { value: ActivityView; label: string }[] = [
+  { value: "queue", label: "Queue" },
+  { value: "usage", label: "Usage" },
+];
 
 function summary(overview: QueueOverview | undefined): string {
   if (overview === undefined) return "";
@@ -56,9 +73,40 @@ function ActivitySkeleton() {
   );
 }
 
-export function QueuePage() {
-  const overview = useQueueOverview();
+/** The queue view's body: running item, numbers, up next, runs and paused sources. */
+function QueueBody({ overview }: { overview: ReturnType<typeof useQueueOverview> }) {
   const runs = useExplorationRuns();
+  if (overview.isPending) return <ActivitySkeleton />;
+  if (overview.isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-4 py-3 text-[0.8125rem] text-danger">
+        <span>
+          <span className="font-semibold">Could not load the queue.</span> {overview.error.message}
+        </span>
+        <Button variant="outline" size="sm" className="ml-auto h-7" onClick={() => void overview.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <RunningItemCard overview={overview.data} runs={runs.data} />
+      <QueueStats overview={overview.data} />
+      <UpNextList overview={overview.data} runs={runs.data} />
+      <ExplorationRunsPanel />
+      <PausedSources />
+    </>
+  );
+}
+
+export function QueuePage() {
+  const session = useSession();
+  const isAdmin = session.data?.role === "admin";
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  const navigate = useNavigate();
+  const view = activityView(search, isAdmin);
+  const overview = useQueueOverview();
   const data = overview.data;
 
   return (
@@ -66,14 +114,22 @@ export function QueuePage() {
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="font-serif text-page font-semibold tracking-[-0.01em] text-ink">Activity</h1>
         <p className="min-h-5 pt-1.5 text-sm text-ink-2" data-testid="activity-summary">
-          {summary(data)}
+          {view === "usage" ? "LLM and external APIs" : summary(data)}
         </p>
-        <div className="ml-auto">
-          <QueueControls overview={data ?? null} />
+        <div className="ml-auto flex items-center gap-3">
+          {isAdmin && (
+            <SegmentedControl
+              aria-label="Activity view"
+              value={view}
+              onValueChange={(next) => void navigate({ to: "/queue", search: activityViewSearch(next) })}
+              options={VIEWS}
+            />
+          )}
+          {view === "queue" && <QueueControls overview={data ?? null} />}
         </div>
       </header>
 
-      {data?.paused && (
+      {view === "queue" && data?.paused && (
         <div role="status" className="-mt-3 flex gap-2.5 rounded-lg bg-amber-soft px-4 py-3 text-[0.8125rem] text-amber-ink">
           <StatusDot tone="amber" className="relative top-[6px]" />
           <p>
@@ -86,25 +142,12 @@ export function QueuePage() {
         </div>
       )}
 
-      {overview.isPending ? (
-        <ActivitySkeleton />
-      ) : overview.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-4 py-3 text-[0.8125rem] text-danger">
-          <span>
-            <span className="font-semibold">Could not load the queue.</span> {overview.error.message}
-          </span>
-          <Button variant="outline" size="sm" className="ml-auto h-7" onClick={() => void overview.refetch()}>
-            Try again
-          </Button>
-        </div>
+      {view === "usage" ? (
+        <Suspense fallback={<UsageSkeleton />}>
+          <UsageView />
+        </Suspense>
       ) : (
-        <>
-          <RunningItemCard overview={overview.data} runs={runs.data} />
-          <QueueStats overview={overview.data} />
-          <UpNextList overview={overview.data} runs={runs.data} />
-          <ExplorationRunsPanel />
-          <PausedSources />
-        </>
+        <QueueBody overview={overview} />
       )}
     </section>
   );

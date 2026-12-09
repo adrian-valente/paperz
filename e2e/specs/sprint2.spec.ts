@@ -295,10 +295,12 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(usage.totals.calls, "the mock LLM was called during the run").toBeGreaterThan(0);
   const classifyTypeBucket = usage.buckets.find((bucket) => bucket.key === "classify_type");
   expect(classifyTypeBucket?.calls).toBeGreaterThan(0);
-  // Sprint 5: the admin pages are listed in Settings (Administration), not in the sidebar.
+  // Sprint 5: the admin pages are listed in Settings (Administration), not in the sidebar; Usage
+  // opens Activity's Usage view (S2), whose default range (the last 30 days) covers this run.
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Usage", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
+  await expect(page).toHaveURL(/\/queue\?view=usage$/);
+  await expect(page.getByRole("radiogroup", { name: "Activity view" }).getByRole("radio", { name: "Usage" })).toBeChecked();
   // The totals are four numbers; the first is the calls. The worker may still be
   // processing neighbours in the background, so the page's counts are bounded by the snapshot
   // taken above and a fresh read taken after the page rendered.

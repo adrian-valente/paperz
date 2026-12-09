@@ -3,6 +3,10 @@
  * default (no live ring, nothing running); prepend `busyQueue` for Activity screenshots with a
  * running item, a waiting list, a failed item, exploration runs and a paused source (slide 10),
  * or `pausedQueue` for the paused state.
+ *
+ * Activity's Usage view (sprint 5 S2): `GET /usage/sources` over 30 illustrative days per external
+ * source (Semantic Scholar busy and throttled, Crossref with a bad afternoon, Unpaywall's breaker
+ * open), honouring `from` / `to`; override `emptySourceUsage`. The LLM side is `admin.ts`'s usage.
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
@@ -17,6 +21,9 @@ type QueueItemView = components["schemas"]["QueueItemView"];
 type PaperListItem = components["schemas"]["PaperListItem"];
 type ExplorationRunView = components["schemas"]["ExplorationRunView"];
 type LibraryCounts = components["schemas"]["LibraryCounts"];
+type SourceUsageBucket = components["schemas"]["SourceUsageBucket"];
+type SourceUsageResponse = components["schemas"]["SourceUsageResponse"];
+type SourceOutcomeCounts = components["schemas"]["SourceOutcomeCounts"];
 
 // --- the sidebar's library counts (`GET /papers/counts`) -------------------------------------
 
@@ -165,8 +172,144 @@ export const EXPLORATION_RUNS: ExplorationRunView[] = [
   },
 ];
 
+// --- external API usage (`GET /usage/sources`) ---------------------------------------------------
+
+interface UsageDay {
+  day: string;
+  ok: number;
+  not_found: number;
+  cache_hit: number;
+  rate_limited: number;
+  client_error: number;
+  server_error: number;
+  network_error: number;
+  breaker_open: number;
+}
+
+interface SourceProfile {
+  key: string;
+  latencyMs: number;
+  /** The day `index` days before today (0 = today), or null when the source was not called. */
+  day: (index: number) => Omit<UsageDay, "day"> | null;
+}
+
+const quiet = { not_found: 0, rate_limited: 0, client_error: 0, server_error: 0, network_error: 0, breaker_open: 0 };
+const wave = (index: number, period: number) => 1 + Math.sin(index / period) * 0.45;
+
+const SOURCE_PROFILES: SourceProfile[] = [
+  {
+    key: "s2",
+    latencyMs: 412,
+    day: (index) => {
+      const ok = Math.round(210 * wave(index, 2.4));
+      return { ...quiet, ok, not_found: Math.round(ok * 0.06), cache_hit: Math.round(ok * 0.9), rate_limited: Math.round(ok * 0.18) };
+    },
+  },
+  {
+    key: "crossref",
+    latencyMs: 655,
+    day: (index) => {
+      const ok = Math.round(64 * wave(index + 3, 3));
+      return { ...quiet, ok, not_found: Math.round(ok * 0.1), cache_hit: Math.round(ok * 0.35), server_error: index === 3 ? 6 : 0 };
+    },
+  },
+  {
+    key: "arxiv",
+    latencyMs: 930,
+    day: (index) => (index % 4 === 1 ? null : { ...quiet, ok: Math.round(9 * wave(index, 1.7)), cache_hit: 4 }),
+  },
+  {
+    key: "biorxiv",
+    latencyMs: 310,
+    day: (index) => (index % 9 === 2 ? { ...quiet, ok: 2, not_found: 1, cache_hit: 0 } : null),
+  },
+  {
+    key: "pubmed",
+    latencyMs: 268,
+    day: (index) => (index % 3 === 0 ? { ...quiet, ok: 5, cache_hit: 2 } : null),
+  },
+  {
+    key: "unpaywall",
+    latencyMs: 540,
+    day: (index) => {
+      const ok = Math.round(38 * wave(index + 1, 2));
+      return index === 0
+        ? { ...quiet, ok: 12, cache_hit: 9, rate_limited: 14, network_error: 3, breaker_open: 12 }
+        : { ...quiet, ok, not_found: Math.round(ok * 0.2), cache_hit: Math.round(ok * 0.5) };
+    },
+  },
+];
+
+const OUTCOME_KEYS = [
+  "ok",
+  "not_found",
+  "cache_hit",
+  "rate_limited",
+  "client_error",
+  "server_error",
+  "network_error",
+  "breaker_open",
+] as const satisfies readonly (keyof SourceOutcomeCounts)[];
+
+function stats(days: readonly UsageDay[], latencyMs: number): Omit<SourceUsageBucket, "key" | "days" | "breaker_open_until"> {
+  const outcomes = Object.fromEntries(
+    OUTCOME_KEYS.map((key) => [key, days.reduce((total, day) => total + day[key], 0)]),
+  ) as Required<SourceOutcomeCounts>;
+  const requests =
+    outcomes.ok + outcomes.not_found + outcomes.rate_limited + outcomes.client_error + outcomes.server_error + outcomes.network_error;
+  const looked = requests + outcomes.cache_hit;
+  return {
+    requests,
+    cache_hits: outcomes.cache_hit,
+    errors: outcomes.client_error + outcomes.server_error + outcomes.network_error,
+    rate_limited: outcomes.rate_limited,
+    cache_hit_rate: looked > 0 ? outcomes.cache_hit / looked : null,
+    mean_latency_ms: requests > 0 ? latencyMs : null,
+    outcomes,
+  };
+}
+
+function sourceUsage(from: string | null, to: string | null, empty = false): SourceUsageResponse {
+  const inRange = (day: string) => (from === null || day >= from) && (to === null || day < to);
+  const all: UsageDay[] = [];
+  const buckets = SOURCE_PROFILES.map((profile): SourceUsageBucket => {
+    const days: UsageDay[] = [];
+    if (!empty) {
+      for (let index = 29; index >= 0; index -= 1) {
+        const day = daysAgo(index).slice(0, 10);
+        const row = profile.day(index);
+        if (row !== null && inRange(day)) days.push({ day, ...row });
+      }
+    }
+    all.push(...days);
+    const bucketStats = stats(days, profile.latencyMs);
+    return {
+      key: profile.key,
+      ...bucketStats,
+      days: days.map((day) => ({
+        day: day.day,
+        requests: day.ok + day.not_found + day.rate_limited + day.client_error + day.server_error + day.network_error,
+        cache_hits: day.cache_hit,
+        errors: day.client_error + day.server_error + day.network_error,
+        rate_limited: day.rate_limited,
+      })),
+      breaker_open_until: profile.key === "unpaywall" && !empty ? new Date(Date.parse(NOW) + 4 * 60_000).toISOString() : null,
+    };
+  });
+  const totals = stats(all, 0);
+  const latencyTotal = buckets.reduce((sum, bucket) => sum + (bucket.mean_latency_ms ?? 0) * bucket.requests, 0);
+  return {
+    group: "source",
+    from,
+    to,
+    buckets,
+    totals: { ...totals, mean_latency_ms: totals.requests > 0 ? latencyTotal / totals.requests : null },
+  };
+}
+
 export const routes: FixtureRoute[] = [
   get("/api/v1/papers/counts", () => LIBRARY_COUNTS),
+  get("/api/v1/usage/sources", ({ query }) => sourceUsage(query.get("from"), query.get("to"))),
   get("/api/v1/queue", () => IDLE_QUEUE),
   get("/api/v1/exploration-runs", () => ({ items: [], next_cursor: null })),
   post("/api/v1/queue/pause", () => reply.noContent()),
@@ -181,6 +324,11 @@ export const busyQueue: FixtureRoute[] = [
     const item = BUSY_QUEUE.next_items?.find((candidate) => candidate.id === params.item_id);
     return item ?? reply.status(404);
   }),
+];
+
+/** No request to an external API recorded in the range (a fresh install). */
+export const emptySourceUsage: FixtureRoute[] = [
+  get("/api/v1/usage/sources", ({ query }) => sourceUsage(query.get("from"), query.get("to"), true)),
 ];
 
 /** The queue paused by hand (Activity's paused notice and Resume). */

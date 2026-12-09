@@ -458,15 +458,97 @@ describe("LibraryPage — filters", () => {
     expect(lastListQuery()).toMatchObject({ is_seed: false });
   });
 
-  it("the sort menu lists the orders the API supports", async () => {
+  it("the sort menu offers the five orders, each with its description", async () => {
     const user = userEvent.setup();
     renderAt("/library");
     await findList();
     await user.click(screen.getByRole("button", { name: "Sort: Recently added" }));
-    expect(await screen.findByRole("menuitemradio", { name: /Recently added/ })).toHaveAttribute(
-      "aria-checked",
-      "true",
+    const options = await screen.findAllByRole("menuitemradio");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Recently addedNewest first, grouped by day added",
+      "Year (newest first)Latest first, grouped by year",
+      "Year (oldest first)Earliest first, grouped by year",
+      "Title (A–Z)Alphabetical, grouped by letter",
+      "First author (A–Z)By family name, then title",
+    ]);
+    expect(screen.getByRole("menuitemradio", { name: /Recently added/ })).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("LibraryPage — sort (S1)", () => {
+  it("a sort goes to the URL as a new history entry and to the API; the rows group by letter", async () => {
+    // The API sorts: serve the rows in title order.
+    installFakeBackend({ papers: [FAILED, SEED, REFERENCE, ANALYZING] });
+    const user = userEvent.setup();
+    const { router } = renderAt("/library?seed=all");
+    await findRow("Attention Is All You Need");
+    expect(lastListQuery().sort).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "Sort: Recently added" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /Title \(A–Z\)/ }));
+    await waitFor(() => expect(lastListQuery().sort).toBe("title"));
+    expect(currentSearch(router)).toMatchObject({ seed: "all", sort: "title" });
+    expect(screen.getByRole("button", { name: "Sort: Title (A–Z)" })).toBeInTheDocument();
+    const list = await findList();
+    await waitFor(() =>
+      expect(within(list).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["A", "D", "G"]),
     );
+    expect(within(list).getByText("2 papers")).toBeInTheDocument();
+
+    // J / K follow the displayed order.
+    const row = await findRow("Deep Residual Learning");
+    await user.click(within(row).getByRole("link", { name: "Deep Residual Learning" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/ref-1"));
+    expect(readPaperListContext()).toMatchObject({
+      ids: ["failed-1", "seed-1", "ref-1", "live-1"],
+      href: "/library?seed=all&sort=title",
+    });
+
+    // Back to the list, then Back again: the order before the sort (it pushed an entry).
+    act(() => router.history.back());
+    await waitFor(() => expect(currentSearch(router)).toMatchObject({ sort: "title" }));
+    act(() => router.history.back());
+    await waitFor(() => expect(currentSearch(router).sort).toBeUndefined());
+    await waitFor(() => expect(lastListQuery().sort).toBeUndefined());
+  });
+
+  it("reads the sort from the URL and groups the year orders by year", async () => {
+    installFakeBackend({ papers: [SEED, REFERENCE, { ...ANALYZING, year: null }, FAILED] });
+    renderAt("/library?seed=all&sort=year_desc");
+    const list = await findList();
+    expect(lastListQuery()).toMatchObject({ sort: "year_desc" });
+    expect(screen.getByRole("button", { name: "Sort: Year (newest first)" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(list).getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+        "2017",
+        "2016",
+        "No year",
+        "2008",
+      ]),
+    );
+  });
+
+  it("groups the first-author order by the family name's initial; an unknown sort reads as the default", async () => {
+    installFakeBackend({
+      papers: [
+        { ...REFERENCE, authors: [makeAuthor("Kaiming He")] },
+        { ...SEED, authors: [makeAuthor("Vaswani, Ashish")] },
+        { ...ANALYZING, authors: [] },
+      ],
+    });
+    const { router } = renderAt("/library?seed=all&sort=author");
+    const list = await findList();
+    expect(lastListQuery()).toMatchObject({ sort: "author" });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+        "H",
+        "V",
+        "No author",
+      ]),
+    );
+    await act(() => router.navigate({ to: "/library", search: { seed: "all", sort: "citations" } }));
+    await waitFor(() => expect(lastListQuery().sort).toBeUndefined());
+    expect(screen.getByRole("button", { name: "Sort: Recently added" })).toBeInTheDocument();
   });
 });
 

@@ -3,14 +3,18 @@
  * count and "Add paper", the filter bar (free-form filter, Type / Label / Origin / Year pills,
  * sort), and the A5 reading list grouped by day added, virtualized over every loaded page.
  *
- * The URL is the state (`/library?seed=all&label_id=…&type=…&year_from=…&year_to=…&q=…`), so a
- * filtered view is linkable and the sidebar's entries (Library, a label) are plain links to it.
+ * The URL is the state (`/library?seed=all&label_id=…&type=…&year_from=…&year_to=…&q=…&sort=…`),
+ * so a filtered or sorted view is linkable and the sidebar's entries (Library, a label) are plain
+ * links to it.
  * The free-form field is debounced: its text is written to the URL (replacing the history
  * entry) after a pause; pills and sort push an entry. The library route has no
  * `validateSearch` in the frozen route table, so the search is read loosely.
  *
  * R4: the list shows the resolved papers only (the API's default scope); the removed controls
  * (status, needs-PDF, unexplored, pool) are gone and their old URL params are ignored.
+ *
+ * Follow-up S1: the sort menu orders the list by the day added, the year, the title or the first
+ * author (server-side), and the reading list's headings follow the order of the rows it shows.
  *
  * Follow-up F1: the seeds are the default view everywhere (no `seed` param); the Origin pill
  * widens to Explored or All papers (`seed=explored`, `seed=all`), and the legacy `seed=seed` is
@@ -29,7 +33,6 @@ import { useLibraryCounts } from "@/lib/use-library-counts";
 import {
   clearFilters,
   DEFAULT_SEED,
-  DEFAULT_SORT,
   filtersToSearch,
   hasActiveFilters,
   isLegacySeedSearch,
@@ -38,6 +41,7 @@ import {
   matchesTypeFilter,
   presetCountValue,
   searchToFilters,
+  sortGrouping,
   toLibraryFilters,
   type LibraryFilterState,
   type SeedFilter,
@@ -120,6 +124,11 @@ export function LibraryPage() {
   );
   const placeholder = query.isPlaceholderData;
   const hasNextPage = query.hasNextPage && !placeholder;
+  // The order of the rows on screen: the URL's once its rows have arrived (until then the
+  // previous view's rows stand in, dimmed, under their own headings).
+  const [shownSort, setShownSort] = useState(state.sort);
+  if (shownSort !== state.sort && query.data !== undefined && !placeholder) setShownSort(state.sort);
+  const viewKey = useMemo(() => JSON.stringify(filters), [filters]);
 
   const labelName = labelFiltered
     ? (labelsQuery.data?.find((entry) => entry.label.id === state.labelId)?.label.name ??
@@ -231,7 +240,8 @@ export function LibraryPage() {
         items={items}
         label="Papers"
         backLabel={title ?? "Library"}
-        groupByDay={state.sort === DEFAULT_SORT}
+        grouping={sortGrouping(shownSort)}
+        viewKey={viewKey}
         hasNextPage={hasNextPage}
         isFetchingNextPage={query.isFetchingNextPage}
         nextPageError={query.isFetchNextPageError}

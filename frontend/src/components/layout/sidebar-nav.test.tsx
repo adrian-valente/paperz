@@ -125,7 +125,10 @@ describe("Sidebar: library", () => {
     ["/queue", "Activity"],
     ["/labels", "All labels"],
     ["/settings", "Settings"],
-    ["/admin/usage", "Settings"],
+    ["/admin/taxonomy", "Settings"],
+    // The usage moved into Activity (sprint 5 S2): /admin/usage redirects there.
+    ["/queue?view=usage", "Activity"],
+    ["/admin/usage", "Activity"],
   ])("marks the place of %s as current", async (path, name) => {
     renderApp(path);
     const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });

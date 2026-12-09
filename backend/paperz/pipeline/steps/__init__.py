@@ -49,6 +49,7 @@ from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
 from paperz.core.source_repos import build_pg_repos
+from paperz.core.source_usage import PgSourceUsageRecorder
 from paperz.llm import DbSettingsReader, PgPromptRepo, build_llm_client
 from paperz.llm.settings import SettingsReader
 from paperz.models.papers import Paper
@@ -218,7 +219,11 @@ def build_steps(
     if clients is None or pdf_candidates is None:
         cache_repo, rate_limiter, breaker = build_pg_repos(sessionmaker)
         built = build_sources(
-            settings, cache=cache_repo, rate_limiter=rate_limiter, breaker=breaker
+            settings,
+            cache=cache_repo,
+            rate_limiter=rate_limiter,
+            breaker=breaker,
+            usage=PgSourceUsageRecorder(sessionmaker),
         )
         http_client = built.http_client
         if clients is None:

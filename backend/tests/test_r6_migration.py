@@ -286,7 +286,7 @@ async def test_migration_0018_on_live_like_0017_database(settings: Settings) -> 
     ``analysis_substep`` types lack ``check_references``), filled with a paper, a citation and
     settings rows (custom ``llm.models`` entry): after ``upgrade 0018`` the enum values, table,
     seeded prompt and merged ``llm.models`` entry exist and the custom entry is kept;
-    downgrade 0017 drops what 0018 created; upgrade head again restores it."""
+    downgrade 0017 drops what 0018 created; upgrade 0018 again restores it."""
     db = TempDb(settings)
     await db.create()
     try:
@@ -353,7 +353,7 @@ async def test_migration_0018_on_live_like_0017_database(settings: Settings) -> 
 
         await db.alembic("downgrade", "0017")
         await _assert_0017_state(db, prompt_edited=True)
-        await db.alembic("upgrade", "head")
+        await db.alembic("upgrade", "0018")
         await _assert_0018_state(db, custom_model_kept=True, prompt_edited=True)
     finally:
         await db.drop()
