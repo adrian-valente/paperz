@@ -1,6 +1,6 @@
 # paperz — Architecture
 
-This document describes the code as it is today (sprint 5, December 2026). It was written against
+This document describes the code as it is today (December 2026). It was written against
 the code, not the plan: where `docs/design.md` (the pre-implementation design) and this file
 disagree, this file wins. Paths are relative to the repository root.
 

@@ -71,9 +71,9 @@ class AnnotationOut(BaseModel):
     updated_at: datetime
     """When it was last edited."""
     can_edit: bool
-    """True when the caller may edit this annotation (its author; T45 computes it)."""
+    """True when the caller may edit this annotation (its author)."""
     can_delete: bool
-    """True when the caller may delete it (its author or an admin; T45 computes it)."""
+    """True when the caller may delete it (its author or an admin)."""
 
 
 class AnnotationCreate(BaseModel):
@@ -96,11 +96,11 @@ class AnnotationCreate(BaseModel):
 
 
 class AnnotationUpdate(BaseModel):
-    """``PATCH /annotations/{id}`` body. Only the annotation's author may patch it (T45).
+    """``PATCH /annotations/{id}`` body. Only the annotation's author may patch it.
 
     Fields are optional; an **explicit ``null`` for ``note_md`` clears the note** — distinguish
-    "absent" from "null" with ``model_fields_set`` (T45 only changes the fields the request
-    actually carries)."""
+    "absent" from "null" with ``model_fields_set`` (only the fields the request actually
+    carries are changed)."""
 
     model_config = _DOCSTRINGS_AS_DESCRIPTIONS
 
@@ -114,7 +114,7 @@ class PaperAnnotationsResponse(BaseModel):
     """``GET /papers/{paper_id}/annotations``: the paper's annotations, grouped by PDF.
 
     ``current`` holds the annotations on the paper's **current PDF** (the stored PDF the reader
-    opens — T45 picks it like the parse step picks the PDF it parses,
+    opens — picked like the parse step picks the PDF it parses,
     :func:`paperz.pipeline.steps.parse.select_pdf_artifact`); ``other_pdfs`` the annotations left
     on replaced PDFs (listed with quote + page, not drawn). ``current_artifact_id`` is ``None``
     when the paper has no stored PDF."""

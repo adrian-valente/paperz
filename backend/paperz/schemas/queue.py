@@ -77,9 +77,9 @@ class QueueOverview(BaseModel):
     eta_seconds: float | None = None
     """Estimated remaining time for all pending items, from ``step_timings`` (design §6.7)."""
     estimated_cost_usd: float | None = None
-    """Sprint 2 (T19 contract, design §6.7 "estimated remaining LLM cost"): pending items x
-    observed OA rate x median cost per processed paper from ``llm_usage``. Shown only, never
-    blocks. ``None`` until T22 computes it (and when no cost data exists yet)."""
+    """Estimated remaining LLM cost (design §6.7): pending items x observed OA rate x median
+    cost per processed paper from ``llm_usage``. Shown only, never blocks. ``None`` when no cost
+    data exists yet."""
     paused_sources: list[PausedSource] = Field(default_factory=list)
 
 
@@ -100,13 +100,13 @@ class QueueItemPatch(BaseModel):
 
 
 class ExplorationRunCounts(BaseModel):
-    """``exploration_runs.counts`` (design §4.6), kept up to date by the explore step (T7).
+    """``exploration_runs.counts`` (design §4.6), kept up to date by the explore step.
 
     The buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +
     ``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not
     get one at the current max depth (reference stubs discovered beyond ``max_depth``) — they
     are discovered, but not pending work, so the UI's progress is
-    ``(ready + needs_pdf + failed) / (discovered - unexplored)`` (C1).
+    ``(ready + needs_pdf + failed) / (discovered - unexplored)``.
     """
 
     discovered: int = 0

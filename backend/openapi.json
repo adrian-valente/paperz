@@ -62,7 +62,7 @@
         "type": "string"
       },
       "AnalysisOutputName": {
-        "description": "The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step.",
+        "description": "The per-output analysis outputs of a paper: one per ``analyze`` sub-step.",
         "enum": [
           "type",
           "summary",
@@ -76,7 +76,7 @@
         "type": "string"
       },
       "AnalysisOutputOut": {
-        "description": "One of a paper's analysis outputs with its per-output staleness (PP polish round): computed\nwith the same rules the ``analyze`` sub-steps use for ``is_current`` (see\n:func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is\nexactly what a re-run of the ``analyze`` step would redo \u2014 current outputs are skipped\nautomatically.",
+        "description": "One of a paper's analysis outputs with its per-output staleness: computed\nwith the same rules the ``analyze`` sub-steps use for ``is_current`` (see\n:func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is\nexactly what a re-run of the ``analyze`` step would redo \u2014 current outputs are skipped\nautomatically.",
         "properties": {
           "changed": {
             "items": {
@@ -117,7 +117,7 @@
         "type": "object"
       },
       "AnalysisProgress": {
-        "description": "The running item's ``analyze`` step started a sub-step (``substep`` is an\n``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator.",
+        "description": "The running item's ``analyze`` step started a sub-step (``substep`` is an\n``AnalysisSubstepName`` value), published by the ``analyze`` orchestrator.",
         "properties": {
           "item_id": {
             "format": "uuid",
@@ -149,7 +149,7 @@
         "type": "object"
       },
       "AnalysisStatus": {
-        "description": "Lifecycle of a paper's analysis outputs (T19 contract; T22 computes it).\n\n- ``not_started``: no analysis output exists yet;\n- ``running``: an ``analyze`` step is in flight (also surfaced live as the\n  ``analysis.substep`` SSE event, ``contracts.events.AnalysisProgress``);\n- ``done``: all sub-steps current (not stale);\n- ``stale``: outputs exist but a taxonomy/prompt/model version changed since;\n- ``failed``: the last ``analyze`` run failed terminally.",
+        "description": "Lifecycle of a paper's analysis outputs.\n\n- ``not_started``: no analysis output exists yet;\n- ``running``: an ``analyze`` step is in flight (also surfaced live as the\n  ``analysis.substep`` SSE event, ``contracts.events.AnalysisProgress``);\n- ``done``: all sub-steps current (not stale);\n- ``stale``: outputs exist but a taxonomy/prompt/model version changed since;\n- ``failed``: the last ``analyze`` run failed terminally.",
         "enum": [
           "not_started",
           "running",
@@ -184,7 +184,7 @@
         "type": "string"
       },
       "AnnotationChanged": {
-        "description": "An annotation on a paper's PDF was created, edited or deleted -- sprint 4. Open readers\nand paper pages re-fetch the paper's annotations.",
+        "description": "An annotation on a paper's PDF was created, edited or deleted. Open readers\nand paper pages re-fetch the paper's annotations.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/AnnotationAction"
@@ -300,12 +300,12 @@
             "description": "Who wrote the annotation."
           },
           "can_delete": {
-            "description": "True when the caller may delete it (its author or an admin; T45 computes it).",
+            "description": "True when the caller may delete it (its author or an admin).",
             "title": "Can Delete",
             "type": "boolean"
           },
           "can_edit": {
-            "description": "True when the caller may edit this annotation (its author; T45 computes it).",
+            "description": "True when the caller may edit this annotation (its author).",
             "title": "Can Edit",
             "type": "boolean"
           },
@@ -387,7 +387,7 @@
         "type": "object"
       },
       "AnnotationUpdate": {
-        "description": "``PATCH /annotations/{id}`` body. Only the annotation's author may patch it (T45).\n\nFields are optional; an **explicit ``null`` for ``note_md`` clears the note** \u2014 distinguish\n\"absent\" from \"null\" with ``model_fields_set`` (T45 only changes the fields the request\nactually carries).",
+        "description": "``PATCH /annotations/{id}`` body. Only the annotation's author may patch it.\n\nFields are optional; an **explicit ``null`` for ``note_md`` clears the note** \u2014 distinguish\n\"absent\" from \"null\" with ``model_fields_set`` (only the fields the request actually\ncarries are changed).",
         "properties": {
           "color": {
             "anyOf": [
@@ -1149,7 +1149,7 @@
         "type": "object"
       },
       "ClassificationBasis": {
-        "description": "What a paper-type classification was computed from (U2 follow-up round).\n\n- ``full_text``: the parsed full text (sections) \u2014 the normal ``analyze`` path;\n- ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The\n  basis is encoded as a ``|basis=abstract`` part of the stored composite ``prompt_version``\n  (see :mod:`paperz.pipeline.steps.analyze.currency`), so no schema migration is needed and\n  the currency rule can tell the two apart.",
+        "description": "What a paper-type classification was computed from.\n\n- ``full_text``: the parsed full text (sections) \u2014 the normal ``analyze`` path;\n- ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The\n  basis is encoded as a ``|basis=abstract`` part of the stored composite ``prompt_version``\n  (see :mod:`paperz.pipeline.steps.analyze.currency`), so no schema migration is needed and\n  the currency rule can tell the two apart.",
         "enum": [
           "full_text",
           "abstract"
@@ -1315,7 +1315,7 @@
         "type": "object"
       },
       "ExplorationRunCounts": {
-        "description": "``exploration_runs.counts`` (design \u00a74.6), kept up to date by the explore step (T7).\n\nThe buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +\n``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not\nget one at the current max depth (reference stubs discovered beyond ``max_depth``) \u2014 they\nare discovered, but not pending work, so the UI's progress is\n``(ready + needs_pdf + failed) / (discovered - unexplored)`` (C1).",
+        "description": "``exploration_runs.counts`` (design \u00a74.6), kept up to date by the explore step.\n\nThe buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +\n``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not\nget one at the current max depth (reference stubs discovered beyond ``max_depth``) \u2014 they\nare discovered, but not pending work, so the UI's progress is\n``(ready + needs_pdf + failed) / (discovered - unexplored)``.",
         "properties": {
           "discovered": {
             "default": 0,
@@ -1744,7 +1744,7 @@
         "type": "object"
       },
       "LabelCreated": {
-        "description": "A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the\n\"recently created labels\" feed (design \u00a76.5c).",
+        "description": "A new label was created (by the LLM while labelling, or by a user). Feeds the\n\"recently created labels\" feed (design \u00a76.5c).",
         "properties": {
           "created_by": {
             "$ref": "#/components/schemas/LabelCreatedBy"
@@ -1953,7 +1953,7 @@
         "type": "object"
       },
       "LabelPapersRequest": {
-        "description": "``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this\npool (design \u00a76.5c, sprint-3 decision \"labelling cost control\").\n\n``estimate_only=true`` returns the paper count and the cost estimate without enqueuing\nanything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted\nto the ``label`` analysis sub-step (``queue_items.analysis_substeps = [label]``, so the\nother sub-steps are not re-run), visible in the queue \u2014 one paper at a time.",
+        "description": "``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this\npool (design \u00a76.5c, labelling cost control).\n\n``estimate_only=true`` returns the paper count and the cost estimate without enqueuing\nanything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted\nto the ``label`` analysis sub-step (``queue_items.analysis_substeps = [label]``, so the\nother sub-steps are not re-run), visible in the queue \u2014 one paper at a time.",
         "properties": {
           "estimate_only": {
             "default": false,
@@ -2024,7 +2024,7 @@
         "type": "object"
       },
       "LabelPoolCreate": {
-        "description": "``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts\nwith no pools (sprint-3 decision); the user creates them here (migration 0015 additionally\nseeds the manual pool \"My labels\").",
+        "description": "``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts\nwith no pools; the user creates them here (migration 0015 additionally\nseeds the manual pool \"My labels\").",
         "properties": {
           "auto_label": {
             "default": true,
@@ -2279,7 +2279,7 @@
         "type": "object"
       },
       "LabeledPaperOut": {
-        "description": "Sprint 3 (T30 contract): one paper carrying a label (``GET /labels/{label_id}``): the\nlibrary row plus the label assignment (source, confidence, rationale, basis, rejected).",
+        "description": "One paper carrying a label (``GET /labels/{label_id}``): the\nlibrary row plus the label assignment (source, confidence, rationale, basis, rejected).",
         "properties": {
           "basis": {
             "anyOf": [
@@ -2335,10 +2335,10 @@
         "type": "object"
       },
       "LibraryCounts": {
-        "description": "Sprint 5 (U0b): the sidebar's preset counts (``GET /papers/counts``) \u2014 one aggregate\nanswer over the library, no per-label loop.",
+        "description": "The sidebar's preset counts (``GET /papers/counts``) \u2014 one aggregate\nanswer over the library, no per-label loop.",
         "properties": {
           "all": {
-            "description": "Library papers (the R4 library predicate,\n:func:`paperz.search.scope.library_predicate`).",
+            "description": "Library papers (the library predicate,\n:func:`paperz.search.scope.library_predicate`).",
             "title": "All",
             "type": "integer"
           },
@@ -2351,7 +2351,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Follow-up F1: library **seeds** per effective label (same rules as ``labels``) \u2014 what a\nlabel's library view lists by default. Same keys as ``labels`` (0 when no seed carries the\nlabel).",
+            "description": "Library **seeds** per effective label (same rules as ``labels``) \u2014 what a\nlabel's library view lists by default. Same keys as ``labels`` (0 when no seed carries the\nlabel).",
             "propertyNames": {
               "format": "uuid"
             },
@@ -2384,7 +2384,7 @@
         "type": "object"
       },
       "LlmModelsOut": {
-        "description": "``GET /admin/models``: the ``llm.models`` settings value \u2014 the LiteLLM model id per task\n(sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``\nfor ``embed``).",
+        "description": "``GET /admin/models``: the ``llm.models`` settings value \u2014 the LiteLLM model id per task\n(default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``\nfor ``embed``).",
         "properties": {
           "models": {
             "additionalProperties": {
@@ -2404,7 +2404,7 @@
         "type": "object"
       },
       "LlmTask": {
-        "description": "LLM tasks (design \u00a712). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and\n``llm_usage.task``. Sprint 3 adds labelling and review tasks.",
+        "description": "LLM tasks (design \u00a712). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and\n``llm_usage.task``.",
         "enum": [
           "classify_type",
           "summarize",
@@ -2563,7 +2563,7 @@
         "type": "object"
       },
       "PaperAnnotationsResponse": {
-        "description": "``GET /papers/{paper_id}/annotations``: the paper's annotations, grouped by PDF.\n\n``current`` holds the annotations on the paper's **current PDF** (the stored PDF the reader\nopens \u2014 T45 picks it like the parse step picks the PDF it parses,\n:func:`paperz.pipeline.steps.parse.select_pdf_artifact`); ``other_pdfs`` the annotations left\non replaced PDFs (listed with quote + page, not drawn). ``current_artifact_id`` is ``None``\nwhen the paper has no stored PDF.",
+        "description": "``GET /papers/{paper_id}/annotations``: the paper's annotations, grouped by PDF.\n\n``current`` holds the annotations on the paper's **current PDF** (the stored PDF the reader\nopens \u2014 picked like the parse step picks the PDF it parses,\n:func:`paperz.pipeline.steps.parse.select_pdf_artifact`); ``other_pdfs`` the annotations left\non replaced PDFs (listed with quote + page, not drawn). ``current_artifact_id`` is ``None``\nwhen the paper has no stored PDF.",
         "properties": {
           "current": {
             "description": "Annotations on the current PDF (drawn in the reader).",
@@ -2783,7 +2783,7 @@
             "title": "Citation Key"
           },
           "cited_by_count": {
-            "description": "Sprint 5 (U0b): edges where the paper is cited and the citing paper is in the library (the R4 library predicate) \u2014 the collapsed Cited-by row's count.",
+            "description": "Edges where the paper is cited and the citing paper is in the library (the library predicate) \u2014 the collapsed Cited-by row's count.",
             "title": "Cited By Count",
             "type": "integer"
           },
@@ -2853,7 +2853,7 @@
                 "type": "null"
               }
             ],
-            "description": "Sprint 5 (U0b): the CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.",
+            "description": "The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.",
             "title": "Note Preview"
           },
           "pdf_status": {
@@ -2893,7 +2893,7 @@
           },
           "reference_counts": {
             "$ref": "#/components/schemas/ReferenceCounts",
-            "description": "Sprint 5 (U0b): aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list."
+            "description": "Aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list."
           },
           "sections": {
             "items": {
@@ -3027,7 +3027,7 @@
         "type": "object"
       },
       "PaperLabelChip": {
-        "description": "Sprint 3 (T30 contract): one label chip on a library row (``PaperListItem.labels``) \u2014\ndeliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is\nincluded so the chip can be colored per pool without a second fetch.",
+        "description": "One label chip on a library row (``PaperListItem.labels``) \u2014\ndeliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is\nincluded so the chip can be colored per pool without a second fetch.",
         "properties": {
           "label_id": {
             "format": "uuid",
@@ -3053,7 +3053,7 @@
         "type": "object"
       },
       "PaperLabelOut": {
-        "description": "Sprint 3 (T30 contract): one label assignment of a paper, inside its pool group\n(``PaperDetail.labels``).",
+        "description": "One label assignment of a paper, inside its pool group\n(``PaperDetail.labels``).",
         "properties": {
           "basis": {
             "anyOf": [
@@ -3133,7 +3133,7 @@
         "type": "object"
       },
       "PaperLabelPoolOut": {
-        "description": "Sprint 3 (T30 contract): the paper's labels of one pool \u2014 ``PaperDetail.labels`` is\ngrouped by pool so the paper page can render one section per pool.",
+        "description": "The paper's labels of one pool \u2014 ``PaperDetail.labels`` is\ngrouped by pool so the paper page can render one section per pool.",
         "properties": {
           "labels": {
             "items": {
@@ -3303,7 +3303,7 @@
         "type": "object"
       },
       "PaperListResponse": {
-        "description": "Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with\nthe same ``sort``). ``GET /papers`` uses a keyset cursor (follow-up S1): pages never repeat\nor skip a row, even when papers arrive between two page requests.",
+        "description": "Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with\nthe same ``sort``). ``GET /papers`` uses a keyset cursor: pages never repeat\nor skip a row, even when papers arrive between two page requests.",
         "properties": {
           "items": {
             "items": {
@@ -3331,7 +3331,7 @@
         "type": "object"
       },
       "PaperListSort": {
-        "description": "Follow-up S1: the orders of the library list (``GET /papers?sort=``).\n\n- ``recent`` (default): newest first (``created_at`` descending).\n- ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.\n- ``title``: alphabetic by title (case- and accent-insensitive); titles that do not start\n  with a Latin letter (digits, punctuation, other scripts) after Z, untitled papers last.\n- ``author``: alphabetic by the first author's family name (the last word of the stored\n  name, or the part before a comma), then title; names that do not start with a Latin\n  letter after Z, papers without authors last.\n\nTies always end on the paper id, so the order is total and the keyset cursor exact.",
+        "description": "The orders of the library list (``GET /papers?sort=``).\n\n- ``recent`` (default): newest first (``created_at`` descending).\n- ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.\n- ``title``: alphabetic by title (case- and accent-insensitive); titles that do not start\n  with a Latin letter (digits, punctuation, other scripts) after Z, untitled papers last.\n- ``author``: alphabetic by the first author's family name (the last word of the stored\n  name, or the part before a comma), then title; names that do not start with a Latin\n  letter after Z, papers without authors last.\n\nTies always end on the paper id, so the order is total and the keyset cursor exact.",
         "enum": [
           "recent",
           "year_desc",
@@ -3395,7 +3395,7 @@
         "type": "object"
       },
       "PaperPatchRequest": {
-        "description": "``PATCH /papers/{id}`` body (design \u00a711): human overrides on the paper.\n\nSprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with\n``source = human``, which reprocessing never overwrites (the LLM answer stays visible as\n``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human\noverride, making the LLM classification effective again.",
+        "description": "``PATCH /papers/{id}`` body (design \u00a711): human overrides on the paper.\n\nThe paper-type override writes a ``paper_classifications`` row with\n``source = human``, which reprocessing never overwrites (the LLM answer stays visible as\n``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human\noverride, making the LLM classification effective again.",
         "properties": {
           "confidence": {
             "anyOf": [
@@ -3671,7 +3671,7 @@
         "type": "object"
       },
       "PaperTypeUpdate": {
-        "description": "``PUT /admin/taxonomy/paper-types/{key}`` body. Every field is optional; a save creates\n``version + 1`` of the type (creating the key at version 1 when unknown) and marks dependent\noutputs stale. T22 implements it.",
+        "description": "``PUT /admin/taxonomy/paper-types/{key}`` body. Every field is optional; a save creates\n``version + 1`` of the type (creating the key at version 1 when unknown) and marks dependent\noutputs stale.",
         "properties": {
           "description": {
             "anyOf": [
@@ -3802,7 +3802,7 @@
         "type": "object"
       },
       "PdfResearchRequest": {
-        "description": "``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``\npapers (sprint 4, T48).",
+        "description": "``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``\npapers.",
         "properties": {
           "estimate_only": {
             "default": true,
@@ -4386,7 +4386,7 @@
         "type": "object"
       },
       "ReaderInfo": {
-        "description": "Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader\n(``/papers/{id}/read``) opens \u2014 the paper's **current PDF**, picked the way the parse step\npicks the PDF it parses (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the\npaper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)\nfirst, then the most recently added.",
+        "description": "The stored PDF the reader (``/papers/{id}/read``) opens \u2014 the paper's **current PDF**,\npicked the way the parse step picks the PDF it parses\n(:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the paper's ``kind = pdf``\nartifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv) first, then the most\nrecently added.",
         "properties": {
           "artifact_id": {
             "description": "The ``artifacts`` row of that PDF (served by ``/files/{artifact_id}``).",
@@ -4426,7 +4426,7 @@
         "type": "object"
       },
       "ReferenceCounts": {
-        "description": "Sprint 5 (U0b): aggregate counts of a paper's references (``citations`` rows where the\npaper is the citing side), so the paper page's collapsed References row shows a preview\nwithout loading the edge list (``GET /papers/{id}`` \u2192 ``PaperDetail.reference_counts``).",
+        "description": "Aggregate counts of a paper's references (``citations`` rows where the\npaper is the citing side), so the paper page's collapsed References row shows a preview\nwithout loading the edge list (``GET /papers/{id}`` \u2192 ``PaperDetail.reference_counts``).",
         "properties": {
           "by_type": {
             "additionalProperties": {
@@ -4437,7 +4437,7 @@
             "type": "object"
           },
           "in_library": {
-            "description": "Of which the cited paper is in the library (the R4 library predicate,\n:func:`paperz.search.scope.library_predicate`).",
+            "description": "Of which the cited paper is in the library (the library predicate,\n:func:`paperz.search.scope.library_predicate`).",
             "title": "In Library",
             "type": "integer"
           },
@@ -4452,7 +4452,7 @@
             "type": "integer"
           },
           "unprocessed": {
-            "description": "Follow-up F1: cited papers (linked references, self-citations excluded) not\nprocessed yet \u2014 the ones the ``explore`` step enqueues as a full ``process`` when this paper\nis a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``\n(already processed, never re-processed), ``needs_pdf`` and ``failed`` (never\nauto-enqueued). The paper page's Make seed confirm shows it.",
+            "description": "Cited papers (linked references, self-citations excluded) not\nprocessed yet \u2014 the ones the ``explore`` step enqueues as a full ``process`` when this paper\nis a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``\n(already processed, never re-processed), ``needs_pdf`` and ``failed`` (never\nauto-enqueued). The paper page's Make seed confirm shows it.",
             "title": "Unprocessed",
             "type": "integer"
           },
@@ -4596,7 +4596,7 @@
         "type": "string"
       },
       "ReviewBuildRunOut": {
-        "description": "One ``review_build_runs`` row: one review build (a manual create/update/rebuild since R2;\nolder rows may carry the ``nightly`` trigger).",
+        "description": "One ``review_build_runs`` row: one review build (a manual create/update/rebuild;\nolder rows may carry the ``nightly`` trigger).",
         "properties": {
           "cost_usd": {
             "anyOf": [
@@ -5137,7 +5137,7 @@
         "type": "object"
       },
       "ReviewStatusOut": {
-        "description": "``GET /reviews/status``: the last run, the labels pending an update, and the last run's\ncost (design \u00a76.8, sprint-3 objective 8 \u2014 shown on the admin page). Since R2 there is no\nschedule: pages are built only on explicit request, so no next run is reported.",
+        "description": "``GET /reviews/status``: the last run, the labels pending an update, and the last run's\ncost (design \u00a76.8 \u2014 shown on the admin page). There is no schedule: pages are built only on\nexplicit request, so no next run is reported.",
         "properties": {
           "labels_pending": {
             "default": 0,
@@ -5184,7 +5184,7 @@
         "type": "string"
       },
       "SearchEmbeddingsBackfillRequest": {
-        "description": "``POST /admin/search/embeddings`` body (T44, objective 5): cover every library paper with\na current paper embedding.\n\n``estimate_only=true`` (the default) only counts the papers and estimates the cost;\n``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per paper\nrestricted to the ``embed`` analysis sub-step (``queue_items.analysis_substeps = [embed]``),\nvisible in the queue \u2014 one paper at a time.",
+        "description": "``POST /admin/search/embeddings`` body: cover every library paper with\na current paper embedding.\n\n``estimate_only=true`` (the default) only counts the papers and estimates the cost;\n``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per paper\nrestricted to the ``embed`` analysis sub-step (``queue_items.analysis_substeps = [embed]``),\nvisible in the queue \u2014 one paper at a time.",
         "properties": {
           "estimate_only": {
             "default": true,
@@ -5197,7 +5197,7 @@
         "type": "object"
       },
       "SearchEmbeddingsBackfillResponse": {
-        "description": "``POST /admin/search/embeddings`` response (admin; T44, objective 5).",
+        "description": "``POST /admin/search/embeddings`` response (admin).",
         "properties": {
           "basis": {
             "anyOf": [
@@ -5550,7 +5550,7 @@
         "type": "object"
       },
       "SeedPaperResponse": {
-        "description": "``POST /papers/{id}/seed`` (follow-up F1): the paper, now a seed, and how many of its\nreferences its exploration will process.",
+        "description": "``POST /papers/{id}/seed``: the paper, now a seed, and how many of its\nreferences its exploration will process.",
         "properties": {
           "paper": {
             "$ref": "#/components/schemas/PaperDetail"
@@ -6446,7 +6446,7 @@
   "paths": {
     "/api/v1/admin/models": {
       "get": {
-        "description": "The model per LLM task (the ``llm.models`` settings value merged over the sprint-2\ndefaults).",
+        "description": "The model per LLM task (the ``llm.models`` settings value merged over the shipped\ndefaults).",
         "operationId": "get_models_api_v1_admin_models_get",
         "responses": {
           "200": {
@@ -6688,7 +6688,7 @@
     },
     "/api/v1/admin/reprocess": {
       "post": {
-        "description": "Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``) as\na ``reprocess`` queue item (priority 80, ``steps`` subset), so the one-paper-at-a-time rule\nholds (design \u00a76.7). Papers that already have an open queue item are skipped. By default\nonly papers with a PDF are covered; with ``steps = [\"analyze\"]`` the parked ``needs_pdf``\npapers are included too (the U2 abstract-basis type backfill).",
+        "description": "Enqueue every paper matching ``body.filter`` (``stale`` / ``never_analyzed`` / ``all``) as\na ``reprocess`` queue item (priority 80, ``steps`` subset), so the one-paper-at-a-time rule\nholds (design \u00a76.7). Papers that already have an open queue item are skipped. By default\nonly papers with a PDF are covered; with ``steps = [\"analyze\"]`` the parked ``needs_pdf``\npapers are included too (the abstract-basis type backfill).",
         "operationId": "reprocess_bulk_api_v1_admin_reprocess_post",
         "requestBody": {
           "content": {
@@ -6730,7 +6730,7 @@
     },
     "/api/v1/admin/reprocess/estimate": {
       "post": {
-        "description": "The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI\nbefore confirming (design \u00a76.7): papers x median cost per analyzed paper from ``llm_usage``,\nor the documented fallback constant when no cost data exists yet (``basis`` says which).\nWith ``steps = [\"analyze\"]`` the count includes ``needs_pdf`` papers (the U2 abstract-basis\nbackfill), like the bulk route below.",
+        "description": "The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI\nbefore confirming (design \u00a76.7): papers x median cost per analyzed paper from ``llm_usage``,\nor the documented fallback constant when no cost data exists yet (``basis`` says which).\nWith ``steps = [\"analyze\"]`` the count includes ``needs_pdf`` papers (the abstract-basis\nbackfill), like the bulk route below.",
         "operationId": "estimate_reprocess_route_api_v1_admin_reprocess_estimate_post",
         "requestBody": {
           "content": {
@@ -6772,7 +6772,7 @@
     },
     "/api/v1/admin/search/embeddings": {
       "post": {
-        "description": "The embedding-coverage backfill (objective 5; admin): every **library** paper gets a current\npaper embedding \u2014 abstract-only ``needs_pdf`` papers included (the ``embed`` sub-step runs on\nthe abstract basis there), and parsed papers whose embedding or chunk embeddings are missing\nor stale.\n\n``estimate_only=true`` (the default) only counts the covered papers and estimates the cost\n(observed per-token price of ``embed`` calls in ``llm_usage``, else LiteLLM's price for the\nembed model). ``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per\npaper restricted to the ``embed`` sub-step (``analysis_substeps = [embed]``), priority 80 \u2014\npapers that already have an open queue item are skipped.",
+        "description": "The embedding-coverage backfill (admin): every **library** paper gets a current\npaper embedding \u2014 abstract-only ``needs_pdf`` papers included (the ``embed`` sub-step runs on\nthe abstract basis there), and parsed papers whose embedding or chunk embeddings are missing\nor stale.\n\n``estimate_only=true`` (the default) only counts the covered papers and estimates the cost\n(observed per-token price of ``embed`` calls in ``llm_usage``, else LiteLLM's price for the\nembed model). ``estimate_only=false`` additionally enqueues one ``reprocess`` queue item per\npaper restricted to the ``embed`` sub-step (``analysis_substeps = [embed]``), priority 80 \u2014\npapers that already have an open queue item are skipped.",
         "operationId": "embeddings_backfill_api_v1_admin_search_embeddings_post",
         "requestBody": {
           "content": {
@@ -8121,7 +8121,7 @@
         ]
       },
       "post": {
-        "description": "Create a pool (admin): name, description, guidance, ``auto_label`` and\n``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual\npool (R3): the LLM never labels it. 409 when the name collides with an active pool.",
+        "description": "Create a pool (admin): name, description, guidance, ``auto_label`` and\n``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual\npool: the LLM never labels it. 409 when the name collides with an active pool.",
         "operationId": "create_label_pool_api_v1_label_pools_post",
         "requestBody": {
           "content": {
@@ -8163,7 +8163,7 @@
     },
     "/api/v1/label-pools/{pool_id}": {
       "patch": {
-        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not\n(R3: ``auto_label = false`` makes the pool manual \u2014 the LLM stops labelling it but keeps the\nexisting rows). 404 for an unknown pool, 409 on a name collision.",
+        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not\n(``auto_label = false`` makes the pool manual \u2014 the LLM stops labelling it but keeps the\nexisting rows). 404 for an unknown pool, 409 on a name collision.",
         "operationId": "update_label_pool_api_v1_label_pools__pool_id__patch",
         "parameters": [
           {
@@ -8261,7 +8261,7 @@
     },
     "/api/v1/label-pools/{pool_id}/label-papers": {
       "post": {
-        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual\n(R3, ``auto_label = false`` \u2014 the LLM never labels a manual pool, so there is nothing to\nbackfill).",
+        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual\n(``auto_label = false`` \u2014 the LLM never labels a manual pool, so there is nothing to\nbackfill).",
         "operationId": "label_pool_papers_api_v1_label_pools__pool_id__label_papers_post",
         "parameters": [
           {
@@ -8657,7 +8657,7 @@
     },
     "/api/v1/labels/{label_id}/review": {
       "get": {
-        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet \u2014 R2 opt-in \u2014 returns an empty page with\n``has_page = false`` and ``pending_papers`` = its paper count).",
+        "description": "One label's live review page (design \u00a76.8): the Markdown content, who/when it was last\nupdated, the build watermarks, the pending papers count and ``needs_full_rebuild``.\n404 for an unknown label (a label without a page yet \u2014 pages are opt-in \u2014 returns an empty\npage with ``has_page = false`` and ``pending_papers`` = its paper count).",
         "operationId": "get_review_page_api_v1_labels__label_id__review_get",
         "parameters": [
           {
@@ -8753,7 +8753,7 @@
     },
     "/api/v1/labels/{label_id}/review/rebuild": {
       "post": {
-        "description": "The label page's build button (design \u00a76.8; R2: the only way a page is built \u2014 \"Create\nreview page\" when the label has none, \"Update now\" / \"Full rebuild\" otherwise):\n``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the\nprompts are rendered for real and priced with the configured model, and the response's\n``mode`` is the *effective* mode \u2014 e.g. full when the label doubled since its last full\nbuild); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the build as a\njob on the maintenance queue and returns its run id. 404 for an unknown label.",
+        "description": "The label page's build button (design \u00a76.8; the only way a page is built \u2014 \"Create\nreview page\" when the label has none, \"Update now\" / \"Full rebuild\" otherwise):\n``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the\nprompts are rendered for real and priced with the configured model, and the response's\n``mode`` is the *effective* mode \u2014 e.g. full when the label doubled since its last full\nbuild); ``estimate_only=false`` creates the ``review_build_runs`` row, defers the build as a\njob on the maintenance queue and returns its run id. 404 for an unknown label.",
         "operationId": "rebuild_review_page_api_v1_labels__label_id__review_rebuild_post",
         "parameters": [
           {
@@ -8989,7 +8989,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nBy default only **resolved** papers are listed \u2014 the resolve step completed at least once\n(:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):\npapers waiting in the queue and unexplored reference stubs are hidden. Pass\n``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /\n``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes\n(the Needs-PDF page uses ``status=needs_pdf``).\n\n``q`` is the R4 free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE\nanymore.\n\nSprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,\n:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\nFollow-up S1: ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
+        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nBy default only **resolved** papers are listed \u2014 the resolve step completed at least once\n(:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):\npapers waiting in the queue and unexplored reference stubs are hidden. Pass\n``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /\n``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes\n(the Needs-PDF page uses ``status=needs_pdf``).\n\n``q`` is the free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`).\n\nThe ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side\n(:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\n``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -9077,7 +9077,7 @@
             }
           },
           {
-            "description": "R4 free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label \u2014 see paperz.library.query.",
+            "description": "Free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label \u2014 see paperz.library.query.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -9092,12 +9092,12 @@
                   "type": "null"
                 }
               ],
-              "description": "R4 free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label \u2014 see paperz.library.query.",
+              "description": "Free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label \u2014 see paperz.library.query.",
               "title": "Q"
             }
           },
           {
-            "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
+            "description": "Only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
             "in": "query",
             "name": "label_id",
             "required": false,
@@ -9111,12 +9111,12 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
+              "description": "Only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
               "title": "Label Id"
             }
           },
           {
-            "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this pool.",
+            "description": "Only papers carrying a label of this pool.",
             "in": "query",
             "name": "pool_id",
             "required": false,
@@ -9130,12 +9130,12 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this pool.",
+              "description": "Only papers carrying a label of this pool.",
               "title": "Pool Id"
             }
           },
           {
-            "description": "Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins).",
+            "description": "Only papers whose effective primary type has this key (the human override wins).",
             "in": "query",
             "name": "type",
             "required": false,
@@ -9148,31 +9148,31 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins).",
+              "description": "Only papers whose effective primary type has this key (the human override wins).",
               "title": "Type"
             }
           },
           {
-            "description": "R4: lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
+            "description": "Lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
             "in": "query",
             "name": "show_unexplored",
             "required": false,
             "schema": {
               "default": false,
-              "description": "R4: lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
+              "description": "Lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
               "title": "Show Unexplored",
               "type": "boolean"
             }
           },
           {
-            "description": "Follow-up S1: the order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort.",
+            "description": "The order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PaperListSort",
               "default": "recent",
-              "description": "Follow-up S1: the order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort."
+              "description": "The order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort."
             }
           },
           {
@@ -9234,7 +9234,7 @@
         ]
       },
       "post": {
-        "description": "Add a paper by any pasted identifier or URL (design \u00a76.1).\n\nNo synchronous external calls: a known identifier is deduplicated (T4b) and created through\n``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a\nplaceholder paper with a normalized ``landing_url`` artifact that T7's resolve step\nresolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration\nrun (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.\nConcurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock\ntaken before the lookup, so they yield one paper, one open queue item and one active run.",
+        "description": "Add a paper by any pasted identifier or URL (design \u00a76.1).\n\nNo synchronous external calls: a known identifier is deduplicated and created through\n``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a\nplaceholder paper with a normalized ``landing_url`` artifact that the resolve step\nresolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration\nrun (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.\nConcurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock\ntaken before the lookup, so they yield one paper, one open queue item and one active run.",
         "operationId": "add_paper_api_v1_papers_post",
         "requestBody": {
           "content": {
@@ -9276,7 +9276,7 @@
     },
     "/api/v1/papers/counts": {
       "get": {
-        "description": "The sidebar's preset counts (sprint 5, U0b): library papers (all), seeds, explored\n(non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected\nexcluded, merged labels counted on their target; only labels with at least one paper).\n\n\"Library\" is the R4 library predicate (:func:`paperz.search.scope.library_predicate`), the\nsame one ``GET /papers`` applies by default. Computed as aggregate SQL in\n:mod:`paperz.library.counts` \u2014 a handful of queries, no per-label loop. Declared **before**\n``/papers/{paper_id}`` so \"counts\" is not parsed as a UUID. Same auth as ``GET /papers``.",
+        "description": "The sidebar's preset counts: library papers (all), seeds, explored\n(non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected\nexcluded, merged labels counted on their target; only labels with at least one paper).\n\n\"Library\" is the library predicate (:func:`paperz.search.scope.library_predicate`), the\nsame one ``GET /papers`` applies by default. Computed as aggregate SQL in\n:mod:`paperz.library.counts` \u2014 a handful of queries, no per-label loop. Declared **before**\n``/papers/{paper_id}`` so \"counts\" is not parsed as a UUID. Same auth as ``GET /papers``.",
         "operationId": "get_library_counts_api_v1_papers_counts_get",
         "responses": {
           "200": {
@@ -9298,7 +9298,7 @@
     },
     "/api/v1/papers/pdf-research": {
       "post": {
-        "description": "Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin; sprint 4 T48).\n\n``estimate_only=true`` (the default) only returns how many papers a re-search would cover \u2014\nthe ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``\nadditionally enqueues each of them through the normal paper queue at the **lowest** priority\n(behind every user item, one paper at a time in the worker \u2014 never in this request), starting\nat ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze\nlike any found PDF (that paid analysis is the cost the user accepts).",
+        "description": "Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin).\n\n``estimate_only=true`` (the default) only returns how many papers a re-search would cover \u2014\nthe ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``\nadditionally enqueues each of them through the normal paper queue at the **lowest** priority\n(behind every user item, one paper at a time in the worker \u2014 never in this request), starting\nat ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze\nlike any found PDF (that paid analysis is the cost the user accepts).",
         "operationId": "pdf_research_all_api_v1_papers_pdf_research_post",
         "requestBody": {
           "content": {
@@ -9532,7 +9532,7 @@
     },
     "/api/v1/papers/{paper_id}/citations": {
       "get": {
-        "description": "``direction=out``: the paper's references; ``direction=in``: the in-library papers that\ncite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,\nreference-only metadata); unresolvable references carry only ``raw_reference`` plus their\nstructured ``raw_*`` fields (R1: stored on the row, or parsed from ``raw_reference`` at read\ntime when the columns are NULL) so the page can show a title and a link for them. Edges carry\ntheir effective citation types (human override wins), the LLM suggestion when overridden,\nand the structured citation contexts.",
+        "description": "``direction=out``: the paper's references; ``direction=in``: the in-library papers that\ncite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,\nreference-only metadata); unresolvable references carry only ``raw_reference`` plus their\nstructured ``raw_*`` fields (stored on the row, or parsed from ``raw_reference`` at read\ntime when the columns are NULL) so the page can show a title and a link for them. Edges carry\ntheir effective citation types (human override wins), the LLM suggestion when overridden,\nand the structured citation contexts.",
         "operationId": "list_citations_api_v1_papers__paper_id__citations_get",
         "parameters": [
           {
@@ -9555,7 +9555,7 @@
             }
           },
           {
-            "description": "Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications \u2014 human or LLM \u2014 has one of these keys).",
+            "description": "Only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications \u2014 human or LLM \u2014 has one of these keys).",
             "in": "query",
             "name": "types",
             "required": false,
@@ -9571,7 +9571,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications \u2014 human or LLM \u2014 has one of these keys).",
+              "description": "Only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications \u2014 human or LLM \u2014 has one of these keys).",
               "title": "Types"
             }
           },
@@ -9735,7 +9735,7 @@
     },
     "/api/v1/papers/{paper_id}/notes": {
       "get": {
-        "description": "The caller's own note on the paper (design \u00a74.6 ``user_paper_state.note_md``; R5 \"Human\nnotes\"). Notes are private to their author: this returns only the caller's row, with\n``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown\npaper; 401 without a session.",
+        "description": "The caller's own note on the paper (design \u00a74.6 ``user_paper_state.note_md``). Notes are\nprivate to their author: this returns only the caller's row, with\n``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown\npaper; 401 without a session.",
         "operationId": "get_notes_api_v1_papers__paper_id__notes_get",
         "parameters": [
           {
@@ -9777,7 +9777,7 @@
         ]
       },
       "put": {
-        "description": "Save the caller's note on the paper (R5): upserts their ``user_paper_state`` row,\nleaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A\nwhitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above\n``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in\nthe route.",
+        "description": "Save the caller's note on the paper: upserts their ``user_paper_state`` row,\nleaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A\nwhitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above\n``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in\nthe route.",
         "operationId": "put_notes_api_v1_papers__paper_id__notes_put",
         "parameters": [
           {
@@ -9831,7 +9831,7 @@
     },
     "/api/v1/papers/{paper_id}/pdf": {
       "post": {
-        "description": "Attach a user-uploaded PDF (T5's ``attach_uploaded_pdf``) and enqueue\n``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` \u2014 the enqueuer reuses the parked item\nof a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it\nexceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.",
+        "description": "Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue\n``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` \u2014 the enqueuer reuses the parked item\nof a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it\nexceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.",
         "operationId": "upload_pdf_api_v1_papers__paper_id__pdf_post",
         "parameters": [
           {
@@ -9885,7 +9885,7 @@
     },
     "/api/v1/papers/{paper_id}/pdf-research": {
       "post": {
-        "description": "Re-search the open-access PDF of one ``needs_pdf`` paper (any user; sprint 4 T48): re-queues\nits ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then\ncontinues through parse and analyze). Idempotent \u2014 a paper that already has a queued/running\nitem is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is\nnot waiting for a PDF.",
+        "description": "Re-search the open-access PDF of one ``needs_pdf`` paper (any user): re-queues\nits ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then\ncontinues through parse and analyze). Idempotent \u2014 a paper that already has a queued/running\nitem is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is\nnot waiting for a PDF.",
         "operationId": "pdf_research_one_api_v1_papers__paper_id__pdf_research_post",
         "parameters": [
           {
@@ -9929,7 +9929,7 @@
     },
     "/api/v1/papers/{paper_id}/reprocess": {
       "post": {
-        "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through\nthe same way to ``queue_items.analysis_substeps`` (e.g. ``[\"label\"]`` for a labelling-only\nreprocess). Returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps). Human overrides are never\noverwritten by the reprocess itself (that is the analyze step's rule).",
+        "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`). ``substeps`` is passed through\nthe same way to ``queue_items.analysis_substeps`` (e.g. ``[\"label\"]`` for a labelling-only\nreprocess). Returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps). Human overrides are never\noverwritten by the reprocess itself (that is the analyze step's rule).",
         "operationId": "reprocess_paper_api_v1_papers__paper_id__reprocess_post",
         "parameters": [
           {
@@ -9983,7 +9983,7 @@
     },
     "/api/v1/papers/{paper_id}/seed": {
       "post": {
-        "description": "Make a paper already in the database a seed (follow-up F1, the paper page's \"Make\nseed\"): exactly what ``POST /papers`` does for a paper that exists (:func:`_make_seed`):\nseed at depth 0, ``added_by`` filled when NULL, the active exploration run reused or one\ncreated, a ``process`` item at ``Priority.USER_ADDED``. Its references are processed at\ndepth 1 when its ``explore`` step runs; ``references_queued`` says how many (cited papers\nalready processed are not re-processed, and outputs already current are not recomputed by\nthe analyze sub-steps).\n\nIdempotent: on a paper that is already a seed it answers 200 again without a second run or\na second open item. 404 for an unknown paper. Commits in the route.",
+        "description": "Make a paper already in the database a seed (the paper page's \"Make seed\"): exactly what\n``POST /papers`` does for a paper that exists (:func:`_make_seed`): seed at depth 0,\n``added_by`` filled when NULL, the active exploration run reused or one created, a\n``process`` item at ``Priority.USER_ADDED``. Its references are processed at depth 1 when\nits ``explore`` step runs; ``references_queued`` says how many (cited papers\nalready processed are not re-processed, and outputs already current are not recomputed by\nthe analyze sub-steps).\n\nIdempotent: on a paper that is already a seed it answers 200 again without a second run or\na second open item. 404 for an unknown paper. Commits in the route.",
         "operationId": "seed_paper_api_v1_papers__paper_id__seed_post",
         "parameters": [
           {
@@ -10027,7 +10027,7 @@
     },
     "/api/v1/queue": {
       "get": {
-        "description": "The queue overview: running item, counts by state/depth, next items (claimable first,\nthen parked and failed), ETA, estimated remaining LLM cost and paused sources.\n\nSprint 2 (T19 contract, design \u00a76.7): ``estimated_cost_usd`` is the estimated remaining LLM\ncost \u2014 pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per\nanalyzed paper from ``llm_usage`` \u2014 ``null`` when no per-paper cost data exists yet. The\nembedded paper list items also carry their effective ``primary_type`` (one batched query).",
+        "description": "The queue overview: running item, counts by state/depth, next items (claimable first,\nthen parked and failed), ETA, estimated remaining LLM cost and paused sources.\n\n``estimated_cost_usd`` (design \u00a76.7) is the estimated remaining LLM\ncost \u2014 pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per\nanalyzed paper from ``llm_usage`` \u2014 ``null`` when no per-paper cost data exists yet. The\nembedded paper list items also carry their effective ``primary_type`` (one batched query).",
         "operationId": "get_queue_api_v1_queue_get",
         "responses": {
           "200": {
@@ -10167,7 +10167,7 @@
     },
     "/api/v1/reviews/status": {
       "get": {
-        "description": "The last review run (with cost), the labels pending an update and the last run's cost\n(design \u00a76.8; shown on the admin labels page). Since R2 there is no schedule \u2014 pages are\nbuilt only when the user presses the button on the label page.",
+        "description": "The last review run (with cost), the labels pending an update and the last run's cost\n(design \u00a76.8; shown on the admin labels page). There is no schedule \u2014 pages are\nbuilt only when the user presses the button on the label page.",
         "operationId": "get_review_status_api_v1_reviews_status_get",
         "responses": {
           "200": {
@@ -10189,7 +10189,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Implemented by T44 on top of :mod:`paperz.search`.\n\nThe query embedding is one synchronous ``embed`` call bounded by\n``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with\n``degraded`` set, and ``semantic`` answers 503.",
+        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Built on :mod:`paperz.search`.\n\nThe query embedding is one synchronous ``embed`` call bounded by\n``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with\n``degraded`` set, and ``semantic`` answers 503.",
         "operationId": "search_api_v1_search_get",
         "parameters": [
           {

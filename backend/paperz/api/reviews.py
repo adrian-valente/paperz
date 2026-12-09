@@ -77,8 +77,8 @@ async def get_review_page(
 ) -> ReviewPageOut:
     """One label's live review page (design §6.8): the Markdown content, who/when it was last
     updated, the build watermarks, the pending papers count and ``needs_full_rebuild``.
-    404 for an unknown label (a label without a page yet — R2 opt-in — returns an empty page with
-    ``has_page = false`` and ``pending_papers`` = its paper count)."""
+    404 for an unknown label (a label without a page yet — pages are opt-in — returns an empty
+    page with ``has_page = false`` and ``pending_papers`` = its paper count)."""
     page = await service.get_page_out(session, label_id)
     if page is None:
         raise _not_found(label_id)
@@ -193,7 +193,7 @@ async def rebuild_review_page(
     prompts: Annotated[PromptRepo, Depends(get_review_prompts)],
     deferrer: Annotated[ReviewJobDeferrer, Depends(get_review_deferrer)],
 ) -> ReviewRebuildResponse:
-    """The label page's build button (design §6.8; R2: the only way a page is built — "Create
+    """The label page's build button (design §6.8; the only way a page is built — "Create
     review page" when the label has none, "Update now" / "Full rebuild" otherwise):
     ``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the
     prompts are rendered for real and priced with the configured model, and the response's
@@ -246,6 +246,6 @@ async def get_review_status(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ReviewStatusOut:
     """The last review run (with cost), the labels pending an update and the last run's cost
-    (design §6.8; shown on the admin labels page). Since R2 there is no schedule — pages are
+    (design §6.8; shown on the admin labels page). There is no schedule — pages are
     built only when the user presses the button on the label page."""
     return await service.get_status(session)

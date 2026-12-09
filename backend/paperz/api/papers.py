@@ -316,9 +316,9 @@ async def add_paper(
 ) -> AddPaperResponse:
     """Add a paper by any pasted identifier or URL (design §6.1).
 
-    No synchronous external calls: a known identifier is deduplicated (T4b) and created through
+    No synchronous external calls: a known identifier is deduplicated and created through
     ``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a
-    placeholder paper with a normalized ``landing_url`` artifact that T7's resolve step
+    placeholder paper with a normalized ``landing_url`` artifact that the resolve step
     resolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration
     run (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.
     Concurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock
@@ -424,7 +424,7 @@ async def list_papers(
             min_length=1,
             max_length=200,
             description=(
-                "R4 free-form search: every term (whitespace-separated, quoted phrases stay "
+                "Free-form search: every term (whitespace-separated, quoted phrases stay "
                 "one term, at most 8) must match at least one of the title, an author's name, "
                 "the year (4-digit terms) or the name/alias of an effective label — see "
                 "paperz.library.query."
@@ -435,26 +435,20 @@ async def list_papers(
         UUID | None,
         Query(
             description=(
-                "Sprint 3 (T30 contract, implemented by T33): only papers carrying this label "
-                "effectively (non-rejected), including papers labelled with labels merged into it."
+                "Only papers carrying this label effectively (non-rejected), including papers "
+                "labelled with labels merged into it."
             )
         ),
     ] = None,
     pool_id: Annotated[
         UUID | None,
-        Query(
-            description=(
-                "Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this "
-                "pool."
-            )
-        ),
+        Query(description=("Only papers carrying a label of this pool.")),
     ] = None,
     type: Annotated[
         str | None,
         Query(
             description=(
-                "Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary "
-                "type has this key (the human override wins)."
+                "Only papers whose effective primary type has this key (the human override wins)."
             )
         ),
     ] = None,
@@ -462,7 +456,7 @@ async def list_papers(
         bool,
         Query(
             description=(
-                "R4: lift the library restriction — by default only resolved papers are listed "
+                "Lift the library restriction — by default only resolved papers are listed "
                 "(the resolve step completed at least once; "
                 ":func:`paperz.search.scope.library_predicate`, shared with the search's "
                 "`scope=library`). Pass true to also list papers still waiting in the queue and "
@@ -474,7 +468,7 @@ async def list_papers(
         PaperListSort,
         Query(
             description=(
-                "Follow-up S1: the order — `recent` (newest first, the default), `year_desc` / "
+                "The order — `recent` (newest first, the default), `year_desc` / "
                 "`year_asc` (then title; no year last), `title` (A to Z, case- and "
                 "accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the "
                 "first author's family name, then title; no authors last). Composes with every "
@@ -502,15 +496,14 @@ async def list_papers(
     ``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes
     (the Needs-PDF page uses ``status=needs_pdf``).
 
-    ``q`` is the R4 free-form search (title, author, year, effective label name/alias — every
-    term must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE
-    anymore.
+    ``q`` is the free-form search (title, author, year, effective label name/alias — every
+    term must match one of them; see :mod:`paperz.library.query`).
 
-    Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
-    :mod:`paperz.labels.service`), and every row carries its label chips
+    The ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side
+    (:mod:`paperz.labels.service`), and every row carries its label chips
     (``PaperListItem.labels``).
 
-    Follow-up S1: ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a
+    ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a
     keyset on that order's keys (ending on the paper id): the next page is the rows strictly
     after the previous page's last row, so a page boundary inside equal years, titles or family
     names never repeats or skips a row, and arrivals between two requests shift nothing."""
@@ -566,11 +559,11 @@ async def get_library_counts(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> LibraryCounts:
-    """The sidebar's preset counts (sprint 5, U0b): library papers (all), seeds, explored
+    """The sidebar's preset counts: library papers (all), seeds, explored
     (non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected
     excluded, merged labels counted on their target; only labels with at least one paper).
 
-    "Library" is the R4 library predicate (:func:`paperz.search.scope.library_predicate`), the
+    "Library" is the library predicate (:func:`paperz.search.scope.library_predicate`), the
     same one ``GET /papers`` applies by default. Computed as aggregate SQL in
     :mod:`paperz.library.counts` — a handful of queries, no per-label loop. Declared **before**
     ``/papers/{paper_id}`` so "counts" is not parsed as a UUID. Same auth as ``GET /papers``.
@@ -597,11 +590,11 @@ async def seed_paper(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> SeedPaperResponse:
-    """Make a paper already in the database a seed (follow-up F1, the paper page's "Make
-    seed"): exactly what ``POST /papers`` does for a paper that exists (:func:`_make_seed`):
-    seed at depth 0, ``added_by`` filled when NULL, the active exploration run reused or one
-    created, a ``process`` item at ``Priority.USER_ADDED``. Its references are processed at
-    depth 1 when its ``explore`` step runs; ``references_queued`` says how many (cited papers
+    """Make a paper already in the database a seed (the paper page's "Make seed"): exactly what
+    ``POST /papers`` does for a paper that exists (:func:`_make_seed`): seed at depth 0,
+    ``added_by`` filled when NULL, the active exploration run reused or one created, a
+    ``process`` item at ``Priority.USER_ADDED``. Its references are processed at depth 1 when
+    its ``explore`` step runs; ``references_queued`` says how many (cited papers
     already processed are not re-processed, and outputs already current are not recomputed by
     the analyze sub-steps).
 
@@ -625,7 +618,7 @@ async def list_citations(
     types: Annotated[
         list[str] | None,
         Query(
-            description="Sprint 2 (T19 contract): only edges classified with these "
+            description="Only edges classified with these "
             "citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when "
             "any of its stored classifications — human or LLM — has one of these keys)."
         ),
@@ -636,7 +629,7 @@ async def list_citations(
     """``direction=out``: the paper's references; ``direction=in``: the in-library papers that
     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
     reference-only metadata); unresolvable references carry only ``raw_reference`` plus their
-    structured ``raw_*`` fields (R1: stored on the row, or parsed from ``raw_reference`` at read
+    structured ``raw_*`` fields (stored on the row, or parsed from ``raw_reference`` at read
     time when the columns are NULL) so the page can show a title and a link for them. Edges carry
     their effective citation types (human override wins), the LLM suggestion when overridden,
     and the structured citation contexts."""
@@ -729,7 +722,7 @@ async def upload_pdf(
     session: Annotated[AsyncSession, Depends(get_session)],
     store: Annotated[BlobStore, Depends(get_blob_store)],
 ) -> PdfUploadResponse:
-    """Attach a user-uploaded PDF (T5's ``attach_uploaded_pdf``) and enqueue
+    """Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue
     ``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` — the enqueuer reuses the parked item
     of a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it
     exceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF."""
@@ -782,7 +775,7 @@ async def pdf_research_all(
     user: AdminUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PdfResearchResponse:
-    """Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin; sprint 4 T48).
+    """Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin).
 
     ``estimate_only=true`` (the default) only returns how many papers a re-search would cover —
     the ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``
@@ -806,7 +799,7 @@ async def pdf_research_one(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PdfResearchOneResponse:
-    """Re-search the open-access PDF of one ``needs_pdf`` paper (any user; sprint 4 T48): re-queues
+    """Re-search the open-access PDF of one ``needs_pdf`` paper (any user): re-queues
     its ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then
     continues through parse and analyze). Idempotent — a paper that already has a queued/running
     item is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is
@@ -939,7 +932,7 @@ async def reprocess_paper(
     ``queue_items`` row at priority 80 with ``start_step`` = the first requested step and
     ``queue_items.steps`` = the requested subset (set on the returned item id in the same
     transaction — the frozen ``Enqueuer`` protocol has no ``steps`` argument; see
-    :func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through
+    :func:`paperz.admin.reprocess.enqueue_reprocess`). ``substeps`` is passed through
     the same way to ``queue_items.analysis_substeps`` (e.g. ``["label"]`` for a labelling-only
     reprocess). Returns the updated detail.
 
@@ -977,8 +970,8 @@ async def get_notes(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PaperNote:
-    """The caller's own note on the paper (design §4.6 ``user_paper_state.note_md``; R5 "Human
-    notes"). Notes are private to their author: this returns only the caller's row, with
+    """The caller's own note on the paper (design §4.6 ``user_paper_state.note_md``). Notes are
+    private to their author: this returns only the caller's row, with
     ``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown
     paper; 401 without a session."""
     try:
@@ -994,7 +987,7 @@ async def put_notes(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PaperNote:
-    """Save the caller's note on the paper (R5): upserts their ``user_paper_state`` row,
+    """Save the caller's note on the paper: upserts their ``user_paper_state`` row,
     leaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A
     whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above
     ``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in

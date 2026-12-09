@@ -533,7 +533,7 @@ async def test_needs_pdf_and_unparsed_papers_are_skipped(db_session: AsyncSessio
     only the abstract-basis attempts — here it has no usable abstract, so the classify_type call
     is skipped, but the T44 embed still runs on the title alone — and no full analysis runs. A
     paper with a PDF but no parsed text is skipped entirely. The positive case (no text + no PDF
-    + abstract -> abstract-basis classification) lives in ``test_u2_analyze_needs_pdf``. The
+    + abstract -> abstract-basis classification) lives in ``test_abstract_basis_analyze``. The
     branch is keyed on the paper's text/PDF state, not on ``status``, so it also fires through
     the real runner (in-step ``analyzing``)."""
     await ensure_defaults(db_session)

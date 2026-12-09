@@ -215,7 +215,7 @@ async def test_timeouts_are_retried() -> None:
 
 async def test_circuit_breaker_opens_after_5_consecutive_failures_and_is_shared() -> None:
     # Crossref keeps the plain default threshold of 5 (S2's default is higher — see
-    # test_t26_aimd.py).
+    # test_http_aimd.py).
     h = Harness()
     http_a = h.source_http(SourceName.CROSSREF)
     http_b = h.source_http(SourceName.CROSSREF)  # same breaker repo == "another process"

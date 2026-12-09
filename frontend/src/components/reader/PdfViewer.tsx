@@ -45,6 +45,7 @@ import {
 } from "react";
 
 import { Document, pdfDocumentOptions } from "@/lib/pdfjs";
+import { isTypingTarget } from "@/components/layout/use-shell-shortcuts";
 import { OutlinePopover } from "@/components/reader/outline-panel";
 import { PageSlot } from "@/components/reader/page-slot";
 import { usePdfTextIndex, type SearchHit } from "@/components/reader/pdf-search";
@@ -168,13 +169,6 @@ function NoTextNotice({ onDismiss }: { onDismiss: () => void }) {
         <XIcon aria-hidden className="size-3.5" />
       </button>
     </div>
-  );
-}
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
   );
 }
 

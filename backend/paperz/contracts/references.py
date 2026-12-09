@@ -64,7 +64,7 @@ class ReferenceCheckVerdict(StrEnum):
 
 
 class DifferentWorkBasis(StrEnum):
-    """R6c: the **positive evidence** behind a ``different_work`` verdict - a ``link_check``
+    """The **positive evidence** behind a ``different_work`` verdict - a ``link_check``
     unlinks its S2 edge only on one of the two allowed bases (see
     :func:`basis_allows_unlink`); absence of a matching written entry is never evidence
     against the link."""

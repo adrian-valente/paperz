@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { isTypingTarget } from "@/components/layout/use-shell-shortcuts";
+
 /** A scroll event this soon after a wheel / touch / key counts as the user's. */
 const INTENT_MS = 300;
 /** Scrolled less than this from the top: the toolbar is always there. */
@@ -27,13 +29,6 @@ const SCROLL_KEYS: ReadonlySet<string> = new Set([
   "End",
   " ",
 ]);
-
-function isTyping(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
-  );
-}
 
 interface AutoHide {
   hidden: boolean;
@@ -69,7 +64,7 @@ export function useToolbarAutoHide({
       intentAt = performance.now();
     };
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (SCROLL_KEYS.has(event.key) && !isTyping(event.target)) markIntent();
+      if (SCROLL_KEYS.has(event.key) && !isTypingTarget(event.target)) markIntent();
     };
     const onScroll = (): void => {
       const top = scrollEl.scrollTop;

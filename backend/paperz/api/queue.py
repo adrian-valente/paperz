@@ -99,7 +99,7 @@ async def get_queue(
     """The queue overview: running item, counts by state/depth, next items (claimable first,
     then parked and failed), ETA, estimated remaining LLM cost and paused sources.
 
-    Sprint 2 (T19 contract, design §6.7): ``estimated_cost_usd`` is the estimated remaining LLM
+    ``estimated_cost_usd`` (design §6.7) is the estimated remaining LLM
     cost — pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per
     analyzed paper from ``llm_usage`` — ``null`` when no per-paper cost data exists yet. The
     embedded paper list items also carry their effective ``primary_type`` (one batched query).

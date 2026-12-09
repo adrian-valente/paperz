@@ -24,7 +24,7 @@ from paperz.contracts.pipeline import StepName
 
 
 class ClassificationBasis(StrEnum):
-    """What a paper-type classification was computed from (U2 follow-up round).
+    """What a paper-type classification was computed from.
 
     - ``full_text``: the parsed full text (sections) — the normal ``analyze`` path;
     - ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The
@@ -38,7 +38,7 @@ class ClassificationBasis(StrEnum):
 
 
 class AnalysisStatus(StrEnum):
-    """Lifecycle of a paper's analysis outputs (T19 contract; T22 computes it).
+    """Lifecycle of a paper's analysis outputs.
 
     - ``not_started``: no analysis output exists yet;
     - ``running``: an ``analyze`` step is in flight (also surfaced live as the
@@ -85,7 +85,7 @@ class PaperClassificationOut(BaseModel):
     source: ClassificationSource
     stale: bool = False
     basis: ClassificationBasis | None = None
-    """What the effective classification was computed from (U2): ``abstract`` when the paper has
+    """What the effective classification was computed from: ``abstract`` when the paper has
     no PDF and the type was classified from the title + abstract, ``full_text`` when parsed text
     was used, ``None`` for human overrides (a human choice has no LLM basis)."""
     llm_suggestion: TypeSuggestion | None = None
@@ -129,16 +129,16 @@ class SummaryOut(BaseModel):
 
 
 class AnalysisOutputName(StrEnum):
-    """The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step."""
+    """The per-output analysis outputs of a paper: one per ``analyze`` sub-step."""
 
     TYPE = "type"
     """The paper-type classification (``classify_type``)."""
     SUMMARY = "summary"
     """The type-directed summary (``summarize``)."""
     LABELS = "labels"
-    """The paper's labels in every active label pool (``label``, sprint 3)."""
+    """The paper's labels in every active label pool (``label``)."""
     REFERENCE_CHECKS = "reference_checks"
-    """The ambiguous reference checks decided by the LLM (``check_references``, R6)."""
+    """The ambiguous reference checks decided by the LLM (``check_references``)."""
     CITATION_TYPES = "citation_types"
     """The outgoing citations' types (``classify_citations``)."""
     ARTIFACTS = "artifacts"
@@ -164,7 +164,7 @@ class AnalysisOutputChange(StrEnum):
 
 
 class AnalysisOutputOut(BaseModel):
-    """One of a paper's analysis outputs with its per-output staleness (PP polish round): computed
+    """One of a paper's analysis outputs with its per-output staleness: computed
     with the same rules the ``analyze`` sub-steps use for ``is_current`` (see
     :func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is
     exactly what a re-run of the ``analyze`` step would redo — current outputs are skipped
@@ -202,8 +202,8 @@ class ReprocessRequest(BaseModel):
 
     steps: list[StepName] | None = None
     substeps: list[AnalysisSubstepName] | None = None
-    """Sprint 3 (T30 contract): restrict the ``analyze`` step to these sub-steps (e.g.
+    """Restrict the ``analyze`` step to these sub-steps (e.g.
     ``["label"]`` for the labelling backfill, which must not re-run the other, possibly stale,
     sub-steps). ``None`` = all sub-steps of ``analyze``. Only meaningful together with
-    ``steps=["analyze"]`` (or ``steps=None``); T33/T32 implement it via
+    ``steps=["analyze"]`` (or ``steps=None``); implemented via
     ``queue_items.analysis_substeps``."""

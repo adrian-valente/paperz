@@ -86,7 +86,7 @@ class UserRole(StrEnum):
 
 
 class SettingKey(StrEnum):
-    """Keys of the runtime ``settings`` table (seeded by T1; sprint-2 keys seeded by T14)."""
+    """Keys of the runtime ``settings`` table (default values seeded by the migrations)."""
 
     EXPLORATION_MAX_DEPTH = "exploration.max_depth"
     QUEUE_CONCURRENCY = "queue.concurrency"
@@ -139,7 +139,7 @@ class ClassificationSource(StrEnum):
 
 class LlmTask(StrEnum):
     """LLM tasks (design §12). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and
-    ``llm_usage.task``. Sprint 3 adds labelling and review tasks."""
+    ``llm_usage.task``."""
 
     CLASSIFY_TYPE = "classify_type"
     SUMMARIZE = "summarize"

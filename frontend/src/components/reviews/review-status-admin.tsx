@@ -6,12 +6,13 @@
  */
 
 import { AdminCard, AdminSection } from "@/components/admin/AdminPage";
-import { formatDateTime, formatUsd } from "@/components/admin/format";
+import { formatUsd } from "@/components/admin/format";
 import { SMALL_BUTTON } from "@/components/papers/paper-ui";
 import { SkeletonBlock } from "@/components/primitives/skeletons";
 import { Button } from "@/components/ui/button";
 import { formatWhen } from "@/components/reviews/review-time";
 import { useReviewStatus } from "@/components/reviews/use-reviews";
+import { formatDateTime } from "@/lib/format";
 
 export function ReviewStatusAdmin() {
   const status = useReviewStatus();

@@ -48,7 +48,7 @@ class ParsedReference(BaseModel):
     arxiv_id: str | None = None
     pmid: str | None = None
     url: str | None = None
-    """R1: the first http(s) URL of the reference — the ``target`` of a ``<ptr>`` or
+    """The first http(s) URL of the reference — the ``target`` of a ``<ptr>`` or
     ``<ref type="url">``, or an ``<idno type="URL">`` of the ``biblStruct``. Used to link an
     unresolved reference; ``None`` when the reference carries no URL."""
 

@@ -8,7 +8,7 @@ import { normalizePath } from "vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import { defineConfig } from "vitest/config";
 
-// pdf.js data files (sprint 4 reader): character maps for CJK/legacy fonts, the 14 standard
+// pdf.js data files for the reader: character maps for CJK/legacy fonts, the 14 standard
 // fonts, the wasm image decoders and ICC color profiles. Served from our own origin under
 // /pdfjs/ in dev and in the build (no CDN); see src/lib/pdfjs.ts.
 const require = createRequire(import.meta.url);

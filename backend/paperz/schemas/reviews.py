@@ -29,9 +29,9 @@ class ReviewPageOut(BaseModel):
 
     label_id: UUID
     has_page: bool = False
-    """Whether the label has a review page (R2 opt-in): a page row with content, or one built at
-    least once. ``false`` for a label whose page was never requested — the UI then offers
-    "Create review page" instead of "Update now"."""
+    """Whether the label has a review page (pages are opt-in): a page row with content, or one
+    built at least once. ``false`` for a label whose page was never requested — the UI then
+    offers "Create review page" instead of "Update now"."""
     content_md: str
     """The Markdown content; citations use ``[@citation_key]`` and render as hover cards
     linking to the paper (design §6.8)."""
@@ -88,7 +88,7 @@ class ReviewRevisionSummary(BaseModel):
     model: str | None = None
     """The model that wrote the revision, when ``author = llm``."""
     change_summary: str | None = None
-    """Sprint 4 (T48): the LLM build's own summary of what this revision changed, stored for LLM
+    """The LLM build's own summary of what this revision changed, stored for LLM
     saves; ``None`` for human saves, restores and merges."""
     created_at: datetime
 
@@ -156,7 +156,7 @@ class ReviewRebuildResponse(BaseModel):
 
 
 class ReviewBuildRunOut(BaseModel):
-    """One ``review_build_runs`` row: one review build (a manual create/update/rebuild since R2;
+    """One ``review_build_runs`` row: one review build (a manual create/update/rebuild;
     older rows may carry the ``nightly`` trigger)."""
 
     id: UUID
@@ -173,8 +173,8 @@ class ReviewBuildRunOut(BaseModel):
 
 class ReviewStatusOut(BaseModel):
     """``GET /reviews/status``: the last run, the labels pending an update, and the last run's
-    cost (design §6.8, sprint-3 objective 8 — shown on the admin page). Since R2 there is no
-    schedule: pages are built only on explicit request, so no next run is reported."""
+    cost (design §6.8 — shown on the admin page). There is no schedule: pages are built only on
+    explicit request, so no next run is reported."""
 
     last_run: ReviewBuildRunOut | None = None
     labels_pending: int = Field(default=0, ge=0)

@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Get Models
-         * @description The model per LLM task (the ``llm.models`` settings value merged over the sprint-2
+         * @description The model per LLM task (the ``llm.models`` settings value merged over the shipped
          *     defaults).
          */
         get: operations["get_models_api_v1_admin_models_get"];
@@ -146,7 +146,7 @@ export interface paths {
          *     a ``reprocess`` queue item (priority 80, ``steps`` subset), so the one-paper-at-a-time rule
          *     holds (design §6.7). Papers that already have an open queue item are skipped. By default
          *     only papers with a PDF are covered; with ``steps = ["analyze"]`` the parked ``needs_pdf``
-         *     papers are included too (the U2 abstract-basis type backfill).
+         *     papers are included too (the abstract-basis type backfill).
          */
         post: operations["reprocess_bulk_api_v1_admin_reprocess_post"];
         delete?: never;
@@ -169,7 +169,7 @@ export interface paths {
          * @description The cost estimate for a bulk reprocess of ``body.filter`` papers, shown in the admin UI
          *     before confirming (design §6.7): papers x median cost per analyzed paper from ``llm_usage``,
          *     or the documented fallback constant when no cost data exists yet (``basis`` says which).
-         *     With ``steps = ["analyze"]`` the count includes ``needs_pdf`` papers (the U2 abstract-basis
+         *     With ``steps = ["analyze"]`` the count includes ``needs_pdf`` papers (the abstract-basis
          *     backfill), like the bulk route below.
          */
         post: operations["estimate_reprocess_route_api_v1_admin_reprocess_estimate_post"];
@@ -190,7 +190,7 @@ export interface paths {
         put?: never;
         /**
          * Embeddings Backfill
-         * @description The embedding-coverage backfill (objective 5; admin): every **library** paper gets a current
+         * @description The embedding-coverage backfill (admin): every **library** paper gets a current
          *     paper embedding — abstract-only ``needs_pdf`` papers included (the ``embed`` sub-step runs on
          *     the abstract basis there), and parsed papers whose embedding or chunk embeddings are missing
          *     or stale.
@@ -816,7 +816,7 @@ export interface paths {
          * Create Label Pool
          * @description Create a pool (admin): name, description, guidance, ``auto_label`` and
          *     ``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual
-         *     pool (R3): the LLM never labels it. 409 when the name collides with an active pool.
+         *     pool: the LLM never labels it. 409 when the name collides with an active pool.
          */
         post: operations["create_label_pool_api_v1_label_pools_post"];
         delete?: never;
@@ -842,7 +842,7 @@ export interface paths {
          * Update Label Pool
          * @description Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and
          *     marks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not
-         *     (R3: ``auto_label = false`` makes the pool manual — the LLM stops labelling it but keeps the
+         *     (``auto_label = false`` makes the pool manual — the LLM stops labelling it but keeps the
          *     existing rows). 404 for an unknown pool, 409 on a name collision.
          */
         patch: operations["update_label_pool_api_v1_label_pools__pool_id__patch"];
@@ -884,7 +884,7 @@ export interface paths {
          *     the cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper
          *     restricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and
          *     returns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual
-         *     (R3, ``auto_label = false`` — the LLM never labels a manual pool, so there is nothing to
+         *     (``auto_label = false`` — the LLM never labels a manual pool, so there is nothing to
          *     backfill).
          */
         post: operations["label_pool_papers_api_v1_label_pools__pool_id__label_papers_post"];
@@ -1018,8 +1018,8 @@ export interface paths {
          * Get Review Page
          * @description One label's live review page (design §6.8): the Markdown content, who/when it was last
          *     updated, the build watermarks, the pending papers count and ``needs_full_rebuild``.
-         *     404 for an unknown label (a label without a page yet — R2 opt-in — returns an empty page with
-         *     ``has_page = false`` and ``pending_papers`` = its paper count).
+         *     404 for an unknown label (a label without a page yet — pages are opt-in — returns an empty
+         *     page with ``has_page = false`` and ``pending_papers`` = its paper count).
          */
         get: operations["get_review_page_api_v1_labels__label_id__review_get"];
         /**
@@ -1049,7 +1049,7 @@ export interface paths {
         put?: never;
         /**
          * Rebuild Review Page
-         * @description The label page's build button (design §6.8; R2: the only way a page is built — "Create
+         * @description The label page's build button (design §6.8; the only way a page is built — "Create
          *     review page" when the label has none, "Update now" / "Full rebuild" otherwise):
          *     ``estimate_only=true`` returns the papers count, estimated calls and cost of the build (the
          *     prompts are rendered for real and priced with the configured model, and the response's
@@ -1145,15 +1145,14 @@ export interface paths {
          *     ``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes
          *     (the Needs-PDF page uses ``status=needs_pdf``).
          *
-         *     ``q`` is the R4 free-form search (title, author, year, effective label name/alias — every
-         *     term must match one of them; see :mod:`paperz.library.query`), not a title-only ILIKE
-         *     anymore.
+         *     ``q`` is the free-form search (title, author, year, effective label name/alias — every
+         *     term must match one of them; see :mod:`paperz.library.query`).
          *
-         *     Sprint 3: the ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side (T33,
-         *     :mod:`paperz.labels.service`), and every row carries its label chips
+         *     The ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side
+         *     (:mod:`paperz.labels.service`), and every row carries its label chips
          *     (``PaperListItem.labels``).
          *
-         *     Follow-up S1: ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a
+         *     ``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a
          *     keyset on that order's keys (ending on the paper id): the next page is the rows strictly
          *     after the previous page's last row, so a page boundary inside equal years, titles or family
          *     names never repeats or skips a row, and arrivals between two requests shift nothing.
@@ -1164,9 +1163,9 @@ export interface paths {
          * Add Paper
          * @description Add a paper by any pasted identifier or URL (design §6.1).
          *
-         *     No synchronous external calls: a known identifier is deduplicated (T4b) and created through
+         *     No synchronous external calls: a known identifier is deduplicated and created through
          *     ``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a
-         *     placeholder paper with a normalized ``landing_url`` artifact that T7's resolve step
+         *     placeholder paper with a normalized ``landing_url`` artifact that the resolve step
          *     resolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration
          *     run (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.
          *     Concurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock
@@ -1188,11 +1187,11 @@ export interface paths {
         };
         /**
          * Get Library Counts
-         * @description The sidebar's preset counts (sprint 5, U0b): library papers (all), seeds, explored
+         * @description The sidebar's preset counts: library papers (all), seeds, explored
          *     (non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected
          *     excluded, merged labels counted on their target; only labels with at least one paper).
          *
-         *     "Library" is the R4 library predicate (:func:`paperz.search.scope.library_predicate`), the
+         *     "Library" is the library predicate (:func:`paperz.search.scope.library_predicate`), the
          *     same one ``GET /papers`` applies by default. Computed as aggregate SQL in
          *     :mod:`paperz.library.counts` — a handful of queries, no per-label loop. Declared **before**
          *     ``/papers/{paper_id}`` so "counts" is not parsed as a UUID. Same auth as ``GET /papers``.
@@ -1217,7 +1216,7 @@ export interface paths {
         put?: never;
         /**
          * Pdf Research All
-         * @description Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin; sprint 4 T48).
+         * @description Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin).
          *
          *     ``estimate_only=true`` (the default) only returns how many papers a re-search would cover —
          *     the ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``
@@ -1303,7 +1302,7 @@ export interface paths {
          * @description ``direction=out``: the paper's references; ``direction=in``: the in-library papers that
          *     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
          *     reference-only metadata); unresolvable references carry only ``raw_reference`` plus their
-         *     structured ``raw_*`` fields (R1: stored on the row, or parsed from ``raw_reference`` at read
+         *     structured ``raw_*`` fields (stored on the row, or parsed from ``raw_reference`` at read
          *     time when the columns are NULL) so the page can show a title and a link for them. Edges carry
          *     their effective citation types (human override wins), the LLM suggestion when overridden,
          *     and the structured citation contexts.
@@ -1372,15 +1371,15 @@ export interface paths {
         };
         /**
          * Get Notes
-         * @description The caller's own note on the paper (design §4.6 ``user_paper_state.note_md``; R5 "Human
-         *     notes"). Notes are private to their author: this returns only the caller's row, with
+         * @description The caller's own note on the paper (design §4.6 ``user_paper_state.note_md``). Notes are
+         *     private to their author: this returns only the caller's row, with
          *     ``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown
          *     paper; 401 without a session.
          */
         get: operations["get_notes_api_v1_papers__paper_id__notes_get"];
         /**
          * Put Notes
-         * @description Save the caller's note on the paper (R5): upserts their ``user_paper_state`` row,
+         * @description Save the caller's note on the paper: upserts their ``user_paper_state`` row,
          *     leaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A
          *     whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above
          *     ``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in
@@ -1405,7 +1404,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Pdf
-         * @description Attach a user-uploaded PDF (T5's ``attach_uploaded_pdf``) and enqueue
+         * @description Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue
          *     ``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` — the enqueuer reuses the parked item
          *     of a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it
          *     exceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.
@@ -1428,7 +1427,7 @@ export interface paths {
         put?: never;
         /**
          * Pdf Research One
-         * @description Re-search the open-access PDF of one ``needs_pdf`` paper (any user; sprint 4 T48): re-queues
+         * @description Re-search the open-access PDF of one ``needs_pdf`` paper (any user): re-queues
          *     its ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then
          *     continues through parse and analyze). Idempotent — a paper that already has a queued/running
          *     item is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is
@@ -1456,7 +1455,7 @@ export interface paths {
          *     ``queue_items`` row at priority 80 with ``start_step`` = the first requested step and
          *     ``queue_items.steps`` = the requested subset (set on the returned item id in the same
          *     transaction — the frozen ``Enqueuer`` protocol has no ``steps`` argument; see
-         *     :func:`paperz.admin.reprocess.enqueue_reprocess`). Sprint 3: ``substeps`` is passed through
+         *     :func:`paperz.admin.reprocess.enqueue_reprocess`). ``substeps`` is passed through
          *     the same way to ``queue_items.analysis_substeps`` (e.g. ``["label"]`` for a labelling-only
          *     reprocess). Returns the updated detail.
          *
@@ -1482,11 +1481,11 @@ export interface paths {
         put?: never;
         /**
          * Seed Paper
-         * @description Make a paper already in the database a seed (follow-up F1, the paper page's "Make
-         *     seed"): exactly what ``POST /papers`` does for a paper that exists (:func:`_make_seed`):
-         *     seed at depth 0, ``added_by`` filled when NULL, the active exploration run reused or one
-         *     created, a ``process`` item at ``Priority.USER_ADDED``. Its references are processed at
-         *     depth 1 when its ``explore`` step runs; ``references_queued`` says how many (cited papers
+         * @description Make a paper already in the database a seed (the paper page's "Make seed"): exactly what
+         *     ``POST /papers`` does for a paper that exists (:func:`_make_seed`): seed at depth 0,
+         *     ``added_by`` filled when NULL, the active exploration run reused or one created, a
+         *     ``process`` item at ``Priority.USER_ADDED``. Its references are processed at depth 1 when
+         *     its ``explore`` step runs; ``references_queued`` says how many (cited papers
          *     already processed are not re-processed, and outputs already current are not recomputed by
          *     the analyze sub-steps).
          *
@@ -1512,7 +1511,7 @@ export interface paths {
          * @description The queue overview: running item, counts by state/depth, next items (claimable first,
          *     then parked and failed), ETA, estimated remaining LLM cost and paused sources.
          *
-         *     Sprint 2 (T19 contract, design §6.7): ``estimated_cost_usd`` is the estimated remaining LLM
+         *     ``estimated_cost_usd`` (design §6.7) is the estimated remaining LLM
          *     cost — pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per
          *     analyzed paper from ``llm_usage`` — ``null`` when no per-paper cost data exists yet. The
          *     embedded paper list items also carry their effective ``primary_type`` (one batched query).
@@ -1597,7 +1596,7 @@ export interface paths {
         /**
          * Get Review Status
          * @description The last review run (with cost), the labels pending an update and the last run's cost
-         *     (design §6.8; shown on the admin labels page). Since R2 there is no schedule — pages are
+         *     (design §6.8; shown on the admin labels page). There is no schedule — pages are
          *     built only when the user presses the button on the label page.
          */
         get: operations["get_review_status_api_v1_reviews_status_get"];
@@ -1620,7 +1619,7 @@ export interface paths {
          * Search
          * @description Hybrid search (design §7): full text over `papers.search_tsv`, chunks and annotations plus
          *     semantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3
-         *     passages each. Offset pagination. Implemented by T44 on top of :mod:`paperz.search`.
+         *     passages each. Offset pagination. Built on :mod:`paperz.search`.
          *
          *     The query embedding is one synchronous ``embed`` call bounded by
          *     ``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with
@@ -1730,13 +1729,13 @@ export interface components {
         AnalysisOutputChange: "missing" | "prompt" | "taxonomy" | "model" | "inputs";
         /**
          * AnalysisOutputName
-         * @description The per-output analysis outputs of a paper (PP): one per ``analyze`` sub-step.
+         * @description The per-output analysis outputs of a paper: one per ``analyze`` sub-step.
          * @enum {string}
          */
         AnalysisOutputName: "type" | "summary" | "labels" | "reference_checks" | "citation_types" | "artifacts" | "embeddings";
         /**
          * AnalysisOutputOut
-         * @description One of a paper's analysis outputs with its per-output staleness (PP polish round): computed
+         * @description One of a paper's analysis outputs with its per-output staleness: computed
          *     with the same rules the ``analyze`` sub-steps use for ``is_current`` (see
          *     :func:`paperz.pipeline.steps.analyze.common.analysis_output_staleness`), so a marker here is
          *     exactly what a re-run of the ``analyze`` step would redo — current outputs are skipped
@@ -1756,7 +1755,7 @@ export interface components {
         /**
          * AnalysisProgress
          * @description The running item's ``analyze`` step started a sub-step (``substep`` is an
-         *     ``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator.
+         *     ``AnalysisSubstepName`` value), published by the ``analyze`` orchestrator.
          */
         AnalysisProgress: {
             /**
@@ -1779,7 +1778,7 @@ export interface components {
         };
         /**
          * AnalysisStatus
-         * @description Lifecycle of a paper's analysis outputs (T19 contract; T22 computes it).
+         * @description Lifecycle of a paper's analysis outputs.
          *
          *     - ``not_started``: no analysis output exists yet;
          *     - ``running``: an ``analyze`` step is in flight (also surfaced live as the
@@ -1803,7 +1802,7 @@ export interface components {
         AnnotationAction: "created" | "updated" | "deleted";
         /**
          * AnnotationChanged
-         * @description An annotation on a paper's PDF was created, edited or deleted -- sprint 4. Open readers
+         * @description An annotation on a paper's PDF was created, edited or deleted. Open readers
          *     and paper pages re-fetch the paper's annotations.
          */
         AnnotationChanged: {
@@ -1883,12 +1882,12 @@ export interface components {
             author: components["schemas"]["AuthorRef"];
             /**
              * Can Delete
-             * @description True when the caller may delete it (its author or an admin; T45 computes it).
+             * @description True when the caller may delete it (its author or an admin).
              */
             can_delete: boolean;
             /**
              * Can Edit
-             * @description True when the caller may edit this annotation (its author; T45 computes it).
+             * @description True when the caller may edit this annotation (its author).
              */
             can_edit: boolean;
             /** @description The highlight color. */
@@ -1941,11 +1940,11 @@ export interface components {
         };
         /**
          * AnnotationUpdate
-         * @description ``PATCH /annotations/{id}`` body. Only the annotation's author may patch it (T45).
+         * @description ``PATCH /annotations/{id}`` body. Only the annotation's author may patch it.
          *
          *     Fields are optional; an **explicit ``null`` for ``note_md`` clears the note** — distinguish
-         *     "absent" from "null" with ``model_fields_set`` (T45 only changes the fields the request
-         *     actually carries).
+         *     "absent" from "null" with ``model_fields_set`` (only the fields the request actually
+         *     carries are changed).
          */
         AnnotationUpdate: {
             /** @description The new highlight color; absent leaves it unchanged. */
@@ -2240,7 +2239,7 @@ export interface components {
         };
         /**
          * ClassificationBasis
-         * @description What a paper-type classification was computed from (U2 follow-up round).
+         * @description What a paper-type classification was computed from.
          *
          *     - ``full_text``: the parsed full text (sections) — the normal ``analyze`` path;
          *     - ``abstract``: title + abstract only, for papers parked as ``needs_pdf`` with no PDF. The
@@ -2312,13 +2311,13 @@ export interface components {
         };
         /**
          * ExplorationRunCounts
-         * @description ``exploration_runs.counts`` (design §4.6), kept up to date by the explore step (T7).
+         * @description ``exploration_runs.counts`` (design §4.6), kept up to date by the explore step.
          *
          *     The buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +
          *     ``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not
          *     get one at the current max depth (reference stubs discovered beyond ``max_depth``) — they
          *     are discovered, but not pending work, so the UI's progress is
-         *     ``(ready + needs_pdf + failed) / (discovered - unexplored)`` (C1).
+         *     ``(ready + needs_pdf + failed) / (discovered - unexplored)``.
          */
         ExplorationRunCounts: {
             /**
@@ -2531,7 +2530,7 @@ export interface components {
         };
         /**
          * LabelCreated
-         * @description A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the
+         * @description A new label was created (by the LLM while labelling, or by a user). Feeds the
          *     "recently created labels" feed (design §6.5c).
          */
         LabelCreated: {
@@ -2644,7 +2643,7 @@ export interface components {
         /**
          * LabelPapersRequest
          * @description ``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this
-         *     pool (design §6.5c, sprint-3 decision "labelling cost control").
+         *     pool (design §6.5c, labelling cost control).
          *
          *     ``estimate_only=true`` returns the paper count and the cost estimate without enqueuing
          *     anything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted
@@ -2679,7 +2678,7 @@ export interface components {
         /**
          * LabelPoolCreate
          * @description ``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts
-         *     with no pools (sprint-3 decision); the user creates them here (migration 0015 additionally
+         *     with no pools; the user creates them here (migration 0015 additionally
          *     seeds the manual pool "My labels").
          */
         LabelPoolCreate: {
@@ -2785,7 +2784,7 @@ export interface components {
         };
         /**
          * LabeledPaperOut
-         * @description Sprint 3 (T30 contract): one paper carrying a label (``GET /labels/{label_id}``): the
+         * @description One paper carrying a label (``GET /labels/{label_id}``): the
          *     library row plus the label assignment (source, confidence, rationale, basis, rejected).
          */
         LabeledPaperOut: {
@@ -2804,13 +2803,13 @@ export interface components {
         };
         /**
          * LibraryCounts
-         * @description Sprint 5 (U0b): the sidebar's preset counts (``GET /papers/counts``) — one aggregate
+         * @description The sidebar's preset counts (``GET /papers/counts``) — one aggregate
          *     answer over the library, no per-label loop.
          */
         LibraryCounts: {
             /**
              * All
-             * @description Library papers (the R4 library predicate,
+             * @description Library papers (the library predicate,
              *     :func:`paperz.search.scope.library_predicate`).
              */
             all?: number;
@@ -2821,7 +2820,7 @@ export interface components {
             explored?: number;
             /**
              * Label Seeds
-             * @description Follow-up F1: library **seeds** per effective label (same rules as ``labels``) — what a
+             * @description Library **seeds** per effective label (same rules as ``labels``) — what a
              *     label's library view lists by default. Same keys as ``labels`` (0 when no seed carries the
              *     label).
              */
@@ -2851,7 +2850,7 @@ export interface components {
         /**
          * LlmModelsOut
          * @description ``GET /admin/models``: the ``llm.models`` settings value — the LiteLLM model id per task
-         *     (sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
+         *     (default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
          *     for ``embed``).
          */
         LlmModelsOut: {
@@ -2863,7 +2862,7 @@ export interface components {
         /**
          * LlmTask
          * @description LLM tasks (design §12). Keys of ``SettingKey.LLM_MODELS``, ``prompt_templates.task`` and
-         *     ``llm_usage.task``. Sprint 3 adds labelling and review tasks.
+         *     ``llm_usage.task``.
          * @enum {string}
          */
         LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed" | "label_paper" | "label_dedup" | "review_update" | "review_notes" | "review_rebuild" | "check_references";
@@ -2935,7 +2934,7 @@ export interface components {
          * @description ``GET /papers/{paper_id}/annotations``: the paper's annotations, grouped by PDF.
          *
          *     ``current`` holds the annotations on the paper's **current PDF** (the stored PDF the reader
-         *     opens — T45 picks it like the parse step picks the PDF it parses,
+         *     opens — picked like the parse step picks the PDF it parses,
          *     :func:`paperz.pipeline.steps.parse.select_pdf_artifact`); ``other_pdfs`` the annotations left
          *     on replaced PDFs (listed with quote + page, not drawn). ``current_artifact_id`` is ``None``
          *     when the paper has no stored PDF.
@@ -3018,7 +3017,7 @@ export interface components {
             citation_key?: string | null;
             /**
              * Cited By Count
-             * @description Sprint 5 (U0b): edges where the paper is cited and the citing paper is in the library (the R4 library predicate) — the collapsed Cited-by row's count.
+             * @description Edges where the paper is cited and the citing paper is in the library (the library predicate) — the collapsed Cited-by row's count.
              */
             cited_by_count?: number;
             classification?: components["schemas"]["PaperClassificationOut"] | null;
@@ -3047,7 +3046,7 @@ export interface components {
             min_depth: number;
             /**
              * Note Preview
-             * @description Sprint 5 (U0b): the CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.
+             * @description The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.
              */
             note_preview?: string | null;
             pdf_status: components["schemas"]["PdfStatus"];
@@ -3055,7 +3054,7 @@ export interface components {
             publication_date?: string | null;
             queue?: components["schemas"]["PaperQueueStatus"] | null;
             reader?: components["schemas"]["ReaderInfo"] | null;
-            /** @description Sprint 5 (U0b): aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list. */
+            /** @description Aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list. */
             reference_counts?: components["schemas"]["ReferenceCounts"];
             /** Sections */
             sections?: components["schemas"]["SectionOut"][];
@@ -3094,7 +3093,7 @@ export interface components {
         };
         /**
          * PaperLabelChip
-         * @description Sprint 3 (T30 contract): one label chip on a library row (``PaperListItem.labels``) —
+         * @description One label chip on a library row (``PaperListItem.labels``) —
          *     deliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is
          *     included so the chip can be colored per pool without a second fetch.
          */
@@ -3114,7 +3113,7 @@ export interface components {
         };
         /**
          * PaperLabelOut
-         * @description Sprint 3 (T30 contract): one label assignment of a paper, inside its pool group
+         * @description One label assignment of a paper, inside its pool group
          *     (``PaperDetail.labels``).
          */
         PaperLabelOut: {
@@ -3146,7 +3145,7 @@ export interface components {
         };
         /**
          * PaperLabelPoolOut
-         * @description Sprint 3 (T30 contract): the paper's labels of one pool — ``PaperDetail.labels`` is
+         * @description The paper's labels of one pool — ``PaperDetail.labels`` is
          *     grouped by pool so the paper page can render one section per pool.
          */
         PaperLabelPoolOut: {
@@ -3210,7 +3209,7 @@ export interface components {
         /**
          * PaperListResponse
          * @description Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with
-         *     the same ``sort``). ``GET /papers`` uses a keyset cursor (follow-up S1): pages never repeat
+         *     the same ``sort``). ``GET /papers`` uses a keyset cursor: pages never repeat
          *     or skip a row, even when papers arrive between two page requests.
          */
         PaperListResponse: {
@@ -3221,7 +3220,7 @@ export interface components {
         };
         /**
          * PaperListSort
-         * @description Follow-up S1: the orders of the library list (``GET /papers?sort=``).
+         * @description The orders of the library list (``GET /papers?sort=``).
          *
          *     - ``recent`` (default): newest first (``created_at`` descending).
          *     - ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.
@@ -3272,7 +3271,7 @@ export interface components {
          * PaperPatchRequest
          * @description ``PATCH /papers/{id}`` body (design §11): human overrides on the paper.
          *
-         *     Sprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with
+         *     The paper-type override writes a ``paper_classifications`` row with
          *     ``source = human``, which reprocessing never overwrites (the LLM answer stays visible as
          *     ``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human
          *     override, making the LLM classification effective again.
@@ -3389,7 +3388,7 @@ export interface components {
          * PaperTypeUpdate
          * @description ``PUT /admin/taxonomy/paper-types/{key}`` body. Every field is optional; a save creates
          *     ``version + 1`` of the type (creating the key at version 1 when unknown) and marks dependent
-         *     outputs stale. T22 implements it.
+         *     outputs stale.
          */
         PaperTypeUpdate: {
             /** Description */
@@ -3438,7 +3437,7 @@ export interface components {
         /**
          * PdfResearchRequest
          * @description ``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``
-         *     papers (sprint 4, T48).
+         *     papers.
          */
         PdfResearchRequest: {
             /**
@@ -3696,11 +3695,11 @@ export interface components {
         };
         /**
          * ReaderInfo
-         * @description Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader
-         *     (``/papers/{id}/read``) opens — the paper's **current PDF**, picked the way the parse step
-         *     picks the PDF it parses (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the
-         *     paper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)
-         *     first, then the most recently added.
+         * @description The stored PDF the reader (``/papers/{id}/read``) opens — the paper's **current PDF**,
+         *     picked the way the parse step picks the PDF it parses
+         *     (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the paper's ``kind = pdf``
+         *     artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv) first, then the most
+         *     recently added.
          */
         ReaderInfo: {
             /**
@@ -3722,7 +3721,7 @@ export interface components {
         };
         /**
          * ReferenceCounts
-         * @description Sprint 5 (U0b): aggregate counts of a paper's references (``citations`` rows where the
+         * @description Aggregate counts of a paper's references (``citations`` rows where the
          *     paper is the citing side), so the paper page's collapsed References row shows a preview
          *     without loading the edge list (``GET /papers/{id}`` → ``PaperDetail.reference_counts``).
          */
@@ -3738,7 +3737,7 @@ export interface components {
             };
             /**
              * In Library
-             * @description Of which the cited paper is in the library (the R4 library predicate,
+             * @description Of which the cited paper is in the library (the library predicate,
              *     :func:`paperz.search.scope.library_predicate`).
              */
             in_library?: number;
@@ -3754,7 +3753,7 @@ export interface components {
             total?: number;
             /**
              * Unprocessed
-             * @description Follow-up F1: cited papers (linked references, self-citations excluded) not
+             * @description Cited papers (linked references, self-citations excluded) not
              *     processed yet — the ones the ``explore`` step enqueues as a full ``process`` when this paper
              *     is a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``
              *     (already processed, never re-processed), ``needs_pdf`` and ``failed`` (never
@@ -3833,7 +3832,7 @@ export interface components {
         ReviewBuildMode: "incremental" | "full";
         /**
          * ReviewBuildRunOut
-         * @description One ``review_build_runs`` row: one review build (a manual create/update/rebuild since R2;
+         * @description One ``review_build_runs`` row: one review build (a manual create/update/rebuild;
          *     older rows may carry the ``nightly`` trigger).
          */
         ReviewBuildRunOut: {
@@ -4078,8 +4077,8 @@ export interface components {
         /**
          * ReviewStatusOut
          * @description ``GET /reviews/status``: the last run, the labels pending an update, and the last run's
-         *     cost (design §6.8, sprint-3 objective 8 — shown on the admin page). Since R2 there is no
-         *     schedule: pages are built only on explicit request, so no next run is reported.
+         *     cost (design §6.8 — shown on the admin page). There is no schedule: pages are built only on
+         *     explicit request, so no next run is reported.
          */
         ReviewStatusOut: {
             /**
@@ -4099,7 +4098,7 @@ export interface components {
         ReviewTrigger: "nightly" | "manual" | "auto_full" | "merge" | "edit" | "restore";
         /**
          * SearchEmbeddingsBackfillRequest
-         * @description ``POST /admin/search/embeddings`` body (T44, objective 5): cover every library paper with
+         * @description ``POST /admin/search/embeddings`` body: cover every library paper with
          *     a current paper embedding.
          *
          *     ``estimate_only=true`` (the default) only counts the papers and estimates the cost;
@@ -4117,7 +4116,7 @@ export interface components {
         };
         /**
          * SearchEmbeddingsBackfillResponse
-         * @description ``POST /admin/search/embeddings`` response (admin; T44, objective 5).
+         * @description ``POST /admin/search/embeddings`` response (admin).
          */
         SearchEmbeddingsBackfillResponse: {
             /**
@@ -4306,7 +4305,7 @@ export interface components {
         };
         /**
          * SeedPaperResponse
-         * @description ``POST /papers/{id}/seed`` (follow-up F1): the paper, now a seed, and how many of its
+         * @description ``POST /papers/{id}/seed``: the paper, now a seed, and how many of its
          *     references its exploration will process.
          */
         SeedPaperResponse: {
@@ -6450,17 +6449,17 @@ export interface operations {
                 is_seed?: boolean | null;
                 year_from?: number | null;
                 year_to?: number | null;
-                /** @description R4 free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label — see paperz.library.query. */
+                /** @description Free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label — see paperz.library.query. */
                 q?: string | null;
-                /** @description Sprint 3 (T30 contract, implemented by T33): only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it. */
+                /** @description Only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it. */
                 label_id?: string | null;
-                /** @description Sprint 3 (T30 contract, implemented by T33): only papers carrying a label of this pool. */
+                /** @description Only papers carrying a label of this pool. */
                 pool_id?: string | null;
-                /** @description Sprint 3 (T30 contract, implemented by T33): only papers whose effective primary type has this key (the human override wins). */
+                /** @description Only papers whose effective primary type has this key (the human override wins). */
                 type?: string | null;
-                /** @description R4: lift the library restriction — by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs. */
+                /** @description Lift the library restriction — by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs. */
                 show_unexplored?: boolean;
-                /** @description Follow-up S1: the order — `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort. */
+                /** @description The order — `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort. */
                 sort?: components["schemas"]["PaperListSort"];
                 /** @description Opaque keyset cursor from a previous response of the same `sort` (another sort's cursor is a 422). */
                 cursor?: string | null;
@@ -6714,7 +6713,7 @@ export interface operations {
         parameters: {
             query?: {
                 direction?: components["schemas"]["CitationDirection"];
-                /** @description Sprint 2 (T19 contract): only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications — human or LLM — has one of these keys). */
+                /** @description Only edges classified with these citation-type keys, e.g. ?types=uses_method&types=builds_on (an edge matches when any of its stored classifications — human or LLM — has one of these keys). */
                 types?: string[] | null;
                 cursor?: string | null;
                 limit?: number;

@@ -45,7 +45,7 @@ class QueueStepChanged(BaseModel):
 
 class AnalysisProgress(BaseModel):
     """The running item's ``analyze`` step started a sub-step (``substep`` is an
-    ``AnalysisSubstepName`` value) -- sprint 2, published by T21a's orchestrator."""
+    ``AnalysisSubstepName`` value), published by the ``analyze`` orchestrator."""
 
     type: Literal["analysis.substep"] = "analysis.substep"
     item_id: UUID
@@ -85,7 +85,7 @@ class SourcePaused(BaseModel):
 
 
 class LabelCreated(BaseModel):
-    """A new label was created (by the LLM while labelling, or by a user) -- sprint 3. Feeds the
+    """A new label was created (by the LLM while labelling, or by a user). Feeds the
     "recently created labels" feed (design §6.5c)."""
 
     type: Literal["label.created"] = "label.created"
@@ -115,7 +115,7 @@ class ReviewBuildChanged(BaseModel):
 
 
 class AnnotationChanged(BaseModel):
-    """An annotation on a paper's PDF was created, edited or deleted -- sprint 4. Open readers
+    """An annotation on a paper's PDF was created, edited or deleted. Open readers
     and paper pages re-fetch the paper's annotations."""
 
     type: Literal["annotation.changed"] = "annotation.changed"

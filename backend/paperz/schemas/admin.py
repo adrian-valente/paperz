@@ -41,7 +41,7 @@ class PaperTypeOut(BaseModel):
 class PaperTypeUpdate(BaseModel):
     """``PUT /admin/taxonomy/paper-types/{key}`` body. Every field is optional; a save creates
     ``version + 1`` of the type (creating the key at version 1 when unknown) and marks dependent
-    outputs stale. T22 implements it."""
+    outputs stale."""
 
     name: str | None = None
     description: str | None = None
@@ -129,7 +129,7 @@ class PromptTemplateUpdate(BaseModel):
 
 class LlmModelsOut(BaseModel):
     """``GET /admin/models``: the ``llm.models`` settings value — the LiteLLM model id per task
-    (sprint-2 default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
+    (default: ``mistral/mistral-large-4`` for every chat task, ``mistral/mistral-embed``
     for ``embed``)."""
 
     models: dict[LlmTask, str]
@@ -147,9 +147,9 @@ class ModelOut(BaseModel):
     task: LlmTask
     model: str
     warning: str | None = None
-    """T22 (additive to the T19 contract): set when LiteLLM's price table has no entry for the
-    model (and ``llm.prices`` does not override it), so its ``llm_usage`` cost is recorded as
-    null. Only computed when ``paperz.llm`` (T16) is importable; otherwise ``None``."""
+    """Set when LiteLLM's price table has no entry for the model (and ``llm.prices`` does not
+    override it), so its ``llm_usage`` cost is recorded as null. Only computed when
+    ``paperz.llm`` is importable; otherwise ``None``."""
 
 
 # --------------------------------------------------------------------------- bulk reprocess

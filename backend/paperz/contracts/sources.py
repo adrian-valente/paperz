@@ -26,7 +26,7 @@ class IdKind(StrEnum):
 class Identifier(BaseModel):
     """A normalized external identifier.
 
-    Normalization rules (enforced by T4a's parser, assumed by everyone else):
+    Normalization rules (enforced by ``parse_identifier``, assumed by everyone else):
     - DOI: lowercase, no ``https://doi.org/`` or ``doi:`` prefix. bioRxiv/medRxiv papers are DOIs
       (``10.1101/...``) without version suffix.
     - arXiv: new style ``2101.00001`` or old style ``hep-th/9901001``, **without** version.
@@ -44,7 +44,8 @@ class Identifier(BaseModel):
 
 
 class UnresolvedUrl(BaseModel):
-    """A URL that T4a could not map to an ``Identifier`` without fetching it (T4b resolves it)."""
+    """A URL that could not be mapped to an ``Identifier`` without fetching it (the resolve step
+    resolves it)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -82,7 +83,7 @@ class SourceAuthor(BaseModel):
 
 
 class PdfCandidate(BaseModel):
-    """A URL that may serve an open-access PDF. Unvalidated until T5 downloads it."""
+    """A URL that may serve an open-access PDF. Unvalidated until the PDF fetch downloads it."""
 
     url: str
     source: SourceName
@@ -109,7 +110,7 @@ class SourcePaper(BaseModel):
     """A paper record as returned by **one** source.
 
     Every field of the record comes from ``source``; merging several ``SourcePaper`` records and
-    filling ``papers.field_sources`` is T4b's job.
+    filling ``papers.field_sources`` is ``upsert_paper``'s job.
     """
 
     source: SourceName
@@ -197,7 +198,7 @@ class PdfCandidateProvider(Protocol):
 
 
 class PdfResearchSchedule(BaseModel):
-    """``settings['pdf.research']`` (sprint 4): optional periodic re-search of open-access PDFs
+    """``settings['pdf.research']``: optional periodic re-search of open-access PDFs
     for needs_pdf papers. Off by default: a found PDF triggers a parse and a paid analysis. When
     enabled, papers whose last PDF search is older than ``interval_days`` are re-searched one at
     a time at the lowest queue priority."""

@@ -64,7 +64,7 @@ class ArtifactOut(BaseModel):
 
 
 class PaperLabelChip(BaseModel):
-    """Sprint 3 (T30 contract): one label chip on a library row (``PaperListItem.labels``) —
+    """One label chip on a library row (``PaperListItem.labels``) —
     deliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is
     included so the chip can be colored per pool without a second fetch."""
 
@@ -74,7 +74,7 @@ class PaperLabelChip(BaseModel):
 
 
 class PaperLabelOut(BaseModel):
-    """Sprint 3 (T30 contract): one label assignment of a paper, inside its pool group
+    """One label assignment of a paper, inside its pool group
     (``PaperDetail.labels``)."""
 
     label_id: UUID
@@ -99,7 +99,7 @@ class PaperLabelOut(BaseModel):
 
 
 class PaperLabelPoolOut(BaseModel):
-    """Sprint 3 (T30 contract): the paper's labels of one pool — ``PaperDetail.labels`` is
+    """The paper's labels of one pool — ``PaperDetail.labels`` is
     grouped by pool so the paper page can render one section per pool."""
 
     pool_id: UUID
@@ -123,24 +123,24 @@ class PaperListItem(BaseModel):
     """Shortest known path from a seed (0 for seeds, design §5/§6.6)."""
     citation_key: str | None
     citing_count: int = Field(default_factory=int)
-    """How many in-library papers cite this one (``citations.cited_id = id`` rows; T8b computes
-    it in the list endpoint so the needs-PDF page can sort by it without N queries). Always sent
+    """How many in-library papers cite this one (``citations.cited_id = id`` rows; computed
+    in the list endpoint so the needs-PDF page can sort by it without N queries). Always sent
     by the API; the default only keeps the field optional for hand-written clients."""
     primary_type: TypeRef | None = None
-    """Sprint 2 (T19 contract): the paper's effective primary type, when it has been classified;
+    """The paper's effective primary type, when it has been classified;
     used for the type badge/column and the graph node color. ``None`` when not analyzed."""
     labels: list[PaperLabelChip] = Field(default_factory=list)
-    """Sprint 3 (T30 contract; T33 fills it): the paper's current label chips (one per label,
+    """The paper's current label chips (one per label,
     compact). Empty until the paper is labelled."""
     pdf_searched_at: datetime | None = None
-    """Sprint 4 (T48): when the ``pdf_search`` step last ran a search for this paper (found or
+    """When the ``pdf_search`` step last ran a search for this paper (found or
     not); ``None`` = never recorded (searched before the column existed). The needs-PDF page shows
     it as "last searched"."""
     created_at: datetime
 
 
 class LabeledPaperOut(BaseModel):
-    """Sprint 3 (T30 contract): one paper carrying a label (``GET /labels/{label_id}``): the
+    """One paper carrying a label (``GET /labels/{label_id}``): the
     library row plus the label assignment (source, confidence, rationale, basis, rejected)."""
 
     paper: PaperListItem
@@ -175,11 +175,11 @@ class PaperQueueStatus(BaseModel):
 
 
 class ReaderInfo(BaseModel):
-    """Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader
-    (``/papers/{id}/read``) opens — the paper's **current PDF**, picked the way the parse step
-    picks the PDF it parses (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the
-    paper's ``kind = pdf`` artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv)
-    first, then the most recently added."""
+    """The stored PDF the reader (``/papers/{id}/read``) opens — the paper's **current PDF**,
+    picked the way the parse step picks the PDF it parses
+    (:func:`paperz.pipeline.steps.parse.select_pdf_artifact`): among the paper's ``kind = pdf``
+    artifacts with a ``storage_key``, non-preprint sources (arXiv/bioRxiv) first, then the most
+    recently added."""
 
     # Field docstrings become OpenAPI descriptions (the frontend codes against this).
     model_config = ConfigDict(use_attribute_docstrings=True)
@@ -193,7 +193,7 @@ class ReaderInfo(BaseModel):
 
 
 class ReferenceCounts(BaseModel):
-    """Sprint 5 (U0b): aggregate counts of a paper's references (``citations`` rows where the
+    """Aggregate counts of a paper's references (``citations`` rows where the
     paper is the citing side), so the paper page's collapsed References row shows a preview
     without loading the edge list (``GET /papers/{id}`` → ``PaperDetail.reference_counts``).
     """
@@ -205,12 +205,12 @@ class ReferenceCounts(BaseModel):
     linked: int = Field(default_factory=int)
     """Of which ``cited_id`` is not NULL (the reference resolved to a paper row)."""
     in_library: int = Field(default_factory=int)
-    """Of which the cited paper is in the library (the R4 library predicate,
+    """Of which the cited paper is in the library (the library predicate,
     :func:`paperz.search.scope.library_predicate`)."""
     unresolved: int = Field(default_factory=int)
     """``cited_id`` is NULL — shown as written (``raw_reference``)."""
     unprocessed: int = Field(default_factory=int)
-    """Follow-up F1: cited papers (linked references, self-citations excluded) not
+    """Cited papers (linked references, self-citations excluded) not
     processed yet — the ones the ``explore`` step enqueues as a full ``process`` when this paper
     is a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``
     (already processed, never re-processed), ``needs_pdf`` and ``failed`` (never
@@ -222,13 +222,13 @@ class ReferenceCounts(BaseModel):
 
 
 class LibraryCounts(BaseModel):
-    """Sprint 5 (U0b): the sidebar's preset counts (``GET /papers/counts``) — one aggregate
+    """The sidebar's preset counts (``GET /papers/counts``) — one aggregate
     answer over the library, no per-label loop."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
     all: int = Field(default_factory=int)
-    """Library papers (the R4 library predicate,
+    """Library papers (the library predicate,
     :func:`paperz.search.scope.library_predicate`)."""
     seeds: int = Field(default_factory=int)
     """Library papers with ``is_seed``."""
@@ -241,7 +241,7 @@ class LibraryCounts(BaseModel):
     rejected excluded, merged labels counted on their merge target); only labels with at least
     one paper appear."""
     label_seeds: dict[UUID, int] = Field(default_factory=dict)
-    """Follow-up F1: library **seeds** per effective label (same rules as ``labels``) — what a
+    """Library **seeds** per effective label (same rules as ``labels``) — what a
     label's library view lists by default. Same keys as ``labels`` (0 when no seed carries the
     label)."""
 
@@ -266,38 +266,38 @@ class PaperDetail(BaseModel):
     """Provenance per field, e.g. ``{"abstract": "s2", "venue": "crossref"}`` (design §13.1)."""
     artifacts: list[ArtifactOut] = Field(default_factory=list)
     artifacts_by_kind: dict[ArtifactKind, list[ArtifactOut]] = Field(default_factory=dict)
-    """Sprint 2 (T19 contract): the same artifacts grouped by ``kind`` (datasets, code, ...),
+    """The same artifacts grouped by ``kind`` (datasets, code, ...),
     for the paper page's grouped rendering. Additive to ``artifacts``, which stays the flat
     list."""
     classification: PaperClassificationOut | None = None
-    """Sprint 2: effective paper type (human override wins, with the LLM answer in
-    ``llm_suggestion``); ``None`` until the paper is classified. T22 fills it."""
+    """Effective paper type (human override wins, with the LLM answer in
+    ``llm_suggestion``); ``None`` until the paper is classified."""
     summary: SummaryOut | None = None
-    """Sprint 2: the type-directed summary; ``None`` until analyzed. T22 fills it."""
+    """The type-directed summary; ``None`` until analyzed."""
     sections: list[SectionOut] = Field(default_factory=list)
-    """Sprint 2: the parsed section outline (ordinal, kind, heading, pages)."""
+    """The parsed section outline (ordinal, kind, heading, pages)."""
     analysis_status: AnalysisStatus = AnalysisStatus.NOT_STARTED
-    """Sprint 2: ``not_started | running | done | stale | failed`` (T19 contract)."""
+    """``not_started | running | done | stale | failed``."""
     analysis_outputs: list[AnalysisOutputOut] = Field(default_factory=list)
-    """PP polish round: per-output staleness of the analysis (one entry per ``analyze``
+    """Per-output staleness of the analysis (one entry per ``analyze``
     sub-step: type, summary, citation types, artifacts, embeddings), each with the input that
     changed (prompt version / taxonomy version / model / inputs) — computed with the same rules
     the analyze sub-steps use for ``is_current``. The paper page marks each output individually
     instead of one global stale banner."""
     labels: list[PaperLabelPoolOut] = Field(default_factory=list)
-    """Sprint 3 (T30 contract; T33 fills it): the paper's labels grouped by pool, each with
+    """The paper's labels grouped by pool, each with
     source (llm/human), confidence, rationale, basis and the removed marker for labels a human
     removed (shown with the LLM suggestion, so the UI can offer "re-add")."""
     queue: PaperQueueStatus | None = None
     reader: ReaderInfo | None = None
-    """Sprint 4 (T40 contract; T45 fills it): the stored PDF the reader opens, or ``None`` when
+    """The stored PDF the reader opens, or ``None`` when
     the paper has no stored PDF (the paper page then shows why and links to the upload)."""
     annotation_count: int = 0
-    """Sprint 4 (T40 contract; T45 fills it): how many annotations the paper has (all PDFs)."""
+    """How many annotations the paper has (all PDFs)."""
     reference_counts: ReferenceCounts = Field(
         default_factory=ReferenceCounts,
         description=(
-            "Sprint 5 (U0b): aggregate counts of the paper's references (total / linked / "
+            "Aggregate counts of the paper's references (total / linked / "
             "in-library / unresolved / per effective citation type), so the collapsed "
             "References row shows a preview without loading the edge list."
         ),
@@ -305,14 +305,14 @@ class PaperDetail(BaseModel):
     cited_by_count: int = Field(
         default_factory=int,
         description=(
-            "Sprint 5 (U0b): edges where the paper is cited and the citing paper is in the "
-            "library (the R4 library predicate) — the collapsed Cited-by row's count."
+            "Edges where the paper is cited and the citing paper is in the "
+            "library (the library predicate) — the collapsed Cited-by row's count."
         ),
     )
     note_preview: str | None = Field(
         default=None,
         description=(
-            "Sprint 5 (U0b): the CURRENT user's note on the paper "
+            "The CURRENT user's note on the paper "
             "(``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 "
             "characters; ``None`` when the user has no note. Another user's note never appears."
         ),
@@ -337,7 +337,7 @@ class AddPaperResponse(BaseModel):
 
 
 class SeedPaperResponse(BaseModel):
-    """``POST /papers/{id}/seed`` (follow-up F1): the paper, now a seed, and how many of its
+    """``POST /papers/{id}/seed``: the paper, now a seed, and how many of its
     references its exploration will process."""
 
     paper: PaperDetail
@@ -349,7 +349,7 @@ class SeedPaperResponse(BaseModel):
 class PaperPatchRequest(BaseModel):
     """``PATCH /papers/{id}`` body (design §11): human overrides on the paper.
 
-    Sprint 2 ships the paper-type override: it writes a ``paper_classifications`` row with
+    The paper-type override writes a ``paper_classifications`` row with
     ``source = human``, which reprocessing never overwrites (the LLM answer stays visible as
     ``llm_suggestion`` in the detail response). Setting ``primary_type = null`` clears the human
     override, making the LLM classification effective again.
@@ -363,7 +363,7 @@ class PaperPatchRequest(BaseModel):
 
 
 class PaperListSort(StrEnum):
-    """Follow-up S1: the orders of the library list (``GET /papers?sort=``).
+    """The orders of the library list (``GET /papers?sort=``).
 
     - ``recent`` (default): newest first (``created_at`` descending).
     - ``year_desc`` / ``year_asc``: by publication year, then title; papers without a year last.
@@ -384,7 +384,7 @@ class PaperListSort(StrEnum):
 
 class PaperListResponse(BaseModel):
     """Cursor-paginated list. ``cursor`` is opaque; pass ``next_cursor`` back to continue (with
-    the same ``sort``). ``GET /papers`` uses a keyset cursor (follow-up S1): pages never repeat
+    the same ``sort``). ``GET /papers`` uses a keyset cursor: pages never repeat
     or skip a row, even when papers arrive between two page requests."""
 
     items: list[PaperListItem]
@@ -419,22 +419,22 @@ class CitationEdge(BaseModel):
     raw_reference: str | None = None
     """Raw reference string for unresolved references (and as fallback for stubs)."""
     raw_title: str | None = None
-    """R1: the unresolved reference's title (``citations.raw_title``, or parsed from
+    """The unresolved reference's title (``citations.raw_title``, or parsed from
     ``raw_reference`` at read time when the column is NULL) — shown in place of the paper title
     for unresolved edges."""
     raw_year: int | None = None
-    """R1: the unresolved reference's year (``citations.raw_year`` / read-time fallback)."""
+    """The unresolved reference's year (``citations.raw_year`` / read-time fallback)."""
     raw_authors: str | None = None
-    """R1: the unresolved reference's authors as a short display form, e.g.
+    """The unresolved reference's authors as a short display form, e.g.
     ``"A. Radford, J. W. Kim et al."`` (``citations.raw_authors`` / read-time fallback)."""
     raw_venue: str | None = None
-    """R1: the unresolved reference's venue (``citations.raw_venue``; NULL when no source gave
+    """The unresolved reference's venue (``citations.raw_venue``; NULL when no source gave
     one)."""
     raw_url: str | None = None
-    """R1: the reference's http(s) URL (``citations.raw_url``) — the link an unresolved edge
+    """The reference's http(s) URL (``citations.raw_url``) — the link an unresolved edge
     offers; ``None`` means the frontend falls back to a title search."""
     display_title: str | None = None
-    """R6: the server-side display title of the reference — what the paper wrote: the S2/stub
+    """The server-side display title of the reference — what the paper wrote: the S2/stub
     title when linked and present, else GROBID's title, else a title parsed from
     ``raw_reference``, else "authors (year)", else the URL's host and path
     (:func:`paperz.references.display.display_title`). The frontend never shows "Unresolved
@@ -443,18 +443,18 @@ class CitationEdge(BaseModel):
     contexts: list[str] = Field(default_factory=list)
     """Citation-context sentences from the citing paper, when a source provides them."""
     context_details: list[CitationContext] = Field(default_factory=list)
-    """Sprint 2 (T19 contract): the same contexts structured (sentence, section kind, page) as
+    """The same contexts structured (sentence, section kind, page) as
     stored in ``citations.contexts`` (design §4.3); ``contexts`` stays the plain-sentence
     projection of it for back-compatibility."""
     types: list[CitationTypeAssignment] = Field(default_factory=list)
-    """Sprint 2: the edge's effective citation classifications (design §4.3/§6.5(d)) — human
+    """The edge's effective citation classifications (design §4.3/§6.5(d)) — human
     rows win over LLM rows. Empty until classified."""
     human_override: bool = Field(default_factory=bool)
-    """Sprint 2: true when a human set the edge's types (``source = human`` rows exist).
+    """True when a human set the edge's types (``source = human`` rows exist).
     ``default_factory`` (not ``= False``) keeps the field optional in the generated TS client,
     like the other additive fields."""
     llm_suggestion: list[CitationTypeAssignment] = Field(default_factory=list)
-    """Sprint 2: the stored LLM classification, shown next to a human override."""
+    """The stored LLM classification, shown next to a human override."""
 
 
 class CitationsResponse(BaseModel):
@@ -471,7 +471,7 @@ class PdfUploadResponse(BaseModel):
 
 class PdfResearchRequest(BaseModel):
     """``POST /papers/pdf-research`` body (admin): re-search open-access PDFs for all ``needs_pdf``
-    papers (sprint 4, T48)."""
+    papers."""
 
     estimate_only: bool = True
     """``true`` (default): only count the papers a re-search would cover (those not already

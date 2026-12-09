@@ -14,7 +14,7 @@ DEV_DATABASE_URL := postgresql+asyncpg://paperz:paperz@localhost:$(PAPERZ_DB_POR
 TEST_PROJECT := paperz-test-$(shell basename "$(CURDIR)" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n' '-')
 TEST_COMPOSE := docker compose -p $(TEST_PROJECT) -f docker-compose.test.yml
 
-# T12b: isolated E2E stack (own compose project + host port, never collides with `make dev`).
+# Isolated E2E stack (own compose project + host port, never collides with `make dev`).
 E2E_PROJECT := paperz-e2e
 E2E_COMPOSE := docker compose -p $(E2E_PROJECT) -f docker-compose.e2e.yml
 E2E_WEB_PORT ?= 18080
@@ -90,7 +90,7 @@ leaks: ## Leak check of the tracked files (docs/open-source-audit.md); gitleaks 
 # Each `make e2e` run starts from a clean stack (volumes wiped), so the suite always exercises
 # the fresh-bootstrap path (admin setup included).
 #
-# C1: the seeded default exploration depth is 1 (migration 0006), but the E2E suite needs enough
+# The seeded default exploration depth is 1 (migration 0006), but the E2E suite needs enough
 # queued items to exercise pause/bump and to keep testing "no queue item deeper than max depth",
 # so it pins the e2e stack's `exploration.max_depth` back to 2 explicitly here (SQL on the e2e
 # postgres, after migrations have run — the api service's healthcheck implies that).
@@ -106,7 +106,7 @@ e2e: ## Build the isolated E2E stack (docker-compose.e2e.yml) and run the Playwr
 e2e-down: ## Stop and remove the E2E stack (volumes included)
 	$(E2E_COMPOSE) down -v
 
-# Opt-in, costs real money: runs the real prompts (T17) on papers of the live library inside the
+# Opt-in, costs real money: runs the real prompts on papers of the live library inside the
 # running stack's worker, which already has PAPERZ_MISTRAL_API_KEY from .env, and copies the
 # Markdown report to planning/eval/. Usage: make llm-eval PAPERS="<id> <id>" [LIBRARY=3] [LABEL=x]
 llm-eval: ## Opt-in: eval the real prompts on live-library papers (needs the dev stack + Mistral key)

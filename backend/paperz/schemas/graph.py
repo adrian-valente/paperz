@@ -39,7 +39,7 @@ class GraphNode(BaseModel):
     in_library_citations: int = 0
     """How many in-library papers cite this one (node size, design §9.2)."""
     label_ids: list[UUID] = Field(default_factory=list)
-    """Sprint 3 (T36): the paper's **effective** label ids — current (non-rejected) ``paper_labels``
+    """The paper's **effective** label ids — current (non-rejected) ``paper_labels``
     rows with merged labels resolved to their merge target (design §9.5) — one query per graph
     request. The graph view's "highlight label" control dims the nodes that do not carry the
     highlighted label. Compact (ids only) so a 2k-node payload stays small."""
@@ -51,8 +51,8 @@ class GraphEdge(BaseModel):
     source: UUID
     target: UUID
     types: list[str] = Field(default_factory=list)
-    """Citation-type keys of the edge (edge color); empty when not yet classified — T21b gives
-    context-less edges ``background`` with low confidence."""
+    """Citation-type keys of the edge (edge color); empty when not yet classified — the classifier
+    gives context-less edges ``background`` with low confidence."""
 
 
 class LocalGraphResponse(BaseModel):

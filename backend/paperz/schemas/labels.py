@@ -35,7 +35,7 @@ class LabelPoolOut(BaseModel):
     guidance: str | None = None
     """Free-text guidance for the LLM labeller (prefer existing labels, naming style, ...)."""
     auto_label: bool = True
-    """R3: whether the LLM labels this pool. ``false`` = **manual pool** (e.g. the seeded
+    """Whether the LLM labels this pool. ``false`` = **manual pool** (e.g. the seeded
     "My labels"): the LLM never assigns or creates its labels and never labels its papers — only
     humans put its labels on papers; its labelling is always current and the backfill refuses it
     (409). Changing the flag does not bump ``version``. Always sent by the API; the default only
@@ -57,14 +57,14 @@ class LabelPoolListResponse(BaseModel):
 
 class LabelPoolCreate(BaseModel):
     """``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts
-    with no pools (sprint-3 decision); the user creates them here (migration 0015 additionally
+    with no pools; the user creates them here (migration 0015 additionally
     seeds the manual pool "My labels")."""
 
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
     guidance: str | None = Field(default=None, max_length=8000)
     auto_label: bool = True
-    """R3: ``false`` creates a **manual pool** — the LLM never labels it (no ``label_paper`` call,
+    """``false`` creates a **manual pool** — the LLM never labels it (no ``label_paper`` call,
     no ``paper_pool_labelings`` row, always current, backfill refuses it); only humans put its
     labels on papers."""
     max_labels_per_paper: int = Field(default=DEFAULT_MAX_LABELS_PER_PAPER, ge=1, le=50)
@@ -82,7 +82,7 @@ class LabelPoolUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     guidance: str | None = Field(default=None, max_length=8000)
     auto_label: bool | None = None
-    """R3: switch between LLM-labelled and manual. Switching auto → manual stops future labelling
+    """Switch between LLM-labelled and manual. Switching auto → manual stops future labelling
     but keeps the existing ``paper_pool_labelings``/``paper_labels`` rows; manual → auto resumes
     labelling (the pool's rows become stale on the next run only via the usual currency rule)."""
     max_labels_per_paper: int | None = Field(default=None, ge=1, le=50)
@@ -193,7 +193,7 @@ class PaperLabelAddRequest(BaseModel):
 
 class LabelPapersRequest(BaseModel):
     """``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this
-    pool (design §6.5c, sprint-3 decision "labelling cost control").
+    pool (design §6.5c, labelling cost control).
 
     ``estimate_only=true`` returns the paper count and the cost estimate without enqueuing
     anything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted

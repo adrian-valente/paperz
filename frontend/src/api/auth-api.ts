@@ -1,13 +1,10 @@
 /**
  * Auth (and user-management) API module — every auth HTTP call in one place.
  *
- * T9 originally shipped this as a hand-written fetch wrapper in `lib/` while the backend was
- * not merged yet; T26 moved it here and switched it to the generated client: all calls go
- * through the auth-aware `api` from `@/lib/api` (built on `@/api/schema`), which adds the
- * `X-CSRF-Token` header to mutating requests (double-submit cookie, see `lib/csrf.ts`), sends
- * cookies (`credentials: "same-origin"`), and never triggers the 401 redirect on
- * `/api/v1/auth/*` paths. The exported signatures (and the module boundary) are unchanged, so
- * no call site changed behaviour.
+ * All calls go through the auth-aware `api` from `@/lib/api` (built on `@/api/schema`), which
+ * adds the `X-CSRF-Token` header to mutating requests (double-submit cookie, see `lib/csrf.ts`),
+ * sends cookies (`credentials: "same-origin"`), and never triggers the 401 redirect on
+ * `/api/v1/auth/*` paths.
  *
  * Endpoints (all under `/api/v1`, session-cookie auth):
  *

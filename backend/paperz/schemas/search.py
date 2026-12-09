@@ -113,7 +113,7 @@ class SearchResponse(BaseModel):
 
 
 class SearchEmbeddingsBackfillRequest(BaseModel):
-    """``POST /admin/search/embeddings`` body (T44, objective 5): cover every library paper with
+    """``POST /admin/search/embeddings`` body: cover every library paper with
     a current paper embedding.
 
     ``estimate_only=true`` (the default) only counts the papers and estimates the cost;
@@ -128,7 +128,7 @@ class SearchEmbeddingsBackfillRequest(BaseModel):
 
 
 class SearchEmbeddingsBackfillResponse(BaseModel):
-    """``POST /admin/search/embeddings`` response (admin; T44, objective 5)."""
+    """``POST /admin/search/embeddings`` response (admin)."""
 
     model_config = _DOCSTRINGS_AS_DESCRIPTIONS
 

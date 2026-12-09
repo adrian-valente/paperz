@@ -121,7 +121,7 @@ async def search(
 ) -> SearchResponse:
     """Hybrid search (design §7): full text over `papers.search_tsv`, chunks and annotations plus
     semantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3
-    passages each. Offset pagination. Implemented by T44 on top of :mod:`paperz.search`.
+    passages each. Offset pagination. Built on :mod:`paperz.search`.
 
     The query embedding is one synchronous ``embed`` call bounded by
     ``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with
@@ -160,7 +160,7 @@ async def embeddings_backfill(
     user: AdminUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> SearchEmbeddingsBackfillResponse:
-    """The embedding-coverage backfill (objective 5; admin): every **library** paper gets a current
+    """The embedding-coverage backfill (admin): every **library** paper gets a current
     paper embedding — abstract-only ``needs_pdf`` papers included (the ``embed`` sub-step runs on
     the abstract basis there), and parsed papers whose embedding or chunk embeddings are missing
     or stale.
