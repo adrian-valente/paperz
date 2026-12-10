@@ -3,9 +3,9 @@
 
 ``register_maintenance_tasks`` must register the manual ``review-build`` task on the
 ``maintenance`` lane but **no** periodic review-schedule tick: the periodic tasks are the daily
-``evict-expired-cache`` and the optional ``pdf-research`` re-search (off by default via
-``settings['pdf.research']``) — never a review build. No code path starts a review build by
-itself.
+``blob-gc`` and ``evict-expired-cache`` jobs and the optional ``pdf-research`` re-search (off by
+default via ``settings['pdf.research']``) — never a review build. No code path starts a review
+build by itself.
 """
 
 import pytest
@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from paperz.queue.registry import MAINTENANCE_QUEUE
 from paperz.reviews.jobs import REVIEW_BUILD_TASK
 from paperz.worker import (
+    BLOB_GC_CRON,
+    BLOB_GC_TASK,
     EVICT_EXPIRED_CACHE_CRON,
     EVICT_EXPIRED_CACHE_TASK,
     PDF_RESEARCH_CRON,
@@ -37,10 +39,15 @@ async def test_no_periodic_review_tick_is_registered(
     build = app.tasks[REVIEW_BUILD_TASK]
     assert build.queue == MAINTENANCE_QUEUE
 
-    # The periodic tasks are the daily cache eviction and the PDF re-search (off by default) —
-    # no review-schedule tick.
+    # The periodic tasks are the daily blob GC and cache eviction and the PDF re-search (off by
+    # default) — no review-schedule tick.
     periodic = app.periodic_registry.periodic_tasks
-    assert set(periodic) == {(EVICT_EXPIRED_CACHE_TASK, ""), (PDF_RESEARCH_TASK, "")}
+    assert set(periodic) == {
+        (BLOB_GC_TASK, ""),
+        (EVICT_EXPIRED_CACHE_TASK, ""),
+        (PDF_RESEARCH_TASK, ""),
+    }
+    assert periodic[(BLOB_GC_TASK, "")].cron == BLOB_GC_CRON
     assert periodic[(EVICT_EXPIRED_CACHE_TASK, "")].cron == EVICT_EXPIRED_CACHE_CRON
     assert periodic[(PDF_RESEARCH_TASK, "")].cron == PDF_RESEARCH_CRON
     assert not any("review" in name for name, _ in periodic)

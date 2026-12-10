@@ -23,6 +23,7 @@ Browser ──► web (Caddy :80, published on 127.0.0.1:8080)
             worker (`python -m paperz.worker`)                    │
               ├─ Dispatcher: claims queue_items one at a time ─────┤
               └─ Procrastinate worker, `maintenance` lane, concurrency 1
+                    ├─ blob-gc (daily 03:00 UTC)
                     ├─ evict-expired-cache (daily 04:00 UTC)
                     ├─ review-build (deferred on demand, per button press)
                     └─ pdf_research (daily 05:00 UTC, off by default)
@@ -45,7 +46,7 @@ All under `backend/paperz/`.
 
 | Package | Responsibility | Key modules |
 |---|---|---|
-| `core` | Process config from `PAPERZ_*` env vars (`.env`), SQLAlchemy engine/session, local blob store, the shared HTTP layer for sources (cache, rate limit, retry, circuit breaker, usage), Postgres-backed repos for those | `core/settings.py`, `core/db.py`, `core/blobstore.py`, `core/http.py`, `core/ratelimit.py`, `core/source_repos.py`, `core/source_usage.py` |
+| `core` | Process config from `PAPERZ_*` env vars (`.env`), SQLAlchemy engine/session, local blob store (+ its garbage collector), the shared HTTP layer for sources (cache, rate limit, retry, circuit breaker, usage), Postgres-backed repos for those | `core/settings.py`, `core/db.py`, `core/blobstore.py`, `core/blob_gc.py`, `core/http.py`, `core/ratelimit.py`, `core/source_repos.py`, `core/source_usage.py` |
 | `contracts` | Frozen cross-task interfaces (domain types, source/LLM/GROBID/pipeline protocols, repos, events) plus in-memory fakes used by tests | `contracts/*.py`, `contracts/fakes.py` |
 | `models` / `schemas` | SQLAlchemy 2 models (`Base` with the naming convention in `models/__init__.py`) and Pydantic v2 API schemas. The schemas **are** the API contract | `models/*.py`, `schemas/*.py` |
 | `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
@@ -118,9 +119,25 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
   overview shows ETA (median step durations from the last 200 papers in `step_timings`) and an
   estimated remaining LLM cost (from `llm_usage`) — display only, never blocking.
 - **Worker** (`worker.py`): one process runs the dispatcher plus a Procrastinate worker on the
-  `maintenance` lane (concurrency 1): daily `evict-expired-cache` (04:00 UTC), on-demand
-  `review-build`, and the optional daily `pdf_research` (05:00 UTC, re-queues `pdf_search` for
-  stale `needs_pdf` papers; **off by default** via `settings['pdf.research']`).
+  `maintenance` lane (concurrency 1): daily `blob-gc` (03:00 UTC) and `evict-expired-cache`
+  (04:00 UTC), on-demand `review-build`, and the optional daily `pdf_research` (05:00 UTC,
+  re-queues `pdf_search` for stale `needs_pdf` papers; **off by default** via
+  `settings['pdf.research']`).
+- **Blob store garbage collection** (`core/blob_gc.py`): the store is content-addressed, but
+  GROBID's TEI embeds a timestamp, so every re-parse writes a *new* `tei` blob and repoints
+  `paper_texts.tei_storage_key`; the previous blob is orphaned, and so is any blob of a parse
+  whose transaction rolled back after the write — the parse step deliberately never deletes
+  (its transaction may still roll back). The collector instead streams the store
+  (`LocalBlobStore.iter_blobs`), reads the referenced keys from the database in one query per
+  table (`paper_texts.tei_storage_key` and `artifacts.storage_key` — the only blob-key columns)
+  and reports per namespace (total / referenced / unreferenced / unreferenced-older-than-min-age,
+  with sizes). The daily `blob-gc` job applies it: it deletes exactly the unreferenced blobs at
+  least 24 h old in the `pdf`/`tei` namespaces — the age guard is what makes this safe, a blob
+  written by a parse that has not committed yet is never old enough — never anything
+  referenced, never anything outside the blob root (enforced by `LocalBlobStore.delete`, which
+  also prunes the empty fan-out directories), never blobs in other namespaces or stray files.
+  `python -m paperz.devtools.blob_gc [--apply] [--min-age-hours N]` runs the same collector by
+  hand (dry run by default).
 
 ## External sources
 

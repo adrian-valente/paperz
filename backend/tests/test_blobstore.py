@@ -36,11 +36,14 @@ async def test_put_is_idempotent_and_leaves_no_temp_files(
     data = b"%PDF-1.7 same bytes" * 10
     first = await store.put(data, namespace="pdf", ext="pdf")
     path = tmp_path / "blobs" / first.key
-    mtime_ns = path.stat().st_mtime_ns
+    before = path.stat()
     second = await store.put(data, namespace="pdf", ext="pdf")
     assert first == second
-    # Same bytes -> same key, and the existing file is not rewritten.
-    assert path.stat().st_mtime_ns == mtime_ns
+    # Same bytes -> same key, and the existing file is not rewritten (an atomic rewrite would
+    # replace the inode); only its mtime is refreshed, for the garbage collector's age guard.
+    after = path.stat()
+    assert after.st_ino == before.st_ino
+    assert after.st_mtime_ns >= before.st_mtime_ns
     assert list((tmp_path / "blobs").rglob(".tmp-*")) == []
     # A different namespace/extension maps to a different key.
     other = await store.put(data, namespace="tei", ext="xml")

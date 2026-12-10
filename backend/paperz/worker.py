@@ -8,12 +8,13 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
   ``papers.last_completed_step``;
 - a `Procrastinate <https://procrastinate.readthedocs.io>`_ worker on the ``maintenance`` lane
   (queue), concurrency 1, which runs the tasks of :func:`register_maintenance_tasks`: the daily
-  ``evict-expired-cache`` job that physically deletes the expired ``external_cache`` rows (design
-  §6.2, §6.7 "Other work"; the Procrastinate tables are created by migration 0005), the
-  ``review-build`` jobs (one manual review-page build per button press on the label page,
-  deferred by the API: pages are built only on explicit request, there is no periodic review
-  tick) and the **optional periodic PDF re-search** (off by default via
-  ``settings['pdf.research']``): when enabled, it re-queues the ``pdf_search`` work of
+  ``blob-gc`` job that garbage-collects the blob store (unreferenced blobs at least 24 h old —
+  see :mod:`paperz.core.blob_gc`), the daily ``evict-expired-cache`` job that physically deletes
+  the expired ``external_cache`` rows (design §6.2, §6.7 "Other work"; the Procrastinate tables
+  are created by migration 0005), the ``review-build`` jobs (one manual review-page build per
+  button press on the label page, deferred by the API: pages are built only on explicit request,
+  there is no periodic review tick) and the **optional periodic PDF re-search** (off by default
+  via ``settings['pdf.research']``): when enabled, it re-queues the ``pdf_search`` work of
   ``needs_pdf`` papers whose last search is older than the configured interval, at the lowest
   queue priority. Periodic tasks are deferred by the worker's own periodic deferrer, so they run
   on this lane like any other job.
@@ -41,13 +42,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.contracts.labels import ReviewBuildMode
 from paperz.contracts.llm import LlmClient, PromptRepo
+from paperz.core.blob_gc import collect_blob_garbage, format_bytes
+from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
 from paperz.core.source_repos import PgCacheRepo
 from paperz.llm import PgPromptRepo, build_llm_client
 from paperz.pipeline.base import Pipeline
+from paperz.pipeline.pdf_fetch import PDF_NAMESPACE
 from paperz.pipeline.pdf_research import PDF_RESEARCH_TASK, run_periodic_pdf_research
 from paperz.pipeline.steps import build_steps
+from paperz.pipeline.steps.parse import TEI_NAMESPACE
 from paperz.queue.dispatcher import Dispatcher
 from paperz.queue.registry import MAINTENANCE_QUEUE
 from paperz.reviews.engine import ReviewEngine
@@ -59,6 +64,8 @@ from paperz.reviews.jobs import (
 # ``procrastinate_dsn`` is re-exported from :mod:`paperz.reviews.jobs`, where it is defined so
 # that the review modules never import the worker.
 __all__ = [
+    "BLOB_GC_CRON",
+    "BLOB_GC_TASK",
     "EVICT_EXPIRED_CACHE_CRON",
     "EVICT_EXPIRED_CACHE_TASK",
     "PDF_RESEARCH_CRON",
@@ -71,6 +78,19 @@ __all__ = [
 
 logger = logging.getLogger("paperz.worker")
 
+
+#: Blob-store namespaces the garbage collector manages (the ones ``put`` is called with):
+#: PDFs and raw TEI. Passed to the collector so it never touches anything else in the store.
+BLOB_GC_NAMESPACES: frozenset[str] = frozenset({PDF_NAMESPACE, TEI_NAMESPACE})
+
+#: Name of the daily blob-store garbage-collection maintenance task (Procrastinate task name).
+BLOB_GC_TASK = "blob-gc"
+
+#: Daily at 03:00 UTC — a quiet hour that does not collide with the other maintenance jobs
+#: (``evict-expired-cache`` at 04:00, ``pdf_research`` at 05:00). The collector deletes only
+#: unreferenced blobs at least 24 h old (:mod:`paperz.core.blob_gc`), so a parse that has
+#: written its blob but not yet committed is never touched.
+BLOB_GC_CRON = "0 3 * * *"
 
 #: Name of the daily cache-eviction maintenance task (Procrastinate task name).
 EVICT_EXPIRED_CACHE_TASK = "evict-expired-cache"
@@ -108,6 +128,14 @@ def register_maintenance_tasks(
     worker's periodic deferrer schedules it; Procrastinate's unique periodic defer makes sure
     concurrent workers defer it only once per scheduled time.
 
+    ``blob-gc`` runs daily (cron :data:`BLOB_GC_CRON`, 03:00 UTC — a quiet hour that does not
+    collide with the other jobs) on the same lane: it garbage-collects the blob store
+    (:func:`paperz.core.blob_gc.collect_blob_garbage` with ``apply=True`` and the default
+    24 h minimum age) — the re-parse leak (every GROBID run embeds a timestamp, so each parse
+    writes a new ``tei`` blob and orphans the previous one). The age guard is what makes this
+    safe: a blob written by a parse that has not committed yet is never old enough to be
+    deleted, which is why the parse step itself never deletes. The job logs a one-line summary.
+
     ``review-build`` (review engine, design §6.8) runs one manual review-page build deferred by
     the API (the label page's create/update/rebuild button). It builds a
     :class:`~paperz.reviews.engine.ReviewEngine` over ``sessionmaker`` with the shared LLM client
@@ -134,6 +162,32 @@ def register_maintenance_tasks(
             timestamp,
         )
         return removed
+
+    # The scheduled timestamp is the run's clock, so tests can drive the task body with a frozen
+    # time (no real sleeps). The age guard (default 24 h) is what keeps this safe: a blob written
+    # by a parse whose transaction has not committed yet is never old enough to be deleted.
+    @app.periodic(cron=BLOB_GC_CRON)
+    @app.task(queue=MAINTENANCE_QUEUE, name=BLOB_GC_TASK)
+    async def blob_gc(timestamp: int) -> int:
+        store = create_blob_store(settings)
+        async with sessionmaker() as session:
+            report = await collect_blob_garbage(
+                session,
+                store,
+                now=datetime.fromtimestamp(timestamp, tz=UTC),
+                apply=True,
+                namespaces=BLOB_GC_NAMESPACES,
+            )
+        logger.info(
+            "blob_gc: deleted %d unreferenced blob(s) (%s) across %d namespace(s), min age %s "
+            "(scheduled at %d)",
+            report.deleted_files,
+            format_bytes(report.deleted_bytes),
+            len(report.namespaces),
+            report.min_age,
+            timestamp,
+        )
+        return report.deleted_files
 
     @app.task(
         queue=MAINTENANCE_QUEUE,
