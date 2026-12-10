@@ -14,9 +14,7 @@ published-PDF preference, and the error mapping (no PDF / ``GrobidRejected`` / u
 No live GROBID, no network.
 """
 
-import json
 import uuid
-from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -38,11 +36,9 @@ from paperz.parsing.client import GrobidServerError
 from paperz.parsing.tei import parse_tei
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.steps.parse import TEI_NAMESPACE, ParseStep, select_pdf_artifact
+from tests.grobid_fixture_support import load_tei
 
 pytestmark = pytest.mark.db
-
-GROBID_DIR = Path(__file__).parent / "fixtures" / "grobid"
-MANIFEST = json.loads((Path(__file__).parent / "fixtures" / "grobid.manifest.json").read_text())
 
 
 # Plausible PDF bytes (above the 10 KB validation minimum), distinct per test via a salt.
@@ -50,13 +46,17 @@ def pdf_bytes(salt: str = "") -> bytes:
     return b"%PDF-1.4\n" + (f"% fake pdf body {salt}\n".encode() + b"x" * 1024) * 10
 
 
-def load_tei(name: str) -> str:
-    fixtures: dict[str, dict[str, str]] = MANIFEST["fixtures"]
-    return (GROBID_DIR / fixtures[name]["file"]).read_text()
-
-
 BIORXIV = "biorxiv_2020_notch_tlr_monocytes"
-BERT = "bert_arxiv_1810.04805"
+BERT = "acl_n19_1423_bert"  # the ACL Anthology (CC BY) copy; the arXiv original is private
+
+BERT_REPARSE_PARAMS = [
+    pytest.param("acl_n19_1423_bert", id="acl_n19_1423_bert"),
+    pytest.param(
+        "bert_arxiv_1810.04805",
+        id="bert_arxiv_1810.04805 [private]",
+        marks=pytest.mark.private_fixtures,
+    ),
+]
 
 
 def make_ctx(session: AsyncSession, paper_id: uuid.UUID, *, depth: int = 0) -> StepContext:
@@ -234,8 +234,9 @@ def by_ordinal_inv(by_ordinal: dict[int, PaperSection], section_id: uuid.UUID | 
     raise AssertionError(f"chunk points at unknown section {section_id}")
 
 
-async def test_reparse_is_idempotent(db_session: AsyncSession) -> None:
-    tei = load_tei(BERT)
+@pytest.mark.parametrize("tei_name", BERT_REPARSE_PARAMS)
+async def test_reparse_is_idempotent(db_session: AsyncSession, tei_name: str) -> None:
+    tei = load_tei(tei_name)
     pdf = pdf_bytes("reparse")
     store = InMemoryBlobStore()
     paper, _ = await seed_paper_with_pdf(db_session, store, pdf=pdf)

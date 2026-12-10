@@ -19,11 +19,16 @@
 
 # Corresponding-author addresses printed in published papers and kept verbatim in recorded GROBID
 # TEI and PubMed / Europe PMC responses (test fixtures). Public paper metadata, not contributors.
-^email:backend/tests/fixtures/grobid/arxiv_1706_03762_attention\.tei\.xml:(avaswani@google\.com|illia\.polosukhin@gmail\.com|lukaszkaiser@google\.com|nikip@google\.com)$
-^email:backend/tests/fixtures/grobid/bert_arxiv_1810\.04805\.tei\.xml:(jacobdevlin@google\.com|kentonl@google\.com|mingweichang@google\.com)$
+# The files under fixtures/grobid/ are CC BY (see NOTICE); the ones under fixtures_private/grobid/
+# are kept only in the private repository (their licence forbids redistribution).
+^email:backend/tests/fixtures/grobid/acl_n19_1423_bert\.tei\.xml:(jacobdevlin@google\.com|kentonl@google\.com|mingweichang@google\.com)$
+^email:backend/tests/fixtures/grobid/arxiv_2205_09328_transtab\.tei\.xml:(jimeng@illinois\.edu|zifengw2@illinois\.edu)$
 ^email:backend/tests/fixtures/grobid/biorxiv_2020_notch_tlr_monocytes\.tei\.xml:limbourg\.florian@mh-hannover\.de$
-^email:backend/tests/fixtures/grobid/cell_2019_ms4a3_fate_mapping\.tei\.xml:(florent_ginhoux|Florent_ginhoux)@immunol\.a-star\.edu\.sg$
+^email:backend/tests/fixtures/grobid/immunity_2022_resident_memory_b\.tei\.xml:(oliver\.bannard@ndm\.ox\.ac\.uk|tal\.arnon@kennedy\.ox\.ac\.uk)$
 ^email:backend/tests/fixtures/grobid/ncomms_2016_monocyte_notch\.tei\.xml:limbourg\.florian@mh-hannover\.de$
 ^email:backend/tests/fixtures/grobid/plosone_2012_tmprss2_hat\.tei\.xml:(elizabeth\.soilleux@ndcls\.ox\.ac\.uk|s\.poehlmann@dpz\.eu)$
+^email:backend/tests/fixtures_private/grobid/arxiv_1706_03762_attention\.tei\.xml:(avaswani@google\.com|illia\.polosukhin@gmail\.com|lukaszkaiser@google\.com|nikip@google\.com)$
+^email:backend/tests/fixtures_private/grobid/bert_arxiv_1810\.04805\.tei\.xml:(jacobdevlin@google\.com|kentonl@google\.com|mingweichang@google\.com)$
+^email:backend/tests/fixtures_private/grobid/cell_2019_ms4a3_fate_mapping\.tei\.xml:(florent_ginhoux|Florent_ginhoux)@immunol\.a-star\.edu\.sg$
 ^email:backend/tests/fixtures/pubmed/GET_eutils_ncbi_nlm_nih_gov_entrez_eutils_efetch_fcgi_tool_paperz_retmode_xml_db_pubmed_id_499d0a41\.json:(mhoffmann|spoehlmann)@dpz\.eu$
-^email:backend/tests/fixtures/pubmed/GET_www_ebi_ac_uk_europepmc_webservices_rest_search_query_7102627_format_json_resultType_c_1d109258\.json:(mhoffmann|spoehlmann)@dpz\.eu$
+^email:backend/tests/fixtures_private/pubmed/GET_www_ebi_ac_uk_europepmc_webservices_rest_search_query_7102627_format_json_resultType_c_1d109258\.json:(mhoffmann|spoehlmann)@dpz\.eu$

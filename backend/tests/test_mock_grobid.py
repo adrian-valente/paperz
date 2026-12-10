@@ -1,15 +1,17 @@
 """Tests for the mock GROBID endpoint (:mod:`paperz.devtools.mock_grobid`).
 
 The TEI-by-sha256 lookup is exercised against the real recorded fixtures
-(``tests/fixtures/grobid.manifest.json``) and against a throwaway fixtures dir; the synthetic
-fallback is checked by parsing its TEI with :func:`paperz.parsing.tei.parse_tei`; the routes are
-exercised in-process through ``httpx.ASGITransport``, including one end-to-end run of the
-production :class:`~paperz.parsing.client.GrobidHttpClient` against the mock — no running
+(``tests/fixtures/grobid.manifest.json`` and, in the private repository,
+``tests/fixtures_private/grobid.manifest.json``) and against a throwaway fixtures dir; the
+synthetic fallback is checked by parsing its TEI with :func:`paperz.parsing.tei.parse_tei`; the
+routes are exercised in-process through ``httpx.ASGITransport``, including one end-to-end run of
+the production :class:`~paperz.parsing.client.GrobidHttpClient` against the mock — no running
 GROBID, no network.
 """
 
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -32,9 +34,27 @@ from paperz.devtools.mock_sources import (
 )
 from paperz.parsing.client import GrobidHttpClient
 from paperz.parsing.tei import parse_tei
+from tests.fixture_support import PRIVATE_FIXTURES_DIR
 
-# A pdf sha256 recorded in tests/fixtures/grobid.manifest.json (arXiv:1706.03762).
+# A pdf sha256 recorded in tests/fixtures_private/grobid.manifest.json (arXiv:1706.03762 —
+# private: the arXiv licence grants no redistribution right).
 ATTENTION_PDF_SHA = "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697"
+
+PUBLIC_MANIFEST = json.loads((DEFAULT_FIXTURES_DIR / "grobid.manifest.json").read_text())
+PRIVATE_MANIFEST_PATH = PRIVATE_FIXTURES_DIR / "grobid.manifest.json"
+PRIVATE_MANIFEST: dict[str, Any] = {"fixtures": {}}
+if PRIVATE_MANIFEST_PATH.is_file():
+    PRIVATE_MANIFEST = json.loads(PRIVATE_MANIFEST_PATH.read_text())
+
+RECORDED_SHA_PARAMS = [
+    pytest.param(str(meta["pdf_sha256"]), id=f"public:{meta['pdf_sha256'][:8]}")
+    for meta in sorted(PUBLIC_MANIFEST["fixtures"].values(), key=lambda m: str(m["pdf_sha256"]))
+]
+PRIVATE_SHAS = {str(meta["pdf_sha256"]) for meta in PRIVATE_MANIFEST.get("fixtures", {}).values()}
+RECORDED_SHA_PARAMS += [
+    pytest.param(sha, id=f"private:{sha[:8]}", marks=pytest.mark.private_fixtures)
+    for sha in sorted(PRIVATE_SHAS)
+]
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
@@ -59,13 +79,25 @@ async def _post_pdf(client: httpx.AsyncClient, path: str, pdf: bytes) -> httpx.R
 
 def test_load_tei_index_reads_the_recorded_manifest() -> None:
     index = load_tei_index(DEFAULT_FIXTURES_DIR)
-    assert len(index) == 7  # every recorded fixture has its pdf_sha256
-    assert ATTENTION_PDF_SHA in index
+    # every recorded public fixture has its pdf_sha256
+    assert len(index) == len(PUBLIC_MANIFEST["fixtures"])
     for sha, entry in index.items():
         assert sha == sha.lower() and len(sha) == 64
         assert entry.tei.lstrip().startswith("<?xml")
         doc = parse_tei(entry.tei)
         assert doc.references, f"fixture {sha[:8]} parsed to no references"
+    assert grobid_version_of(index) == DEFAULT_GROBID_VERSION
+
+
+@pytest.mark.private_fixtures
+def test_load_tei_index_reads_the_private_manifest() -> None:
+    """The recordings that cannot be redistributed keep working in the private repository."""
+    index = load_tei_index(PRIVATE_FIXTURES_DIR)
+    assert len(index) == len(PRIVATE_MANIFEST["fixtures"]) == 3
+    assert ATTENTION_PDF_SHA in index
+    for entry in index.values():
+        assert entry.tei.lstrip().startswith("<?xml")
+        assert parse_tei(entry.tei).references
     assert grobid_version_of(index) == DEFAULT_GROBID_VERSION
 
 
@@ -223,9 +255,10 @@ async def test_routes_can_be_attached_standalone() -> None:
         assert (await client.get("/grobid/api/version")).json()["version"] == DEFAULT_GROBID_VERSION
 
 
-@pytest.mark.parametrize("sha", [ATTENTION_PDF_SHA])
+@pytest.mark.parametrize("sha", RECORDED_SHA_PARAMS)
 def test_recorded_fixture_shas_parse(sha: str) -> None:
-    entry = load_tei_index(DEFAULT_FIXTURES_DIR)[sha]
+    fixtures_dir = PRIVATE_FIXTURES_DIR if sha in PRIVATE_SHAS else DEFAULT_FIXTURES_DIR
+    entry = load_tei_index(fixtures_dir)[sha]
     doc = parse_tei(entry.tei)
     assert doc.title
     assert doc.references and doc.mentions

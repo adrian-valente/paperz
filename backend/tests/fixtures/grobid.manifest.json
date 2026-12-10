@@ -1,5 +1,5 @@
 {
-  "recorded_by": "paperz.devtools.record_grobid (live GROBID, by hand only); bert_arxiv_1810.04805 was recorded by T13 from grobid/grobid:0.9.1-crf",
+  "recorded_by": "paperz.devtools.record_grobid (live GROBID, by hand only); all entries recorded from grobid/grobid:0.9.1-crf, in the dev stack or a dedicated container, with the request options below",
   "request": {
     "endpoint": "POST /api/processFulltextDocument",
     "form": {
@@ -14,24 +14,6 @@
     }
   },
   "fixtures": {
-    "bert_arxiv_1810.04805": {
-      "file": "bert_arxiv_1810.04805.tei.xml",
-      "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding (arXiv:1810.04805)",
-      "style": "ML, author-year in-text citations, numeric-style section numbering, appendix",
-      "grobid_version": "0.9.1",
-      "recorded_at": "2026-11-28",
-      "note": "recorded by T13 from the live dev-stack GROBID 0.9.1-crf with exactly the options above",
-      "pdf_sha256": "5692a5514787a8c6727b4ff3b726a3385798bc68e12138d1d4af83947e2acf6e"
-    },
-    "arxiv_1706_03762_attention": {
-      "file": "arxiv_1706_03762_attention.tei.xml",
-      "paper": "/tmp/rec/arxiv_1706_03762_attention.pdf",
-      "source": "/tmp/rec/arxiv_1706_03762_attention.pdf",
-      "pdf_sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697",
-      "grobid_version": "0.9.1",
-      "recorded_at": "2026-11-28T21:38:52+00:00",
-      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
-    },
     "biorxiv_2020_notch_tlr_monocytes": {
       "file": "biorxiv_2020_notch_tlr_monocytes.tei.xml",
       "paper": "/tmp/rec/biorxiv_2020_notch_tlr_monocytes.pdf",
@@ -39,16 +21,8 @@
       "pdf_sha256": "1f4dbf7c64d22f35b5d83bf0d4c20f4a44c50dfc62737e431d413c1956ed3577",
       "grobid_version": "0.9.1",
       "recorded_at": "2026-11-28T21:38:55+00:00",
-      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
-    },
-    "cell_2019_ms4a3_fate_mapping": {
-      "file": "cell_2019_ms4a3_fate_mapping.tei.xml",
-      "paper": "/tmp/rec/cell_2019_ms4a3_fate_mapping.pdf",
-      "source": "/tmp/rec/cell_2019_ms4a3_fate_mapping.pdf",
-      "pdf_sha256": "b7acf0719b0aaacfcdf5c02218e6d27529bfeec10caf71991d0f6af36652b226",
-      "grobid_version": "0.9.1",
-      "recorded_at": "2026-11-28T21:38:57+00:00",
-      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options",
+      "licence": "CC BY 4.0 (bioRxiv record 10.1101/2020.04.28.066217, licence cc_by in the recorded bioRxiv API response)"
     },
     "cureus_2020_case_report": {
       "file": "cureus_2020_case_report.tei.xml",
@@ -57,7 +31,8 @@
       "pdf_sha256": "c267a557c36be3aac807cb85a1f0f7ad1ce72e097e1bb6b290a4346f5e6eb836",
       "grobid_version": "0.9.1",
       "recorded_at": "2026-11-28T21:38:59+00:00",
-      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options",
+      "licence": "CC BY 4.0 (Cureus publishes all articles under CC BY 4.0 by journal policy; DOI 10.7759/cureus.8626)"
     },
     "ncomms_2016_monocyte_notch": {
       "file": "ncomms_2016_monocyte_notch.tei.xml",
@@ -66,7 +41,8 @@
       "pdf_sha256": "e405d3ba6dd911ba980f0c5f084b9a4d3eee8b0cbf649bf61816c7ebe184a8e6",
       "grobid_version": "0.9.1",
       "recorded_at": "2026-11-28T21:39:01+00:00",
-      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options",
+      "licence": "CC BY 4.0 (Nature Communications 2016, stated in the article text; DOI 10.1038/ncomms12597)"
     },
     "plosone_2012_tmprss2_hat": {
       "file": "plosone_2012_tmprss2_hat.tei.xml",
@@ -75,7 +51,41 @@
       "pdf_sha256": "067d5dcedd938a0fd3e066a183265a9b3229efcd317616848fe53350aa890296",
       "grobid_version": "0.9.1",
       "recorded_at": "2026-11-28T21:39:02+00:00",
-      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options"
+      "note": "recorded live by paperz.devtools.record_grobid with the manifest request options",
+      "licence": "CC BY 4.0 (PLOS ONE 2012; DOI 10.1371/journal.pone.0035876)"
+    },
+    "acl_n19_1423_bert": {
+      "file": "acl_n19_1423_bert.tei.xml",
+      "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding \u2014 Devlin, Chang, Lee, Toutanova; NAACL 2019 (ACL Anthology N19-1423, DOI 10.18653/v1/N19-1423)",
+      "source": "https://aclanthology.org/N19-1423.pdf",
+      "licence": "CC BY 4.0 (ACL Anthology: materials published in or after 2016 are licensed under a Creative Commons Attribution 4.0 International License)",
+      "style": "ML, author-year in-text citations, numeric-style section numbering, appendix",
+      "pdf_sha256": "987545ffb087f1ece898142c403a516baeabeb70ce19089397fac6f7db12c3d4",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-12-09T23:18:27+00:00",
+      "note": "recorded by paperz.devtools.record_grobid from grobid/grobid:0.9.1-crf (dedicated container) with the manifest request options; replaces the arXiv 1810.04805 recording, whose arXiv licence does not allow redistribution"
+    },
+    "arxiv_2205_09328_transtab": {
+      "file": "arxiv_2205_09328_transtab.tei.xml",
+      "paper": "TransTab: Learning Transferable Tabular Transformers Across Tables \u2014 Wang, Sun, et al.; arXiv:2205.09328 (ICML 2022)",
+      "source": "https://arxiv.org/pdf/2205.09328 (v2)",
+      "licence": "CC BY 4.0 (arXiv record 2205.09328, licence link creativecommons.org/licenses/by/4.0/ on https://arxiv.org/abs/2205.09328)",
+      "style": "ML, numeric in-text citations, 74 references incl. 22 arXiv ids, several sections + appendix",
+      "pdf_sha256": "0d0366590b2bc2670b7a64fb8b62c5f3e00a05afaf704f6139a5200dd60b548c",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-12-10T00:41:00+00:00",
+      "note": "recorded by paperz.devtools.record_grobid from grobid/grobid:0.9.1-crf (dedicated container) with the manifest request options; replaces the arXiv 1706.03762 recording, whose arXiv licence does not allow redistribution"
+    },
+    "immunity_2022_resident_memory_b": {
+      "file": "immunity_2022_resident_memory_b.tei.xml",
+      "paper": "Secondary influenza challenge triggers resident memory B cell migration and rapid relocation to boost antibody responses \u2014 Immunity 2022, DOI 10.1016/j.immuni.2022.03.003",
+      "source": "https://ora.ox.ac.uk/objects/uuid:20151884-5728-4460-a25d-3cd59daa1167/files/r8910jv15j (Oxford Research Archive copy of the published article)",
+      "licence": "CC BY 4.0 (open access article under the CC BY license, http://creativecommons.org/licenses/by/4.0/; Europe PMC license field 'cc by' for DOI 10.1016/j.immuni.2022.03.003)",
+      "style": "immunology, STAR methods (METHOD DETAILS subsections), uppercase INTRODUCTION/RESULTS/DISCUSSION heads, numeric citations, figure-caption heads to fold",
+      "pdf_sha256": "d56b18080145e76cee8f70d6af126a90d395ec36dccd338bbe075b1308b3098d",
+      "grobid_version": "0.9.1",
+      "recorded_at": "2026-12-10T00:41:00+00:00",
+      "note": "recorded by paperz.devtools.record_grobid from grobid/grobid:0.9.1-crf (dedicated container) with the manifest request options; replaces the bioRxiv 10.1101/652032 recording, which is all-rights-reserved"
     }
   }
 }

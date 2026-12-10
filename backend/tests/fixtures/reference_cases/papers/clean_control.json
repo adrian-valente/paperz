@@ -1,0 +1,856 @@
+{
+ "citing": {
+  "id": "22222222-2222-4222-8222-222222222222",
+  "title": "A clean sweep: batching small-model inference on one machine",
+  "year": 2025,
+  "arxiv_id": "2501.01234",
+  "doi": null
+ },
+ "s2_cache_key": "s2:paper:arxiv:2501.01234",
+ "tei_list_bibl": "<listBibl xmlns=\"http://www.tei-c.org/ns/1.0\">\n<biblStruct xml:id=\"b0\"><analytic><title level=\"a\" type=\"main\">Batching small requests on one accelerator</title><author><persName><forename type=\"first\">M.</forename><surname>Solen</surname></persName></author><author><persName><forename type=\"first\">J.</forename><surname>Feld</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2019\">2019</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2019.001</idno></biblStruct>\n<biblStruct xml:id=\"b1\"><analytic><title level=\"a\" type=\"main\">Scheduling tiny jobs without a central queue</title><author><persName><forename type=\"first\">A.</forename><surname>Wren</surname></persName></author><author><persName><forename type=\"first\">L.</forename><surname>Orr</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2020\">2020</date></imprint></monogr><idno type=\"arXiv\">2401.10001</idno></biblStruct>\n<biblStruct xml:id=\"b2\"><analytic><title level=\"a\" type=\"main\">Caching activations between pipeline stages</title><author><persName><forename type=\"first\">P.</forename><surname>Nandakumar</surname></persName></author><author><persName><forename type=\"first\">S.</forename><surname>Idda</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2021\">2021</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b3\"><analytic><title level=\"a\" type=\"main\">Quantizing weights to four bits in practice</title><author><persName><forename type=\"first\">T.</forename><surname>Reuter</surname></persName></author><author><persName><forename type=\"first\">B.</forename><surname>Kade</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2022\">2022</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2022.004</idno></biblStruct>\n<biblStruct xml:id=\"b4\"><analytic><title level=\"a\" type=\"main\">Pruning rarely used attention heads</title><author><persName><forename type=\"first\">O.</forename><surname>Binder</surname></persName></author><author><persName><forename type=\"first\">C.</forename><surname>Noll</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr><idno type=\"arXiv\">2404.10004</idno></biblStruct>\n<biblStruct xml:id=\"b5\"><analytic><title level=\"a\" type=\"main\">Distilling a large model into a small one</title><author><persName><forename type=\"first\">M.</forename><surname>Frey</surname></persName></author><author><persName><forename type=\"first\">A.</forename><surname>Petrov</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2024\">2024</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b6\"><analytic><title level=\"a\" type=\"main\">Retrieval over a private document index</title><author><persName><forename type=\"first\">L.</forename><surname>Vos</surname></persName></author><author><persName><forename type=\"first\">Z.</forename><surname>Qao</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2025.007</idno></biblStruct>\n<biblStruct xml:id=\"b7\"><analytic><title level=\"a\" type=\"main\">Routing tool calls with a tiny planner</title><author><persName><forename type=\"first\">K.</forename><surname>Cho</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr><idno type=\"arXiv\">2407.10007</idno></biblStruct>\n<biblStruct xml:id=\"b8\"><analytic><title level=\"a\" type=\"main\">Memory budgets for long agent loops</title><author><persName><forename type=\"first\">N.</forename><surname>Whitman</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2019\">2019</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b9\"><analytic><title level=\"a\" type=\"main\">Parallel data loading for small clusters</title><author><persName><forename type=\"first\">W.</forename><surname>Briggs</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2020\">2020</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2028.010</idno></biblStruct>\n<biblStruct xml:id=\"b10\"><analytic><title level=\"a\" type=\"main\">Measuring evaluation noise on benchmarks</title><author><persName><forename type=\"first\">M.</forename><surname>Solen</surname></persName></author><author><persName><forename type=\"first\">J.</forename><surname>Feld</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2021\">2021</date></imprint></monogr><idno type=\"arXiv\">2400.10010</idno></biblStruct>\n<biblStruct xml:id=\"b11\"><analytic><title level=\"a\" type=\"main\">Benchmarking harness overhead end to end</title><author><persName><forename type=\"first\">A.</forename><surname>Wren</surname></persName></author><author><persName><forename type=\"first\">L.</forename><surname>Orr</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2022\">2022</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b12\"><analytic><title level=\"a\" type=\"main\">Serving a small model from one process</title><author><persName><forename type=\"first\">P.</forename><surname>Nandakumar</surname></persName></author><author><persName><forename type=\"first\">S.</forename><surname>Idda</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2031.013</idno></biblStruct>\n<biblStruct xml:id=\"b13\"><analytic><title level=\"a\" type=\"main\">Indexing code for fast semantic search</title><author><persName><forename type=\"first\">T.</forename><surname>Reuter</surname></persName></author><author><persName><forename type=\"first\">B.</forename><surname>Kade</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2024\">2024</date></imprint></monogr><idno type=\"arXiv\">2403.10013</idno></biblStruct>\n<biblStruct xml:id=\"b14\"><analytic><title level=\"a\" type=\"main\">Sampling strategies for deterministic decoding</title><author><persName><forename type=\"first\">O.</forename><surname>Binder</surname></persName></author><author><persName><forename type=\"first\">C.</forename><surname>Noll</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b15\"><analytic><title level=\"a\" type=\"main\">Decoding with constrained output grammars</title><author><persName><forename type=\"first\">M.</forename><surname>Frey</surname></persName></author><author><persName><forename type=\"first\">A.</forename><surname>Petrov</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2034.016</idno></biblStruct>\n<biblStruct xml:id=\"b16\"><analytic><title level=\"a\" type=\"main\">Aligning small models with preference pairs</title><author><persName><forename type=\"first\">L.</forename><surname>Vos</surname></persName></author><author><persName><forename type=\"first\">Z.</forename><surname>Qao</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2019\">2019</date></imprint></monogr><idno type=\"arXiv\">2406.10016</idno></biblStruct>\n<biblStruct xml:id=\"b17\"><analytic><title level=\"a\" type=\"main\">Fine-tuning on a handful of examples</title><author><persName><forename type=\"first\">K.</forename><surname>Cho</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2020\">2020</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b18\"><analytic><title level=\"a\" type=\"main\">Compressing checkpoints for edge devices</title><author><persName><forename type=\"first\">N.</forename><surname>Whitman</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2021\">2021</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2037.019</idno></biblStruct>\n<biblStruct xml:id=\"b19\"><analytic><title level=\"a\" type=\"main\">Profiling Python overhead in serving</title><author><persName><forename type=\"first\">W.</forename><surname>Briggs</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2022\">2022</date></imprint></monogr><idno type=\"arXiv\">2409.10019</idno></biblStruct>\n<biblStruct xml:id=\"b20\"><analytic><title level=\"a\" type=\"main\">Logging and tracing agent runs cheaply</title><author><persName><forename type=\"first\">M.</forename><surname>Solen</surname></persName></author><author><persName><forename type=\"first\">J.</forename><surname>Feld</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b21\"><analytic><title level=\"a\" type=\"main\">Checkpointing long runs without a database</title><author><persName><forename type=\"first\">A.</forename><surname>Wren</surname></persName></author><author><persName><forename type=\"first\">L.</forename><surname>Orr</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2024\">2024</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2040.022</idno></biblStruct>\n<biblStruct xml:id=\"b22\"><analytic><title level=\"a\" type=\"main\">Sharding a small model across two GPUs</title><author><persName><forename type=\"first\">P.</forename><surname>Nandakumar</surname></persName></author><author><persName><forename type=\"first\">S.</forename><surname>Idda</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr><idno type=\"arXiv\">2402.10022</idno></biblStruct>\n<biblStruct xml:id=\"b23\"><analytic><title level=\"a\" type=\"main\">Pipelining stages to hide latency</title><author><persName><forename type=\"first\">T.</forename><surname>Reuter</surname></persName></author><author><persName><forename type=\"first\">B.</forename><surname>Kade</surname></persName></author></analytic><monogr><title level=\"m\">Invented Press</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b24\"><analytic><title level=\"a\" type=\"main\">Tokenizing technical text consistently</title><author><persName><forename type=\"first\">O.</forename><surname>Binder</surname></persName></author><author><persName><forename type=\"first\">C.</forename><surname>Noll</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2019\">2019</date></imprint></monogr><idno type=\"DOI\">10.5555/cc.2043.025</idno></biblStruct>\n</listBibl>",
+ "grobid_refs": [
+  {
+   "key": "b0",
+   "raw": null,
+   "title": "Batching small requests on one accelerator",
+   "authors": [
+    "M. Solen",
+    "J. Feld"
+   ],
+   "year": 2019,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2019.001",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b1",
+   "raw": null,
+   "title": "Scheduling tiny jobs without a central queue",
+   "authors": [
+    "A. Wren",
+    "L. Orr"
+   ],
+   "year": 2020,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2401.10001",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b2",
+   "raw": null,
+   "title": "Caching activations between pipeline stages",
+   "authors": [
+    "P. Nandakumar",
+    "S. Idda"
+   ],
+   "year": 2021,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b3",
+   "raw": null,
+   "title": "Quantizing weights to four bits in practice",
+   "authors": [
+    "T. Reuter",
+    "B. Kade"
+   ],
+   "year": 2022,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2022.004",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b4",
+   "raw": null,
+   "title": "Pruning rarely used attention heads",
+   "authors": [
+    "O. Binder",
+    "C. Noll"
+   ],
+   "year": 2023,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2404.10004",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b5",
+   "raw": null,
+   "title": "Distilling a large model into a small one",
+   "authors": [
+    "M. Frey",
+    "A. Petrov"
+   ],
+   "year": 2024,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b6",
+   "raw": null,
+   "title": "Retrieval over a private document index",
+   "authors": [
+    "L. Vos",
+    "Z. Qao"
+   ],
+   "year": 2025,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2025.007",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b7",
+   "raw": null,
+   "title": "Routing tool calls with a tiny planner",
+   "authors": [
+    "K. Cho"
+   ],
+   "year": 2026,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2407.10007",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b8",
+   "raw": null,
+   "title": "Memory budgets for long agent loops",
+   "authors": [
+    "N. Whitman"
+   ],
+   "year": 2019,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b9",
+   "raw": null,
+   "title": "Parallel data loading for small clusters",
+   "authors": [
+    "W. Briggs"
+   ],
+   "year": 2020,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2028.010",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b10",
+   "raw": null,
+   "title": "Measuring evaluation noise on benchmarks",
+   "authors": [
+    "M. Solen",
+    "J. Feld"
+   ],
+   "year": 2021,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2400.10010",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b11",
+   "raw": null,
+   "title": "Benchmarking harness overhead end to end",
+   "authors": [
+    "A. Wren",
+    "L. Orr"
+   ],
+   "year": 2022,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b12",
+   "raw": null,
+   "title": "Serving a small model from one process",
+   "authors": [
+    "P. Nandakumar",
+    "S. Idda"
+   ],
+   "year": 2023,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2031.013",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b13",
+   "raw": null,
+   "title": "Indexing code for fast semantic search",
+   "authors": [
+    "T. Reuter",
+    "B. Kade"
+   ],
+   "year": 2024,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2403.10013",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b14",
+   "raw": null,
+   "title": "Sampling strategies for deterministic decoding",
+   "authors": [
+    "O. Binder",
+    "C. Noll"
+   ],
+   "year": 2025,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b15",
+   "raw": null,
+   "title": "Decoding with constrained output grammars",
+   "authors": [
+    "M. Frey",
+    "A. Petrov"
+   ],
+   "year": 2026,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2034.016",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b16",
+   "raw": null,
+   "title": "Aligning small models with preference pairs",
+   "authors": [
+    "L. Vos",
+    "Z. Qao"
+   ],
+   "year": 2019,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2406.10016",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b17",
+   "raw": null,
+   "title": "Fine-tuning on a handful of examples",
+   "authors": [
+    "K. Cho"
+   ],
+   "year": 2020,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b18",
+   "raw": null,
+   "title": "Compressing checkpoints for edge devices",
+   "authors": [
+    "N. Whitman"
+   ],
+   "year": 2021,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2037.019",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b19",
+   "raw": null,
+   "title": "Profiling Python overhead in serving",
+   "authors": [
+    "W. Briggs"
+   ],
+   "year": 2022,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2409.10019",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b20",
+   "raw": null,
+   "title": "Logging and tracing agent runs cheaply",
+   "authors": [
+    "M. Solen",
+    "J. Feld"
+   ],
+   "year": 2023,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b21",
+   "raw": null,
+   "title": "Checkpointing long runs without a database",
+   "authors": [
+    "A. Wren",
+    "L. Orr"
+   ],
+   "year": 2024,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2040.022",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b22",
+   "raw": null,
+   "title": "Sharding a small model across two GPUs",
+   "authors": [
+    "P. Nandakumar",
+    "S. Idda"
+   ],
+   "year": 2025,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": "2402.10022",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b23",
+   "raw": null,
+   "title": "Pipelining stages to hide latency",
+   "authors": [
+    "T. Reuter",
+    "B. Kade"
+   ],
+   "year": 2026,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b24",
+   "raw": null,
+   "title": "Tokenizing technical text consistently",
+   "authors": [
+    "O. Binder",
+    "C. Noll"
+   ],
+   "year": 2019,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/cc.2043.025",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  }
+ ],
+ "s2_refs": [
+  {
+   "ids": {
+    "doi": "10.5555/cc.2019.001",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Batching small requests on one accelerator",
+   "year": 2019,
+   "authors": [
+    "Mira Solen",
+    "Jonas Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2401.10001",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Scheduling tiny jobs without a central queue",
+   "year": 2020,
+   "authors": [
+    "Ada Wren",
+    "Liam Orr"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000066",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Caching activations between pipeline stages",
+   "year": 2021,
+   "authors": [
+    "Priya Nandakumar",
+    "Sof Idda"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2022.004",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Quantizing weights to four bits in practice",
+   "year": 2022,
+   "authors": [
+    "Tom Reuter",
+    "Bram Kade"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2404.10004",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Pruning rarely used attention heads",
+   "year": 2023,
+   "authors": [
+    "Ola Binder",
+    "Cara Noll"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000069",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Distilling a large model into a small one",
+   "year": 2024,
+   "authors": [
+    "Marta Frey",
+    "Anya Petrov"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2025.007",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Retrieval over a private document index",
+   "year": 2025,
+   "authors": [
+    "Lian Vos",
+    "Zhilin Qao"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2407.10007",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Routing tool calls with a tiny planner",
+   "year": 2026,
+   "authors": [
+    "K. Cho"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "000000000000000000000000000000000000006c",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Memory budgets for long agent loops",
+   "year": 2019,
+   "authors": [
+    "N. Whitman"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2028.010",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Parallel data loading for small clusters",
+   "year": 2020,
+   "authors": [
+    "W. Briggs"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2400.10010",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Measuring evaluation noise on benchmarks",
+   "year": 2021,
+   "authors": [
+    "Mira Solen",
+    "Jonas Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "000000000000000000000000000000000000006f",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Benchmarking harness overhead end to end",
+   "year": 2022,
+   "authors": [
+    "Ada Wren",
+    "Liam Orr"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2031.013",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Serving a small model from one process",
+   "year": 2023,
+   "authors": [
+    "Priya Nandakumar",
+    "Sof Idda"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2403.10013",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Indexing code for fast semantic search",
+   "year": 2024,
+   "authors": [
+    "Tom Reuter",
+    "Bram Kade"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000072",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Sampling strategies for deterministic decoding",
+   "year": 2025,
+   "authors": [
+    "Ola Binder",
+    "Cara Noll"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2034.016",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Decoding with constrained output grammars",
+   "year": 2026,
+   "authors": [
+    "Marta Frey",
+    "Anya Petrov"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2406.10016",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Aligning small models with preference pairs",
+   "year": 2019,
+   "authors": [
+    "Lian Vos",
+    "Zhilin Qao"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000075",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Fine-tuning on a handful of examples",
+   "year": 2020,
+   "authors": [
+    "K. Cho"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2037.019",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Compressing checkpoints for edge devices",
+   "year": 2021,
+   "authors": [
+    "N. Whitman"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2409.10019",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Profiling Python overhead in serving",
+   "year": 2022,
+   "authors": [
+    "W. Briggs"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000078",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Logging and tracing agent runs cheaply",
+   "year": 2023,
+   "authors": [
+    "Mira Solen",
+    "Jonas Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2040.022",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Checkpointing long runs without a database",
+   "year": 2024,
+   "authors": [
+    "Ada Wren",
+    "Liam Orr"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2402.10022",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Sharding a small model across two GPUs",
+   "year": 2025,
+   "authors": [
+    "Priya Nandakumar",
+    "Sof Idda"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "000000000000000000000000000000000000007b",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Pipelining stages to hide latency",
+   "year": 2026,
+   "authors": [
+    "Tom Reuter",
+    "Bram Kade"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/cc.2043.025",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Tokenizing technical text consistently",
+   "year": 2019,
+   "authors": [
+    "Ola Binder",
+    "Cara Noll"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  }
+ ],
+ "edges_before": [],
+ "s2_refs_source": "s2_cache",
+ "name": "clean_control"
+}

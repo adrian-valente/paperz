@@ -6,9 +6,7 @@ the citing paper's own explore step runs. This is a PASSING regression test: it 
 that ``ParseStep.run`` performs no ``ctx.enqueue`` calls even when it creates stub papers.
 """
 
-import json
 import uuid
-from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -27,27 +25,30 @@ from paperz.contracts.pipeline import StepContext
 from paperz.models.analysis import PaperText
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.pipeline.steps.parse import ParseStep
+from tests.grobid_fixture_support import load_tei
 
 pytestmark = pytest.mark.db
 
-GROBID_DIR = Path(__file__).parent.parent / "fixtures" / "grobid"
-MANIFEST = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "grobid.manifest.json").read_text()
-)
-BERT = "bert_arxiv_1810.04805"
+# The ACL Anthology (CC BY) copy of BERT publicly; the arXiv 1810.04805 original privately.
+BERT_PARAMS = [
+    pytest.param("acl_n19_1423_bert", id="acl_n19_1423_bert"),
+    pytest.param(
+        "bert_arxiv_1810.04805",
+        id="bert_arxiv_1810.04805 [private]",
+        marks=pytest.mark.private_fixtures,
+    ),
+]
 
 
 def pdf_bytes(salt: str) -> bytes:
     return b"%PDF-1.4\n" + (f"% fake pdf body {salt}\n".encode() + b"x" * 1024) * 10
 
 
-def load_tei(name: str) -> str:
-    fixtures: dict[str, dict[str, str]] = MANIFEST["fixtures"]
-    return (GROBID_DIR / fixtures[name]["file"]).read_text()
-
-
-async def test_parse_creates_stubs_but_never_enqueues(db_session: AsyncSession) -> None:
-    tei = load_tei(BERT)
+@pytest.mark.parametrize("tei_name", BERT_PARAMS)
+async def test_parse_creates_stubs_but_never_enqueues(
+    db_session: AsyncSession, tei_name: str
+) -> None:
+    tei = load_tei(tei_name)
     pdf = pdf_bytes("noenqueue")
     store = InMemoryBlobStore()
     paper = Paper(

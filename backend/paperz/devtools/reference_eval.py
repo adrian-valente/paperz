@@ -1,9 +1,12 @@
-"""The R6 reference-reconciliation eval over the fixture set (design §6.4; planning
-2026-12-04-sprint-4.md, "Follow-up round R4-R7", eval set ``backend/tests/fixtures/
-reference_eval/``).
+"""The R6 reference-reconciliation eval over a fixture set (design §6.4; planning
+2026-12-04-sprint-4.md, "Follow-up round R4-R7", eval set ``backend/tests/fixtures_private/
+reference_eval/`` — the private benchmark built from a real library; the public export
+keeps only the invented ``backend/tests/fixtures/reference_cases/``, which this tool also
+runs on when given as a path argument).
 
     uv run python -m paperz.devtools.reference_eval            # deterministic triage metrics
     uv run python -m paperz.devtools.reference_eval --llm      # real LLM on the routed items
+    uv run python -m paperz.devtools.reference_eval backend/tests/fixtures/reference_cases
 
 Without ``--llm`` the tool loads every fixture paper, wraps its ``tei_list_bibl`` in a minimal
 TEI document, re-runs the parser (so ``grobid:<key>`` items are addressed by GROBID's
@@ -18,6 +21,10 @@ has no ``same_as``. It also prints the **correct_link link_check check**: for ev
 ``correct_link`` label routed as a link_check, that the payload does NOT present the written
 entry as a strong title match of the candidate (an unrelated nearest entry is expected - that
 combination is what would unlink on a ``contradicting_written_entry`` basis).
+
+The default fixture set lives in ``tests/fixtures_private/``, which the public export does not
+contain; when it is absent the tool says so and exits without a stack trace (pass
+``backend/tests/fixtures/reference_cases`` to run the public invented set).
 
 With ``--llm`` the routed items are sent through the **real** ``check_references`` prompt
 (``paperz.llm`` LiteLLM client, needs the user's key) and, per labelled item, one line is
@@ -69,7 +76,14 @@ __all__ = [
     "wrong_link_payload_report",
 ]
 
-FIXTURES_DIR = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "reference_eval"
+FIXTURES_DIR = Path(__file__).resolve().parents[2] / "tests" / "fixtures_private" / "reference_eval"
+"""The default fixture set: the private benchmark (absent from the public export; pass a path
+argument to ``main`` - e.g. ``backend/tests/fixtures/reference_cases`` - to run another set)."""
+
+
+def _dir(fixtures_dir: Path | None) -> Path:
+    return fixtures_dir if fixtures_dir is not None else FIXTURES_DIR
+
 
 #: A minimal TEI document wrapping a ``<listBibl>`` fragment so ``parse_tei`` runs on it.
 _TEI_WRAPPER = """\
@@ -87,19 +101,20 @@ _TEI_WRAPPER = """\
 """
 
 
-def load_fixtures() -> dict[str, dict[str, Any]]:
-    """Every ``papers/<name>.json`` fixture, keyed by name."""
+def load_fixtures(fixtures_dir: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Every ``papers/<name>.json`` fixture of the set, keyed by name."""
+    directory = _dir(fixtures_dir)
     out: dict[str, dict[str, Any]] = {}
-    for path in sorted((FIXTURES_DIR / "papers").glob("*.json")):
+    for path in sorted((directory / "papers").glob("*.json")):
         out[path.stem] = json.loads(path.read_text(encoding="utf-8"))
     return out
 
 
-def load_labels() -> list[dict[str, Any]]:
-    """The hand-labelled items of ``labels.jsonl``."""
+def load_labels(fixtures_dir: Path | None = None) -> list[dict[str, Any]]:
+    """The hand-labelled items of the set's ``labels.jsonl``."""
     return [
         json.loads(line)
-        for line in (FIXTURES_DIR / "labels.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (_dir(fixtures_dir) / "labels.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
 
@@ -119,13 +134,13 @@ def _s2_refs(fixture: dict[str, Any]) -> list[SourceRef]:
     return [SourceRef.model_validate(item) for item in fixture["s2_refs"]]
 
 
-def triage_metrics() -> dict[str, Any]:
+def triage_metrics(fixtures_dir: Path | None = None) -> dict[str, Any]:
     """The deterministic triage metrics over all fixtures: per paper the counts of dropped /
     kept / routed items, plus the overall LLM-routed share (items routed / all items)."""
     per_paper: dict[str, dict[str, int]] = {}
     routed = 0
     total = 0
-    for name, fixture in load_fixtures().items():
+    for name, fixture in load_fixtures(fixtures_dir).items():
         plan = plan_reconciliation(_grobid_refs(fixture), _s2_refs(fixture))
         n_grobid = len(plan.grobid)
         n_s2 = len(plan.s2)
@@ -215,13 +230,13 @@ def _summary(view: dict[str, Any] | None) -> str:
     return " ".join(parts) if parts else "(empty)"
 
 
-def wrong_link_payload_report() -> dict[str, Any]:
+def wrong_link_payload_report(fixtures_dir: Path | None = None) -> dict[str, Any]:
     """Deterministic: for every ``wrong_link`` label, whether the production check payload
     of that item contains the label's ``same_as`` GROBID entry among its written references (or
     carries the explicit no-written-evidence marker when the label has no ``same_as``)."""
-    fixtures = load_fixtures()
+    fixtures = load_fixtures(fixtures_dir)
     rows: list[dict[str, Any]] = []
-    for label in load_labels():
+    for label in load_labels(fixtures_dir):
         if label["verdict"] != "wrong_link":
             continue
         paper, item = label["paper"], label["item"]
@@ -268,15 +283,15 @@ def _format_wrong_link_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def keep_link_payload_report() -> dict[str, Any]:
+def keep_link_payload_report(fixtures_dir: Path | None = None) -> dict[str, Any]:
     """Deterministic: for every ``correct_link`` label routed as a **link_check** (the S2
     link must stay), the production check payload must NOT present the written entry as a strong
     title match of the candidate - an unrelated nearest entry (or the no-written-evidence
     marker) is fine, a strong match is not (that combination is what unlinks on a
     ``contradicting_written_entry`` basis)."""
-    fixtures = load_fixtures()
+    fixtures = load_fixtures(fixtures_dir)
     rows: list[dict[str, Any]] = []
-    for label in load_labels():
+    for label in load_labels(fixtures_dir):
         if label["verdict"] != "correct_link":
             continue
         paper, item = label["paper"], label["item"]
@@ -321,7 +336,7 @@ def _format_keep_link_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _llm_eval() -> int:
+def _llm_eval(fixtures_dir: Path | None = None) -> int:
     """Send the routed items through the real ``check_references`` prompt and print, per
     labelled item, the written vs candidate summary, the expected vs actual verdict and the
     model's reason - then the accuracy per verdict. Needs the user's key and a database
@@ -343,7 +358,7 @@ def _llm_eval() -> int:
     from paperz.schemas.llm_outputs import output_model_for
     from paperz.schemas.llm_outputs_references import CheckReferencesOutput
 
-    labels = {(label["paper"], label["item"]): label for label in load_labels()}
+    labels = {(label["paper"], label["item"]): label for label in load_labels(fixtures_dir)}
     template = ALL_DEFAULT_TEMPLATES_BY_TASK[LlmTask.CHECK_REFERENCES]
     output_model = output_model_for(LlmTask.CHECK_REFERENCES)
 
@@ -378,7 +393,7 @@ def _llm_eval() -> int:
                     template_used = template
                 correct: Counter[str] = Counter()
                 total: Counter[str] = Counter()
-                for name, fixture in load_fixtures().items():
+                for name, fixture in load_fixtures(fixtures_dir).items():
                     _plan, routed = routed_check_items(fixture)
                     if not routed:
                         continue
@@ -454,16 +469,33 @@ def _llm_eval() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
+        "path",
+        nargs="?",
+        default=None,
+        help="fixture set to run on (default: the private benchmark in "
+        "tests/fixtures_private/reference_eval/; e.g. backend/tests/fixtures/reference_cases)",
+    )
+    parser.add_argument(
         "--llm",
         action="store_true",
         help="send the routed items through the real check_references prompt (needs the key)",
     )
     args = parser.parse_args(argv)
+    fixtures_dir = Path(args.path) if args.path else None
+    directory = _dir(fixtures_dir)
+    if not (directory / "papers").is_dir():
+        print(
+            f"reference_eval: no fixture set at {directory} "
+            "(the default set lives in tests/fixtures_private/, which the public export "
+            "does not contain; pass a path, e.g. "
+            "backend/tests/fixtures/reference_cases)"
+        )
+        return 2
     if args.llm:
-        return _llm_eval()
-    print(_format_metrics(triage_metrics()))
-    print(_format_wrong_link_report(wrong_link_payload_report()))
-    print(_format_keep_link_report(keep_link_payload_report()))
+        return _llm_eval(fixtures_dir)
+    print(_format_metrics(triage_metrics(fixtures_dir)))
+    print(_format_wrong_link_report(wrong_link_payload_report(fixtures_dir)))
+    print(_format_keep_link_report(keep_link_payload_report(fixtures_dir)))
     return 0
 
 

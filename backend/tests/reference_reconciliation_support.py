@@ -1,15 +1,26 @@
 """Shared helpers for the R6 tests (reference reconciliation + the LLM check).
 
-Not a test module itself (the filename does not start with ``test_``). Loads the eval fixtures
-(``tests/fixtures/reference_eval/``), re-runs the TEI parser on them (wrapping
-``tei_list_bibl`` in a minimal TEI document, so ``grobid:<key>`` items are addressed by GROBID's
-``xml:id``), builds the reconciliation plan, and provides the oracle LLM client that answers
+Not a test module itself (the filename does not start with ``test_``). Loads the reference
+fixture sets, re-runs the TEI parser on them (wrapping ``tei_list_bibl`` in a minimal TEI
+document, so ``grobid:<key>`` items are addressed by GROBID's ``xml:id``), builds the
+reconciliation plan, and provides the oracle LLM client that answers
 ``check_references`` from the hand labels.
+
+Two fixture sets share the benchmark's file format:
+
+- ``fixtures/reference_cases/`` — the **public** set of invented cases (see its README);
+- ``fixtures_private/reference_eval/`` — the **private** benchmark built from a real
+  library (moved out of the public export; tests using it carry
+  ``@pytest.mark.private_fixtures`` and are skipped when the directory is absent).
+
+The generic tests parametrize over both sets (:data:`SETS`); tests pinned to specific
+papers use the per-set names they need.
 """
 
 import json
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID
@@ -28,7 +39,155 @@ from paperz.schemas.llm_outputs_references import (
     CheckReferencesOutput,
 )
 
-EVAL_DIR = Path(__file__).parent / "fixtures" / "reference_eval"
+EVAL_DIR = Path(__file__).parent / "fixtures_private" / "reference_eval"
+CASES_DIR = Path(__file__).parent / "fixtures" / "reference_cases"
+
+
+@dataclass(frozen=True)
+class FixtureSet:
+    """One reference fixture set (the public invented cases, or the private benchmark)."""
+
+    name: str
+    dir: Path
+    private: bool
+
+
+CASES = FixtureSet("cases", CASES_DIR, private=False)
+EVAL = FixtureSet("eval", EVAL_DIR, private=True)
+SETS = (CASES, EVAL)
+
+
+def set_by_name(name: str) -> FixtureSet:
+    for s in SETS:
+        if s.name == name:
+            return s
+    raise KeyError(name)
+
+
+def set_params() -> list[Any]:
+    """pytest params over both fixture sets; the private set's params carry the
+    ``private_fixtures`` mark (skipped when ``fixtures_private/`` is absent)."""
+    import pytest
+
+    return [
+        pytest.param(CASES.name, id="cases"),
+        pytest.param(EVAL.name, id="eval", marks=pytest.mark.private_fixtures),
+    ]
+
+
+#: The private benchmark's paper names. Used to keep the eval paper params collected (and then
+#: skipped) in the public export, where ``fixtures_private/`` is absent and the names cannot
+#: be read from the directory.
+EVAL_PAPERS = [
+    "agents_last_exam",
+    "alpa_citing",
+    "altclip",
+    "ancre",
+    "bat_mers_mutations",
+    "bert",
+    "c_eval",
+    "clipstral",
+    "cmmlu",
+    "codex_humaneval",
+    "deepnet",
+    "divide_conquer_combine",
+    "freehand",
+    "interactomics",
+    "laurel",
+    "llama",
+    "model_eats_stack",
+    "modeling_relations",
+    "nii_trecvid",
+    "resnet",
+    "scaling_laws",
+    "scaling_transformer_inference",
+    "segclip",
+    "unmasked_teacher",
+]
+
+
+def paper_params() -> list[Any]:
+    """pytest params ``(set_name, paper)`` over every paper of both fixture sets."""
+    import pytest
+
+    out: list[Any] = []
+    for s in SETS:
+        marks = [pytest.mark.private_fixtures] if s.private else []
+        if (s.dir / "papers").is_dir():
+            names = sorted(load_fixtures_in(s.dir))
+        else:
+            names = list(EVAL_PAPERS) if s.private else []
+        for name in names:
+            out.append(pytest.param(s.name, name, id=f"{s.name}:{name}", marks=marks))
+    return out
+
+
+def load_fixtures_in(directory: Path) -> dict[str, dict[str, Any]]:
+    """Every ``papers/<name>.json`` of one fixture set, keyed by name ({} when absent)."""
+    out: dict[str, dict[str, Any]] = {}
+    papers = directory / "papers"
+    if not papers.is_dir():
+        return out
+    for path in sorted(papers.glob("*.json")):
+        out[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+    return out
+
+
+def load_labels_in(directory: Path) -> list[dict[str, Any]]:
+    """The hand-labelled items of one fixture set's ``labels.jsonl``."""
+    path = directory / "labels.jsonl"
+    if not path.is_file():
+        return []
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+
+def labels_by_paper_in(directory: Path) -> dict[str, dict[str, dict[str, Any]]]:
+    """``{paper: {item: label}}`` of one fixture set."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for label in load_labels_in(directory):
+        out.setdefault(label["paper"], {})[label["item"]] = label
+    return out
+
+
+def fixtures_of(set_name: str) -> dict[str, dict[str, Any]]:
+    return load_fixtures_in(set_by_name(set_name).dir)
+
+
+def labels_of(set_name: str) -> dict[str, dict[str, dict[str, Any]]]:
+    return labels_by_paper_in(set_by_name(set_name).dir)
+
+
+def load_eval_fixtures() -> dict[str, dict[str, Any]]:
+    """Every ``papers/<name>.json`` of the private benchmark, keyed by name."""
+    return load_fixtures_in(EVAL_DIR)
+
+
+def load_labels() -> list[dict[str, Any]]:
+    """The hand-labelled items of the private benchmark's ``labels.jsonl``."""
+    return load_labels_in(EVAL_DIR)
+
+
+def labels_by_paper() -> dict[str, dict[str, dict[str, Any]]]:
+    """``{paper: {item: label}}`` of the private benchmark."""
+    return labels_by_paper_in(EVAL_DIR)
+
+
+def load_cases() -> dict[str, dict[str, Any]]:
+    """Every ``papers/<name>.json`` of the public invented set, keyed by name."""
+    return load_fixtures_in(CASES_DIR)
+
+
+def load_case_labels() -> list[dict[str, Any]]:
+    """The hand-labelled items of the public set's ``labels.jsonl``."""
+    return load_labels_in(CASES_DIR)
+
+
+def case_labels_by_paper() -> dict[str, dict[str, dict[str, Any]]]:
+    """``{paper: {item: label}}`` of the public invented set."""
+    return labels_by_paper_in(CASES_DIR)
+
 
 #: A minimal TEI document wrapping a ``<listBibl>`` fragment so ``parse_tei`` runs on it.
 TEI_WRAPPER = """\
@@ -56,31 +215,6 @@ VERDICT_BY_LABEL = {
 }
 
 _ITEM_IDS_RE = re.compile(r"Item ids: (\[.*\])\s*$", re.DOTALL)
-
-
-def load_eval_fixtures() -> dict[str, dict[str, Any]]:
-    """Every ``papers/<name>.json`` eval fixture, keyed by name."""
-    out: dict[str, dict[str, Any]] = {}
-    for path in sorted((EVAL_DIR / "papers").glob("*.json")):
-        out[path.stem] = json.loads(path.read_text(encoding="utf-8"))
-    return out
-
-
-def load_labels() -> list[dict[str, Any]]:
-    """The hand-labelled items of ``labels.jsonl``."""
-    return [
-        json.loads(line)
-        for line in (EVAL_DIR / "labels.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
-def labels_by_paper() -> dict[str, dict[str, dict[str, Any]]]:
-    """``{paper: {item: label}}``."""
-    out: dict[str, dict[str, dict[str, Any]]] = {}
-    for label in load_labels():
-        out.setdefault(label["paper"], {})[label["item"]] = label
-    return out
 
 
 def parsed_refs(fixture: dict[str, Any]) -> list[ParsedReference]:

@@ -1,0 +1,226 @@
+{
+ "citing": {
+  "id": "44444444-4444-4444-8444-444444444444",
+  "title": "Reading list: sequence models and serving systems",
+  "year": 2024,
+  "arxiv_id": "2406.00333",
+  "doi": null
+ },
+ "s2_cache_key": "s2:paper:arxiv:2406.00333",
+ "tei_list_bibl": "<listBibl xmlns=\"http://www.tei-c.org/ns/1.0\">\n<biblStruct xml:id=\"b0\"><monogr><title level=\"m\">A primer on multigrid solvers for graphs</title><author><persName><forename type=\"first\">W.</forename><surname>Briggs</surname></persName></author><imprint><publisher>Invented Press</publisher><date type=\"published\" when=\"1987\">1987</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b1\"><analytic><title level=\"a\" type=\"main\">Gated linear units for small models</title><author><persName><forename type=\"first\">K.</forename><surname>Cho</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2020\">2020</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b2\"><monogr><title level=\"m\">Recurrent memory cells for sequences</title><author><persName><forename type=\"first\">J.</forename><surname>Feld</surname></persName></author><imprint><publisher>Invented Press</publisher><date type=\"published\" when=\"1997\">1997</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b3\"><analytic><title level=\"a\" type=\"main\">Tiny models from one process</title><author><persName><forename type=\"first\">Tom</forename><surname>Reuter</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b4\"><analytic><title level=\"a\" type=\"main\">Attention over short windows</title><author><persName><forename type=\"first\">Priya</forename><surname>Nandakumar</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2022\">2022</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b5\"><analytic><title level=\"a\" type=\"main\">A survey of evaluation noise</title><author><persName><forename type=\"first\">Mira</forename><surname>Solen</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2024\">2024</date></imprint></monogr><idno type=\"DOI\">10.5555/jir.2024.303</idno></biblStruct>\n</listBibl>",
+ "grobid_refs": [
+  {
+   "key": "b0",
+   "raw": null,
+   "title": "A primer on multigrid solvers for graphs",
+   "authors": [
+    "W. Briggs"
+   ],
+   "year": 1987,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b1",
+   "raw": null,
+   "title": "Gated linear units for small models",
+   "authors": [
+    "K. Cho"
+   ],
+   "year": 2020,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b2",
+   "raw": null,
+   "title": "Recurrent memory cells for sequences",
+   "authors": [
+    "J. Feld"
+   ],
+   "year": 1997,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b3",
+   "raw": null,
+   "title": "Tiny models from one process",
+   "authors": [
+    "Tom Reuter"
+   ],
+   "year": 2023,
+   "venue": "Journal of Invented Results",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b4",
+   "raw": null,
+   "title": "Attention over short windows",
+   "authors": [
+    "Priya Nandakumar"
+   ],
+   "year": 2022,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b5",
+   "raw": null,
+   "title": "A survey of evaluation noise",
+   "authors": [
+    "Mira Solen"
+   ],
+   "year": 2024,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/jir.2024.303",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  }
+ ],
+ "s2_refs": [
+  {
+   "ids": {
+    "doi": "10.5555/mg.1987.2",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "A multigrid primer",
+   "year": 1987,
+   "authors": [
+    "W. Briggs"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/tisr.2024.5",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Transactions of the Invented Society for Serving Research",
+   "year": 2024,
+   "authors": [],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2022.301",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Gated linear units for small models",
+   "year": 2020,
+   "authors": [
+    "K. Cho"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "00000000000000000000000000000000000000cb",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Recurrent memory cells for sequences",
+   "year": 1997,
+   "authors": [
+    "J. Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2023.302",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Tiny models from one process",
+   "year": 2023,
+   "authors": [
+    "Tom Reuter"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "00000000000000000000000000000000000000cd",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Attention over short windows",
+   "year": 2022,
+   "authors": [
+    "Priya Nandakumar"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2024.303",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "A survey of evaluation noise",
+   "year": 2024,
+   "authors": [
+    "Mira Solen"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  }
+ ],
+ "edges_before": [],
+ "s2_refs_source": "s2_cache",
+ "name": "keep_links"
+}

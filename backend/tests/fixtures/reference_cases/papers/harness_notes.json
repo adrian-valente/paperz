@@ -1,0 +1,743 @@
+{
+ "citing": {
+  "id": "11111111-1111-4111-8111-111111111111",
+  "title": "Harness notes: what terminal coding agents actually need",
+  "year": 2026,
+  "arxiv_id": "2602.00111",
+  "doi": null
+ },
+ "s2_cache_key": "s2:paper:arxiv:2602.00111",
+ "tei_list_bibl": "<listBibl xmlns=\"http://www.tei-c.org/ns/1.0\">\n<biblStruct xml:id=\"b0\"><analytic><title level=\"a\" type=\"main\">A tiny terminal agent that runs locally</title><author><persName><surname>Openharness</surname></persName></author><ptr target=\"https://github.com/example-org/tinyagent\"/></analytic><monogr><title level=\"m\">A tiny terminal agent that runs locally</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b1\"><analytic><title level=\"a\" type=\"main\">Why harnesses fail quietly</title><author><persName><forename type=\"first\">Ada</forename><surname>Wren</surname></persName></author><ptr target=\"https://blog.example.org/why-harnesses-fail\"/></analytic><monogr><title level=\"m\">Example Blog</title><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b2\"><analytic><title level=\"a\" type=\"main\">Small models, big tables: a study of evaluation noise</title><author><persName><forename type=\"first\">Mira</forename><surname>Solen</surname></persName></author><author><persName><forename type=\"first\">Jonas</forename><surname>Feld</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2024\">2024</date></imprint></monogr><idno type=\"DOI\">10.5555/jir.2024.011</idno><idno type=\"arXiv\">2401.00234</idno></biblStruct>\n<biblStruct xml:id=\"b3\"><monogr><title level=\"m\">The quiet grind</title><author><persName><forename type=\"first\">R.</forename><surname>Vance</surname></persName></author><ptr target=\"https://essays.example.org/the-quiet-grind\"/><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b4\"><analytic><title level=\"a\" type=\"main\">Learning to route tools in small agents</title><author><persName><forename type=\"first\">Priya</forename><surname>Nandakumar</surname></persName></author></analytic><monogr><title level=\"m\">CoRR</title><imprint><date type=\"published\" when=\"1909\">1909</date></imprint></monogr><idno type=\"arXiv\">arXiv:1909.04321</idno></biblStruct>\n<biblStruct xml:id=\"b5\"><analytic><title level=\"a\" type=\"main\">Scaling tiny models on a single accelerator</title><author><persName><surname>Ydy + 19]</surname></persName></author><author><persName><forename type=\"first\">Zhilin</forename><surname>Qao</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b6\"><monogr><title level=\"m\">The caching illusion</title><author><persName><forename type=\"first\">Marta</forename><surname>Frey</surname></persName></author><imprint><publisher>Invented Press</publisher><date type=\"published\" when=\"2019\">2019</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b7\"><analytic><title level=\"a\" type=\"main\">Anomaly detection in agent logs</title><author><persName><forename type=\"first\">Ola</forename><surname>Binder</surname></persName></author><ptr target=\"https://github.com/example-org/agentlog\"/></analytic><monogr><title level=\"m\">Anomaly detection in agent logs</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b8\"><monogr><title/><author><persName><forename type=\"first\">Lian</forename><surname>Vos</surname></persName></author><author><persName><forename type=\"first\">Bram</forename><surname>Kade</surname></persName></author><author><persName><forename type=\"first\">Sof</forename><surname>Idda</surname></persName></author><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b9\"><monogr><title/><author><persName><forename type=\"first\">Tom</forename><surname>Reuter</surname></persName></author><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr><idno type=\"arXiv\">arXiv:2305.06611</idno></biblStruct>\n<biblStruct xml:id=\"b10\"><analytic><title level=\"a\" type=\"main\">Memory budgets for agent loops</title><author><persName><forename type=\"first\">Ada</forename><surname>Wren</surname></persName></author><author><persName><forename type=\"first\">Mira</forename><surname>Solen</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2025\">2025</date></imprint></monogr><idno type=\"DOI\">10.5555/jir.2025.044</idno></biblStruct>\n<biblStruct xml:id=\"b11\"><monogr><title/><author><persName><forename type=\"first\">†</forename><surname>Spark</surname></persName></author><author><persName><surname>+5</surname></persName></author><imprint></imprint></monogr><idno>+14.3] 0.142</idno></biblStruct>\n<biblStruct xml:id=\"b12\"><monogr><title/><imprint></imprint></monogr><idno type=\"DOI\">&lt;0.0010.01028/35/7</idno><note>OpenCode +15.7 [+6.2, +25.2</note></biblStruct>\n<biblStruct xml:id=\"b13\"><monogr><title level=\"m\">Last Exam (N = 105) Spark-6-astra</title><imprint></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b14\"><monogr><title level=\"m\">Do not mention HarnessBench, traces, or tool logs in the answer</title><imprint></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b15\"><monogr><title level=\"m\">4 Controlled Ablations and the Crutch-to-Cage Interaction Test Tables 12 and 13 extend the same paired framework</title><imprint></imprint></monogr><note>Table 7</note></biblStruct>\n<biblStruct xml:id=\"b16\"><monogr><title level=\"m\">Ada Kern 1 , Bob Lindt 1 , Cara Noll 1</title><imprint></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b17\"><monogr><title level=\"m\">Invented Review Quarterly</title><imprint><publisher>Invented Review Quarterly</publisher></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b18\"><analytic><title level=\"a\" type=\"main\">Notes on reproducibility in agent evaluation</title></analytic><monogr><imprint></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b19\"><monogr><title level=\"m\">0.82 0.79 91.2</title><imprint></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b20\"><analytic><title level=\"a\" type=\"main\">Practice beats re-reading for technical notes</title><author><persName><forename type=\"first\">Ada</forename><surname>Wren</surname></persName></author><author><persName><forename type=\"first\">Mira</forename><surname>Solen</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2023\">2023</date></imprint></monogr><idno type=\"DOI\">10.5555/jir.2023.201</idno></biblStruct>\n<biblStruct xml:id=\"b21\"><analytic><title level=\"a\" type=\"main\">Long contexts are not enough for tool use</title><author><persName><forename type=\"first\">Jonas</forename><surname>Feld</surname></persName></author></analytic><monogr><title level=\"m\">arXiv preprint</title><imprint><date type=\"published\" when=\"2024\">2024</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b22\"><monogr><title level=\"m\">The 2025 Serving Survey</title><author><persName><forename type=\"first\">Sof</forename><surname>Idda</surname></persName></author><imprint><publisher>Invented Press</publisher><date type=\"published\" when=\"2025\">2025</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b23\"><analytic><title level=\"a\" type=\"main\">tinyagent documentation</title><author><persName><surname>Openharness</surname></persName></author><ptr target=\"https://docs.example.org/tinyagent\"/></analytic><monogr><title level=\"m\">Documentation</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr></biblStruct>\n<biblStruct xml:id=\"b24\"><monogr><title level=\"m\">Notes on the craft of evaluation</title><author><persName><forename type=\"first\">Marta</forename><surname>Frey</surname></persName></author><imprint><publisher>Invented Press</publisher><date type=\"published\" when=\"2021\">2021</date></imprint></monogr><idno type=\"DOI\">10.5555/book.2021.9</idno></biblStruct>\n<biblStruct xml:id=\"b25\"><analytic><title level=\"a\" type=\"main\">The quiet cost of long prompts</title><author><persName><forename type=\"first\">Ada</forename><surname>Wren</surname></persName></author></analytic><monogr><title level=\"m\">Journal of Invented Results</title><imprint><date type=\"published\" when=\"2026\">2026</date></imprint></monogr><idno type=\"DOI\">10.5555/jir.2026.120</idno></biblStruct>\n</listBibl>",
+ "grobid_refs": [
+  {
+   "key": "b0",
+   "raw": null,
+   "title": "A tiny terminal agent that runs locally",
+   "authors": [
+    "Openharness"
+   ],
+   "year": 2026,
+   "venue": "A tiny terminal agent that runs locally",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": "https://github.com/example-org/tinyagent"
+  },
+  {
+   "key": "b1",
+   "raw": null,
+   "title": "Why harnesses fail quietly",
+   "authors": [
+    "Ada Wren"
+   ],
+   "year": 2025,
+   "venue": "Example Blog",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": "https://blog.example.org/why-harnesses-fail"
+  },
+  {
+   "key": "b2",
+   "raw": null,
+   "title": "Small models, big tables: a study of evaluation noise",
+   "authors": [
+    "Mira Solen",
+    "Jonas Feld"
+   ],
+   "year": 2024,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/jir.2024.011",
+   "arxiv_id": "2401.00234",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b3",
+   "raw": null,
+   "title": "The quiet grind",
+   "authors": [
+    "R. Vance"
+   ],
+   "year": 2025,
+   "venue": "The quiet grind",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": "https://essays.example.org/the-quiet-grind"
+  },
+  {
+   "key": "b4",
+   "raw": null,
+   "title": "Learning to route tools in small agents",
+   "authors": [
+    "Priya Nandakumar"
+   ],
+   "year": 1909,
+   "venue": "CoRR",
+   "doi": null,
+   "arxiv_id": "1909.04321",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b5",
+   "raw": null,
+   "title": "Scaling tiny models on a single accelerator",
+   "authors": [
+    "Ydy + 19]",
+    "Zhilin Qao"
+   ],
+   "year": 2025,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b6",
+   "raw": null,
+   "title": "The caching illusion",
+   "authors": [
+    "Marta Frey"
+   ],
+   "year": 2019,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b7",
+   "raw": null,
+   "title": "Anomaly detection in agent logs",
+   "authors": [
+    "Ola Binder"
+   ],
+   "year": 2026,
+   "venue": "Anomaly detection in agent logs",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": "https://github.com/example-org/agentlog"
+  },
+  {
+   "key": "b8",
+   "raw": null,
+   "title": "",
+   "authors": [
+    "Lian Vos",
+    "Bram Kade",
+    "Sof Idda"
+   ],
+   "year": 2023,
+   "venue": "",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b9",
+   "raw": null,
+   "title": "",
+   "authors": [
+    "Tom Reuter"
+   ],
+   "year": 2023,
+   "venue": "",
+   "doi": null,
+   "arxiv_id": "2305.06611",
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b10",
+   "raw": null,
+   "title": "Memory budgets for agent loops",
+   "authors": [
+    "Ada Wren",
+    "Mira Solen"
+   ],
+   "year": 2025,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/jir.2025.044",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b11",
+   "raw": null,
+   "title": "",
+   "authors": [
+    "† Spark",
+    "+5"
+   ],
+   "year": null,
+   "venue": "",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b12",
+   "raw": null,
+   "title": "",
+   "authors": [],
+   "year": null,
+   "venue": "",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b13",
+   "raw": null,
+   "title": "Last Exam (N = 105) Spark-6-astra",
+   "authors": [],
+   "year": null,
+   "venue": "Last Exam (N = 105) Spark-6-astra",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b14",
+   "raw": null,
+   "title": "Do not mention HarnessBench, traces, or tool logs in the answer",
+   "authors": [],
+   "year": null,
+   "venue": "Do not mention HarnessBench, traces, or tool logs in the answer",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b15",
+   "raw": null,
+   "title": "4 Controlled Ablations and the Crutch-to-Cage Interaction Test Tables 12 and 13 extend the same paired framework",
+   "authors": [],
+   "year": null,
+   "venue": "4 Controlled Ablations and the Crutch-to-Cage Interaction Test Tables 12 and 13 extend the same paired framework",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b16",
+   "raw": null,
+   "title": "Ada Kern 1 , Bob Lindt 1 , Cara Noll 1",
+   "authors": [],
+   "year": null,
+   "venue": "Ada Kern 1 , Bob Lindt 1 , Cara Noll 1",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b17",
+   "raw": null,
+   "title": "Invented Review Quarterly",
+   "authors": [],
+   "year": null,
+   "venue": "Invented Review Quarterly",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b18",
+   "raw": null,
+   "title": "Notes on reproducibility in agent evaluation",
+   "authors": [],
+   "year": null,
+   "venue": null,
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b20",
+   "raw": null,
+   "title": "Practice beats re-reading for technical notes",
+   "authors": [
+    "Ada Wren",
+    "Mira Solen"
+   ],
+   "year": 2023,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/jir.2023.201",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b21",
+   "raw": null,
+   "title": "Long contexts are not enough for tool use",
+   "authors": [
+    "Jonas Feld"
+   ],
+   "year": 2024,
+   "venue": "arXiv preprint",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b22",
+   "raw": null,
+   "title": "The 2025 Serving Survey",
+   "authors": [
+    "Sof Idda"
+   ],
+   "year": 2025,
+   "venue": "Invented Press",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b23",
+   "raw": null,
+   "title": "tinyagent documentation",
+   "authors": [
+    "Openharness"
+   ],
+   "year": 2026,
+   "venue": "Documentation",
+   "doi": null,
+   "arxiv_id": null,
+   "pmid": null,
+   "url": "https://docs.example.org/tinyagent"
+  },
+  {
+   "key": "b24",
+   "raw": null,
+   "title": "Notes on the craft of evaluation",
+   "authors": [
+    "Marta Frey"
+   ],
+   "year": 2021,
+   "venue": "Invented Press",
+   "doi": "10.5555/book.2021.9",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  },
+  {
+   "key": "b25",
+   "raw": null,
+   "title": "The quiet cost of long prompts",
+   "authors": [
+    "Ada Wren"
+   ],
+   "year": 2026,
+   "venue": "Journal of Invented Results",
+   "doi": "10.5555/jir.2026.120",
+   "arxiv_id": null,
+   "pmid": null,
+   "url": null
+  }
+ ],
+ "s2_refs": [
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000000",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "A tiny terminal agent that runs locally",
+   "year": 2026,
+   "authors": [
+    "Openharness"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000001",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Why harnesses fail quietly",
+   "year": 2025,
+   "authors": [
+    "Ada Wren"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2024.011",
+    "arxiv_id": "2401.00234",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Small models, big tables: a study of evaluation noise",
+   "year": 2024,
+   "authors": [
+    "Mira Solen",
+    "Jonas Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/med.1999.77",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "A quiet grind.",
+   "year": 1999,
+   "authors": [
+    "N. Whitman"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "1909.04321",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Learning to route tools in small agents",
+   "year": 2019,
+   "authors": [
+    "Priya Nandakumar"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2503.01122",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Scaling tiny models on a single accelerator",
+   "year": 2025,
+   "authors": [
+    "Zhilin Qao",
+    "Anya Petrov",
+    "Liam Orr"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/tci.2005.22",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "The caching illusion",
+   "year": 2005,
+   "authors": [
+    "Dana Gewin"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/agentlog.2026.3",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Anomaly detection",
+   "year": 2026,
+   "authors": [
+    "Ola Binder"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/ps.2023.8",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Parallel schedules for tiny serving stacks",
+   "year": 2023,
+   "authors": [
+    "Lian Vos",
+    "Bram Kade",
+    "Sof Idda"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Small models, big tables: a study of evaluation noise",
+   "year": 2024,
+   "authors": [
+    "Mira Solen",
+    "Jonas Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2305.06611",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Serving small models from a single process",
+   "year": 2023,
+   "authors": [
+    "Tom Reuter"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "We provide examples of tool use in the following sections",
+   "year": null,
+   "authors": [],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/ssrb.2025.1",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Proceedings of Symposium SSRB 2025 on Synthetic Retrieval Benchmarks",
+   "year": 2025,
+   "authors": [],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2024.077",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Evaluation noise in small-model benchmarks",
+   "year": 2024,
+   "authors": [
+    "Mira Solen"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2025.044",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Memory budgets for agent loops",
+   "year": 2025,
+   "authors": [
+    "Ada Wren",
+    "Mira Solen"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2023.201",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Practice beats re-reading for technical notes",
+   "year": 2023,
+   "authors": [
+    "Ada Wren",
+    "Mira Solen"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": "2410.09871",
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Long contexts are not enough for tool use: a replication study",
+   "year": 2024,
+   "authors": [
+    "Jonas Feld"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000011",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "The 2025 Serving Survey",
+   "year": 2025,
+   "authors": [
+    "Sof Idda"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": null,
+    "arxiv_id": null,
+    "s2_id": "0000000000000000000000000000000000000012",
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "tinyagent documentation",
+   "year": 2026,
+   "authors": [
+    "Openharness"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/book.2021.9",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "Notes on the craft of evaluation",
+   "year": 2021,
+   "authors": [
+    "Marta Frey"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  },
+  {
+   "ids": {
+    "doi": "10.5555/jir.2026.120",
+    "arxiv_id": null,
+    "s2_id": null,
+    "pmid": null,
+    "pmcid": null
+   },
+   "title": "The quiet cost of long prompts",
+   "year": 2026,
+   "authors": [
+    "Ada Wren"
+   ],
+   "raw": null,
+   "contexts": [],
+   "intents": [],
+   "is_influential": null
+  }
+ ],
+ "edges_before": [],
+ "s2_refs_source": "s2_cache",
+ "name": "harness_notes"
+}

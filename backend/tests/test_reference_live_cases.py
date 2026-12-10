@@ -1,11 +1,14 @@
-"""Regression tests: on real live cases (the fix2 acceptance criteria).
+"""Regression tests: on real live cases (the fix2 acceptance criteria) and on the public
+invented live case.
 
-Three papers rehearsed on a copy of the live database exposed the fix2 bugs (lost links, GROBID
+Papers rehearsed on a copy of the live database exposed the fix2 bugs (lost links, GROBID
 fields attached to the wrong S2 edge, non-idempotent apply). Their real inputs — the stored TEI
-``listBibl``, S2's cached reference list and the pre-reconciliation citation edges — are now eval
-fixtures
-(``tests/fixtures/reference_eval/papers/{cmmlu,ancre,deepnet}.json``). These tests seed a paper
-from a fixture, run the ``reconcile_refs`` devtool's apply path on it and assert:
+``listBibl``, S2's cached reference list and the pre-reconciliation citation edges — are the
+private eval fixtures
+(``tests/fixtures_private/reference_eval/papers/{cmmlu,ancre,deepnet,...}.json``, params marked
+``@pytest.mark.private_fixtures``); the invented counterpart is
+``tests/fixtures/reference_cases/papers/live_case.json``. These tests seed a paper from a
+fixture, run the ``reconcile_refs`` devtool's apply path on it and assert:
 
 - **links kept**: every pre-existing linked (citing, cited) pair survives the apply, except a
  duplicate stub of the same work (the cited paper shares a DOI/arXiv/S2 id with another cited
@@ -39,20 +42,32 @@ from paperz.models.references import ReferenceCheck
 from paperz.pipeline.reference_resolution import is_plausible_reference_title
 from paperz.pipeline.references import title_similarity, titles_equivalent
 from paperz.references.pairing import s2_title_is_short_or_venue_like
-from tests.reference_reconciliation_support import TEI_WRAPPER, load_eval_fixtures, s2_refs
+from tests.reference_reconciliation_support import (
+    TEI_WRAPPER,
+    fixtures_of,
+    s2_refs,
+)
 
-FIXTURES = load_eval_fixtures()
-LIVE_CASE_PAPERS = [
-    "cmmlu",
-    "ancre",
-    "deepnet",
-    # fix3 named cases: links that must survive the apply without a wrong merge
-    "alpa_citing",
-    "interactomics",
-    "segclip",
-    "modeling_relations",
-    "nii_trecvid",
-]
+#: The live-case papers of each fixture set: (set_name, paper) params.
+LIVE_CASE_PARAMS = [
+    pytest.param(
+        "eval",
+        name,
+        id=f"eval:{name}",
+        marks=pytest.mark.private_fixtures,
+    )
+    for name in [
+        "cmmlu",
+        "ancre",
+        "deepnet",
+        # fix3 named cases: links that must survive the apply without a wrong merge
+        "alpa_citing",
+        "interactomics",
+        "segclip",
+        "modeling_relations",
+        "nii_trecvid",
+    ]
+] + [pytest.param("cases", "live_case", id="cases:live_case")]
 
 
 @pytest.fixture(autouse=True)
@@ -60,17 +75,17 @@ async def _defaults(db_session: AsyncSession) -> None:
     await ensure_defaults(db_session)
 
 
-def _load(name: str) -> dict[str, Any]:
-    return FIXTURES[name]
+def _load(set_name: str, name: str) -> dict[str, Any]:
+    return fixtures_of(set_name)[name]
 
 
 async def _seed_live_paper(
-    db_session: AsyncSession, name: str
+    db_session: AsyncSession, set_name: str, name: str
 ) -> tuple[Paper, InMemoryBlobStore, InMemoryCacheRepo, list[tuple[UUID, UUID]]]:
     """Seed one fixture paper the way the live database had it before R6: the citing paper, its
     stored TEI blob, the S2 response-cache entry with the reference list, and the pre-R6 citation
     edges (linked edges get their cited stub paper re-created from the stored ids/title)."""
-    fixture = _load(name)
+    fixture = _load(set_name, name)
     blob_store = InMemoryBlobStore()
     tei = TEI_WRAPPER.format(list_bibl=fixture["tei_list_bibl"])
     key = (await blob_store.put(tei.encode("utf-8"), namespace="tei", ext="xml")).key
@@ -195,14 +210,14 @@ async def _papers_snapshot(db_session: AsyncSession) -> list[tuple[Any, ...]]:
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("name", LIVE_CASE_PAPERS)
+@pytest.mark.parametrize("set_name,name", LIVE_CASE_PARAMS)
 async def test_devtool_apply_keeps_links_and_attachments(
-    db_session: AsyncSession, name: str
+    db_session: AsyncSession, set_name: str, name: str
 ) -> None:
     """The devtool's apply on a real live-case paper keeps every pre-existing linked pair (except
     duplicate stubs of the same work / invalid-id junk stubs) and never attaches a GROBID title of
     a different work to a linked edge."""
-    paper, blob_store, cache, linked_before = await _seed_live_paper(db_session, name)
+    paper, blob_store, cache, linked_before = await _seed_live_paper(db_session, set_name, name)
     cited_ids = {cited for _, cited in linked_before}
     cited_papers = (
         {
@@ -327,11 +342,13 @@ async def test_devtool_apply_keeps_links_and_attachments(
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("name", LIVE_CASE_PAPERS)
-async def test_devtool_second_apply_is_a_noop(db_session: AsyncSession, name: str) -> None:
+@pytest.mark.parametrize("set_name,name", LIVE_CASE_PARAMS)
+async def test_devtool_second_apply_is_a_noop(
+    db_session: AsyncSession, set_name: str, name: str
+) -> None:
     """Idempotency on a real live-case paper: the second apply reports zero changes and leaves
     edges, papers and pending checks untouched."""
-    paper, blob_store, cache, _ = await _seed_live_paper(db_session, name)
+    paper, blob_store, cache, _ = await _seed_live_paper(db_session, set_name, name)
     await run(db_session, blob_store, cache, apply=True)
     edges1 = await _edges_snapshot(db_session, paper.id)
     papers1 = await _papers_snapshot(db_session)

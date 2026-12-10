@@ -48,13 +48,23 @@ from paperz.pipeline.chunking import ChunkDraft, chunk_text_hash, store_chunks
 from paperz.pipeline.steps.analyze import AnalyzeStep
 from paperz.pipeline.steps.parse import ParseStep
 from paperz.queue.dispatcher import Dispatcher
+from tests.grobid_fixture_support import load_tei
 from tests.test_queue_support import TEST_POLL, get_item, make_item
 from tests.test_queue_support import db_sm as db_sm  # fixture re-export
-from tests.test_steps_parse import load_tei, pdf_bytes
+from tests.test_steps_parse import pdf_bytes
 
 pytestmark = pytest.mark.db
 
-ATTENTION = "arxiv_1706_03762_attention"
+# The TEI served by the fake GROBID: TransTab (arXiv, CC BY 4.0) publicly, the arXiv
+# "Attention" recording privately (its licence forbids redistribution).
+TEI_PARAMS = [
+    pytest.param("arxiv_2205_09328_transtab", id="arxiv_2205_09328_transtab"),
+    pytest.param(
+        "arxiv_1706_03762_attention",
+        id="arxiv_1706_03762_attention [private]",
+        marks=pytest.mark.private_fixtures,
+    ),
+]
 
 
 def vec(seed: float = 0.01) -> list[float]:
@@ -213,10 +223,11 @@ async def chunks_of(sm: async_sessionmaker[AsyncSession], paper_id: uuid.UUID) -
         )
 
 
+@pytest.mark.parametrize("tei_name", TEI_PARAMS)
 async def test_reprocess_parse_only_schedules_embed_in_the_same_queue_item(
-    db_sm: async_sessionmaker[AsyncSession],
+    db_sm: async_sessionmaker[AsyncSession], tei_name: str
 ) -> None:
-    tei = load_tei(ATTENTION)
+    tei = load_tei(tei_name)
     pdf = pdf_bytes("t42-runner")
     store = InMemoryBlobStore()
     paper_id, _sha = await seed_pdf_paper(db_sm, store, tei, pdf)
@@ -258,12 +269,13 @@ async def test_reprocess_parse_only_schedules_embed_in_the_same_queue_item(
     assert any(row.text in llm.embedded for row in rows)
 
 
+@pytest.mark.parametrize("tei_name", TEI_PARAMS)
 async def test_reparse_with_unchanged_chunk_texts_does_not_schedule_embed(
-    db_sm: async_sessionmaker[AsyncSession],
+    db_sm: async_sessionmaker[AsyncSession], tei_name: str
 ) -> None:
     """Second re-parse of the same PDF: every chunk text is identical, so the embeddings are kept
     by ``store_chunks`` and no embed sub-step is scheduled (analyze does not run at all)."""
-    tei = load_tei(ATTENTION)
+    tei = load_tei(tei_name)
     pdf = pdf_bytes("t42-runner-2")
     store = InMemoryBlobStore()
     paper_id, _sha = await seed_pdf_paper(db_sm, store, tei, pdf)

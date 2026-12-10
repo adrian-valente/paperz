@@ -73,7 +73,7 @@ async def test_get_paper_by_doi_carries_all_external_ids() -> None:
     assert paper.title == "Nanometer scale thermometry in a living cell"
     assert paper.year == 2013
     assert paper.venue == "Nature"
-    assert paper.reference_count == 41
+    assert paper.reference_count == 43  # invented count in the synthetic fixture
     assert paper.pdf_candidates and "PMC4221854" in paper.pdf_candidates[0].url
     await h.aclose()
 

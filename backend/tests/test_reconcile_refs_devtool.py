@@ -20,7 +20,11 @@ from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
 from paperz.models.references import ReferenceCheck
 from paperz.references.display import display_title
-from tests.reference_reconciliation_support import TEI_WRAPPER
+from tests.reference_reconciliation_support import (
+    TEI_WRAPPER,
+    set_by_name,
+    set_params,
+)
 
 # A small TEI document with one real reference, one table-row artifact and one junk-DOI
 # fragment - enough to exercise the devtool end to end.
@@ -229,16 +233,21 @@ async def test_reconcile_paper_records_pending_checks(db_session: AsyncSession) 
     assert items[0].steps == ["analyze"]
 
 
-def test_reference_eval_triage_metrics_under_ceiling() -> None:
-    """The eval devtool's deterministic triage metrics: the LLM-routed share stays small
+@pytest.mark.parametrize("set_name", set_params())
+def test_reference_eval_triage_metrics_under_ceiling(set_name: str) -> None:
+    """The eval devtool's deterministic triage metrics over each fixture set (the private
+    benchmark and the public invented cases): the LLM-routed share stays small
     (<= 10% overall; per paper a looser bound - same-author pairs get no deterministic
     agreement, so e.g. divide_conquer_combine routes more to the check)."""
-    metrics = triage_metrics()
-    assert metrics["items"] > 1000
-    assert metrics["routed_share"] <= 0.10
-    for name, counts in metrics["per_paper"].items():
+    metrics = triage_metrics(set_by_name(set_name).dir)
+    if set_name == "eval":
+        assert metrics["items"] > 1000
+    else:
+        assert metrics["items"] > 100
+    assert metrics["routed_share"] <= 0.10, set_name
+    for paper, counts in metrics["per_paper"].items():
         total = counts["grobid"] + counts["s2"]
-        assert counts["routed_to_llm"] / total <= 0.25, name
+        assert counts["routed_to_llm"] / total <= 0.25, (set_name, paper)
 
 
 # --- display_title ---------------------------------------------------------------------------

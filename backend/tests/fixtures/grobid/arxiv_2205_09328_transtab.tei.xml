@@ -1,0 +1,2238 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xml:space="preserve" xmlns="http://www.tei-c.org/ns/1.0" 
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+xsi:schemaLocation="http://www.tei-c.org/ns/1.0 https://raw.githubusercontent.com/kermitt2/grobid/master/grobid-home/schemas/xsd/Grobid.xsd"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+	<teiHeader xml:lang="en">
+		<fileDesc>
+			<titleStmt>
+				<title level="a" type="main">TransTab: Learning Transferable Tabular Transformers Across Tables</title>
+				<funder ref="#_GD2TyHJ #_Bqyn4r8 #_8tBQDeJ">
+					<orgName type="full">National Science Foundation</orgName>
+					<orgName type="abbreviated">NSF</orgName>
+				</funder>
+				<funder ref="#_TcVN7Ce">
+					<orgName type="full">National Institutes of Health</orgName>
+					<orgName type="abbreviated">NIH</orgName>
+				</funder>
+			</titleStmt>
+			<publicationStmt>
+				<publisher/>
+				<availability status="unknown"><licence/></availability>
+			</publicationStmt>
+			<sourceDesc>
+				<biblStruct status="extracted">
+					<analytic>
+						<author>
+							<persName><forename type="first">Zifeng</forename><surname>Wang</surname></persName>
+							<email>zifengw2@illinois.edu</email>
+						</author>
+						<author>
+							<persName><forename type="first">Jimeng</forename><surname>Sun</surname></persName>
+							<email>jimeng@illinois.edu</email>
+						</author>
+						<title level="a" type="main">TransTab: Learning Transferable Tabular Transformers Across Tables</title>
+					</analytic>
+					<monogr>
+						<imprint>
+							<date/>
+						</imprint>
+					</monogr>
+					<idno type="MD5">0BE5EDEF1F41DA294935AE3DD1D7F655</idno>
+				</biblStruct>
+			</sourceDesc>
+		</fileDesc>
+		<encodingDesc>
+			<appInfo>
+				<application version="0.9.1" ident="GROBID" when="2026-12-09T23:23+0000">
+					<desc>GROBID - A machine learning software for extracting information from scholarly documents</desc>
+					<label type="revision">0.9.1</label>
+					<label type="parameters">startPage=-1, endPage=-1, consolidateCitations=0, consolidateHeader=0, consolidateFunders=0, includeRawAffiliations=false, includeRawCitations=false, includeRawCopyrights=false, generateTeiIds=false, generateTeiCoordinates=[s, ref, head], flavor=null, debugLabelingCollector=disabled</label>
+					<ref target="https://github.com/kermitt2/grobid"/>
+				</application>
+			</appInfo>
+		</encodingDesc>
+		<profileDesc>
+			<abstract>
+<div xmlns="http://www.tei-c.org/ns/1.0"><p><s coords="1,143.87,266.32,325.92,8.64;1,143.87,277.23,40.34,8.64">Tabular data (or tables) are the most widely used data format in machine learning (ML).</s><s coords="1,187.01,277.23,281.12,8.64;1,143.87,288.14,82.81,8.64">However, ML models often assume the table structure keeps fixed in training and testing.</s><s coords="1,232.60,288.14,235.53,8.64;1,143.87,299.05,190.40,8.64">Before ML modeling, heavy data cleaning is required to merge disparate tables with different columns.</s><s coords="1,338.90,299.05,129.23,8.64;1,143.87,309.96,291.53,8.64">This preprocessing often incurs significant data waste (e.g., removing unmatched columns and samples).</s><s coords="1,438.49,309.96,29.64,8.64;1,143.87,320.86,292.41,8.64">How to learn ML models from multiple tables with partially overlapping columns?</s><s coords="1,439.35,320.86,28.78,8.64;1,143.87,331.77,324.70,8.64">How to incrementally update ML models as more columns become available over time?</s><s coords="1,143.87,342.68,244.15,8.64">Can we leverage model pretraining on multiple distinct tables?</s><s coords="1,391.06,342.68,77.56,8.64;1,143.87,353.59,179.01,8.64">How to train an ML model which can predict on an unseen table ?</s><s coords="1,143.56,366.99,326.23,8.64;1,143.87,377.90,283.30,8.64">To answer all those questions, we propose to relax fixed table structures by introducing a Transferable Tabular Transformer (TransTab) for tables.</s><s coords="1,431.82,377.90,36.32,8.64;1,143.87,388.81,324.27,8.70;1,143.87,399.72,304.64,8.64">The goal of TransTab is to convert each sample (a row in the table) to a generalizable embedding vector, and then apply stacked transformers for feature encoding.</s><s coords="1,451.59,399.72,16.55,8.64;1,143.87,410.63,324.63,8.64;1,143.87,421.54,136.78,8.64">One methodology insight is combining column description and table cells as the raw input to a gated transformer model.</s><s coords="1,283.66,421.54,184.48,8.64;1,143.87,432.45,228.77,8.64">The other insight is to introduce supervised and self-supervised pretraining to improve model performance.</s><s coords="1,375.61,432.45,92.53,8.70;1,143.51,443.36,324.98,8.64;1,143.87,454.26,83.36,8.64">We compare TransTab with multiple baseline methods on diverse benchmark datasets and five oncology clinical trial datasets.</s><s coords="1,230.32,454.26,237.82,8.70;1,143.87,465.17,325.51,8.64;1,143.87,476.08,324.44,8.64;1,143.87,486.99,94.90,8.64">Overall, TransTab ranks 1.00, 1.00, 1.78 out of 12 methods in supervised learning, feature incremental learning, and transfer learning scenarios, respectively; and the proposed pretraining leads to 2.3% AUC lift on average over the supervised learning.</s></p></div>
+			</abstract>
+		</profileDesc>
+	</teiHeader>
+	<facsimile>
+		<surface n="1" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="2" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="3" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="4" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="5" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="6" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="7" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="8" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="9" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="10" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="11" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="12" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="13" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="14" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="15" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="16" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="17" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="18" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+		<surface n="19" ulx="0.0" uly="0.0" lrx="612.0" lry="792.0"/>
+	</facsimile>
+	<text xml:lang="en">
+		<body>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="1" coords="1,108.00,520.47,82.81,10.75">Introduction</head><p><s coords="1,107.69,546.03,371.68,8.64">Tabular data are ubiquitous in healthcare, engineering, advertising, and finance <ref type="bibr" coords="1,433.89,546.03,10.91,8.64" target="#b0">[1,</ref><ref type="bibr" coords="1,447.67,546.03,7.52,8.64" target="#b1">2,</ref><ref type="bibr" coords="1,458.07,546.03,7.52,8.64" target="#b2">3,</ref><ref type="bibr" coords="1,468.47,546.03,7.27,8.64" target="#b3">4]</ref>.</s><s coords="1,483.62,546.03,20.73,8.64;1,108.00,556.93,269.92,8.64">They are often stored in a relational database as tables or spreadsheets.</s><s coords="1,382.97,556.93,121.03,8.64;1,108.00,567.84,397.24,8.64;1,108.00,578.75,81.14,8.64">Table rows represent the data samples, and columns represent the feature variables of diverse data types (e.g., categorical, numerical, binary, and textual).</s><s coords="1,192.50,578.75,311.50,8.64;1,108.00,589.66,175.34,8.64">Recent works enhance tabular ML modeling using deep networks <ref type="bibr" coords="1,461.95,578.75,10.91,8.64" target="#b4">[5,</ref><ref type="bibr" coords="1,475.44,578.75,7.52,8.64" target="#b5">6,</ref><ref type="bibr" coords="1,485.54,578.75,7.52,8.64" target="#b6">7,</ref><ref type="bibr" coords="1,495.64,578.75,8.36,8.64" target="#b7">8]</ref> or designing self-supervision <ref type="bibr" coords="1,228.71,589.66,10.90,8.64" target="#b1">[2,</ref><ref type="bibr" coords="1,242.22,589.66,7.52,8.64" target="#b8">9,</ref><ref type="bibr" coords="1,252.35,589.66,12.50,8.64" target="#b9">10,</ref><ref type="bibr" coords="1,267.46,589.66,11.92,8.64" target="#b10">11]</ref>.</s><s coords="1,286.78,589.66,217.22,8.64;1,108.00,600.57,114.21,8.64">Those existing works require the same table structure in training and testing data.</s><s coords="1,227.91,600.57,276.09,8.64;1,108.00,611.48,105.85,8.64">However, there can be multiple tables sharing partially overlapped columns in the real world.</s><s coords="1,216.97,611.48,181.87,8.64">Hence, learning across tables is inapplicable.</s><s coords="1,401.96,611.48,102.04,8.64;1,108.00,622.39,396.00,8.64;1,108.00,633.30,262.37,8.64">The traditional remedy is to perform data cleaning by removing non-overlapping columns and mismatched samples before training any ML models, which waste data resources <ref type="bibr" coords="1,321.33,633.30,15.79,8.64" target="#b11">[12,</ref><ref type="bibr" coords="1,339.62,633.30,12.46,8.64" target="#b12">13,</ref><ref type="bibr" coords="1,354.58,633.30,11.85,8.64" target="#b13">14]</ref>.</s><s coords="1,373.47,633.30,130.53,8.64;1,107.64,644.21,396.36,8.64;1,108.00,655.12,200.96,8.64">Therefore, learning across tables with disparate columns and transferring knowledge across tables are crucial to extending the success of deep learning/pretraining to the tabular domain.</s></p><p><s coords="1,107.69,671.50,160.20,8.64">Tables are highly structured yet flexible.</s><s coords="1,270.98,671.50,233.27,8.64;1,108.00,682.24,177.18,8.82">The first step to achieve learning across tables is to rethink the basic elements in tabular data modeling.</s><s coords="1,288.27,682.41,215.73,8.64;1,108.00,693.32,396.17,8.64;1,108.00,704.23,64.49,8.64">In computer vision, the basic elements are pixels <ref type="bibr" coords="1,487.31,682.41,16.69,8.64" target="#b14">[15]</ref> or patches, <ref type="bibr" coords="1,155.71,693.32,15.89,8.64" target="#b15">[16,</ref><ref type="bibr" coords="1,174.64,693.32,12.13,8.64" target="#b16">17]</ref>; in natural language processing (NLP), the basic elements are words <ref type="bibr" coords="1,475.92,693.32,16.74,8.64" target="#b17">[18]</ref> or tokens <ref type="bibr" coords="1,137.57,704.23,15.89,8.64" target="#b18">[19,</ref><ref type="bibr" coords="1,156.61,704.23,11.91,8.64" target="#b19">20]</ref>.</s><s coords="1,177.53,704.23,326.47,8.64">In the tabular domain, it is natural to treat cells in each column as independent</s></p><p><s coords="2,125.71,163.29,87.24,6.80;2,130.88,145.77,8.58,6.81;2,128.59,130.97,26.30,6.81;2,187.73,145.58,8.58,6.80;2,185.44,135.13,25.53,6.80;2,137.18,204.12,8.58,6.80;2,134.89,189.32,13.09,6.80;2,186.67,203.21,8.58,6.80;2,184.38,192.76,25.52,6.80;2,122.19,221.73,93.65,6.80;2,108.00,339.26,38.67,8.64">Vanilla supervised learning T1 cols y T1 cols y T1 cols T1 cols y Fixed-table pretrain+finetune elements.</s><s coords="2,152.44,339.26,351.56,8.64;2,108.00,350.17,57.77,8.64">Columns are mapped to unique indexes then models take the cell values for training and inference.</s><s coords="2,169.65,350.17,334.35,8.64;2,108.00,361.08,54.29,8.64">The premise of this modeling formulation is to keep the same column structure in all the tables.</s><s coords="2,166.12,361.08,337.88,8.64;2,108.00,371.99,46.07,8.64">But tables often have divergent protocols where the nomenclatures of columns and cells differ.</s><s coords="2,159.09,371.99,287.20,8.64">By contrast, our proposed work contextualizes the columns and cells.</s><s coords="2,451.33,371.99,53.92,8.64;2,108.00,382.58,396.24,8.96;2,108.00,393.49,90.79,8.96">For example, previous methods represent a cell valued man under the column gender by 0 referring to the codebook {man : 0, woman : 1}.</s><s coords="2,202.24,393.63,301.75,8.82;2,108.00,404.54,255.23,8.82">Our model converts the tabular input into a sequence input (e.g., gender is man), which can be modeled with downstream sequence models.</s><s coords="2,366.35,404.72,137.65,8.64;2,108.00,415.62,314.91,8.64">We argue such featurizing protocol is generalizable across tables, thus enabling models to apply to different tables.</s></p><p><s coords="2,108.00,431.62,396.00,9.03;2,108.00,442.92,110.10,8.64;2,220.58,441.25,3.49,6.05;2,224.56,442.92,2.53,8.64">In a nutshell, we propose Transferable Transformers for Tabular analysis (TransTab), a versatile tabular learning framework <ref type="foot" coords="2,220.58,441.25,3.49,6.05" target="#foot_1">1</ref> .</s><s coords="2,230.18,442.92,238.49,8.70">TransTab applies to multiple use cases as shown in Fig. <ref type="figure" coords="2,461.08,442.92,3.80,8.64" target="#fig_0">1</ref>.</s><s coords="2,471.76,442.92,32.59,8.64;2,108.00,453.83,140.97,8.70">The key contributions behind TransTab are</s></p><p><s coords="2,108.00,477.82,396.00,8.64;2,116.47,488.73,155.78,8.64">• A systematic featurizing pipeline considering both column and cell semantics which is shared as the fundamental protocol across tables.</s></p><p><s coords="2,108.00,504.85,396.00,9.03;2,116.47,516.15,142.63,8.64">• Vertical-Partition Contrastive Learning (VPCL) that enables pretraining on multiple tables and also allows finetuning on target datasets.</s></p><p><s coords="2,107.64,540.14,398.01,8.64;2,107.75,551.05,234.38,8.64">As shown by Fig. <ref type="figure" coords="2,186.64,540.14,3.81,8.64" target="#fig_0">1</ref>, due to the fixed-column assumption, all existing works only handle supervised learning or pretraining on the same-structure tables.</s><s coords="2,345.44,551.05,158.56,8.70;2,108.00,561.96,349.76,8.64">On the contrary, TransTab relaxes this assumption and applies to four additional scenarios, which we will elaborate on in §2.1.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2" coords="2,108.00,596.72,57.78,10.75">Method</head><p><s coords="2,108.00,626.48,211.79,8.70">In this section, we present the details of TransTab.</s><s coords="2,324.47,626.48,179.53,8.64;2,108.00,637.21,396.00,8.82;2,108.00,648.29,396.00,8.64;2,108.00,659.02,396.00,8.82;2,108.00,669.93,134.18,8.82">Fig. <ref type="figure" coords="2,345.27,626.48,5.08,8.64">2</ref> illustrates its workflow including the following key components: 1) The input processor featurizes and embeds arbitrary tabular inputs to token-level embeddings; 2) The stacked gated transformer layers further encode the token-level embeddings; 3) Finally, the learning module includes a classifier trained on labeled data and a projector for contrastive learning.</s><s coords="2,245.26,670.11,206.53,8.64">Next we will present the details of each component.</s></p><p><s coords="3,250.06,89.88,29.82,5.90;3,249.19,97.56,31.61,5.90;3,118.11,129.68,5.71,7.30;3,117.81,120.78,8.53,5.90;3,135.51,129.68,6.16,7.30;3,135.41,120.78,8.53,5.90;3,153.49,129.68,6.38,7.30;3,151.50,120.78,12.42,5.90;3,247.51,74.28,48.33,5.90;3,231.96,93.07,6.46,8.26;3,214.54,93.80,8.53,5.90;3,214.65,136.67,6.15,7.30;3,214.54,123.35,8.53,5.90;3,214.19,178.67,6.38,7.30;3,212.26,165.34,12.42,5.90;3,176.84,87.41,30.91,5.90;3,188.36,123.63,17.40,5.90;3,178.57,183.67,27.70,5.90;3,326.56,91.10,16.25,4.44;3,329.39,96.86,10.63,4.44;3,249.33,119.42,29.82,5.90;3,248.47,127.10,31.61,5.90;3,285.17,104.50,9.09,5.19">tokenize &amp; embedding 𝑥 𝑐 cat 𝑥 𝑏 bin 𝑥 𝑢 num Input processor 𝑥 𝑐 cat 𝑥 𝑏 bin 𝑥 𝑢 num categorical binary numerical Norm &amp; Align tokenize &amp; embedding cat.</s><s coords="3,295.71,104.17,33.37,6.43;3,232.46,161.27,29.82,5.90;3,231.60,168.94,31.61,5.90;3,124.57,157.02,38.34,5.90;3,132.92,164.70,21.70,5.90;3,125.43,177.58,38.34,5.90;3,139.31,185.26,10.65,5.90;3,125.63,198.65,36.21,5.90;3,285.05,199.28,28.01,5.19">token emb 𝑬 𝑐 tokenize &amp; embedding Element-wise multiply Element-wise add Concatenate [CLS] emb.</s><s coords="3,314.56,198.06,10.00,6.50;3,184.22,245.29,4.13,7.20;3,192.14,238.64,4.18,7.20;3,283.67,134.62,9.05,5.19">𝒆 𝑐𝑙𝑠 𝑛 𝑑 bin.</s><s coords="3,294.23,134.29,33.74,6.43;3,282.91,116.02,7.29,8.26;3,293.03,111.86,4.18,7.20;3,282.21,176.02,12.45,5.19">token emb 𝑬 𝑏 𝑛 𝑏 𝑑 num.</s><s coords="3,296.17,175.69,33.95,6.43;3,282.55,158.04,7.29,8.26;3,293.16,151.66,4.18,7.20;3,326.56,120.91,16.25,4.44;3,329.39,126.67,10.63,4.44;3,326.56,162.61,16.25,4.44;3,329.39,168.37,10.63,4.44;3,292.33,182.41,4.18,7.20;3,408.32,97.04,49.13,5.19;3,382.68,133.46,25.72,5.19;3,453.65,133.33,29.13,5.19;3,417.01,172.22,29.13,5.19;3,415.37,186.63,11.73,4.44;3,407.55,74.95,55.76,5.90;3,472.50,80.47,25.83,5.62;3,239.18,238.64,4.18,7.20;3,307.42,236.34,26.33,5.90;3,307.52,281.67,25.58,5.90;3,232.17,257.01,28.01,5.19">token emb 𝑬 𝑢 𝑛 𝑏 𝑑 Norm &amp; Align Norm &amp; Align 𝑑 Multi-head attention Gate layer Linear layer Linear layer Norm Gated transformer × 𝐿 blocks 𝑑 Classifier Projector [CLS] emb.</s><s coords="3,261.69,255.81,9.80,6.48;3,401.75,232.44,31.99,5.90;3,406.36,240.12,22.72,5.90;3,407.56,276.10,32.34,5.90;3,412.36,283.78,22.72,5.90;3,192.38,292.76,28.72,6.48;3,122.82,108.92,32.34,5.90;3,363.83,230.29,6.61,9.00;3,367.53,227.91,10.87,5.28;3,380.68,230.29,15.92,8.28;3,363.73,242.90,6.75,8.88;3,369.30,240.74,7.06,5.28;3,380.58,242.90,16.06,8.26;3,364.52,273.98,2.92,7.20;3,364.13,274.07,6.61,8.88;3,369.70,271.92,7.06,5.28;3,380.93,273.98,12.52,7.25;3,390.15,274.07,6.75,8.88;3,395.72,271.92,7.06,5.28;3,364.48,285.62,2.92,7.20;3,364.09,285.71,6.61,8.88;3,369.66,283.56,7.06,5.28;3,380.89,285.62,12.52,7.25;3,390.11,285.71,6.75,8.88;3,395.68,283.56,7.06,5.28;3,448.50,272.55,44.08,5.90;3,448.97,286.88,31.99,5.90;3,381.34,248.58,5.41,7.20;3,374.24,289.85,5.41,7.20;3,327.39,211.97,26.96,5.90;3,108.00,314.08,218.01,8.70">𝒛 𝑐𝑙𝑠 Supervised learning Contrastive learning encoded 𝒁 𝐿 Input table 𝒛 1 [𝑐𝑙𝑠] ↔ 𝑦 1 𝒛 2 𝑐𝑙𝑠 ↔ 𝑦 2 ො 𝒛 1 𝑐𝑙𝑠 ↔ ො 𝒛 2 𝑐𝑙𝑠 ො 𝒛 1 𝑐𝑙𝑠 ↔ ො 𝒛 3 𝑐𝑙𝑠 Self-supervised Supervised … … Learning Figure 2: The demonstration of TransTab framework.</s><s coords="3,329.12,313.90,174.88,8.82;3,108.00,325.73,222.21,9.05;3,330.22,324.18,14.39,6.12;3,347.97,325.73,93.49,8.99;3,441.46,324.18,5.47,6.12;3,450.29,325.76,53.71,8.96;3,108.00,337.90,212.33,8.82">the input processor encodes the sample into the token-level embedding E; the [cls] embedding z [cls] in the representation Z L after L gated transformer layers is used for prediction and learning.</s><s coords="3,323.42,337.73,97.30,8.99;3,420.72,336.18,14.39,6.12;3,438.09,338.08,65.92,8.64;3,108.00,349.62,396.00,9.10;3,108.00,360.98,119.69,8.64">In supervised learning, z [cls] is leveraged by a classifier to make predictions of target y; in contrastive learning, the projected ẑ[cls] is is used for self or supervised contrastive loss.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.1" coords="3,108.00,386.58,168.89,9.09">Application scenarios of TransTab</head><p><s coords="3,108.00,408.20,396.00,8.64;3,108.00,419.11,185.76,8.70">Before presenting our method in details, we first introduce four novel applications scenarios which are tractable by TransTab, as shown in Fig. <ref type="figure" coords="3,286.32,419.11,3.72,8.64" target="#fig_0">1</ref>.</s><s coords="3,296.86,419.11,207.31,8.64;3,108.00,430.02,397.64,8.64">Suppose we aim to predict the treatment efficacy for breast cancer trials using multiple clinical trial tables, here are several scenarios we often encounter.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="3,108.00,446.02,97.22,8.96">S(1) Transfer learning.</head><p><s coords="3,209.17,446.41,295.18,8.64;3,108.00,457.32,152.79,8.64">We collect data tables from multiple cancer trials for testing the efficacy of the same drug on different patients.</s><s coords="3,263.87,457.32,240.13,8.64;3,108.00,468.23,36.25,8.64">These tables were designed independently with overlapping columns.</s><s coords="3,147.34,468.23,309.80,8.64">How do we learn ML models for one trial by leveraging tables from all trials?</s><s coords="3,108.00,484.23,111.60,8.96">S(2) Incremental learning.</s><s coords="3,222.70,484.61,184.22,8.64">Additional columns might be added over time.</s><s coords="3,410.01,484.61,93.99,8.64;3,108.00,495.52,201.97,8.64">For example, additional features are collected across different trial phases.</s><s coords="3,313.05,495.52,190.95,8.64;3,108.00,506.43,83.84,8.64">How do we update the ML models using tables from all trial phases?</s><s coords="3,108.00,522.43,122.91,8.96">S(3) Pretraining+Finetuning.</s><s coords="3,233.88,522.82,270.12,8.64;3,108.00,533.73,86.42,8.64">The trial outcome label (e.g., mortality) might not be always available from all table sources.</s><s coords="3,197.44,533.73,225.22,8.64">Can we benefit pretraining on those tables without labels?</s><s coords="3,425.69,533.73,78.31,8.64;3,108.00,544.64,163.90,8.64">How do we finetune the model on the target table with labels?</s><s coords="3,108.00,560.64,105.06,8.96">S(4) Zero-shot inference.</s><s coords="3,216.15,561.03,212.80,8.64">We model the drug efficacy based on our trial records.</s><s coords="3,432.04,561.03,71.96,8.64;3,108.00,571.94,324.00,8.64">The next step is to conduct inference with the model to find patients that can benefit from the drug.</s><s coords="3,435.10,571.94,68.90,8.64;3,108.00,582.85,341.45,8.64">However, patient tables do not share the same columns as trial tables so direct inference is not possible.</s></p><p><s coords="3,108.00,599.23,396.00,8.64;3,108.00,610.14,50.64,8.64">Overall, we witness that the assumption of fixed table structure is the obstacle to use ML for various applications.</s><s coords="3,161.73,610.14,328.08,8.70">Next we will present TransTab and demonstrate how it addresses these scenarios.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.2" coords="3,108.00,637.35,181.67,8.96">Input processor for columns and cells</head><p><s coords="3,107.53,658.97,396.46,8.64;3,108.00,669.88,62.81,8.64">We build the input processor (1) to accept variable-column tables (2) to retain knowledge across tabular datasets.</s><s coords="3,173.90,669.88,330.45,8.64;3,108.00,680.79,63.53,8.64">The idea is to convert tabular data (cells in columns) into a sequence of semantically encoded tokens.</s><s coords="3,174.62,680.79,329.38,8.64;3,107.67,691.70,263.16,8.64">We utilize the following observation to create the sequence: the column description (e.g., column name) decides the meaning of cells in that column.</s><s coords="3,374.10,691.70,129.90,8.64;3,108.00,702.29,302.50,8.96">For example, if a cell in column smoking history has value 1, it indicates the individual has a smoking history.</s><s coords="3,413.59,702.29,90.65,8.96;3,108.00,713.34,265.56,8.82">Similarly, cell value 60 in column weight indicates 60 kg in weight instead of 60 years old.</s><s coords="3,376.65,713.51,127.35,8.64;4,108.00,75.48,234.92,8.64">Motivated by the discussion, we propose to include column names into the tabular modeling.</s><s coords="4,346.01,75.48,158.16,8.70;4,108.00,86.39,397.25,8.64;4,108.00,97.30,322.72,8.64">As a result, TransTab treats any tabular data as the composition of three elements: text (for categorical &amp; textual cells and column names), continuous values (for numerical cells), and boolean values (for binary cells) .</s><s coords="4,435.49,97.30,68.51,8.64;4,108.00,108.20,397.38,8.64;4,108.00,119.11,222.45,8.70">Fig. <ref type="figure" coords="4,456.35,97.30,5.08,8.64">2</ref> illustrates a visual example of how these elements are leveraged to process the four basic types of features: categorical/textual cat, binary bin, and numerical num.</s></p><p><s coords="4,108.00,135.11,118.98,8.96">Categorical/Textual feature.</s><s coords="4,230.09,135.50,257.15,8.64">A category or textual feature contains a sequence of text tokens.</s><s coords="4,490.35,135.50,13.83,8.64;4,108.00,146.09,396.00,9.65;4,108.00,157.32,94.71,8.64">For the categorical feature cat, we concatenate the column name with the feature value x c , which forms as a sequence of tokens.</s><s coords="4,205.82,157.32,298.43,8.64;4,108.00,167.88,171.27,9.68;4,279.27,166.34,19.03,6.12;4,301.29,167.91,202.71,9.65;4,108.00,179.14,72.12,8.64">This sentence is then tokenized and matched to the token embedding matrix to generate the feature embedding E c ∈ R nc×d where d is the embedding dimension and n c is the number of tokens.</s></p><p><s coords="4,108.00,195.14,64.57,8.96">Binary feature.</s><s coords="4,175.65,195.21,330.09,9.65">The binary feature bin is usually an assertive description and its value x b ∈ {0, 1}.</s><s coords="4,108.00,207.12,292.98,9.68;4,400.98,205.58,18.95,6.79;4,420.43,207.47,83.57,8.64;4,108.00,218.38,135.77,8.64">If x b = 1, then bin is tokenized and encoded to the embeddings E b ∈ R n b ×d ; if not, it will not be processed to the subsequent steps.</s><s coords="4,246.90,218.38,257.44,8.64;4,108.00,229.29,288.52,8.64">This design significantly reduces the computational and memory cost when the inputs have high-dimensional and sparse one-hot features.</s></p><p><s coords="4,108.00,245.29,80.05,8.96">Numerical feature.</s><s coords="4,191.15,245.68,312.85,8.64;4,108.00,256.59,396.00,8.64;4,108.00,267.50,19.27,8.64">We do not concatenate column names and values for numerical feature because the tokenization-embedding paradigm was notoriously known to be bad at discriminating numbers <ref type="bibr" coords="4,108.00,267.50,15.42,8.64" target="#b20">[21]</ref>.</s><s coords="4,130.42,267.50,147.68,8.64">Instead, we process them separately.</s><s coords="4,281.26,267.15,222.75,9.68;4,108.00,281.67,7.20,7.11;4,115.20,277.91,20.01,6.12;4,135.71,279.80,2.48,8.64">num is encoded as same as cat and bin to get E u,col ∈ R nu×d .</s><s coords="4,141.30,279.80,362.70,8.64;4,108.00,290.36,396.00,9.68;4,108.00,301.62,139.09,8.64">We then multiply the numerical features with the column embedding to yield the numerical embedding as E u = x u × E u,col<ref type="foot" coords="4,240.30,289.04,3.49,6.05" target="#foot_2">foot_2</ref> , which we identify gets an edge on more complicated numerical embedding techniques empirically.</s></p><p><s coords="4,107.64,317.66,396.36,9.68;4,108.00,327.50,365.57,11.56;4,473.57,328.47,14.39,6.12;4,488.46,330.36,2.49,8.64">At last, E c , E u , E b all pass the layer normalization <ref type="bibr" coords="4,310.53,318.01,16.47,8.64" target="#b21">[22]</ref> and the same linear layer to be aligned to the same space, then are concatenated with [cls] embedding to yield E = Ẽc ⊗ Ẽu ⊗ Ẽb ⊗ e [cls] .</s></p><p><s coords="4,107.64,346.75,396.36,8.64;4,108.00,357.66,325.93,8.64">As a result, all cell values are contextualized regarding the corresponding column properties thus the semantic meaning of one element can vary depending on the context composition.</s><s coords="4,437.02,357.66,66.98,8.64;4,108.00,368.57,198.17,8.64">This formulation benefits the knowledge transfer across tables a lot.</s><s coords="4,309.25,368.39,194.75,8.82;4,108.00,379.30,102.49,8.82">For example, previously smoked depicts the same thing as smoking history.</s><s coords="4,214.59,379.48,289.57,8.64;4,107.74,390.07,293.12,9.02">Previous methods never capture this connection while it is possible for TransTab to learn to recognize that 1 under both columns are equivalent.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.3" coords="4,108.00,413.94,106.55,8.96">Gated transformers</head><p><s coords="4,107.69,434.30,350.85,8.64">The gated tabular transformer is an adaption of the classical transformer in NLP <ref type="bibr" coords="4,439.27,434.30,15.42,8.64" target="#b22">[23]</ref>.</s><s coords="4,462.75,434.30,41.25,8.64;4,108.00,445.21,353.36,8.64">It consists of two main components: multi-head self-attention layer and gated feedforward layers.</s><s coords="4,464.72,445.21,39.28,8.64;4,108.00,455.77,65.93,8.99;4,173.93,454.23,2.52,6.12;4,179.48,455.80,298.24,8.96">The input representation Z l at the l-th layer is first adopted for exploring interactions between features:</s></p><formula xml:id="formula_0">Z l att = MultiHeadAttn(Z l ) = [head 1 , head 2 , . . . , head h ]W O ,<label>(1)</label></formula><formula xml:id="formula_1">head i = Attention(Z l W Q i , Z l W K i , Z l W V i ),<label>(2)</label></formula><p><s coords="4,107.64,507.24,23.97,8.64">where</s></p><formula xml:id="formula_2">Z 0 = E at the first layer; W O ∈ R d×d ; {W Q i , W K i , W V i } are weight matrices (in R d× d h</formula><p><s coords="4,490.06,507.24,13.93,8.64;4,108.00,517.83,220.50,8.96">) of query, key, value of the i-th head self-attention module.</s></p><p><s coords="4,107.69,534.18,140.68,8.99;4,248.38,532.64,2.52,6.12;4,248.38,538.94,6.97,6.05;4,258.93,534.18,230.25,8.99;4,489.34,532.64,2.52,6.12;4,496.25,534.21,7.75,8.74;4,108.00,546.20,16.93,8.74;4,124.93,544.63,2.52,6.12;4,124.93,550.93,6.97,6.05;4,132.40,546.17,8.27,8.77;4,140.83,544.63,6.20,6.12;4,147.53,546.17,156.79,8.99;4,304.48,544.63,2.52,6.12;4,311.52,546.20,30.55,8.74;4,342.07,544.63,4.92,6.12;4,350.64,546.52,153.36,8.64;4,108.00,557.08,205.39,9.84">The multi-head attention output Z l att is further transformed by a token-wise gating layer as g l = σ(Z l att w G ), where σ(•) is a sigmoid function; g l ∈ [0, 1] n controls the magnitude of each token embedding before Z att goes to the linear projection.</s><s coords="4,316.47,557.43,175.66,8.64">This gates then filters the linear layer output</s></p><formula xml:id="formula_3">Z l+1 = Linear (g l Z l att ) ⊕ Linear(Z l att )<label>(3)</label></formula><p><s coords="4,108.00,590.31,141.82,8.99;4,249.82,588.76,12.65,6.12;4,266.94,590.34,17.81,9.30;4,284.75,588.76,15.30,6.12;4,300.55,590.66,2.54,8.64">to obtain the transformer output Z l+1 ∈ R n×d .</s><s coords="4,308.13,590.66,195.87,8.64;4,108.00,602.65,193.65,8.64">This mechanism is learnt to focus on important features by redistributing the attention on tokens.</s><s coords="4,304.74,602.31,117.94,9.05;4,422.68,600.76,14.39,6.12;4,440.05,602.34,64.12,8.96;4,108.00,613.56,151.91,8.64">The final [cls] embedding z [cls] at the L-th layer is used by the classifier for prediction.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.4" coords="4,108.00,637.11,259.54,9.09">Self-supervised and supervised pretraining of TransTab</head><p><s coords="4,107.69,657.48,396.31,8.64;4,108.00,668.39,85.26,8.64">The input processor accepts variable-column tables, which opens the door for tabular pretraining on heterogeneous tables.</s><s coords="4,196.35,668.21,309.33,8.88">In detail, TransTab is feasible for self-supervised and supervised pretraining.</s></p><p><s coords="4,108.00,684.39,90.35,9.09">Self-supervised VPCL.</s><s coords="4,200.64,684.77,304.61,8.64;4,107.64,695.68,263.92,8.64">Most SSL tabular methods work on the whole fixed set of columns <ref type="bibr" coords="4,461.94,684.77,10.67,8.64" target="#b1">[2,</ref><ref type="bibr" coords="4,474.90,684.77,12.40,8.64" target="#b23">24,</ref><ref type="bibr" coords="4,489.59,684.77,11.74,8.64" target="#b10">11]</ref>, which take high computational costs and are prone to overfitting.</s><s coords="4,374.85,695.68,129.16,8.64;5,108.00,75.48,396.00,8.64;5,108.00,86.39,209.27,8.64">Instead, we take tabular vertical partitions to build positive and negative samples for CL under the hypothesis that the powerful representation should model view-invariant factors.</s><s coords="5,320.95,86.39,183.39,8.64;5,108.00,97.30,168.22,8.64">In detail, we subset columns as illustrated by Fig. <ref type="figure" coords="5,126.80,97.30,4.96,8.64" target="#fig_1">3</ref> where Self-VPCL is on the top right.</s><s coords="5,279.30,97.30,71.13,8.64">Suppose a sample</s></p><formula xml:id="formula_4">x i = {v 1 i , . . . , v K i } with K partitions v k i .</formula><p><s coords="5,124.42,109.34,379.57,8.64;5,108.00,120.25,97.60,8.64">Neighbouring partitions can have overlapping regions which are justified by the percentage of columns of the partition.</s><s coords="5,208.70,120.25,295.31,8.64;5,108.00,131.16,61.38,8.64">Self-VPCL takes partitions from the same sample as the positive and others as the negative:</s></p><formula xml:id="formula_5">ℓ(X) = - B i=1 K k=1 K k =k log exp ψ(v k i , v k i ) B j=1 K k † =1 exp ψ(v k i , v k † j ) , (<label>4</label></formula><formula xml:id="formula_6">)</formula><p><s coords="5,107.64,202.28,268.32,8.96">where B is the batch size; ψ(•, •) is the cosine similarity function.</s><s coords="5,379.87,202.14,124.13,9.09;5,108.00,214.58,189.01,8.99;5,297.01,213.03,14.39,6.12;5,311.90,214.93,2.54,8.64">ψ applies to ẑ[cls] which is the linear projection of partition v's embedding z [cls] .</s><s coords="5,319.32,214.93,185.92,8.64;5,108.00,225.84,396.00,8.64;5,108.00,236.75,50.34,8.64">Compared with vanilla CL like SCARF <ref type="bibr" coords="5,485.98,214.93,15.42,8.64" target="#b10">[11]</ref>, Self-VPCL significantly expand the positive and negative sampling for learning more robust and rich embeddings.</s><s coords="5,161.43,236.75,342.58,8.64;5,108.00,247.65,379.49,8.64">What is more, this vertical partition sampling is extremely friendly to column-oriented databases <ref type="bibr" coords="5,148.39,247.65,16.55,8.64" target="#b24">[25]</ref> which support the fast querying a subset of columns from giant data warehouses.</s><s coords="5,490.58,247.65,13.59,8.64;5,108.00,258.24,347.72,8.96">For the sake of computational efficiency, when K &gt; 2, we randomly sample two partitions.</s><s coords="5,108.00,274.56,73.02,9.09">Supervised VPCL.</s><s coords="5,183.67,274.95,114.02,8.64;5,108.00,285.86,188.04,8.64;5,108.00,296.77,189.69,8.64;5,108.00,307.68,189.69,8.64;5,108.00,318.59,53.55,8.64">When we own labeled tabular data for pretraining, one natural idea would be taking task-specific predicting heads for pretraining on vanilla supervised loss, e.g., crossentropy loss.</s><s coords="5,169.93,318.59,126.11,8.64;5,108.00,329.50,188.03,8.64;5,108.00,340.41,104.90,8.64">In finetuning, these heads are dropped and a new head will be added on top of the pretrained encoder.</s><s coords="5,217.18,340.41,78.86,8.64;5,108.00,351.32,188.04,8.64;5,108.00,362.22,56.80,8.64">However, we argue it is suboptimal and may undermine the model transferability.</s><s coords="5,167.92,362.22,128.28,8.64;5,108.00,373.13,189.28,8.64;5,108.00,384.04,93.54,8.64">The reason behind is that tabular datasets vary dramatically in size, task definition, and class distributions.</s><s coords="5,206.07,384.04,89.97,8.70;5,108.00,394.95,189.69,8.64;5,108.00,405.86,189.78,8.64">Pretraining TransTab using supervised loss inevitably causes the encoder biased to the major tasks and classes.</s><s coords="5,108.00,416.77,188.03,8.64;5,108.00,427.68,188.04,8.64;5,108.00,438.59,64.81,8.64">Moreover, the suitable hyperparameter range is often distinct across tabular data when applying supervised loss.</s><s coords="5,177.41,438.59,120.29,8.64;5,108.00,449.50,188.03,8.64;5,108.00,460.41,91.68,8.64">The same set of hyperparameters can cause overfitting on one dataset and underfitting on another.</s><s coords="5,202.78,460.41,93.25,8.64;5,108.00,471.32,189.69,8.64;5,108.00,482.22,145.30,8.64">Therefore, it is tricky to pick appropriate hyperparameters for pretraining based on vanilla supervised loss.</s></p><p><s coords="5,108.00,498.61,396.00,8.70;5,108.00,509.52,150.10,8.64">In this paper, we propose VPCL for pretraining inspired by supervised CL <ref type="bibr" coords="5,410.38,498.61,16.73,8.64" target="#b25">[26]</ref> which was proved robust to noise and hyperparameters.</s><s coords="5,261.72,509.52,242.28,8.64;5,107.75,520.43,259.96,8.64">As illustrated by Fig. <ref type="figure" coords="5,351.52,509.52,3.81,8.64" target="#fig_1">3</ref>, we build positive pairs considering views from the same class except for only from the same sample:</s></p><formula xml:id="formula_7">ℓ(X, y) = - B i=1 B j=1 K k=1 K k =1 1{y j = y i } log exp ψ(v k i , v k j ) B j † =1 K k † =1 1{y j † = y i } exp ψ(v k i , v k † j † ) .<label>(5)</label></formula><p><s coords="5,107.70,580.34,41.07,9.68;5,148.77,578.80,6.02,6.12;5,148.77,585.01,2.82,6.12;5,159.04,580.34,154.24,8.99">y = {y i } B i are labels; 1{•} is indicator function.</s><s coords="5,319.13,580.69,184.88,8.70;5,108.00,591.60,157.89,8.64">VPCL relieves multiple pretraining predictors required to adjust to different datasets.</s><s coords="5,270.21,591.60,233.78,8.70;5,108.00,602.51,394.02,8.64">Moreover, VPCL exposes more feature embeddings to the supervision by partitioning hence providing more discriminative and generalizable representations.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3" coords="5,108.00,629.96,83.02,10.75">Experiments</head><p><s coords="5,108.00,655.33,344.67,8.64">In this section, we aim at answering the following questions by extensive experiments:</s></p><p><s coords="5,108.00,675.68,23.69,9.03">• Q1.</s><s coords="5,134.78,676.07,367.55,8.70">How does TransTab perform compared with baselines under the vanilla supervised setting?</s><s coords="5,108.00,688.95,23.69,9.03">• Q2.</s><s coords="5,134.75,689.34,369.69,8.70;5,108.00,702.22,23.69,9.03">How well does TransTab address incremental columns from a stream of data (S(2) in Fig. <ref type="figure" coords="5,491.97,689.34,4.16,8.64" target="#fig_0">1</ref>)? • Q3.</s><s coords="5,134.78,702.61,369.22,8.70;5,116.47,713.51,250.91,8.64;6,145.58,223.77,12.72,8.64;6,108.00,236.68,23.69,9.03">How is the impact of TransTab learned from multiple tables (with different columns) drawn from the same domain on its predictive ability (S(1) in Fig. <ref type="figure" coords="5,354.65,713.51,4.24,8.64" target="#fig_0">1</ref>)?  <ref type="figure" coords="6,145.58,223.77,4.24,8.64" target="#fig_0">1</ref>)? • Q5.</s><s coords="6,138.26,237.07,367.39,8.64;6,116.47,247.98,125.12,8.64">Is the proposed vertical partition CL better than vanilla supervised pretraining and selfsupervised CL (S(3) in Fig. <ref type="figure" coords="6,228.87,247.98,4.24,8.64" target="#fig_0">1</ref>)?</s></p><p><s coords="6,108.00,268.36,38.46,8.96">Datasets.</s><s coords="6,150.33,268.57,353.68,8.82;6,108.00,279.66,120.23,8.64;6,230.73,277.99,3.49,6.05;6,234.71,279.66,2.48,8.64">We introduce clinical trial mortality prediction datasets where each includes a distinct group of patients and columns <ref type="foot" coords="6,230.73,277.99,3.49,6.05" target="#foot_3">3</ref> .</s><s coords="6,240.30,279.66,130.21,8.64">The data statistics are in Table <ref type="table" coords="6,363.06,279.66,3.72,8.64" target="#tab_0">1</ref>.</s><s coords="6,373.61,279.66,130.39,8.64;6,108.00,290.57,396.00,8.64;6,108.00,301.48,195.95,8.64">Accurately predicting the patient mortality in clinical trials is crucial because it helps identify catastrophic treatment then save patients from harm and improve the clinical trial design.</s><s coords="6,307.83,301.48,196.16,8.64;6,108.00,312.39,263.25,8.70">Considering they are from a similar domain, we can utilize them to test if TransTab can achieve transfer learning.</s><s coords="6,374.34,312.39,129.66,8.64;6,108.00,323.30,202.10,8.64">Besides, we also include a set of public tabular datasets, the statistics are in Table <ref type="table" coords="6,302.63,323.30,3.74,8.64" target="#tab_6">7</ref>.</s></p><p><s coords="6,108.00,339.30,99.11,8.96">Dataset pre-processing.</s><s coords="6,210.21,339.69,293.79,8.64;6,108.00,350.60,314.86,8.64">For all baselines, we represent categorical features by ordinal encoding if they need to specify categorical features, otherwise one-hot encoding is used.</s><s coords="6,426.33,350.60,77.67,8.64;6,108.00,361.19,182.83,8.96">Numerical features are scaled to [0, 1] by min-max normalization.</s><s coords="6,293.91,361.51,210.08,8.70;6,108.00,372.41,364.57,8.64">Exceptionally for TransTab, we map the categorical feature index to its original description, e.g., mapping class "1" under "gender" to "female".</s></p><p><s coords="6,108.00,388.41,158.37,8.96">Model and implementation protocols.</s><s coords="6,269.36,388.80,234.64,8.64;6,108.00,399.71,65.01,8.64">Unless specified otherwise, we keep the settings fixed across all experiments.</s><s coords="6,176.98,399.71,327.02,8.70;6,108.00,410.62,377.25,8.64">TransTab uses 2 layers of gated transformers where the embedding dimensions of numbers and tokens are 128, and the hidden dimension of intermediate dense layers is 256.</s><s coords="6,488.34,410.62,15.66,8.64;6,108.00,421.53,120.77,8.64">The attention module has 8 heads.</s><s coords="6,232.21,421.53,233.82,8.64">We choose ReLU activations and do not activate dropout.</s><s coords="6,469.46,421.53,34.54,8.64;6,107.74,432.12,397.09,9.02;6,108.00,443.03,122.15,8.96">We train TransTab using Adam optimizer <ref type="bibr" coords="6,243.56,432.44,16.59,8.64" target="#b26">[27]</ref> with learning rate in {2e-5, 5e-5, 1e-4} and no weight decay; batch size is in {16, 64, 128}.</s><s coords="6,235.84,443.35,268.16,8.64;6,108.00,454.26,135.02,8.64">We set a maximum self-supervised pretraining epochs of 50 and supervised training epochs of 100.</s><s coords="6,246.10,454.26,259.65,8.64">A patience of 10 is kept for supervised training for early stopping.</s></p><p><s coords="6,108.00,465.17,353.04,8.64">Experiments were conducted with one RTX3070 GPU, i7-10700 CPU, and 16GB RAM.</s></p><p><s coords="6,108.00,481.17,41.79,8.96">Baselines.</s><s coords="6,152.90,481.38,351.10,8.82;6,108.00,492.29,397.65,8.82;6,107.44,503.19,247.90,8.82">We include the following baselines for comparison: Logistic regression (LR); XGBoost <ref type="bibr" coords="6,108.00,492.46,15.34,8.64" target="#b27">[28]</ref>; Multilayer perceptron (MLP); SeLU MLP (SNN) <ref type="bibr" coords="6,321.57,492.46,15.34,8.64" target="#b28">[29]</ref>; TabNet <ref type="bibr" coords="6,373.58,492.46,15.34,8.64" target="#b29">[30]</ref>; DCN <ref type="bibr" coords="6,418.24,492.46,10.65,8.64" target="#b0">[1]</ref>; AutoInt <ref type="bibr" coords="6,466.52,492.46,15.34,8.64" target="#b30">[31]</ref>; Tab-Transformer <ref type="bibr" coords="6,158.68,503.37,10.65,8.64" target="#b4">[5]</ref>; FT-Transformer <ref type="bibr" coords="6,240.42,503.37,15.34,8.64" target="#b31">[32]</ref>; VIME <ref type="bibr" coords="6,287.88,503.37,10.65,8.64" target="#b1">[2]</ref>; SCARF <ref type="bibr" coords="6,336.44,503.37,15.12,8.64" target="#b10">[11]</ref>.</s><s coords="6,358.38,503.37,145.62,8.64;6,108.00,514.28,146.95,8.64">We provide the baseline architectures and implementations in Appendix B.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3.1" coords="6,108.00,539.25,125.45,8.96">Q1. Supervised learning</head><p><s coords="6,108.00,559.97,396.34,8.64;6,107.69,570.88,32.27,8.64">Results of supervised learning on clinical trial mortality prediction datasets are summarized by Table <ref type="table" coords="6,132.38,570.88,3.79,8.64" target="#tab_1">2</ref>.</s><s coords="6,143.05,570.88,262.86,8.64">Note that all methods including ours do not perform pre-training.</s><s coords="6,409.00,570.88,95.00,8.64;6,108.00,581.79,114.68,8.64">We see that our method outperforms baselines on all.</s><s coords="6,225.76,581.79,278.23,8.64;6,108.00,592.70,120.85,8.64">From the view of method ranks, we surprisingly identify that LR wins over half of baseline methods.</s><s coords="6,231.96,592.70,272.04,8.70;6,108.00,603.61,397.74,8.64">Except for TransTab, FT-Transformer is the only model that shows significant superiority over LR, which illustrates the potential of transformers for tabular modeling.</s><s coords="6,107.64,614.52,396.36,8.64;6,108.00,625.43,226.70,8.64">Additional results on public datasets are available in Table <ref type="table" coords="6,347.58,614.52,5.08,8.64" target="#tab_7">8</ref> where we witness that our method is comparable to the state-of-the-art baseline tabular models.</s><s coords="6,337.73,625.43,166.27,8.64;6,108.00,636.34,388.18,8.64">We also discover the baselines drawn from the CTR prediction literature (DCN and AutoInt) turn out the be competitive in tabular modeling.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3.2" coords="6,108.00,661.30,164.48,8.96">Q2. Feature incremental learning</head><p><s coords="6,108.00,682.03,396.00,8.64;6,108.00,692.93,113.93,8.64">For previous tabular models, we should either drop new features or drop old data when confronting feature incremental learning.</s><s coords="6,225.02,692.93,278.98,8.70;7,107.53,568.51,120.30,8.64">By contrast, TransTab is able to continually learn from new data with  We report the best of the two.</s><s coords="7,231.12,568.51,211.88,8.70">TransTab applies to learning from all three subsets.</s><s coords="7,446.30,568.51,57.70,8.64;7,108.00,579.41,313.99,8.64">Table <ref type="table" coords="7,471.20,568.51,5.08,8.64" target="#tab_2">3</ref> shows the results where we find our method outperforms baselines by a great margin.</s><s coords="7,425.11,579.41,78.89,8.64;7,107.74,590.32,266.14,8.70">It demonstrates that TransTab makes the best of incremental features to learn better.</s><s coords="7,378.73,590.32,125.27,8.64;7,108.00,601.23,136.48,8.64">Similar observations appear in public datasets, shown by Table <ref type="table" coords="7,237.01,601.23,3.74,8.64" target="#tab_8">9</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3.3" coords="7,108.00,634.80,115.39,8.96">Q3. Transfer learning</head><p><s coords="7,107.53,658.97,287.52,8.70">We further test if TransTab is able to transfer knowledge across tables.</s><s coords="7,398.14,658.97,89.57,8.64">Results are in Table <ref type="table" coords="7,480.13,658.97,3.78,8.64" target="#tab_3">4</ref>.</s><s coords="7,490.79,658.97,13.21,8.64;7,108.00,669.88,289.69,8.64">We split each dataset into two subsets with 50% overlaps of their columns.</s><s coords="7,401.53,669.88,102.47,8.64;7,108.00,680.79,225.41,8.64">Baselines are trained and tested on set1 (only label-supervision) or set2 separately.</s><s coords="7,336.50,680.79,167.50,8.64;7,108.00,691.70,269.83,8.64">For our method we pretrain it on set1 then finetune it on set2 and report its performance on set2, and vice versa.</s><s coords="7,380.92,691.70,123.08,8.70;7,108.00,702.61,310.67,8.64">We observe that TransTab can benefit from knowledge transfer across tables to reach superior performances.</s><s coords="7,421.75,702.61,82.25,8.64;7,108.00,713.51,190.15,8.64">Similar observations are made on public datasets shown by Table <ref type="table" coords="7,285.69,713.51,8.30,8.64" target="#tab_9">10</ref>.</s><s coords="8,107.64,389.91,396.36,8.64;8,108.00,400.82,233.21,8.64">Although there are numerous papers on zero-shot learning (ZSL) in CV and NLP <ref type="bibr" coords="8,440.27,389.91,15.89,8.64" target="#b32">[33,</ref><ref type="bibr" coords="8,458.69,389.91,12.50,8.64" target="#b33">34,</ref><ref type="bibr" coords="8,473.72,389.91,11.92,8.64" target="#b34">35]</ref>, we notice that ZSL was hardly mentioned in tabular domain.</s><s coords="8,344.91,400.82,159.57,8.64;8,108.00,411.73,397.75,8.64">In this experiment, we refer to the ZSL scenario mentioned by S(4) of Fig. <ref type="figure" coords="8,258.11,411.73,5.08,8.64" target="#fig_0">1</ref> where we split the raw table into three equal-size subsets.</s><s coords="8,107.69,422.64,146.29,8.64">Three subsets have distinct columns.</s><s coords="8,257.08,422.46,246.92,8.82;8,108.00,433.55,165.12,8.64">For the zero-shot setting, the model learns from set1+set2 and is tested on set3 without further training.</s><s coords="8,276.36,433.55,227.64,8.64;8,108.00,444.46,298.92,8.64">In this scenario, the model needs to leverage the learned knowledge from set1 and set2 to support the inference on a new table set3.</s><s coords="8,410.02,444.46,93.98,8.64;8,108.00,455.19,396.00,8.82;8,108.00,466.10,348.02,8.82">Besides, we design two baselines for comparison: supervised where the model learns from set3 and predicts on set3 and transfer where the model learns from set1+set2 and continues to be finetuned on set3.</s><s coords="8,459.16,466.28,44.84,8.64;8,108.00,477.19,42.32,8.64">Results are in Table <ref type="table" coords="8,142.81,477.19,3.76,8.64" target="#tab_4">5</ref>.</s><s coords="8,153.41,477.19,350.59,8.64;8,108.00,488.10,33.79,8.64">We surprisingly find the ZSL model gets better performance than the supervised one on average.</s><s coords="8,146.19,488.10,357.81,8.70;8,108.00,499.00,396.67,8.64;8,108.00,509.91,124.09,8.64">It boils down to that (1) ZSL TransTab succeeds to retain the learned knowledge from set1+set2 for predicting on a new table (set3) and ( <ref type="formula" coords="8,315.87,499.00,3.95,8.64" target="#formula_1">2</ref>) ZSL can benefit from more data (set1+set2) than the supervised (set3 only).</s><s coords="8,235.18,509.91,268.82,8.64;8,108.00,520.82,285.91,8.64">Meanwhile, the transfer model takes the advantage of set1+set2 and is adapted for set3 by finetuning, hence reaches the best performance.</s><s coords="8,398.07,520.82,105.93,8.64;8,107.74,531.73,324.83,8.70">Similarly, we witness that TransTab is able to make zero-shot predictions on public datasets as in Table <ref type="table" coords="8,420.12,531.73,8.30,8.64" target="#tab_10">11</ref>.</s></p><p><s coords="8,107.64,548.12,396.36,8.64;8,108.00,559.03,89.62,8.64">Additional sensitivity check is provided by Fig. <ref type="figure" coords="8,305.61,548.12,5.08,8.64">6</ref> where we vary the overlap ratio of two subsets from the same dataset.</s><s coords="8,200.71,559.03,303.29,8.64;8,108.00,569.94,170.99,8.64">We witness that our model makes reasonable predictions even if the training set has no column overlap with the test set.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3.5" coords="8,108.00,598.57,222.73,8.96">Q5. Supervised and self-supervised pretraining</head><p><s coords="8,107.53,620.76,396.47,8.70;8,108.00,631.67,42.45,8.64">We take experiments to compare the proposed VPCL with the vanilla transfer learning strategy, as in Table <ref type="table" coords="8,142.91,631.67,3.77,8.64" target="#tab_5">6</ref>.</s><s coords="8,153.54,631.67,350.72,8.70;8,108.00,642.58,170.65,8.64">We observe that the vanilla strategy harms the performance on two datasets while VPCL always brings positive effect for finetuning.</s><s coords="8,281.73,642.58,222.43,8.64;8,108.00,653.49,396.00,8.64;8,107.74,664.40,355.03,8.70">Besides, we conduct experiments on varying the number of partitions and show the average AUROC on all five datasets, shown by Fig. <ref type="figure" coords="8,429.58,653.49,3.81,8.64" target="#fig_3">4</ref>. We specify that VPCL demonstrates an advantage over self-VPCL when we increase the partition numbers.</s></p><p><s coords="8,107.53,680.79,227.24,8.64">We also explore if pretraining works on public datasets.</s><s coords="8,338.43,680.79,165.74,8.64;8,108.00,691.70,396.00,8.64;8,108.00,702.61,287.54,8.64">Results in Table <ref type="table" coords="8,406.64,680.79,10.16,8.64" target="#tab_11">12</ref> somewhat match our expectations that pretraining on unrelated tabular data usually yields few benefits for finetuning because these tables define totally different columns and targeted tasks.</s><s coords="8,398.63,702.61,105.37,8.64;8,108.00,713.34,397.74,8.88">We also show the ablation on the number of partitions by Fig. <ref type="figure" coords="8,250.34,713.51,4.99,8.64" target="#fig_4">5</ref> where VPCL consistently outperforms the Supervised baseline.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="4" coords="9,108.00,251.95,93.74,10.75">Related Works</head><p><s coords="9,107.67,277.34,83.85,8.96">Tabular Prediction.</s><s coords="9,197.61,277.73,306.75,8.64;9,108.00,288.64,280.15,8.64">To enhance tabular predictions, numerous recent works try to design new algorithms <ref type="bibr" coords="9,153.96,288.64,15.89,8.64" target="#b27">[28,</ref><ref type="bibr" coords="9,172.34,288.64,12.50,8.64" target="#b35">36,</ref><ref type="bibr" coords="9,187.33,288.64,12.50,8.64" target="#b36">37,</ref><ref type="bibr" coords="9,202.32,288.64,12.50,8.64" target="#b29">30,</ref><ref type="bibr" coords="9,217.31,288.64,12.50,8.64" target="#b37">38,</ref><ref type="bibr" coords="9,232.31,288.64,12.50,8.64" target="#b31">32,</ref><ref type="bibr" coords="9,247.30,288.64,7.52,8.64" target="#b4">5,</ref><ref type="bibr" coords="9,257.31,288.64,12.50,8.64" target="#b9">10,</ref><ref type="bibr" coords="9,272.30,288.64,7.52,8.64" target="#b6">7,</ref><ref type="bibr" coords="9,282.31,288.64,12.50,8.64" target="#b38">39,</ref><ref type="bibr" coords="9,297.30,288.64,12.50,8.64" target="#b39">40,</ref><ref type="bibr" coords="9,312.30,288.64,12.50,8.64" target="#b40">41,</ref><ref type="bibr" coords="9,327.29,288.64,12.50,8.64" target="#b41">42,</ref><ref type="bibr" coords="9,342.28,288.64,12.50,8.64" target="#b42">43,</ref><ref type="bibr" coords="9,357.27,288.64,12.50,8.64" target="#b43">44,</ref><ref type="bibr" coords="9,372.27,288.64,11.92,8.64" target="#b44">45]</ref>.</s><s coords="9,391.24,288.64,112.76,8.64;9,108.00,299.55,396.35,8.64;9,107.64,310.46,186.07,8.64">However, it was argued that boosting algorithms and MLPs are still the competitive choices for tabular data modeling, especially when the sample size is small <ref type="bibr" coords="9,229.60,310.46,15.85,8.64" target="#b31">[32,</ref><ref type="bibr" coords="9,247.93,310.46,12.49,8.64" target="#b45">46,</ref><ref type="bibr" coords="9,262.90,310.46,12.49,8.64" target="#b38">39,</ref><ref type="bibr" coords="9,277.87,310.46,11.88,8.64" target="#b46">47]</ref>.</s><s coords="9,296.80,310.46,207.20,8.64;9,108.00,321.37,224.44,8.64">To alleviate label scarcity issue, SSL pretraining on unlabeled tabular data was introduced <ref type="bibr" coords="9,263.25,321.37,10.87,8.64" target="#b1">[2,</ref><ref type="bibr" coords="9,276.62,321.37,12.49,8.64" target="#b23">24,</ref><ref type="bibr" coords="9,291.60,321.37,12.49,8.64" target="#b9">10,</ref><ref type="bibr" coords="9,306.58,321.37,7.51,8.64" target="#b8">9,</ref><ref type="bibr" coords="9,316.58,321.37,11.89,8.64" target="#b10">11]</ref>.</s><s coords="9,335.54,321.19,168.46,8.82;9,108.00,332.28,340.55,8.64">Nonetheless, none of them is transferable across tables then is able to extend the success of pretraining to the tabular domain.</s><s coords="9,452.32,332.28,51.67,8.64;9,108.00,343.18,396.00,8.64;9,108.00,354.09,396.17,8.64;9,108.00,365.00,58.67,8.64">For practical tabular predictions, the common case is that we own a lot of labeled samples collected with diverse protocols hence heavy preprocessing is needed to align them by either dropping many samples or many features.</s><s coords="9,169.75,365.00,334.25,8.70;9,108.00,375.91,211.84,8.64">By contrast, TransTab accepts variable-column tables and therefore can learn from different tables at scale and transfer to the target task.</s><s coords="9,322.93,375.91,181.07,8.64;9,108.00,386.82,328.87,8.64">Also, it can support diverse tabular prediction tasks as depicted in Fig. <ref type="figure" coords="9,206.56,386.82,3.74,8.64" target="#fig_0">1</ref>, which cannot be done by off-the-shelf tabular methods.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="9,107.67,402.82,77.01,8.96">Transfer learning.</head><p><s coords="9,187.79,403.21,316.21,8.64;9,108.00,414.12,396.00,8.64;9,108.00,425.03,302.86,8.64">Transfer learning (TL) has long been a popular research field since the proposal of ImageNet <ref type="bibr" coords="9,161.01,414.12,15.34,8.64" target="#b47">[48]</ref>, which gives rise to splendid works on utilizing supervised pretraining on a large general database and finetune on a small downstream task <ref type="bibr" coords="9,333.73,425.03,15.65,8.64" target="#b48">[49,</ref><ref type="bibr" coords="9,351.54,425.03,12.40,8.64" target="#b49">50,</ref><ref type="bibr" coords="9,366.09,425.03,12.40,8.64" target="#b50">51,</ref><ref type="bibr" coords="9,380.65,425.03,12.40,8.64" target="#b51">52,</ref><ref type="bibr" coords="9,395.20,425.03,11.74,8.64" target="#b52">53]</ref>.</s><s coords="9,413.83,425.03,90.16,8.64;9,108.00,435.94,396.00,8.64;9,108.00,446.85,265.31,8.64">TL is also fast-growing in NLP beginning at BERT <ref type="bibr" coords="9,217.41,435.94,15.17,8.64" target="#b19">[20]</ref>, which often leverages web-scale unlabeled texts for self-supervised pretraining and then applies to specific tasks <ref type="bibr" coords="9,292.68,446.85,15.88,8.64" target="#b33">[34,</ref><ref type="bibr" coords="9,311.40,446.85,12.50,8.64" target="#b53">54,</ref><ref type="bibr" coords="9,326.74,446.85,12.50,8.64" target="#b54">55,</ref><ref type="bibr" coords="9,342.08,446.85,12.50,8.64" target="#b55">56,</ref><ref type="bibr" coords="9,357.42,446.85,11.92,8.64" target="#b56">57]</ref>.</s><s coords="9,377.43,446.85,127.05,8.64;9,108.00,457.76,89.62,8.64">However, few work was on TL in tabular predictions.</s><s coords="9,202.23,457.76,302.12,8.70;9,108.00,468.66,396.00,8.64;9,108.00,479.57,99.08,8.64">As mentioned in §1, TransTab paves the way for effective tabular TL by establishing a feature processing protocol that applies for most table inputs, such that it shares knowledge across tables.</s></p><p><s coords="9,108.00,495.57,204.65,8.96">Self-supervised learning &amp; contrastive learning.</s><s coords="9,317.25,495.96,186.75,8.64;9,108.00,506.87,397.25,8.64;9,108.00,517.78,45.80,8.64">SSL uses unlabeled data with pretext tasks to learn useful representations and most of them are in CV and NLP <ref type="bibr" coords="9,381.33,506.87,15.89,8.64" target="#b19">[20,</ref><ref type="bibr" coords="9,400.15,506.87,12.50,8.64" target="#b16">17,</ref><ref type="bibr" coords="9,415.58,506.87,12.50,8.64" target="#b14">15,</ref><ref type="bibr" coords="9,431.02,506.87,12.50,8.64" target="#b15">16,</ref><ref type="bibr" coords="9,446.45,506.87,12.50,8.64" target="#b57">58,</ref><ref type="bibr" coords="9,461.88,506.87,12.50,8.64" target="#b22">23,</ref><ref type="bibr" coords="9,477.31,506.87,12.50,8.64" target="#b58">59,</ref><ref type="bibr" coords="9,492.74,506.87,12.50,8.64" target="#b59">60,</ref><ref type="bibr" coords="9,108.00,517.78,12.48,8.64" target="#b60">61,</ref><ref type="bibr" coords="9,122.98,517.78,12.48,8.64" target="#b61">62,</ref><ref type="bibr" coords="9,137.96,517.78,11.88,8.64" target="#b62">63]</ref>.</s><s coords="9,156.91,517.60,347.09,8.82;9,108.00,528.69,396.82,8.64;9,108.00,539.60,396.83,8.64;9,108.00,550.51,164.02,8.64">Recent SSL tabular models can be classified into reconstruction and contrastive based methods: TabNet <ref type="bibr" coords="9,181.50,528.69,16.73,8.64" target="#b29">[30]</ref> and VIME <ref type="bibr" coords="9,247.32,528.69,11.75,8.64" target="#b1">[2]</ref> try to recover the corrupted inputs with auto-encoding loss; SCARF <ref type="bibr" coords="9,141.38,539.60,16.47,8.64" target="#b10">[11]</ref> takes a SimCLR-like <ref type="bibr" coords="9,244.49,539.60,16.46,8.64" target="#b63">[64]</ref> contrastive loss between the sample and its corrupted version; SubTab <ref type="bibr" coords="9,141.53,550.51,11.74,8.64" target="#b8">[9]</ref> takes a combination of both.</s><s coords="9,275.78,550.51,228.21,8.64;9,108.00,561.42,227.61,8.64">Nevertheless, all fail to learn transferable models across tables such that cannot benefit from pretraining with scale.</s><s coords="9,338.64,561.42,165.36,8.64;9,108.00,572.33,303.77,8.64">Contrastive learning can also be applied to supervised learning by leveraging class labels to build positive samples <ref type="bibr" coords="9,392.71,572.33,15.24,8.64" target="#b25">[26]</ref>.</s><s coords="9,414.88,572.33,89.12,8.64;9,108.00,583.23,345.52,8.64">Our work extends it to to the tabular domain, which we prove works better than vanilla supervised pretraining.</s><s coords="9,456.60,583.23,47.40,8.64;9,108.00,594.14,396.00,8.64;9,108.00,605.05,19.25,8.64">The vertical partition sampling also enjoys high query speed from large databases which are often column-oriented <ref type="bibr" coords="9,108.00,605.05,15.40,8.64" target="#b24">[25]</ref>.</s><s coords="9,130.35,605.05,373.83,8.64;9,108.00,615.96,131.95,8.64">Another line of research takes table pretraining table semantic parsing <ref type="bibr" coords="9,416.54,605.05,15.88,8.64" target="#b64">[65,</ref><ref type="bibr" coords="9,434.91,605.05,12.50,8.64" target="#b65">66,</ref><ref type="bibr" coords="9,449.91,605.05,12.50,8.64" target="#b66">67,</ref><ref type="bibr" coords="9,464.90,605.05,12.50,8.64" target="#b67">68,</ref><ref type="bibr" coords="9,479.89,605.05,13.34,8.64" target="#b68">69]</ref> or table-to-text generation <ref type="bibr" coords="9,205.58,615.96,15.89,8.64" target="#b69">[70,</ref><ref type="bibr" coords="9,224.06,615.96,11.92,8.64" target="#b70">71]</ref>.</s><s coords="9,243.32,615.96,260.67,8.64;9,108.00,626.87,234.75,8.64">But these methods either encode the whole table instead of each row or do not demonstrate to benefit tabular prediction yet.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="5" coords="9,108.00,655.01,75.07,10.75">Conclusion</head><p><s coords="9,107.69,680.79,263.65,8.70">This paper proposes TransTab that accepts variable-column inputs.</s><s coords="9,374.30,680.79,129.70,8.64;9,108.00,691.70,396.00,8.64;9,108.00,702.61,73.10,8.64">By the proposed vertical partition contrastive learning, it can benefit from supervised pretraining from multiple tabular datasets with low memory cost.</s><s coords="9,184.71,702.61,319.29,8.64;9,108.00,713.51,162.01,8.64">We envision it to be the basis of tabular foundation models and widely used to tabular-related applications in the future.</s></p><p><s coords="14,147.19,75.48,182.50,8.64">(b) Did you mention the license of the assets?</s><s coords="14,332.81,75.48,171.19,8.64;14,163.79,86.39,59.63,8.64">[Yes] Licenses are available referring to the provided links.</s><s coords="14,147.75,99.29,356.25,8.64;14,163.79,110.20,72.78,8.64">(c) Did you include any new assets either in the supplemental material or as a URL? [Yes] See Appendix §C.</s><s coords="14,147.19,123.10,356.81,8.64;14,163.79,134.01,61.43,8.64">(d) Did you discuss whether and how consent was obtained from people whose data you're using/curating?</s><s coords="14,228.31,134.01,96.40,8.64">[Yes] See Appendix §C.</s><s coords="14,147.75,146.91,356.25,8.64;14,163.79,157.82,132.99,8.64">(e) Did you discuss whether the data you are using/curating contains personally identifiable information or offensive content?</s><s coords="14,299.87,157.82,96.40,8.64;14,131.41,172.71,7.47,8.64">[Yes] See Appendix §C. 5.</s><s coords="14,143.87,172.71,288.05,8.64;14,147.75,187.61,356.25,8.64;14,163.79,198.52,232.76,8.64">If you used crowdsourcing or conducted research with human subjects... (a) Did you include the full text of instructions given to participants and screenshots, if applicable? [N/A] This paper does not use crowdsourcing.</s><s coords="14,147.19,211.42,357.16,8.64;14,163.79,222.33,337.22,8.64">(b) Did you describe any potential participant risks, with links to Institutional Review Board (IRB) approvals, if applicable? [N/A] This paper does not use crowdsourcing.</s><s coords="14,147.75,235.23,356.25,8.64;14,163.79,246.14,140.84,8.64">(c) Did you include the estimated hourly wage paid to participants and the total amount spent on participant compensation?</s><s coords="14,307.72,246.14,184.30,8.64">[N/A] This paper does not use crowdsourcing.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="15,108.00,73.71,165.03,10.75">A Broader impact of this work</head><p><s coords="15,107.69,97.89,397.55,8.64;15,108.00,108.80,396.00,8.64;15,107.64,119.70,347.08,8.64">Tabular data is the most common data format used in practical data analysis including healthcare, finance, business, advertising, manufacturing, etc. Regardless of its importance, much more effort was made to play deep learning with other domains like vision, language, and audio.</s><s coords="15,458.72,119.70,46.52,8.64;15,108.00,130.61,310.38,8.64">As a result, non-deep algorithms especially tree-based still dominate tabular data analysis.</s><s coords="15,421.46,130.61,82.53,8.64;15,108.00,141.52,396.00,8.70;15,108.00,152.43,171.66,8.64">This paper opens the door to leverage the power of transfer learning in the tabular domain because TransTab is capable of dealing with variable-column input tables.</s><s coords="15,282.93,152.43,221.24,8.64;15,108.00,163.34,396.00,8.70;15,108.00,174.25,93.67,8.64">This property also alleviates the workload required for data preprocessing because TransTab permits missing features and make good predictions based on the remaining features.</s><s coords="15,205.31,174.25,299.04,8.64;15,108.00,185.16,384.68,8.64">This advance is expected to bring tremendous savings of time and money from the data engineering which often takes up 80% of efforts for data science projects <ref type="bibr" coords="15,473.41,185.16,15.42,8.64" target="#b71">[72]</ref>.</s><s coords="15,497.79,185.16,6.21,8.64;15,108.00,196.07,396.00,8.64;15,108.00,206.98,81.07,8.64">It also sheds light on developing foundation models for the tabular domain because of the success of pretraining on scale.</s></p><p><s coords="15,107.69,223.37,396.31,8.64;15,108.00,234.28,396.00,8.70;15,108.00,245.18,75.71,8.64">The potential negative effect would be that it requires more effort on solving data privacy issues because TransTab works better when features are represented by descriptive texts compared with discretized indices.</s><s coords="15,186.81,245.18,317.20,8.64;15,108.00,256.09,139.58,8.64">However, this can be alleviated by mapping features to machine-readable tokens in advance by a private codebook.</s><s coords="15,251.71,256.09,252.29,8.70;15,108.00,267.00,84.93,8.64">Besides, TransTab needs more resources than simple models like MLP and Trees.</s><s coords="15,198.01,267.00,305.98,8.64;15,108.00,277.91,188.43,8.64">The main cause is the use of full attention in multihead attention modules and the tokenization in the featurizing process.</s><s coords="15,299.52,277.91,204.49,8.64;15,108.00,288.82,255.33,8.64">The former problem can be alleviated by replacing transformers with MLP-based blocks like gated attention units.</s><s coords="15,366.43,288.82,137.92,8.64;15,108.00,299.73,171.17,8.64">The latter can be circumvented by pre-tokenization before the model training.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="15,108.00,325.66,233.02,10.75">B Baseline architecture and implementation</head><p><s coords="15,108.00,349.83,334.39,8.64">In this section, we introduce the implementation details of baselines in experiments.</s></p><p><s coords="15,108.00,368.64,223.63,8.64;15,331.63,366.97,3.49,6.05;15,338.10,368.64,147.34,8.64">• LR: Use the default setting of the package scikit-learn <ref type="foot" coords="15,331.63,366.97,3.49,6.05" target="#foot_4">4</ref> except the max iterations is set 1000.</s></p><p><s coords="15,108.00,380.83,396.00,8.96;15,116.47,391.74,36.25,8.74">• XGBoost: We set the maximum number of estimators in {50, 100, 500} and the max depth in {4, 6, 8}.</s><s coords="15,155.81,392.06,186.60,8.64">Implemented based on the XGBoost package<ref type="foot" coords="15,335.93,390.39,3.49,6.05" target="#foot_5">foot_5</ref> .</s></p><p><s coords="15,108.00,404.57,396.00,8.64;15,116.47,415.48,299.49,8.64">• MLP &amp; SNN: We keep the same architecture for both except for their activations: three dense layers with hidden dimensions 256, 256, 1; dropout with rate of 0.1 is used.</s><s coords="15,419.05,415.48,84.95,8.64;15,116.47,426.07,387.53,8.96;15,116.47,437.30,128.96,8.64">They are trained with batch size ∈ {16, 32, 64, 128}, learning rate ∈ {5e-5, 1e-4, 5e-4, 1e-3}, and early stopping patience of 5 with 100 maximum epochs.</s></p><p><s coords="15,108.00,449.81,352.86,8.64;15,460.86,448.14,3.49,6.05;15,464.84,449.81,2.54,8.64">• TabNet: Use the official implementation with the default recommended parameters <ref type="foot" coords="15,460.86,448.14,3.49,6.05" target="#foot_6">6</ref> .</s><s coords="15,472.75,449.81,31.25,8.64;15,116.11,460.40,389.14,9.65;15,116.47,471.31,387.53,8.96;15,116.47,482.53,118.17,8.64">Trained with batch size ∈ {16, 32, 64, 128}, learning rate ∈ {1e-4, 1e-3, 2e-2}, n a , n d ∈ {8, 16, 64, 128}, γ ∈ {1.3, 1.5, 1.8}, categorical embedding dimension ∈ {1, 8, 16} and early stopping patience of 5 with 100 maximum epochs.</s></p><p><s coords="15,108.00,495.05,193.19,8.64;15,301.20,493.38,3.49,6.05;15,305.18,495.05,2.54,8.64">• DCN: Use the implementation by Deep-CTR <ref type="foot" coords="15,301.20,493.38,3.49,6.05" target="#foot_7">7</ref> .</s><s coords="15,310.45,495.05,195.20,8.64;15,116.47,505.95,387.53,8.64;15,116.47,516.54,387.53,8.96;15,115.72,527.77,113.19,8.64">The number of cross is 2; dropout rate for feedforward component is 0.1; MLP part has two dense layers of dimension 256, 128; Trained with batch size ∈ {16, 32, 64, 128}, learning rate ∈ {5e-5, 1e-4, 1e-3}, and early stopping patience of 10 in 100 maximum epochs.</s></p><p><s coords="15,108.00,540.28,203.99,8.64">• AutoInt: Use the implementation by Deep-CTR.</s><s coords="15,314.48,540.28,189.52,8.64;15,116.47,551.19,388.36,8.64;15,116.16,561.78,387.84,8.96;15,116.47,573.01,159.66,8.64">Attention layer number is set 2; Attention head number is set 2; MLP part has two dense layers of dimension 256, 128; dropout deactivated; Trained with batch size ∈ {16, 32, 64, 128}, learning rate ∈ {5e-5, 1e-4, 1e-3}, and early stopping patience of 10 in 100 maximum epochs.</s></p><p><s coords="15,108.00,585.52,205.29,8.64;15,313.29,583.85,3.49,6.05;15,317.28,585.52,2.51,8.64">• TabTransformer: Use the official implementation <ref type="foot" coords="15,313.29,583.85,3.49,6.05" target="#foot_8">8</ref> .</s><s coords="15,322.90,585.52,181.93,8.64;15,116.47,596.11,387.53,8.96;15,116.47,607.02,387.53,8.96;15,114.56,618.25,308.39,8.64">Feed-forward component has 128 dimension; 2 transformer layers are used; The number of heads of attention is ∈ {2, 4, 8}; Dropout rate is 0.1; ReLU activation is used; Trained with batch size ∈ {16, 32, 64, 128}, learning rate ∈ {5e-5,1e-4,1e-3}, and early stopping patience of 10 in 100 maximum epochs.</s></p><p><s coords="15,108.00,630.76,200.71,8.64;15,308.71,629.09,3.49,6.05;15,312.70,630.76,2.45,8.64">• FT-Transformer: Use the official implementation <ref type="foot" coords="15,308.71,629.09,3.49,6.05" target="#foot_9">9</ref> .</s><s coords="15,318.26,630.76,185.74,8.64;15,116.47,641.35,388.36,8.96;16,116.47,455.28,388.78,8.96;16,116.47,466.51,235.75,8.64">Feed-forward component has 128 dimension; 2 transformer layers are used; The number of heads of attention is ∈ {2, 4, 8}; Dropout rate is 0.1; ReLU activation is used; Trained with batch size ∈ {16, 32, 64}, learning rate ∈ {5e-5,1e-4,1e-3}, and early stopping patience of 10 in 100 maximum epochs.</s></p><p><s coords="16,108.00,479.87,349.95,8.64;16,457.95,478.20,6.97,6.05;16,467.92,479.87,36.08,8.64;16,116.47,490.78,387.53,8.64;16,116.47,501.69,57.88,8.64">• VIME: We reproduce it by PyTorch <ref type="bibr" coords="16,260.90,479.87,16.56,8.64" target="#b72">[73]</ref> based on the original official implementation <ref type="foot" coords="16,457.95,478.20,6.97,6.05" target="#foot_10">10</ref> where its encoders, mask estimators, decoders are all one dense layer with the hidden dimension same as the input features.</s><s coords="16,177.45,501.69,326.80,8.64;16,116.47,512.60,387.53,8.64;16,116.47,523.51,354.47,8.64">During the pretraining phase, we train the model on all training data taking mask rate 0.3, batch size 128, learning rate 1e-4, and 10 epochs; during the fine-tuning phase, we add a classifier after the encoder with three dense layers of 100 dimension and ReLU activations.</s><s coords="16,473.98,523.51,30.02,8.64;16,116.11,534.10,387.89,8.96;16,115.72,545.32,113.19,8.64">Trained with batch size ∈ {16, 32, 64, 128}, learning rate {5e-5,1e-4,1e-3}, and early stopping patience of 10 in 100 maximum epochs.</s></p><p><s coords="16,108.00,558.69,396.00,8.64;16,116.47,569.60,85.11,8.64">• SCARF: Since no official code is found, we reproduce it by PyTorch based on the descriptions in the original paper.</s><s coords="16,205.79,569.60,299.95,8.64">A 4-layer encoder and a 2-layer decoder with ReLU activations are used.</s><s coords="16,116.47,580.51,233.42,8.64">Hidden dimensions of their intermediate layers are all 256.</s><s coords="16,352.98,580.51,151.02,8.64;16,116.47,591.42,388.78,8.64;16,116.47,602.33,387.70,8.64;16,116.11,613.23,208.33,8.64">During the pretraining phase, we train the model on all trainign data taking mask rate 0.5, InfoNCE loss <ref type="bibr" coords="16,389.41,591.42,16.73,8.64" target="#b73">[74]</ref> with learning rate 1e-3, batch size 128, and 10 epochs; during the fine-tuning phase, we add a classifier after the encoder with two dense layers with 256 hidden dimensions.</s><s coords="16,327.73,612.92,177.51,8.96;16,116.47,623.82,370.09,8.96">Trained with batch size ∈ {16, 32, 64, 128}, learning rate ∈ {5e-5,1e-4,1e-3}, and early stopping patience of 10 in 100 maximum epochs.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="16,108.00,656.26,213.41,10.75">C Preprocessing of clinical trial datasets</head><p><s coords="16,107.69,681.77,314.41,8.64;16,501.49,681.77,4.25,8.64">The raw real-world de-identified patient-level clinical records are obtained from <ref type="url" coords="16,424.59,681.77,76.90,8.64" target="https://data.projectdatasphere.org/projectdatasphere/html/home">Project Data Sphere</ref>.</s></p><p><s coords="16,107.64,692.68,378.56,8.64">All clinical trial data used in this paper are available under registration for the data platform.</s><s coords="16,490.20,692.68,13.96,8.64;17,108.00,456.08,396.00,8.64;17,108.00,466.99,357.50,8.64">For each trial, we manage to extract patient's baseline information as the features, including demographic information, medical history, medication history, lab test, vital signs, adverse events, etc.</s><s coords="17,468.59,466.99,35.76,8.64;17,108.00,477.90,396.17,8.64;17,108.00,488.81,351.95,8.64">We draw the target labels from the survival analysis section where censoring is considered as "alive" and other events are tagged "mortality" so as to transform the datasets into binary prediction tasks.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="17,108.00,515.44,146.13,10.75">D Establishment of subsets</head><p><s coords="17,108.00,540.31,140.77,8.64">For experiments in §3.2, §3.3, §3.4,</s><s coords="17,251.26,540.31,231.59,8.64">we create subsets randomly with a fixed seed, respectively.</s><s coords="17,485.94,540.31,18.06,8.64;17,108.00,551.22,164.23,8.64">That is, subsets vary across these experiments.</s></p><p><s coords="17,135.40,572.59,128.03,8.64">• Feature incremental learning.</s><s coords="17,266.97,572.27,238.78,9.65">The columns are splitted into three distinct parts v 1 , v 2 , v 3 .</s><s coords="17,143.87,583.18,251.06,9.65">Set1 contains v 1 , set2 contains v 1 , v 2 , and set3 has v 1 , v 2 , v 3 .</s><s coords="17,399.65,583.50,104.35,8.64;17,143.87,594.41,78.31,8.64">Three sets have the equal number of samples.</s></p><p><s coords="17,135.40,609.30,78.74,8.64">• Transfer learning.</s><s coords="17,217.23,608.99,287.60,9.65;17,143.87,620.21,95.15,8.64">The columns are splitted into two parts v 1 , v 2 where v 1 and v 2 have 50% of elements overlapped.</s><s coords="17,242.11,620.21,175.28,8.64">Two sets have the equal number of samples.</s></p><p><s coords="17,135.40,635.11,80.05,8.64">• Zeroshot learning.</s><s coords="17,218.52,634.79,230.08,9.65">The columns are splitted into three distinct parts v 1 , v 2 , v 3 .</s><s coords="17,451.67,635.11,52.33,8.64;17,143.87,645.70,148.82,9.65">Set1 contains v 1 , set2 contains v 2 , set3 contains v 3 .</s><s coords="17,295.77,646.02,181.15,8.64">Three sets have the equal number of samples.</s><s coords="18,235.53,605.06,140.64,8.64">Table 13: Benchmark dataset links.</s></p></div><figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_0"><head>Figure 1 :</head><label>1</label><figDesc><div><p><s coords="2,108.00,276.11,325.92,8.64">Figure1: The demonstration of ML modeling on different tabular data settings.</s><s coords="2,438.01,276.11,66.16,8.64;2,108.00,287.02,396.34,8.64;2,108.00,297.54,113.87,9.03">Previous tabular methods only do vanilla supervised training or pretraining on the same table due to they only accept fixed-column tables.</s><s coords="2,225.16,297.93,278.84,8.70;2,107.75,308.45,97.86,9.03">By contrast, TransTab covers more new tasks (1) to (4) as it accepts variable-column tables.</s><s coords="2,208.70,308.84,116.20,8.64">Details are presented in §2.1.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_1"><head>Figure 3 :</head><label>3</label><figDesc><div><p><s coords="5,306.00,421.17,199.65,8.64;5,306.00,432.08,198.00,8.64;5,306.00,442.99,112.92,8.64">Figure3: The demonstration of contrastive learning methods (different pieces can either be distinct or be overlapped partially).</s><s coords="5,424.74,442.99,79.26,8.64;5,306.00,453.90,199.66,8.70;5,306.00,464.81,198.00,8.64;5,306.00,475.72,59.49,8.64">Self-VPCL: Positive pairs are partitions of the same sample; VPCL: Positive pairs are partitions of the sample belonging to the same class.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_2"><figDesc><div><p><s coords="7,108.00,535.78,85.57,8.64">incremental features.</s><s coords="7,197.88,535.78,306.12,8.64;7,108.00,546.69,210.77,8.64">We split the raw dataset into three subsets: set1, 2, and 3 which mimic the incremental feature scenario shown by (2) in Fig.1.</s><s coords="7,321.95,546.69,182.72,8.64;7,108.00,557.60,397.75,8.64">Baseline methods apply to two scenarios: (a) learning from all data that only have features of set1 and (b) learning from the data of set3 only.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_3"><head>Figure 4 :</head><label>4</label><figDesc><div><p><s coords="18,108.00,516.59,194.22,8.64;18,107.74,527.11,196.05,9.09">Figure 4: Analysis of the number of partitions for VPCL and self-VPCL on the clinical trial datasets.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_4"><head>Figure 5 :</head><label>5</label><figDesc><div><p><s coords="18,309.96,516.59,194.22,8.64;18,309.70,527.11,171.90,9.09">Figure 5: Analysis of the number of partitions for VPCL and self-VPCL on the public datasets</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_0"><head>Table 1 :</head><label>1</label><figDesc><div><p><s coords="6,143.09,80.12,360.91,8.64;6,108.00,91.03,396.00,8.64;6,108.00,101.94,244.02,8.64;6,134.78,212.86,369.89,8.70;6,116.47,223.77,26.02,8.64">Statistics of the use clinical trial mortality prediction datasets.All are binary classification tasks.Positive ratio means the ratio of data points belong the positive class.NCTxxx are trial identifiers which can be linked to trials on ClinicalTrials.gov.Can TransTab be a zero-shot learner when pretrained on tables and infer on a new table (S(4) in Fig.</s></p></div></figDesc><table><row><cell>Name</cell><cell cols="5">Datapoints Categorical Binary Numerical Positive ratio</cell></row><row><cell cols="2">NCT00041119 3871</cell><cell>5</cell><cell>8</cell><cell>2</cell><cell>0.07</cell></row><row><cell cols="2">NCT00174655 994</cell><cell>3</cell><cell>31</cell><cell>15</cell><cell>0.02</cell></row><row><cell cols="2">NCT00312208 1651</cell><cell>5</cell><cell>12</cell><cell>6</cell><cell>0.19</cell></row><row><cell cols="2">NCT00079274 2968</cell><cell>5</cell><cell>8</cell><cell>3</cell><cell>0.12</cell></row><row><cell cols="2">NCT00694382 1604</cell><cell>1</cell><cell>29</cell><cell>11</cell><cell>0.45</cell></row><row><cell>• Q4.</cell><cell></cell><cell></cell><cell></cell><cell></cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_1"><head>Table 2 :</head><label>2</label><figDesc><div><p><s coords="7,146.33,79.74,357.67,9.03;7,108.00,91.03,29.18,8.64">Test AUROC results on clinical trial mortality datasets the under supervised learning setting.</s><s coords="7,140.27,91.03,363.73,8.64;7,108.00,101.76,396.83,8.82;7,107.69,112.85,156.35,8.64">All the remaining tables in this paper follow these setups to avoid clutter: the metric values are averaged over 10 random seeds; the Rank column reports the average rank across all datasets; Top results for each dataset are in bold.</s></p></div></figDesc><table><row><cell>Methods</cell><cell cols="6">N00041119 N00174655 N00312208 N00079274 N00694382 Rank(Std)</cell></row><row><cell>LR</cell><cell>0.6364</cell><cell>0.8543</cell><cell>0.7382</cell><cell>0.7067</cell><cell>0.7360</cell><cell>5.40(1.14)</cell></row><row><cell>XGBoost</cell><cell>0.5937</cell><cell>0.5000</cell><cell>0.6911</cell><cell>0.6784</cell><cell>0.7440</cell><cell>9.60(3.71)</cell></row><row><cell>MLP</cell><cell>0.6340</cell><cell>0.6189</cell><cell>0.7427</cell><cell>0.6967</cell><cell>0.7063</cell><cell>8.00(2.83)</cell></row><row><cell>SNN</cell><cell>0.6335</cell><cell>0.9130</cell><cell>0.7469</cell><cell>0.6948</cell><cell>0.7246</cell><cell>5.80(2.39)</cell></row><row><cell>TabNet</cell><cell>0.5856</cell><cell>0.5401</cell><cell>0.6910</cell><cell>0.6031</cell><cell>0.7113</cell><cell>11.40(0.89)</cell></row><row><cell>DCN</cell><cell>0.6349</cell><cell>0.7577</cell><cell>0.7431</cell><cell>0.6952</cell><cell>0.7458</cell><cell>5.60(2.51)</cell></row><row><cell>AutoInt</cell><cell>0.6327</cell><cell>0.7502</cell><cell>0.7479</cell><cell>0.6958</cell><cell>0.7411</cell><cell>6.20(2.59)</cell></row><row><cell>TabTrans</cell><cell>0.6187</cell><cell>0.9035</cell><cell>0.7069</cell><cell>0.7178</cell><cell>0.7229</cell><cell>7.20(3.56)</cell></row><row><cell>FT-Trans</cell><cell>0.6372</cell><cell>0.9073</cell><cell>0.7586</cell><cell>0.7090</cell><cell>0.7231</cell><cell>4.20(2.28)</cell></row><row><cell>VIME</cell><cell>0.6397</cell><cell>0.8533</cell><cell>0.7227</cell><cell>0.6790</cell><cell>0.7232</cell><cell>7.00(3.08)</cell></row><row><cell>SCARF</cell><cell>0.6248</cell><cell>0.9310</cell><cell>0.7267</cell><cell>0.7176</cell><cell>0.7103</cell><cell>6.60(3.91)</cell></row><row><cell cols="2">TransTab 0.6408</cell><cell>0.9428</cell><cell>0.7770</cell><cell>0.7281</cell><cell>0.7648</cell><cell>1.00(0.00)</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_2"><head>Table 3 :</head><label>3</label><figDesc><div><p><s coords="7,158.65,321.10,329.61,9.03">Test AUROC results on clinical trial datasets under feature incremental learning.</s></p></div></figDesc><table><row><cell>Methods</cell><cell cols="6">N00041119 N00174655 N00312208 N00079274 N00694382 Rank(Std)</cell></row><row><cell>LR</cell><cell>0.6213</cell><cell>0.8485</cell><cell>0.6801</cell><cell>0.6258</cell><cell>0.7236</cell><cell>4.6(3.21)</cell></row><row><cell>XGBoost</cell><cell>0.5735</cell><cell>0.7890</cell><cell>0.6760</cell><cell>0.6038</cell><cell>0.6463</cell><cell>8.8(2.59)</cell></row><row><cell>MLP</cell><cell>0.6371</cell><cell>0.7754</cell><cell>0.6871</cell><cell>0.6220</cell><cell>0.6851</cell><cell>6.2(2.95)</cell></row><row><cell>SNN</cell><cell>0.5765</cell><cell>0.7440</cell><cell>0.6854</cell><cell>0.6336</cell><cell>0.7035</cell><cell>6.4(2.30)</cell></row><row><cell>TabNet</cell><cell>0.5548</cell><cell>0.8419</cell><cell>0.5849</cell><cell>0.6052</cell><cell>0.6668</cell><cell>9.0(3.39)</cell></row><row><cell>DCN</cell><cell>0.5172</cell><cell>0.5846</cell><cell>0.6640</cell><cell>0.6535</cell><cell>0.6957</cell><cell>8.2(4.16)</cell></row><row><cell>AutoInt</cell><cell>0.5232</cell><cell>0.6075</cell><cell>0.7031</cell><cell>0.6394</cell><cell>0.6974</cell><cell>7.2(3.56)</cell></row><row><cell>TabTrans</cell><cell>0.5599</cell><cell>0.7652</cell><cell>0.6433</cell><cell>0.6365</cell><cell>0.6841</cell><cell>8.2(1.10)</cell></row><row><cell>FT-Trans</cell><cell>0.5552</cell><cell>0.8045</cell><cell>0.7148</cell><cell>0.6471</cell><cell>0.6815</cell><cell>5.8(3.11)</cell></row><row><cell>VIME</cell><cell>0.6101</cell><cell>0.8114</cell><cell>0.3705</cell><cell>0.6444</cell><cell>0.6436</cell><cell>7.4(4.22)</cell></row><row><cell>SCARF</cell><cell>0.5996</cell><cell>0.6261</cell><cell>0.7072</cell><cell>0.6535</cell><cell>0.6957</cell><cell>5.2(2.97)</cell></row><row><cell cols="2">TransTab 0.6797</cell><cell>0.8545</cell><cell>0.7617</cell><cell>0.6857</cell><cell>0.7795</cell><cell>1.0(0.00)</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_3"><head>Table 4 :</head><label>4</label><figDesc><div><p><s coords="8,156.67,79.74,333.57,9.03">Test AUROC results on clinical trial datasets under transfer learning across tables.</s></p></div></figDesc><table><row><cell>Methods</cell><cell cols="2">N00041119</cell><cell cols="2">N00174655</cell><cell cols="2">N00312208</cell><cell cols="2">N00079274</cell><cell cols="2">N00694382</cell><cell>Rank(Std)</cell></row><row><cell></cell><cell>set1</cell><cell>set2</cell><cell>set1</cell><cell>set2</cell><cell>set1</cell><cell>set2</cell><cell>set1</cell><cell>set2</cell><cell>set1</cell><cell>set2</cell></row><row><cell>LR</cell><cell cols="10">0.625 0.647 0.789 0.819 0.701 0.735 0.635 0.685 0.675 0.763 5.33(1.73)</cell></row><row><cell>XGBoost</cell><cell cols="10">0.638 0.575 0.574 0.886 0.690 0.700 0.596 0.647 0.592 0.677 7.56(3.75)</cell></row><row><cell>MLP</cell><cell cols="10">0.639 0.621 0.314 0.857 0.683 0.744 0.620 0.675 0.648 0.765 6.56(3.32)</cell></row><row><cell>SNN</cell><cell cols="10">0.627 0.634 0.215 0.754 0.687 0.732 0.631 0.683 0.651 0.759 7.44(2.07)</cell></row><row><cell>TabNet</cell><cell cols="10">0.564 0.558 0.856 0.592 0.671 0.657 0.443 0.605 0.581 0.677 10.67(2.96)</cell></row><row><cell>DCN</cell><cell cols="10">0.636 0.625 0.767 0.790 0.711 0.698 0.682 0.664 0.658 0.737 6.33(2.45)</cell></row><row><cell>AutoInt</cell><cell cols="10">0.629 0.630 0.843 0.730 0.725 0.698 0.679 0.665 0.686 0.661 5.89(2.89)</cell></row><row><cell>TabTrans</cell><cell cols="10">0.616 0.647 0.866 0.822 0.675 0.677 0.618 0.702 0.652 0.718 6.22(3.38)</cell></row><row><cell>FT-Trans</cell><cell cols="10">0.627 0.641 0.836 0.858 0.720 0.741 0.692 0.692 0.652 0.740 4.22(2.28)</cell></row><row><cell>VIME</cell><cell cols="10">0.603 0.625 0.312 0.726 0.601 0.642 0.477 0.668 0.614 0.715 10.44(1.51)</cell></row><row><cell>SCARF</cell><cell cols="10">0.635 0.657 0.651 0.814 0.653 0.686 0.682 0.701 0.671 0.776 5.56(3.40)</cell></row><row><cell cols="11">TransTab 0.653 0.653 0.904 0.846 0.730 0.756 0.680 0.711 0.747 0.774 1.78(1.30)</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_4"><head>Table 5 :</head><label>5</label><figDesc><div><p><s coords="8,166.30,275.36,314.31,9.03">Test AUROC results on clinical trial datasets under zero-shot learning setting.</s></p></div></figDesc><table><row><cell cols="6">TransTab N00041119 N00174655 N00312208 N00079274 N00694382</cell></row><row><cell cols="2">Supervised 0.5854</cell><cell>0.6484</cell><cell>0.7536</cell><cell>0.7087</cell><cell>0.6479</cell></row><row><cell>Transfer</cell><cell>0.6130</cell><cell>0.6909</cell><cell>0.7658</cell><cell>0.7163</cell><cell>0.6752</cell></row><row><cell>Zero-shot</cell><cell>0.5990</cell><cell>0.6752</cell><cell>0.7576</cell><cell>0.7036</cell><cell>0.6740</cell></row><row><cell cols="2">3.4 Q4. Zero-shot learning</cell><cell></cell><cell></cell><cell></cell><cell></cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_5"><head>Table 6 :</head><label>6</label><figDesc><div><p><s coords="9,143.12,79.74,360.88,9.03;9,108.00,90.85,396.00,8.82;9,108.00,101.76,200.80,8.82;9,108.00,212.91,396.00,8.64;9,108.00,223.81,211.01,8.64">Test AUROC on clinical trial datasets under the across-table pretraining plus finetuning setting.Supervised: baseline supervised model; Transfer: vanilla supervised transfer learning.Red shows the one worse than the Supervised baseline.Nevertheless, it is still worth investigating the table phenotypes to aggregate tables which are more likely to benefit from each other by transfer learning.</s></p></div></figDesc><table><row><cell cols="6">TransTab N00041119 N00174655 N00312208 N00079274 N00694382</cell></row><row><cell cols="2">Supervised 0.6313</cell><cell>0.8348</cell><cell>0.7444</cell><cell>0.6885</cell><cell>0.7293</cell></row><row><cell>Transfer</cell><cell>0.6424</cell><cell>0.8183</cell><cell>0.7458</cell><cell>0.6928</cell><cell>0.7239</cell></row><row><cell>Self-VPCL</cell><cell>0.6412</cell><cell>0.8577</cell><cell>0.7486</cell><cell>0.7069</cell><cell>0.7348</cell></row><row><cell>VPCL</cell><cell>0.6405</cell><cell>0.8583</cell><cell>0.7517</cell><cell>0.7063</cell><cell>0.7392</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_6"><head>Table 7 :</head><label>7</label><figDesc><div><p><s coords="16,142.37,80.12,361.63,8.64;16,108.00,91.03,346.21,8.64">Statistics of the used public datasets.All are binary classification tasks.Positive ratio means the ratio of data points belong the positive class.Source links are available at Table13.</s></p></div></figDesc><table><row><cell>Name</cell><cell cols="5">N Datapoints Categorical Binary Numerical Positive ratio</cell></row><row><cell>credit-g (CG)</cell><cell>1000</cell><cell>11</cell><cell>2</cell><cell>7</cell><cell>0.7</cell></row><row><cell cols="2">credit-approval (CA) 690</cell><cell>6</cell><cell>3</cell><cell>6</cell><cell>0.56</cell></row><row><cell>dresses-sales (DS)</cell><cell>500</cell><cell>11</cell><cell>0</cell><cell>1</cell><cell>0.42</cell></row><row><cell>adult (AD)</cell><cell>48842</cell><cell>12</cell><cell>0</cell><cell>2</cell><cell>0.24</cell></row><row><cell cols="2">cylinder-bands (CB) 540</cell><cell>13</cell><cell>4</cell><cell>18</cell><cell>0.58</cell></row><row><cell>blastchar (BL)</cell><cell>7043</cell><cell>11</cell><cell>5</cell><cell>3</cell><cell>0.27</cell></row><row><cell>insurance-co (IO)</cell><cell>5822</cell><cell>2</cell><cell>0</cell><cell>83</cell><cell>0.06</cell></row><row><cell>1995-income (IC)</cell><cell>32561</cell><cell>8</cell><cell>0</cell><cell>6</cell><cell>0.24</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_7"><head>Table 8 :</head><label>8</label><figDesc><div><p><s coords="16,142.92,231.10,361.07,9.03;16,108.00,242.40,161.35,8.64">Test AUROC results on public datasets the under supervised learning setting.The dataset name is abbreviated referring to Table7.</s></p></div></figDesc><table><row><cell>Methods</cell><cell>CG</cell><cell>CA</cell><cell>DS</cell><cell>AD</cell><cell>CB</cell><cell>BL</cell><cell>IO</cell><cell>IC</cell><cell>Rank(Std)</cell></row><row><cell>LR</cell><cell cols="9">0.720 0.836 0.557 0.851 0.748 0.801 0.769 0.860 9.88(1.90)</cell></row><row><cell>XGBoost</cell><cell cols="9">0.726 0.895 0.587 0.912 0.892 0.821 0.758 0.925 5.12(3.86)</cell></row><row><cell>MLP</cell><cell cols="9">0.643 0.832 0.568 0.904 0.613 0.832 0.779 0.893 9.25(2.07)</cell></row><row><cell>SNN</cell><cell cols="9">0.641 0.880 0.540 0.902 0.621 0.834 0.794 0.892 8.00(3.32)</cell></row><row><cell>TabNet</cell><cell cols="9">0.585 0.800 0.478 0.904 0.680 0.819 0.742 0.896 10.75(1.49)</cell></row><row><cell>DCN</cell><cell cols="9">0.739 0.870 0.674 0.913 0.848 0.840 0.768 0.915 4.12(1.69)</cell></row><row><cell>AutoInt</cell><cell cols="9">0.744 0.866 0.672 0.913 0.808 0.844 0.762 0.916 4.62(2.52)</cell></row><row><cell>TabTrans</cell><cell cols="9">0.718 0.860 0.648 0.914 0.855 0.820 0.794 0.882 6.50(3.12)</cell></row><row><cell>FT-Trans</cell><cell cols="9">0.739 0.859 0.657 0.913 0.862 0.841 0.793 0.915 3.94(1.35)</cell></row><row><cell>VIME</cell><cell cols="9">0.735 0.852 0.485 0.912 0.769 0.837 0.786 0.908 6.06(2.83)</cell></row><row><cell>SCARF</cell><cell cols="9">0.733 0.861 0.663 0.911 0.719 0.833 0.758 0.905 6.75(2.12)</cell></row><row><cell cols="10">TransTab 0.768 0.881 0.643 0.907 0.851 0.845 0.822 0.919 3.00(1.93)</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_8"><head>Table 9 :</head><label>9</label><figDesc><div><p><s coords="17,141.98,79.74,362.02,9.03;17,108.00,91.03,191.51,8.64">Test AUROC results on public datasets the under feature incremental learning setting.The dataset name is abbreviated referring to Table7.</s></p></div></figDesc><table><row><cell>Methods</cell><cell>CG</cell><cell>CA</cell><cell>DS</cell><cell>AD</cell><cell>CB</cell><cell>BL</cell><cell>IO</cell><cell>IC</cell><cell>Rank(Std)</cell></row><row><cell>LR</cell><cell cols="9">0.670 0.773 0.475 0.832 0.727 0.806 0.655 0.825 8.88(2.80)</cell></row><row><cell>XGBoost</cell><cell cols="9">0.608 0.817 0.527 0.891 0.778 0.816 0.692 0.898 5.50(3.13)</cell></row><row><cell>MLP</cell><cell cols="9">0.586 0.676 0.516 0.890 0.631 0.825 0.626 0.885 9.50(2.07)</cell></row><row><cell>SNN</cell><cell cols="9">0.583 0.738 0.442 0.888 0.644 0.818 0.643 0.881 9.69(1.28)</cell></row><row><cell>TabNet</cell><cell cols="9">0.573 0.689 0.419 0.886 0.571 0.837 0.680 0.882 9.19(3.34)</cell></row><row><cell>DCN</cell><cell cols="9">0.674 0.835 0.578 0.893 0.778 0.840 0.660 0.891 3.38(2.01)</cell></row><row><cell>AutoInt</cell><cell cols="9">0.671 0.825 0.563 0.893 0.769 0.836 0.676 0.887 4.75(1.25)</cell></row><row><cell>TabTrans</cell><cell cols="9">0.653 0.732 0.584 0.856 0.784 0.792 0.674 0.828 7.62(3.78)</cell></row><row><cell>FT-Trans</cell><cell cols="9">0.662 0.824 0.626 0.892 0.768 0.840 0.645 0.889 4.81(2.59)</cell></row><row><cell>VIME</cell><cell cols="9">0.621 0.697 0.571 0.892 0.769 0.803 0.683 0.881 7.00(3.01)</cell></row><row><cell>SCARF</cell><cell cols="9">0.651 0.753 0.556 0.891 0.703 0.829 0.680 0.887 6.56(1.32)</cell></row><row><cell cols="10">TransTab 0.741 0.879 0.665 0.894 0.791 0.841 0.739 0.897 1.12(0.35)</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_9"><head>Table 10 :</head><label>10</label><figDesc><div><p><s coords="17,170.64,294.63,310.60,9.03;17,172.13,326.64,327.79,5.92">69st AUROC results on public datasets under transfer learning across tables..690.81 0.82 0.47 0.56 0.81 0.81 0.68 0.78 0.77 0.82 0.71 0.81 0.81 0.84 8.57(2.83)</s><s coords="17,112.10,334.12,14.42,5.92;17,148.99,333.86,350.93,6.19">XGB 0.72 0.71 0.85 0.87 0.46 0.63 0.88 0.89 0.80 0.81 0.76 0.82 0.65 0.74 0.92 0.91 5.57(3.62)</s><s coords="17,112.10,341.60,14.05,5.92;17,148.99,341.34,350.93,6.19">MLP 0.67 0.70 0.82 0.86 0.53 0.67 0.89 0.90 0.73 0.82 0.79 0.83 0.70 0.78 0.90 0.90 5.00(2.86)</s><s coords="17,112.10,349.09,13.66,5.92;17,148.99,349.09,350.93,5.92">SNN 0.66 0.63 0.85 0.83 0.54 0.42 0.87 0.88 0.57 0.54 0.77 0.82 0.69 0.78 0.87 0.88 8.67(2.92)</s><s coords="17,112.10,356.57,19.94,5.92;17,148.99,356.57,350.93,5.92">TabNet 0.60 0.47 0.66 0.68 0.54 0.53 0.87 0.88 0.58 0.62 0.75 0.83 0.62 0.71 0.88 0.89 9.87(2.92)</s><s coords="17,112.10,367.62,14.42,5.92;17,148.99,367.62,350.93,5.92">DCN 0.69 0.70 0.83 0.85 0.51 0.58 0.88 0.74 0.79 0.78 0.79 0.76 0.70 0.71 0.91 0.90 6.67(2.94)</s><s coords="17,112.10,375.10,21.25,5.92;17,148.99,374.83,350.93,6.19">AutoInt 0.70 0.70 0.82 0.86 0.49 0.55 0.88 0.74 0.77 0.79 0.79 0.76 0.71 0.72 0.91 0.90 6.03(3.23)</s><s coords="17,112.10,386.15,387.82,5.92">TabTrans 0.72 0.72 0.84 0.86 0.54 0.57 0.88 0.90 0.73 0.79 0.78 0.81 0.67 0.71 0.88 0.88 6.03(2.93)</s><s coords="17,112.10,393.36,387.82,6.19">FT-Trans 0.72 0.71 0.83 0.85 0.53 0.64 0.89 0.90 0.76 0.79 0.78 0.84 0.68 0.78 0.91 0.91 4.97(1.95)</s><s coords="17,112.10,404.68,17.46,5.92;17,148.99,404.68,350.93,5.92">VIME 0.59 0.70 0.79 0.76 0.45 0.53 0.88 0.90 0.65 0.81 0.58 0.83 0.67 0.70 0.90 0.90 8.83(3.24)</s><s coords="17,112.10,412.16,21.64,5.92;17,148.99,411.89,350.93,6.19">SCARF 0.69 0.72 0.82 0.85 0.55 0.64 0.88 0.89 0.77 0.73 0.78 0.83 0.71 0.75 0.90 0.89 5.47(2.42)</s><s coords="17,112.10,422.95,387.82,6.23">TransTab 0.74 0.76 0.87 0.89 0.55 0.66 0.88 0.90 0.80 0.80 0.79 0.84 0.73 0.82 0.91 0.91 2.33(2.10)</s></p></div></figDesc><table><row><cell>Methods</cell><cell>CG</cell><cell>CA</cell><cell>DS</cell><cell>AD</cell><cell>CB</cell><cell>BL</cell><cell>IO</cell><cell>IC</cell><cell>Rank(Std)</cell></row><row><cell></cell><cell cols="8">set1 set2 set1 set2 set1 set2 set1 set2 set1 set2 set1 set2 set1 set2 set1 set2</cell><cell></cell></row><row><cell>LR</cell><cell>0.69 0</cell><cell></cell><cell></cell><cell></cell><cell></cell><cell></cell><cell></cell><cell></cell><cell></cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_10"><head>Table 11 :</head><label>11</label><figDesc><div><p><s coords="18,180.27,100.13,291.34,9.03">Test AUROC results on public datasets under zero-shot learning setting.</s></p></div></figDesc><table><row><cell cols="2">TransTab CG</cell><cell>CA</cell><cell>DS</cell><cell>AD</cell><cell>CB</cell><cell>BL</cell><cell>IO</cell><cell>IC</cell></row><row><cell cols="9">Supervised 0.581 0.635 0.571 0.898 0.733 0.822 0.702 0.875</cell></row><row><cell>Transfer</cell><cell cols="8">0.719 0.758 0.561 0.900 0.854 0.831 0.761 0.880</cell></row><row><cell>Zero-shot</cell><cell cols="8">0.685 0.721 0.538 0.892 0.710 0.804 0.742 0.874</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_11"><head>Table 12 :</head><label>12</label><figDesc><div><p><s coords="18,152.20,221.92,351.80,9.03;18,108.00,233.22,29.24,8.64">Test AUROC on public datasets under the across-table pretraining plus finetuning setting.</s><s coords="18,140.33,233.04,344.43,8.82">Supervised: baseline supervised model; Transfer: vanilla supervised transfer learning.</s><s coords="18,487.86,233.22,16.15,8.64;18,108.00,243.95,200.53,8.82">Red shows the one worse than the baseline Supervised.</s></p></div></figDesc><table><row><cell></cell><cell cols="2">TransTab</cell><cell>CG</cell><cell>CA</cell><cell>DS</cell><cell>AD</cell><cell>CB</cell><cell>BL</cell><cell>IO</cell><cell>IC</cell></row><row><cell></cell><cell cols="9">Supervised 0.763 0.858 0.630 0.907 0.841 0.844 0.821 0.919</cell></row><row><cell></cell><cell>Transfer</cell><cell></cell><cell cols="7">0.786 0.861 0.653 0.907 0.819 0.843 0.813 0.918</cell></row><row><cell></cell><cell cols="2">Self-VPCL</cell><cell cols="7">0.777 0.837 0.626 0.907 0.819 0.843 0.823 0.919</cell></row><row><cell></cell><cell>VPCL</cell><cell></cell><cell cols="7">0.776 0.858 0.637 0.907 0.862 0.844 0.819 0.919</cell></row><row><cell>0.73 Avg AUROC 0.74 0.75</cell><cell></cell><cell></cell><cell></cell><cell cols="2">Supervised self-VPCL VPCL</cell><cell></cell><cell></cell><cell></cell></row><row><cell>0.72</cell><cell>2</cell><cell cols="2">3 Num of partitions</cell><cell>4</cell><cell></cell><cell></cell><cell></cell><cell></cell></row></table></figure>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" xml:id="foot_0"><p><s coords="1,108.00,734.04,277.17,7.77">36th Conference on Neural Information Processing Systems (NeurIPS 2022).</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="1" xml:id="foot_1"><p><s coords="2,124.14,704.20,289.77,7.83">Our package is available at https://github.com/RyanWangZf/transtab</s><s coords="2,418.20,704.20,85.81,7.77;2,108.00,714.52,199.90,7.47">with documentation at https://transtab.readthedocs.io/en/latest/.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="2" xml:id="foot_2"><p><s coords="4,124.14,713.88,181.70,8.06">xu is standardized or normalized in preprocessing.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="3" xml:id="foot_3"><p><s coords="6,124.14,714.52,301.20,7.47">https://data.projectdatasphere.org/projectdatasphere/html/access</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="4" xml:id="foot_4"><p><s coords="15,124.14,660.07,146.80,7.77">sklearn.linear_model.LogisticRegression</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="5" xml:id="foot_5"><p><s coords="15,124.14,670.92,56.53,7.77">xgboost.sklearn</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="6" xml:id="foot_6"><p><s coords="15,124.14,682.13,184.04,7.47">https://github.com/dreamquark-ai/tabnet</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="7" xml:id="foot_7"><p><s coords="15,124.14,692.82,207.57,7.47">https://github.com/shenweichen/DeepCTR-Torch</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="8" xml:id="foot_8"><p><s coords="15,124.14,703.67,250.43,7.47">https://github.com/lucidrains/tab-transformer-pytorch</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="9" xml:id="foot_9"><p><s coords="15,124.14,714.52,141.18,7.47">https://github.com/Yura52/rtdl</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="10" xml:id="foot_10"><p><s coords="16,124.14,714.52,160.01,7.47">https://github.com/jsyoon0823/VIME</s></p></note>
+		</body>
+		<back>
+
+			<div type="acknowledgement">
+<div><head coords="10,108.00,73.71,94.18,10.75">Acknowledgement</head><p><s coords="10,107.69,99.04,396.31,8.64;10,108.00,109.95,99.08,8.64">This work was supported by <rs type="funder">NSF</rs> award <rs type="grantNumber">SCH-2205289</rs>, <rs type="grantNumber">SCH-2014438</rs>, <rs type="grantNumber">IIS-1838042</rs>, <rs type="funder">NIH</rs> award <rs type="grantNumber">R01 1R01NS107291-01</rs>.</s></p></div>
+			</div>
+			<listOrg type="funding">
+				<org type="funding" xml:id="_GD2TyHJ">
+					<idno type="grant-number">SCH-2205289</idno>
+				</org>
+				<org type="funding" xml:id="_Bqyn4r8">
+					<idno type="grant-number">SCH-2014438</idno>
+				</org>
+				<org type="funding" xml:id="_8tBQDeJ">
+					<idno type="grant-number">IIS-1838042</idno>
+				</org>
+				<org type="funding" xml:id="_TcVN7Ce">
+					<idno type="grant-number">R01 1R01NS107291-01</idno>
+				</org>
+			</listOrg>
+
+			<div type="availability">
+<div xmlns="http://www.tei-c.org/ns/1.0"><p><s coords="18,112.57,618.53,22.82,6.60;18,167.89,618.53,15.22,6.60;18,112.57,630.84,23.67,6.60">Dataset URL credit-g <ref type="url" coords="18,167.89,631.14,235.69,6.34" target="https://www.openml.org/search?type=data&amp;status=active&amp;id=31">https://www.openml.org/search?type=data&amp;status=active&amp;id=31</ref></s><s coords="18,112.57,639.17,46.19,6.60">credit-approval <ref type="url" coords="18,167.89,639.48,219.71,6.34" target="https://archive.ics.uci.edu/ml/datasets/credit+approval">https://archive.ics.uci.edu/ml/datasets/credit+approval</ref></s><s coords="18,112.57,647.51,32.97,6.60">dress-sales <ref type="url" coords="18,167.89,647.81,247.67,6.34" target="https://www.openml.org/search?type=data&amp;status=active&amp;id=23381">https://www.openml.org/search?type=data&amp;status=active&amp;id=23381</ref></s><s coords="18,112.57,655.84,15.22,6.60">adult <ref type="url" coords="18,167.89,656.14,243.67,6.34" target="https://www.openml.org/search?type=data&amp;status=active&amp;id=1590">https://www.openml.org/search?type=data&amp;status=active&amp;id=1590</ref></s><s coords="18,112.57,664.17,44.96,6.60">cylinder-bands <ref type="url" coords="18,167.89,664.48,243.67,6.34" target="https://www.openml.org/search?type=data&amp;status=active&amp;id=6332">https://www.openml.org/search?type=data&amp;status=active&amp;id=6332</ref></s><s coords="18,112.57,672.51,27.47,6.60">blastchar <ref type="url" coords="18,167.89,672.81,248.43,6.34" target="https://www.kaggle.com/datasets/blastchar/telco-customer-churn">https://www.kaggle.com/datasets/blastchar/telco-customer-churn</ref></s><s coords="18,112.57,680.84,38.88,6.60">insurance-co <ref type="url" coords="18,167.89,681.15,331.56,6.34" target="https://archive.ics.uci.edu/ml/datasets/Insurance+Company+Benchmark+%28COIL+2000%29">https://archive.ics.uci.edu/ml/datasets/Insurance+Company+Benchmark+%28COIL+2000%29</ref></s><s coords="18,112.57,689.17,40.16,6.60">1995-income <ref type="url" coords="18,167.89,689.48,272.02,6.34" target="https://www.kaggle.com/datasets/lodetomasi1995/income-classification">https://www.kaggle.com/datasets/lodetomasi1995/income-classification</ref></s></p></div>
+			</div>
+
+			<div type="annex">
+<div xmlns="http://www.tei-c.org/ns/1.0"><p><s coords="13,108.00,361.56,47.82,10.75;13,131.41,383.46,7.47,8.64">Checklist 1.</s><s coords="13,143.87,383.46,65.43,8.64;13,147.75,398.79,356.25,8.64;13,163.79,409.70,98.86,8.64">For all authors... (a) Do the main claims made in the abstract and introduction accurately reflect the paper's contributions and scope?</s><s coords="13,265.74,409.70,21.13,8.64;13,147.19,422.82,203.28,8.64">[Yes] (b) Did you describe the limitations of your work?</s><s coords="13,353.56,422.82,136.24,8.64">[Yes] See § 3.5 and Appendix §A.</s><s coords="13,147.75,435.94,310.24,8.64">(c) Did you discuss any potential negative societal impacts of your work?</s><s coords="13,464.22,435.94,39.78,8.64;13,163.43,446.85,56.45,8.64">[Yes] See Appendix §A.</s><s coords="13,147.19,459.97,356.81,8.64;13,163.79,470.88,48.57,8.64;13,131.41,486.21,171.83,8.64;13,147.75,501.54,282.88,8.64">(d) Have you read the ethics review guidelines and ensured that your paper conforms to them? [Yes] 2. If you are including theoretical results... (a) Did you state the full set of assumptions of all theoretical results?</s><s coords="13,434.06,501.54,70.12,8.64;13,163.79,512.45,140.84,8.64">[N/A] This paper does not include theoretical results.</s><s coords="13,147.19,525.56,248.92,8.64">(b) Did you include complete proofs of all theoretical results?</s><s coords="13,399.21,525.56,104.79,8.64;13,163.79,536.47,104.87,8.64">[N/A] This paper does not include theoretical results.</s><s coords="13,131.41,551.80,7.47,8.64">3.</s><s coords="13,143.87,551.80,97.79,8.64;13,147.75,567.13,357.90,8.64;13,163.79,578.04,341.86,8.64;13,163.79,588.95,57.00,8.64">If you ran experiments... (a) Did you include the code, data, and instructions needed to reproduce the main experimental results (either in the supplemental material or as a URL)? [Yes] See supplementary materials.</s><s coords="13,147.19,602.07,356.81,8.64;13,163.79,612.98,34.98,8.64">(b) Did you specify all the training details (e.g., data splits, hyperparameters, how they were chosen)?</s><s coords="13,201.88,612.59,302.12,9.03;13,163.79,623.89,223.56,8.64;13,147.75,637.01,357.90,8.64;13,163.79,647.92,91.33,8.64">[Yes] For our methods please see Model and Implementation Protocols of §3; for the compared baselines please see Appendix §B; (c) Did you report error bars (e.g., with respect to the random seed after running experiments multiple times)?</s><s coords="13,258.21,647.92,21.13,8.64;13,147.19,661.04,358.05,8.64;13,163.79,671.95,213.93,8.64">[Yes] (d) Did you include the total amount of compute and the type of resources used (e.g., type of GPUs, internal cluster, or cloud provider)?</s><s coords="13,384.89,671.56,119.11,9.03;13,163.79,682.47,135.96,9.03;13,131.41,698.18,374.24,8.64;13,147.75,713.51,250.70,8.64">[Yes] Please see Model and Implementation Protocols of §3. 4. If you are using existing assets (e.g., code, data, models) or curating/releasing new assets... (a) If your work uses existing assets, did you cite the creators?</s><s coords="13,401.54,713.51,77.33,8.64">[Yes] See Table 13.</s><s coords="19,140.11,346.83,10.67,12.69;19,169.28,346.83,10.67,12.69;19,213.04,346.83,10.67,12.69;19,256.80,346.83,10.67,12.69;19,285.97,346.83,10.67,12.69;19,191.28,355.24,54.20,12.69;19,119.86,333.61,14.93,12.69;19,119.86,314.10,14.93,12.69;19,119.86,294.60,14.93,12.69;19,119.86,275.09,14.93,12.69;19,119.86,255.58,14.93,12.69;19,106.43,289.30,12.69,14.18;19,189.18,229.85,58.38,14.50;19,162.98,245.31,32.83,12.69;19,342.07,346.83,10.67,12.69;19,371.24,346.83,10.67,12.69;19,415.00,346.83,10.67,12.69;19,458.75,346.83,10.67,12.69;19,487.92,346.83,10.67,12.69;19,393.23,355.24,54.20,12.69;19,321.82,332.53,14.93,12.69;19,321.82,309.68,14.93,12.69;19,321.82,286.82,14.93,12.69;19,321.82,263.97,14.93,12.69;19,321.82,241.12,14.93,12.69;19,308.39,289.30,12.69,14.18;19,376.83,229.85,87.00,14.50;19,461.67,245.31,32.83,12.69;19,142.82,485.88,10.67,12.69;19,171.99,485.88,10.67,12.69;19,215.75,485.88,10.67,12.69;19,259.51,485.88,10.67,12.69;19,288.68,485.88,10.67,12.69;19,193.99,494.29,54.20,12.69;19,122.57,467.63,14.93,12.69;19,122.57,445.37,14.93,12.69;19,122.57,423.11,14.93,12.69;19,122.57,400.85,14.93,12.69;19,122.57,378.60,14.93,12.69;19,109.14,428.36,12.69,14.18;19,178.57,368.90,85.01,14.50;19,262.43,384.36,32.83,12.69;19,342.84,486.38,10.44,12.41;19,371.38,486.38,10.44,12.41;19,414.20,486.38,10.44,12.41;19,457.01,486.38,10.44,12.41;19,485.55,486.38,10.44,12.41;19,392.90,494.61,53.03,12.41;19,318.85,477.81,18.79,12.41;19,318.85,466.34,18.79,12.41;19,318.85,454.88,18.79,12.41;19,318.85,443.41,18.79,12.41;19,318.85,431.95,18.79,12.41;19,318.85,420.48,18.79,12.41;19,318.85,409.01,18.79,12.41;19,318.85,397.55,18.79,12.41;19,318.85,386.08,18.79,12.41;19,305.71,430.10,12.41,13.88;19,384.33,371.93,70.14,14.19;19,459.87,387.05,32.12,12.41;19,108.00,517.38,396.67,8.64;19,108.00,528.28,249.61,8.70">0.0 0.2 0.5 0.8 1.0 Column Overlap 0.55 0.60 0.65 0.70 0.75 AUC ZSL on credit-g Zero Shot 0.0 0.2 0.5 0.8 1.0 Column Overlap 0.80 0.82 0.84 0.86 0.88 AUC ZSL on credit-approval Zero Shot 0.0 0.2 0.5 0.8 1.0 Column Overlap 0.50 0.55 0.60 0.65 0.70 AUC ZSL on cylinder-bands Zero Shot 0.0 0.2 0.5 0.8 1.0 Column Overlap 0.525 0.550 0.575 0.600 0.625 0.650 0.675 0.700 0.725 AUC ZSL on dress-sales Zero Shot Figure 6: Evaluate how the overlap ratio of two tables' columns influences zero-shot learning (ZSL) performance of TransTab, on public data CG, CA, CB, and DS.</s><s coords="19,359.70,527.97,144.29,8.96;19,108.00,539.19,396.00,8.64;19,108.00,549.78,232.76,8.96">x-axis: the ratio of test table columns exist in the training table (0: no test table column appears in training table; 1: all test table columns in training table); y-axis: the test AUC when making ZSL.</s></p></div>			</div>
+			<div type="references">
+
+				<listBibl>
+
+<biblStruct status="extracted" xml:id="b0">
+	<analytic>
+		<title level="a" type="main">Deep &amp; cross network for ad click predictions</title>
+		<author>
+			<persName><forename type="first">Ruoxi</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Bin</forename><surname>Fu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gang</forename><surname>Fu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mingliang</forename><surname>Wang</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the ADKDD&apos;17</title>
+		<meeting>the ADKDD&apos;17</meeting>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+			<biblScope unit="page" from="1" to="7" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b1">
+	<analytic>
+		<title level="a" type="main">VIME: Extending the success of self-and semi-supervised learning to tabular domain</title>
+		<author>
+			<persName><forename type="first">Jinsung</forename><surname>Yoon</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yao</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">James</forename><surname>Jordon</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mihaela</forename><surname>Van Der Schaar</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">33</biblScope>
+			<biblScope unit="page" from="11033" to="11043" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b2">
+	<analytic>
+		<title level="a" type="main">Customer transaction fraud detection using xgboost model</title>
+		<author>
+			<persName><forename type="first">Yixuan</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jialiang</forename><surname>Tong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ziyi</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Fengqiang</forename><surname>Gao</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Computer Engineering and Application</title>
+		<imprint>
+			<publisher>IEEE</publisher>
+			<date type="published" when="2020">2020</date>
+			<biblScope unit="page" from="554" to="558" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b3">
+	<analytic>
+		<title level="a" type="main">Data-driven risk assessment on urban pipeline network based on a cluster model</title>
+		<author>
+			<persName><forename type="first">Zifeng</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Suzhen</forename><surname>Li</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Reliability Engineering &amp; System Safety</title>
+		<imprint>
+			<biblScope unit="volume">196</biblScope>
+			<biblScope unit="page">106781</biblScope>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b4">
+	<monogr>
+		<author>
+			<persName><forename type="first">Xin</forename><surname>Huang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ashish</forename><surname>Khetan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Milan</forename><surname>Cvitkovic</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zohar</forename><surname>Karnin</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Tabtransformer</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2012.06678</idno>
+		<title level="m">Tabular data modeling using contextual embeddings</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b5">
+	<analytic>
+		<title level="a" type="main">Tabular transformers for modeling multivariate time series</title>
+		<author>
+			<persName><forename type="first">Inkit</forename><surname>Padhi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yair</forename><surname>Schiff</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Igor</forename><surname>Melnyk</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mattia</forename><surname>Rigotti</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Youssef</forename><surname>Mroueh</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pierre</forename><surname>Dognin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jerret</forename><surname>Ross</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ravi</forename><surname>Nair</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Erik</forename><surname>Altman</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE International Conference on Acoustics, Speech and Signal Processing</title>
+		<imprint>
+			<publisher>IEEE</publisher>
+			<date type="published" when="2021">2021</date>
+			<biblScope unit="page" from="3565" to="3569" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b6">
+	<monogr>
+		<title level="m" type="main">The GatedTabTransformer. an enhanced deep learning architecture for tabular modeling</title>
+		<author>
+			<persName><forename type="first">Radostin</forename><surname>Cholakov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Todor</forename><surname>Kolev</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2201.00199</idno>
+		<imprint>
+			<date type="published" when="2022">2022</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b7">
+	<monogr>
+		<author>
+			<persName><forename type="first">Zifeng</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jimeng</forename><surname>Sun</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Survtrace</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2110.00855</idno>
+		<title level="m">Transformers for survival analysis with competing events</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b8">
+	<analytic>
+		<title level="a" type="main">SubTab: Subsetting features of tabular data for self-supervised representation learning</title>
+		<author>
+			<persName><forename type="first">Talip</forename><surname>Ucar</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ehsan</forename><surname>Hajiramezanali</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Lindsay</forename><surname>Edwards</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">34</biblScope>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b9">
+	<monogr>
+		<title level="m" type="main">SAINT: Improved neural networks for tabular data via row attention and contrastive pre-training</title>
+		<author>
+			<persName><forename type="first">Gowthami</forename><surname>Somepalli</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Micah</forename><surname>Goldblum</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Avi</forename><surname>Schwarzschild</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">C</forename><surname>Bayan Bruss</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tom</forename><surname>Goldstein</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2106.01342</idno>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b10">
+	<analytic>
+		<title level="a" type="main">SCARF: Self-supervised contrastive learning using random feature corruption</title>
+		<author>
+			<persName><forename type="first">Dara</forename><surname>Bahri</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Heinrich</forename><surname>Jiang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yi</forename><surname>Tay</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Donald</forename><surname>Metzler</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Learning Representations</title>
+		<imprint>
+			<date type="published" when="2022">2022</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b11">
+	<analytic>
+		<title level="a" type="main">Table union search on open data</title>
+		<author>
+			<persName><forename type="first">Fatemeh</forename><surname>Nargesian</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Erkang</forename><surname>Zhu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ken</forename><forename type="middle">Q</forename><surname>Pu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Renée</forename><forename type="middle">J</forename><surname>Miller</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the VLDB Endowment</title>
+		<meeting>the VLDB Endowment</meeting>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="volume">11</biblScope>
+			<biblScope unit="page" from="813" to="825" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b12">
+	<analytic>
+		<title level="a" type="main">Josie: Overlap set similarity search for finding joinable tables in data lakes</title>
+		<author>
+			<persName><forename type="first">Erkang</forename><surname>Zhu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dong</forename><surname>Deng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Fatemeh</forename><surname>Nargesian</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Renée</forename><forename type="middle">J</forename><surname>Miller</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Management of Data</title>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+			<biblScope unit="page" from="847" to="864" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b13">
+	<analytic>
+		<title level="a" type="main">Efficient joinable table discovery in data lakes: A high-dimensional similarity-based approach</title>
+		<author>
+			<persName><forename type="first">Yuyang</forename><surname>Dong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kunihiro</forename><surname>Takeoka</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chuan</forename><surname>Xiao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Masafumi</forename><surname>Oyamada</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE International Conference on Data Engineering</title>
+		<imprint>
+			<publisher>IEEE</publisher>
+			<date type="published" when="2021">2021</date>
+			<biblScope unit="page" from="456" to="467" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b14">
+	<monogr>
+		<author>
+			<persName><forename type="first">Kaiming</forename><surname>He</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xinlei</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Saining</forename><surname>Xie</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yanghao</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Piotr</forename><surname>Dollár</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ross</forename><surname>Girshick</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2111.06377</idno>
+		<title level="m">Masked autoencoders are scalable vision learners</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b15">
+	<analytic>
+		<title level="a" type="main">An image is worth 16x16 words: Transformers for image recognition at scale</title>
+		<author>
+			<persName><forename type="first">Alexey</forename><surname>Dosovitskiy</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Lucas</forename><surname>Beyer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Alexander</forename><surname>Kolesnikov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dirk</forename><surname>Weissenborn</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xiaohua</forename><surname>Zhai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Thomas</forename><surname>Unterthiner</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mostafa</forename><surname>Dehghani</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Matthias</forename><surname>Minderer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Georg</forename><surname>Heigold</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sylvain</forename><surname>Gelly</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Learning Representations</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b16">
+	<monogr>
+		<author>
+			<persName><forename type="first">Hangbo</forename><surname>Bao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Li</forename><surname>Dong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Furu</forename><surname>Wei</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Beit</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2106.08254</idno>
+		<title level="m">Bert pre-training of image transformers</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b17">
+	<monogr>
+		<author>
+			<persName><forename type="first">Tomas</forename><surname>Mikolov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kai</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Greg</forename><surname>Corrado</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jeffrey</forename><surname>Dean</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1301.3781</idno>
+		<title level="m">Efficient estimation of word representations in vector space</title>
+		<imprint>
+			<date type="published" when="2013">2013</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b18">
+	<analytic>
+		<title level="a" type="main">Japanese and korean voice search</title>
+		<author>
+			<persName><forename type="first">Mike</forename><surname>Schuster</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kaisuke</forename><surname>Nakajima</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE international conference on acoustics, speech and signal processing (ICASSP)</title>
+		<imprint>
+			<publisher>IEEE</publisher>
+			<date type="published" when="2012">2012</date>
+			<biblScope unit="page" from="5149" to="5152" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b19">
+	<monogr>
+		<title level="m" type="main">Bert: Pre-training of deep bidirectional transformers for language understanding</title>
+		<author>
+			<persName><forename type="first">Jacob</forename><surname>Devlin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ming-Wei</forename><surname>Chang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kenton</forename><surname>Lee</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kristina</forename><surname>Toutanova</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1810.04805</idno>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b20">
+	<analytic>
+		<title level="a" type="main">Birds have four legs?! NumerSense: Probing numerical commonsense knowledge of pre-trained language models</title>
+		<author>
+			<persName><forename type="first">Seyeon</forename><surname>Bill Yuchen Lin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Rahul</forename><surname>Lee</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xiang</forename><surname>Khanna</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Ren</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the EMNLP</title>
+		<meeting>the EMNLP</meeting>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+			<biblScope unit="page" from="6862" to="6868" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b21">
+	<monogr>
+		<title/>
+		<author>
+			<persName><forename type="first">Jimmy</forename><surname>Lei Ba</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jamie</forename><surname>Ryan Kiros</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Geoffrey</forename><forename type="middle">E</forename><surname>Hinton</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1607.06450</idno>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">Layer normalization. arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b22">
+	<analytic>
+		<title level="a" type="main">Attention is all you need</title>
+		<author>
+			<persName><forename type="first">Ashish</forename><surname>Vaswani</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Noam</forename><surname>Shazeer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Niki</forename><surname>Parmar</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jakob</forename><surname>Uszkoreit</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Llion</forename><surname>Jones</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aidan</forename><forename type="middle">N</forename><surname>Gomez</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Łukasz</forename><surname>Kaiser</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Illia</forename><surname>Polosukhin</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">30</biblScope>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b23">
+	<monogr>
+		<title level="m" type="main">Contrastive mixup: Self-and semi-supervised learning for tabular domain</title>
+		<author>
+			<persName><forename type="first">Sajad</forename><surname>Darabi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Shayan</forename><surname>Fazeli</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ali</forename><surname>Pazoki</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sriram</forename><surname>Sankararaman</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Majid</forename><surname>Sarrafzadeh</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2108.12296</idno>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b24">
+	<analytic>
+		<title level="a" type="main">C-store: a column-oriented dbms</title>
+		<author>
+			<persName><forename type="first">Mike</forename><surname>Stonebraker</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">J</forename><surname>Daniel</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Adam</forename><surname>Abadi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xuedong</forename><surname>Batkin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mitch</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Miguel</forename><surname>Cherniack</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Edmond</forename><surname>Ferreira</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Amerson</forename><surname>Lau</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sam</forename><surname>Lin</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Madden</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">O'</forename><surname>Elizabeth</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Neil</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Making Databases Work: the Pragmatic Wisdom of Michael Stonebraker</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="page" from="491" to="518" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b25">
+	<analytic>
+		<title level="a" type="main">Supervised contrastive learning</title>
+		<author>
+			<persName><forename type="first">Prannay</forename><surname>Khosla</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Piotr</forename><surname>Teterwak</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chen</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aaron</forename><surname>Sarna</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yonglong</forename><surname>Tian</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Phillip</forename><surname>Isola</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aaron</forename><surname>Maschinot</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ce</forename><surname>Liu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dilip</forename><surname>Krishnan</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">33</biblScope>
+			<biblScope unit="page" from="18661" to="18673" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b26">
+	<monogr>
+		<author>
+			<persName><forename type="first">P</forename><surname>Diederik</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jimmy</forename><surname>Kingma</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Ba</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1412.6980</idno>
+		<title level="m">Adam: A method for stochastic optimization</title>
+		<imprint>
+			<date type="published" when="2014">2014</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b27">
+	<analytic>
+		<title level="a" type="main">Xgboost: A scalable tree boosting system</title>
+		<author>
+			<persName><forename type="first">Tianqi</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Carlos</forename><surname>Guestrin</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACM SIGKDD International Conference on Knowledge Discovery and Data Mining</title>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+			<biblScope unit="page" from="785" to="794" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b28">
+	<analytic>
+		<title level="a" type="main">Self-normalizing neural networks</title>
+		<author>
+			<persName><forename type="first">Günter</forename><surname>Klambauer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Thomas</forename><surname>Unterthiner</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Andreas</forename><surname>Mayr</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sepp</forename><surname>Hochreiter</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+			<biblScope unit="volume">30</biblScope>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b29">
+	<analytic>
+		<title level="a" type="main">Tabnet: Attentive interpretable tabular learning</title>
+		<author>
+			<persName><forename type="first">O</forename><surname>Sercan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tomas</forename><surname>Arık</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Pfister</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">AAAI</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+			<biblScope unit="volume">35</biblScope>
+			<biblScope unit="page" from="6679" to="6687" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b30">
+	<analytic>
+		<title level="a" type="main">AutoInt: Automatic feature interaction learning via self-attentive neural networks</title>
+		<author>
+			<persName><forename type="first">Weiping</forename><surname>Song</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chence</forename><surname>Shi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhiping</forename><surname>Xiao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhijian</forename><surname>Duan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yewen</forename><surname>Xu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ming</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jian</forename><surname>Tang</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 28th ACM International Conference on Information and Knowledge Management</title>
+		<meeting>the 28th ACM International Conference on Information and Knowledge Management</meeting>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+			<biblScope unit="page" from="1161" to="1170" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b31">
+	<analytic>
+		<title level="a" type="main">Revisiting deep learning models for tabular data</title>
+		<author>
+			<persName><forename type="first">Yury</forename><surname>Gorishniy</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ivan</forename><surname>Rubachev</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Valentin</forename><surname>Khrulkov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Artem</forename><surname>Babenko</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">34</biblScope>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b32">
+	<analytic>
+		<title level="a" type="main">An embarrassingly simple approach to zero-shot learning</title>
+		<author>
+			<persName><forename type="first">Bernardino</forename><surname>Romera</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">-</forename><surname>Paredes</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Philip</forename><surname>Torr</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International conference on machine learning</title>
+		<imprint>
+			<date type="published" when="2015">2015</date>
+			<biblScope unit="page" from="2152" to="2161" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b33">
+	<analytic>
+		<title level="a" type="main">Language models are few-shot learners</title>
+		<author>
+			<persName><forename type="first">Tom</forename><surname>Brown</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Benjamin</forename><surname>Mann</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Nick</forename><surname>Ryder</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Melanie</forename><surname>Subbiah</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jared</forename><forename type="middle">D</forename><surname>Kaplan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Prafulla</forename><surname>Dhariwal</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Arvind</forename><surname>Neelakantan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pranav</forename><surname>Shyam</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Girish</forename><surname>Sastry</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Amanda</forename><surname>Askell</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">33</biblScope>
+			<biblScope unit="page" from="1877" to="1901" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b34">
+	<analytic>
+		<title level="a" type="main">Learning transferable visual models from natural language supervision</title>
+		<author>
+			<persName><forename type="first">Alec</forename><surname>Radford</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jong</forename><forename type="middle">Wook</forename><surname>Kim</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chris</forename><surname>Hallacy</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aditya</forename><surname>Ramesh</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gabriel</forename><surname>Goh</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sandhini</forename><surname>Agarwal</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Girish</forename><surname>Sastry</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Amanda</forename><surname>Askell</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pamela</forename><surname>Mishkin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jack</forename><surname>Clark</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Machine Learning</title>
+		<imprint>
+			<publisher>PMLR</publisher>
+			<date type="published" when="2021">2021</date>
+			<biblScope unit="page" from="8748" to="8763" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b35">
+	<analytic>
+		<title level="a" type="main">LightGBM: A highly efficient gradient boosting decision tree</title>
+		<author>
+			<persName><forename type="first">Guolin</forename><surname>Ke</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Qi</forename><surname>Meng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Thomas</forename><surname>Finley</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Taifeng</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wei</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Weidong</forename><surname>Ma</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Qiwei</forename><surname>Ye</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tie-Yan</forename><surname>Liu</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">30</biblScope>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b36">
+	<monogr>
+		<author>
+			<persName><forename type="first">Anna</forename><surname>Veronika Dorogush</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Vasily</forename><surname>Ershov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Andrey</forename><surname>Gulin</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1810.11363</idno>
+		<title level="m">CatBoost: gradient boosting with categorical features support</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b37">
+	<monogr>
+		<title level="m" type="main">Danets: Deep abstract networks for tabular data classification and regression</title>
+		<author>
+			<persName><forename type="first">Jintai</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kuanlun</forename><surname>Liao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yao</forename><surname>Wan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Danny</forename><forename type="middle">Z</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jian</forename><surname>Wu</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2112.02962</idno>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b38">
+	<monogr>
+		<author>
+			<persName><forename type="first">Vadim</forename><surname>Borisov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tobias</forename><surname>Leemann</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kathrin</forename><surname>Seßler</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Johannes</forename><surname>Haug</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Martin</forename><surname>Pawelczyk</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gjergji</forename><surname>Kasneci</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2110.01889</idno>
+		<title level="m">Deep neural networks and tabular data: A survey</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b39">
+	<monogr>
+		<author>
+			<persName><forename type="first">Ami</forename><surname>Abutbul</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gal</forename><surname>Elidan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Liran</forename><surname>Katzir</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ran</forename><surname>El-Yaniv</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2006.06465</idno>
+		<title level="m">Dnf-net: A neural architecture for tabular data</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b40">
+	<analytic>
+		<title level="a" type="main">Net-dnf: Effective deep modeling of tabular data</title>
+		<author>
+			<persName><forename type="first">Liran</forename><surname>Katzir</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gal</forename><surname>Elidan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ran</forename><surname>El-Yaniv</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Learning Representations</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b41">
+	<analytic>
+		<title level="a" type="main">Network on network for tabular data classification in real-world applications</title>
+		<author>
+			<persName><forename type="first">Yuanfei</forename><surname>Luo</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hao</forename><surname>Zhou</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wei-Wei</forename><surname>Tu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yuqiang</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wenyuan</forename><surname>Dai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Qiang</forename><surname>Yang</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval</title>
+		<meeting>the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval</meeting>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+			<biblScope unit="page" from="2317" to="2326" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b42">
+	<monogr>
+		<author>
+			<persName><forename type="first">Xiawei</forename><surname>Guo</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yuhan</forename><surname>Quan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Huan</forename><surname>Zhao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quanming</forename><surname>Yao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yong</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Weiwei</forename><surname>Tu</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Tabgnn</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2108.09127</idno>
+		<title level="m">Multiplex graph neural network for tabular data prediction</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b43">
+	<analytic>
+		<title level="a" type="main">Autocross: Automatic feature crossing for tabular data in real-world applications</title>
+		<author>
+			<persName><forename type="first">Yuanfei</forename><surname>Luo</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mengshuo</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hao</forename><surname>Zhou</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quanming</forename><surname>Yao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wei-Wei</forename><surname>Tu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yuqiang</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wenyuan</forename><surname>Dai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Qiang</forename><surname>Yang</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACM SIGKDD International Conference on Knowledge Discovery &amp; Data Mining</title>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+			<biblScope unit="page" from="1936" to="1945" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b44">
+	<analytic>
+		<title level="a" type="main">Retrieval &amp; interaction machine for tabular data prediction</title>
+		<author>
+			<persName><forename type="first">Jiarui</forename><surname>Qin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Weinan</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Rong</forename><surname>Su</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhirong</forename><surname>Liu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Weiwen</forename><surname>Liu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ruiming</forename><surname>Tang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xiuqiang</forename><surname>He</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yong</forename><surname>Yu</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACM SIGKDD Conference on Knowledge Discovery &amp; Data Mining</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+			<biblScope unit="page" from="1379" to="1389" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b45">
+	<analytic>
+		<title level="a" type="main">Tabular data: Deep learning is not all you need</title>
+		<author>
+			<persName><forename type="first">Ravid</forename><surname>Shwartz</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">-Ziv</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Amitai</forename><surname>Armon</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Information Fusion</title>
+		<imprint>
+			<biblScope unit="volume">81</biblScope>
+			<biblScope unit="page" from="84" to="90" />
+			<date type="published" when="2022">2022</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b46">
+	<analytic>
+		<title level="a" type="main">Well-tuned simple nets excel on tabular datasets</title>
+		<author>
+			<persName><forename type="first">Arlind</forename><surname>Kadra</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Marius</forename><surname>Lindauer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Frank</forename><surname>Hutter</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Josif</forename><surname>Grabocka</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">34</biblScope>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b47">
+	<analytic>
+		<title level="a" type="main">Imagenet: A large-scale hierarchical image database</title>
+		<author>
+			<persName><forename type="first">Jia</forename><surname>Deng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wei</forename><surname>Dong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Richard</forename><surname>Socher</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Li-Jia</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kai</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Li</forename><surname>Fei-Fei</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE Conference on Computer Vision and Pattern Recognition</title>
+		<imprint>
+			<publisher>IEEE</publisher>
+			<date type="published" when="2009">2009</date>
+			<biblScope unit="page" from="248" to="255" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b48">
+	<monogr>
+		<title level="m" type="main">Very deep convolutional networks for large-scale image recognition</title>
+		<author>
+			<persName><forename type="first">Karen</forename><surname>Simonyan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Andrew</forename><surname>Zisserman</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1409.1556</idno>
+		<imprint>
+			<date type="published" when="2014">2014</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b49">
+	<analytic>
+		<title level="a" type="main">How transferable are features in deep neural networks?</title>
+		<author>
+			<persName><forename type="first">Jason</forename><surname>Yosinski</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jeff</forename><surname>Clune</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yoshua</forename><surname>Bengio</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hod</forename><surname>Lipson</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<date type="published" when="2014">2014</date>
+			<biblScope unit="volume">27</biblScope>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b50">
+	<analytic>
+		<title level="a" type="main">Deep residual learning for image recognition</title>
+		<author>
+			<persName><forename type="first">Kaiming</forename><surname>He</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xiangyu</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Shaoqing</forename><surname>Ren</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jian</forename><surname>Sun</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE Conference on Computer Vision and Pattern Recognition</title>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+			<biblScope unit="page" from="770" to="778" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b51">
+	<analytic>
+		<title level="a" type="main">Densely connected convolutional networks</title>
+		<author>
+			<persName><forename type="first">Gao</forename><surname>Huang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhuang</forename><surname>Liu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Laurens</forename><surname>Van Der Maaten</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kilian</forename><forename type="middle">Q</forename><surname>Weinberger</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE Conference on Computer Vision and Pattern Recognition</title>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+			<biblScope unit="page" from="4700" to="4708" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b52">
+	<analytic>
+		<title level="a" type="main">Learning transferable architectures for scalable image recognition</title>
+		<author>
+			<persName><forename type="first">Barret</forename><surname>Zoph</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Vijay</forename><surname>Vasudevan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jonathon</forename><surname>Shlens</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quoc V</forename><surname>Le</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IEEE Conference on Computer Vision and Pattern Recognition</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="page" from="8697" to="8710" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b53">
+	<monogr>
+		<author>
+			<persName><forename type="first">Yinhan</forename><surname>Liu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Myle</forename><surname>Ott</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Naman</forename><surname>Goyal</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jingfei</forename><surname>Du</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mandar</forename><surname>Joshi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Danqi</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Omer</forename><surname>Levy</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mike</forename><surname>Lewis</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luke</forename><surname>Zettlemoyer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Veselin</forename><surname>Stoyanov</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Roberta</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1907.11692</idno>
+		<title level="m">A robustly optimized bert pretraining approach</title>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b54">
+	<analytic>
+		<title level="a" type="main">Exploring the limits of transfer learning with a unified text-to-text transformer</title>
+		<author>
+			<persName><forename type="first">Colin</forename><surname>Raffel</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Noam</forename><surname>Shazeer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Adam</forename><surname>Roberts</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Katherine</forename><surname>Lee</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sharan</forename><surname>Narang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Michael</forename><surname>Matena</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yanqi</forename><surname>Zhou</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wei</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Peter</forename><forename type="middle">J</forename><surname>Liu</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Journal of Machine Learning Research</title>
+		<imprint>
+			<biblScope unit="volume">21</biblScope>
+			<biblScope unit="page" from="1" to="67" />
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b55">
+	<analytic>
+		<title level="a" type="main">XLNet: Generalized autoregressive pretraining for language understanding</title>
+		<author>
+			<persName><forename type="first">Zhilin</forename><surname>Yang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zihang</forename><surname>Dai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yiming</forename><surname>Yang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jaime</forename><surname>Carbonell</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Russ</forename><forename type="middle">R</forename><surname>Salakhutdinov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quoc V</forename><surname>Le</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">32</biblScope>
+			<date type="published" when="2019">2019</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b56">
+	<analytic>
+		<title level="a" type="main">BART: Denoising sequence-to-sequence pre-training for natural language generation, translation, and comprehension</title>
+		<author>
+			<persName><forename type="first">Mike</forename><surname>Lewis</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yinhan</forename><surname>Liu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Naman</forename><surname>Goyal</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Marjan</forename><surname>Ghazvininejad</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Abdelrahman</forename><surname>Mohamed</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Omer</forename><surname>Levy</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Veselin</forename><surname>Stoyanov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luke</forename><surname>Zettlemoyer</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Annual Meeting of the Association for Computational Linguistics</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+			<biblScope unit="page" from="7871" to="7880" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b57">
+	<analytic>
+		<title level="a" type="main">Simcse: Simple contrastive learning of sentence embeddings</title>
+		<author>
+			<persName><forename type="first">Tianyu</forename><surname>Gao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xingcheng</forename><surname>Yao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Danqi</forename><surname>Chen</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Conference on Empirical Methods in Natural Language Processing</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+			<biblScope unit="page" from="6894" to="6910" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b58">
+	<analytic>
+		<title level="a" type="main">BERT: Pre-training of deep bidirectional transformers for language understanding</title>
+		<author>
+			<persName><forename type="first">Jacob</forename><surname>Devlin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ming-Wei</forename><surname>Chang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kenton</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Lee</forename><surname>Kristina</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Toutanova</forename></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of NAACL-HLT</title>
+		<meeting>NAACL-HLT</meeting>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+			<biblScope unit="page" from="4171" to="4186" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b59">
+	<analytic>
+		<title level="a" type="main">Multimodal transformer for unaligned multimodal language sequences</title>
+		<author>
+			<persName><forename type="first">Yao-Hung Hubert</forename><surname>Tsai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Shaojie</forename><surname>Bai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Paul</forename><forename type="middle">Pu</forename><surname>Liang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">J</forename><surname>Zico Kolter</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Louis-Philippe</forename><surname>Morency</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ruslan</forename><surname>Salakhutdinov</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the Annual Meeting of the Association for Computational Linguistics</title>
+		<meeting>the Annual Meeting of the Association for Computational Linguistics</meeting>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b60">
+	<analytic>
+		<title level="a" type="main">VATT: Transformers for multimodal self-supervised learning from raw video, audio and text</title>
+		<author>
+			<persName><forename type="first">Hassan</forename><surname>Akbari</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Liangzhe</forename><surname>Yuan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Rui</forename><surname>Qian</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wei-Hong</forename><surname>Chuang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Shih-Fu</forename><surname>Chang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yin</forename><surname>Cui</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Boqing</forename><surname>Gong</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="volume">34</biblScope>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b61">
+	<analytic>
+		<title level="a" type="main">GShard: Scaling giant models with conditional computation and automatic sharding</title>
+		<author>
+			<persName><forename type="first">Dmitry</forename><surname>Lepikhin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hyoukjoong</forename><surname>Lee</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yuanzhong</forename><surname>Xu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dehao</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Orhan</forename><surname>Firat</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yanping</forename><surname>Huang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Maxim</forename><surname>Krikun</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Noam</forename><surname>Shazeer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhifeng</forename><surname>Chen</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Learning Representations</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b62">
+	<monogr>
+		<title level="m" type="main">Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity</title>
+		<author>
+			<persName><forename type="first">William</forename><surname>Fedus</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Barret</forename><surname>Zoph</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Noam</forename><surname>Shazeer</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2101.03961</idno>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b63">
+	<analytic>
+		<title level="a" type="main">A simple framework for contrastive learning of visual representations</title>
+		<author>
+			<persName><forename type="first">Ting</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Simon</forename><surname>Kornblith</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mohammad</forename><surname>Norouzi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Geoffrey</forename><surname>Hinton</surname></persName>
+		</author>
+		<idno>PMLR</idno>
+	</analytic>
+	<monogr>
+		<title level="m">International conference on machine learning</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+			<biblScope unit="page" from="1597" to="1607" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b64">
+	<analytic>
+		<title level="a" type="main">TaBERT: Pretraining for joint understanding of textual and tabular data</title>
+		<author>
+			<persName><forename type="first">Pengcheng</forename><surname>Yin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Graham</forename><surname>Neubig</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wen-Tau</forename><surname>Yih</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sebastian</forename><surname>Riedel</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Annual Meeting of the Association for Computational Linguistics</title>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+			<biblScope unit="page" from="8413" to="8426" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b65">
+	<analytic>
+		<title level="a" type="main">TABBIE: Pretrained representations of tabular data</title>
+		<author>
+			<persName><forename type="first">Hiroshi</forename><surname>Iida</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dung</forename><surname>Thai</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Varun</forename><surname>Manjunatha</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mohit</forename><surname>Iyyer</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Conference of the North American Chapter</title>
+		<imprint>
+			<publisher>the Association for Computational Linguistics</publisher>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b66">
+	<monogr>
+		<title level="m" type="main">Bridging textual and tabular data for cross-domain text-to-sql semantic parsing</title>
+		<author>
+			<persName><forename type="first">Victoria</forename><surname>Xi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Richard</forename><surname>Lin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Caiming</forename><surname>Socher</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Xiong</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2012.12627</idno>
+		<imprint>
+			<date type="published" when="2020">2020</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b67">
+	<analytic>
+		<title level="a" type="main">TURL: Table understanding through representation learning</title>
+		<author>
+			<persName><forename type="first">Xiang</forename><surname>Deng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Huan</forename><surname>Sun</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Alyssa</forename><surname>Lees</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">You</forename><surname>Wu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Cong</forename><surname>Yu</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the VLDB Endowment</title>
+		<meeting>the VLDB Endowment</meeting>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b68">
+	<analytic>
+		<title level="a" type="main">TableFormer: Robust transformer modeling for table-text encoding</title>
+		<author>
+			<persName><forename type="first">Jingfeng</forename><surname>Yang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aditya</forename><surname>Gupta</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Shyam</forename><surname>Upadhyay</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luheng</forename><surname>He</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Rahul</forename><surname>Goel</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Shachi</forename><surname>Paul</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics</title>
+		<meeting>the 60th Annual Meeting of the Association for Computational Linguistics</meeting>
+		<imprint>
+			<date type="published" when="2022">2022</date>
+			<biblScope unit="page" from="528" to="537" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b69">
+	<analytic>
+		<title level="a" type="main">Retrieving complex tables with multi-granular graph representation learning</title>
+		<author>
+			<persName><forename type="first">Fei</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kexuan</forename><surname>Sun</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Muhao</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jay</forename><surname>Pujara</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pedro</forename><forename type="middle">A</forename><surname>Szekely</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">SIGIR</title>
+		<imprint>
+			<date type="published" when="2021">2021</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b70">
+	<monogr>
+		<title level="m" type="main">Robust (controlled) table-to-text generation with structure-aware equivariance learning</title>
+		<author>
+			<persName><forename type="first">Fei</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhewei</forename><surname>Xu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pedro</forename><surname>Szekely</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Muhao</forename><surname>Chen</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:2205.03972</idno>
+		<imprint>
+			<date type="published" when="2022">2022</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b71">
+	<monogr>
+		<title level="m" type="main">Semantic enrichment for large-scale data analytics</title>
+		<author>
+			<persName><forename type="first">Vincenzo</forename><surname>Cutrona</surname></persName>
+		</author>
+		<imprint>
+			<date type="published" when="2019">2019</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b72">
+	<analytic>
+		<title level="a" type="main">Pytorch: An imperative style, high-performance deep learning library</title>
+		<author>
+			<persName><forename type="first">Adam</forename><surname>Paszke</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sam</forename><surname>Gross</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Francisco</forename><surname>Massa</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Adam</forename><surname>Lerer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">James</forename><surname>Bradbury</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gregory</forename><surname>Chanan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Trevor</forename><surname>Killeen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zeming</forename><surname>Lin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Natalia</forename><surname>Gimelshein</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luca</forename><surname>Antiga</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<biblScope unit="page">32</biblScope>
+			<date type="published" when="2019">2019</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b73">
+	<monogr>
+		<title level="m" type="main">Representation learning with contrastive predictive coding</title>
+		<author>
+			<persName><forename type="first">Aaron</forename><surname>Van Den Oord</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yazhe</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Oriol</forename><surname>Vinyals</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1807.03748</idno>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="volume">2</biblScope>
+			<biblScope unit="page">4</biblScope>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+				</listBibl>
+			</div>
+		</back>
+	</text>
+</TEI>

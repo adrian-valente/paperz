@@ -1,0 +1,128 @@
+{"paper": "harness_notes", "item": "grobid:b0", "verdict": "reference", "same_as": "s2:0", "kind": "software"}
+{"paper": "harness_notes", "item": "grobid:b1", "verdict": "reference", "same_as": "s2:1", "kind": "web"}
+{"paper": "harness_notes", "item": "grobid:b2", "verdict": "reference", "same_as": "s2:2", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b3", "verdict": "reference", "kind": "web"}
+{"paper": "harness_notes", "item": "grobid:b4", "verdict": "reference", "same_as": "s2:4", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b5", "verdict": "reference", "same_as": "s2:5", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b6", "verdict": "reference", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b7", "verdict": "reference", "kind": "software"}
+{"paper": "harness_notes", "item": "grobid:b8", "verdict": "reference", "same_as": "s2:8", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b9", "verdict": "reference", "same_as": "s2:10", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b10", "verdict": "reference", "same_as": "s2:14", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b11", "verdict": "not_a_reference", "note": "results-table row with junk author cells"}
+{"paper": "harness_notes", "item": "grobid:b12", "verdict": "not_a_reference", "note": "junk DOI fragment, nothing left"}
+{"paper": "harness_notes", "item": "grobid:b13", "verdict": "not_a_reference", "note": "model-name table cell as a title"}
+{"paper": "harness_notes", "item": "grobid:b14", "verdict": "not_a_reference", "note": "appendix instruction text"}
+{"paper": "harness_notes", "item": "grobid:b15", "verdict": "not_a_reference", "note": "section text parsed as a reference"}
+{"paper": "harness_notes", "item": "grobid:b16", "verdict": "not_a_reference", "note": "author-contribution list parsed as a title"}
+{"paper": "harness_notes", "item": "grobid:b17", "verdict": "not_a_reference", "note": "subject-list row (title duplicated into venue)"}
+{"paper": "harness_notes", "item": "grobid:b18", "verdict": "not_a_reference", "note": "gray: plausible title, no identity at all"}
+{"paper": "harness_notes", "item": "grobid:b19", "verdict": "not_a_reference", "note": "numeric table row, dropped at parse time"}
+{"paper": "harness_notes", "item": "grobid:b20", "verdict": "reference", "same_as": "s2:15", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b21", "verdict": "reference", "same_as": "s2:16", "kind": "paper"}
+{"paper": "harness_notes", "item": "grobid:b22", "verdict": "reference", "same_as": "s2:17", "kind": "report"}
+{"paper": "harness_notes", "item": "grobid:b23", "verdict": "reference", "same_as": "s2:18", "kind": "web"}
+{"paper": "harness_notes", "item": "grobid:b24", "verdict": "reference", "same_as": "s2:19", "kind": "paper"}
+{"paper": "harness_notes", "item": "s2:0", "verdict": "correct_link", "same_as": "grobid:b0"}
+{"paper": "harness_notes", "item": "s2:1", "verdict": "correct_link", "same_as": "grobid:b1"}
+{"paper": "harness_notes", "item": "s2:2", "verdict": "correct_link", "same_as": "grobid:b2"}
+{"paper": "harness_notes", "item": "s2:3", "verdict": "wrong_link", "same_as": "grobid:b3", "note": "Vance's 2025 essay linked to a 1999 medical editorial of the same title"}
+{"paper": "harness_notes", "item": "s2:4", "verdict": "correct_link", "same_as": "grobid:b4"}
+{"paper": "harness_notes", "item": "s2:5", "verdict": "correct_link", "same_as": "grobid:b5", "note": "exact-title duplicate with a mangled author list still agrees"}
+{"paper": "harness_notes", "item": "s2:6", "verdict": "wrong_link", "same_as": "grobid:b6", "note": "same title, different work (Frey 2019 book vs Gewin 2005 article)"}
+{"paper": "harness_notes", "item": "s2:7", "verdict": "wrong_link", "same_as": "grobid:b7", "note": "agentlog software linked to a generic 'Anomaly detection' record"}
+{"paper": "harness_notes", "item": "s2:8", "verdict": "correct_link", "same_as": "grobid:b8"}
+{"paper": "harness_notes", "item": "s2:9", "verdict": "duplicate_entry", "same_as": "grobid:b2", "note": "the reference cited twice: S2 lists it again without ids"}
+{"paper": "harness_notes", "item": "s2:10", "verdict": "correct_link", "same_as": "grobid:b9"}
+{"paper": "harness_notes", "item": "s2:11", "verdict": "noise", "note": "body-text fragment of the citing paper"}
+{"paper": "harness_notes", "item": "s2:12", "verdict": "wrong_link", "note": "a proceedings volume stands in for a paper; no written evidence"}
+{"paper": "harness_notes", "item": "s2:13", "verdict": "correct_link", "note": "specific id-ful entry, kept linked on its own"}
+{"paper": "harness_notes", "item": "s2:14", "verdict": "correct_link", "same_as": "grobid:b10"}
+{"paper": "harness_notes", "item": "s2:15", "verdict": "correct_link", "same_as": "grobid:b20"}
+{"paper": "harness_notes", "item": "s2:16", "verdict": "correct_link", "same_as": "grobid:b21"}
+{"paper": "harness_notes", "item": "s2:17", "verdict": "correct_link", "same_as": "grobid:b22"}
+{"paper": "harness_notes", "item": "s2:18", "verdict": "correct_link", "same_as": "grobid:b23"}
+{"paper": "harness_notes", "item": "s2:19", "verdict": "correct_link", "same_as": "grobid:b24"}
+{"paper": "harness_notes", "item": "grobid:b25", "verdict": "reference", "same_as": "s2:20", "kind": "paper"}
+{"paper": "harness_notes", "item": "s2:20", "verdict": "correct_link", "same_as": "grobid:b25"}
+{"paper": "clean_control", "item": "grobid:b0", "verdict": "reference", "same_as": "s2:0", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:0", "verdict": "correct_link", "same_as": "grobid:b0"}
+{"paper": "clean_control", "item": "grobid:b1", "verdict": "reference", "same_as": "s2:1", "kind": "web"}
+{"paper": "clean_control", "item": "s2:1", "verdict": "correct_link", "same_as": "grobid:b1"}
+{"paper": "clean_control", "item": "grobid:b2", "verdict": "reference", "same_as": "s2:2", "kind": "software"}
+{"paper": "clean_control", "item": "s2:2", "verdict": "correct_link", "same_as": "grobid:b2"}
+{"paper": "clean_control", "item": "grobid:b3", "verdict": "reference", "same_as": "s2:3", "kind": "report"}
+{"paper": "clean_control", "item": "s2:3", "verdict": "correct_link", "same_as": "grobid:b3"}
+{"paper": "clean_control", "item": "grobid:b4", "verdict": "reference", "same_as": "s2:4", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:4", "verdict": "correct_link", "same_as": "grobid:b4"}
+{"paper": "clean_control", "item": "grobid:b5", "verdict": "reference", "same_as": "s2:5", "kind": "web"}
+{"paper": "clean_control", "item": "s2:5", "verdict": "correct_link", "same_as": "grobid:b5"}
+{"paper": "clean_control", "item": "grobid:b6", "verdict": "reference", "same_as": "s2:6", "kind": "software"}
+{"paper": "clean_control", "item": "s2:6", "verdict": "correct_link", "same_as": "grobid:b6"}
+{"paper": "clean_control", "item": "grobid:b7", "verdict": "reference", "same_as": "s2:7", "kind": "report"}
+{"paper": "clean_control", "item": "s2:7", "verdict": "correct_link", "same_as": "grobid:b7"}
+{"paper": "clean_control", "item": "grobid:b8", "verdict": "reference", "same_as": "s2:8", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:8", "verdict": "correct_link", "same_as": "grobid:b8"}
+{"paper": "clean_control", "item": "grobid:b9", "verdict": "reference", "same_as": "s2:9", "kind": "web"}
+{"paper": "clean_control", "item": "s2:9", "verdict": "correct_link", "same_as": "grobid:b9"}
+{"paper": "clean_control", "item": "grobid:b10", "verdict": "reference", "same_as": "s2:10", "kind": "software"}
+{"paper": "clean_control", "item": "s2:10", "verdict": "correct_link", "same_as": "grobid:b10"}
+{"paper": "clean_control", "item": "grobid:b11", "verdict": "reference", "same_as": "s2:11", "kind": "report"}
+{"paper": "clean_control", "item": "s2:11", "verdict": "correct_link", "same_as": "grobid:b11"}
+{"paper": "clean_control", "item": "grobid:b12", "verdict": "reference", "same_as": "s2:12", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:12", "verdict": "correct_link", "same_as": "grobid:b12"}
+{"paper": "clean_control", "item": "grobid:b13", "verdict": "reference", "same_as": "s2:13", "kind": "web"}
+{"paper": "clean_control", "item": "s2:13", "verdict": "correct_link", "same_as": "grobid:b13"}
+{"paper": "clean_control", "item": "grobid:b14", "verdict": "reference", "same_as": "s2:14", "kind": "software"}
+{"paper": "clean_control", "item": "s2:14", "verdict": "correct_link", "same_as": "grobid:b14"}
+{"paper": "clean_control", "item": "grobid:b15", "verdict": "reference", "same_as": "s2:15", "kind": "report"}
+{"paper": "clean_control", "item": "s2:15", "verdict": "correct_link", "same_as": "grobid:b15"}
+{"paper": "clean_control", "item": "grobid:b16", "verdict": "reference", "same_as": "s2:16", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:16", "verdict": "correct_link", "same_as": "grobid:b16"}
+{"paper": "clean_control", "item": "grobid:b17", "verdict": "reference", "same_as": "s2:17", "kind": "web"}
+{"paper": "clean_control", "item": "s2:17", "verdict": "correct_link", "same_as": "grobid:b17"}
+{"paper": "clean_control", "item": "grobid:b18", "verdict": "reference", "same_as": "s2:18", "kind": "software"}
+{"paper": "clean_control", "item": "s2:18", "verdict": "correct_link", "same_as": "grobid:b18"}
+{"paper": "clean_control", "item": "grobid:b19", "verdict": "reference", "same_as": "s2:19", "kind": "report"}
+{"paper": "clean_control", "item": "s2:19", "verdict": "correct_link", "same_as": "grobid:b19"}
+{"paper": "clean_control", "item": "grobid:b20", "verdict": "reference", "same_as": "s2:20", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:20", "verdict": "correct_link", "same_as": "grobid:b20"}
+{"paper": "clean_control", "item": "grobid:b21", "verdict": "reference", "same_as": "s2:21", "kind": "web"}
+{"paper": "clean_control", "item": "s2:21", "verdict": "correct_link", "same_as": "grobid:b21"}
+{"paper": "clean_control", "item": "grobid:b22", "verdict": "reference", "same_as": "s2:22", "kind": "software"}
+{"paper": "clean_control", "item": "s2:22", "verdict": "correct_link", "same_as": "grobid:b22"}
+{"paper": "clean_control", "item": "grobid:b23", "verdict": "reference", "same_as": "s2:23", "kind": "report"}
+{"paper": "clean_control", "item": "s2:23", "verdict": "correct_link", "same_as": "grobid:b23"}
+{"paper": "clean_control", "item": "grobid:b24", "verdict": "reference", "same_as": "s2:24", "kind": "paper"}
+{"paper": "clean_control", "item": "s2:24", "verdict": "correct_link", "same_as": "grobid:b24"}
+{"paper": "live_case", "item": "grobid:b0", "verdict": "reference", "same_as": "s2:0", "kind": "paper"}
+{"paper": "live_case", "item": "grobid:b1", "verdict": "reference", "same_as": "s2:1", "kind": "paper"}
+{"paper": "live_case", "item": "grobid:b2", "verdict": "not_a_reference", "note": "numeric table row, dropped at parse time"}
+{"paper": "live_case", "item": "grobid:b3", "verdict": "not_a_reference", "note": "author-contribution list parsed as a title"}
+{"paper": "live_case", "item": "grobid:b4", "verdict": "not_a_reference", "note": "gray: plausible title, no identity at all"}
+{"paper": "live_case", "item": "grobid:b5", "verdict": "reference", "same_as": "s2:4", "kind": "web"}
+{"paper": "live_case", "item": "grobid:b6", "verdict": "reference", "same_as": "s2:5", "kind": "paper"}
+{"paper": "live_case", "item": "grobid:b7", "verdict": "reference", "same_as": "s2:6", "kind": "paper"}
+{"paper": "live_case", "item": "grobid:b8", "verdict": "reference", "same_as": "s2:7", "kind": "web"}
+{"paper": "live_case", "item": "grobid:b9", "verdict": "reference", "same_as": "s2:8", "kind": "paper"}
+{"paper": "live_case", "item": "s2:0", "verdict": "correct_link", "same_as": "grobid:b0"}
+{"paper": "live_case", "item": "s2:1", "verdict": "correct_link", "same_as": "grobid:b1"}
+{"paper": "live_case", "item": "s2:2", "verdict": "duplicate_entry", "same_as": "grobid:b0"}
+{"paper": "live_case", "item": "s2:3", "verdict": "noise"}
+{"paper": "live_case", "item": "s2:4", "verdict": "correct_link", "same_as": "grobid:b5"}
+{"paper": "live_case", "item": "s2:5", "verdict": "correct_link", "same_as": "grobid:b6"}
+{"paper": "live_case", "item": "s2:6", "verdict": "correct_link", "same_as": "grobid:b7"}
+{"paper": "live_case", "item": "s2:7", "verdict": "correct_link", "same_as": "grobid:b8"}
+{"paper": "live_case", "item": "s2:8", "verdict": "correct_link", "same_as": "grobid:b9"}
+{"paper": "keep_links", "item": "grobid:b1", "verdict": "reference", "same_as": "s2:2", "kind": "paper"}
+{"paper": "keep_links", "item": "grobid:b2", "verdict": "reference", "same_as": "s2:3", "kind": "paper"}
+{"paper": "keep_links", "item": "grobid:b3", "verdict": "reference", "same_as": "s2:4", "kind": "paper"}
+{"paper": "keep_links", "item": "grobid:b4", "verdict": "reference", "same_as": "s2:5", "kind": "paper"}
+{"paper": "keep_links", "item": "grobid:b5", "verdict": "reference", "same_as": "s2:6", "kind": "paper"}
+{"paper": "keep_links", "item": "s2:0", "verdict": "correct_link", "note": "R6c keep case: the multigrid book is genuinely cited; the payload's nearest written entry (the primer) is not a strong title match"}
+{"paper": "keep_links", "item": "s2:1", "verdict": "correct_link", "note": "R6c keep case: a venue-like record, no written evidence at all"}
+{"paper": "keep_links", "item": "s2:2", "verdict": "correct_link", "same_as": "grobid:b1"}
+{"paper": "keep_links", "item": "s2:3", "verdict": "correct_link", "same_as": "grobid:b2"}
+{"paper": "keep_links", "item": "s2:4", "verdict": "correct_link", "same_as": "grobid:b3"}
+{"paper": "keep_links", "item": "s2:5", "verdict": "correct_link", "same_as": "grobid:b4"}
+{"paper": "keep_links", "item": "s2:6", "verdict": "correct_link", "same_as": "grobid:b5"}

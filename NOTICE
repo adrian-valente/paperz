@@ -1,0 +1,43 @@
+# NOTICE
+
+paperz is licensed under the MIT License (see `LICENSE`).
+
+This file lists third-party material shipped in this repository.
+
+## Recorded GROBID full texts (test fixtures)
+
+`backend/tests/fixtures/grobid/*.tei.xml` are full texts of published papers, converted to TEI
+XML by [GROBID](https://github.com/kermitt2/grobid) 0.9.1 (image `grobid/grobid:0.9.1-crf`,
+`POST /api/processFulltextDocument` with the production options recorded in
+`backend/tests/fixtures/grobid.manifest.json`). No other changes were made. GROBID output is a
+derivative work; each source article is published under CC BY, so redistribution with attribution
+is allowed. The manifest entry for each file records the source URL, the PDF's SHA-256 and the
+licence.
+
+| File | Article | Source | Licence |
+|---|---|---|---|
+| `acl_n19_1423_bert.tei.xml` | Devlin, Chang, Lee, Toutanova — "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding", NAACL 2019 (ACL Anthology N19-1423, DOI 10.18653/v1/N19-1423) | https://aclanthology.org/N19-1423.pdf | CC BY 4.0 |
+| `arxiv_2205_09328_transtab.tei.xml` | Wang, Sun, et al. — "TransTab: Learning Transferable Tabular Transformers Across Tables", arXiv:2205.09328 (v2, ICML 2022) | https://arxiv.org/pdf/2205.09328 | CC BY 4.0 (arXiv record) |
+| `biorxiv_2020_notch_tlr_monocytes.tei.xml` | Gamrekelashvili et al. — "Notch and TLR signaling coordinate monocyte cell fate and inflammation", bioRxiv 2020, DOI 10.1101/2020.04.28.066217 | https://doi.org/10.1101/2020.04.28.066217 | CC BY 4.0 (bioRxiv record `cc_by`) |
+| `cureus_2020_case_report.tei.xml` | Sugimoto, Kenzaka, Fujikawa, Kawasaki, Nishisaki — "Humidifier Use and Prone Positioning in a Patient with Severe COVID-19 Pneumonia and Endotracheal Tube Impaction", Cureus 2020, DOI 10.7759/cureus.8626 | https://doi.org/10.7759/cureus.8626 | CC BY 4.0 (Cureus journal policy) |
+| `immunity_2022_resident_memory_b.tei.xml` | Maclean, Richmond, Koneva, Sansom, Bannard, Arnon, et al. — "Secondary influenza challenge triggers resident memory B cell migration and rapid relocation to boost antibody responses", Immunity 2022, DOI 10.1016/j.immuni.2022.03.003 | https://doi.org/10.1016/j.immuni.2022.03.003 (PDF: Oxford Research Archive) | CC BY 4.0 |
+| `ncomms_2016_monocyte_notch.tei.xml` | Gamrekelashvili et al. — "Regulation of monocyte cell fate by blood vessels mediated by Notch signalling", Nature Communications 2016, DOI 10.1038/ncomms12597 | https://doi.org/10.1038/ncomms12597 | CC BY 4.0 |
+| `plosone_2012_tmprss2_hat.tei.xml` | Bertram, Heurich, Lavender, et al. — "Influenza and SARS-Coronavirus Activating Proteases TMPRSS2 and HAT Are Expressed at Multiple Sites in Human Respiratory Tract", PLOS ONE 2012, DOI 10.1371/journal.pone.0035876 | https://doi.org/10.1371/journal.pone.0035876 | CC BY 4.0 |
+
+The ACL Anthology states: "Materials published in or after 2016 are licensed on a Creative
+Commons Attribution 4.0 International License."
+(Bibliographic metadata recorded under `backend/tests/fixtures/` comes from Crossref, arXiv,
+Unpaywall and Europe PMC — each response is recorded per source and case in
+`backend/tests/fixtures/manifest.json`; arXiv metadata, abstracts included, is CC0.)
+
+## pdf.js standard fonts (web build)
+
+The web build copies the standard fonts of pdf.js (MIT, Mozilla) from `pdfjs-dist` under
+`/pdfjs/standard_fonts/` together with their licence files: the Foxit fonts
+(`LICENSE_FOXIT`, Copyright 2014 PDFium Authors, BSD-style) and the Liberation fonts
+(`LICENSE_LIBERATION`, SIL Open Font License 1.1). See `frontend/vite.config.ts`.
+
+## GROBID configuration
+
+`docker/grobid/grobid.yaml` is derived from the configuration of the `grobid/grobid:0.9.1-crf`
+Docker image; GROBID is Apache-2.0 (https://github.com/kermitt2/grobid/blob/master/LICENSE).

@@ -1,5 +1,7 @@
 """Fixture-driven tests for ``paperz.parsing.tei.parse_tei`` against all recorded GROBID 0.9.1-crf
-outputs in ``tests/fixtures/grobid/`` (listed in ``tests/fixtures/grobid.manifest.json``).
+outputs (listed in ``tests/fixtures/grobid.manifest.json`` and, for material that cannot be
+redistributed, ``tests/fixtures_private/grobid.manifest.json`` — see
+``tests/grobid_fixture_support.py``).
 
 Every fixture gets the structural invariants (reference count equals the number of
 ``<biblStruct>`` in the bibliography, no mention points at an unknown reference, mention coverage
@@ -8,33 +10,16 @@ style-specific expectations (section kinds, fragment heads folded, numeric vs au
 citations). No live GROBID anywhere — these are recorded files.
 """
 
-import json
-from pathlib import Path
-
 import pytest
-from lxml import etree
 
 from paperz.contracts.domain import SectionKind
-from paperz.contracts.parsing import ParsedDocument
 from paperz.parsing.sections import is_fragment_head
-from paperz.parsing.tei import parse_tei
+from tests.grobid_fixture_support import grobid_params, load
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
-GROBID_DIR = FIXTURES_DIR / "grobid"
-MANIFEST = json.loads((FIXTURES_DIR / "grobid.manifest.json").read_text())
 TEI_NS = {"t": "http://www.tei-c.org/ns/1.0"}
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 
-FIXTURES = sorted(MANIFEST["fixtures"])
-
-
-def load(name: str) -> tuple[ParsedDocument, etree._Element]:
-    """The parsed document and the raw XML root of one fixture."""
-    entry = MANIFEST["fixtures"][name]
-    path = GROBID_DIR / entry["file"]
-    assert path.exists(), f"manifest entry {name} points at missing {path}"
-    tei = path.read_text()
-    return parse_tei(tei), etree.fromstring(tei.encode("utf-8"))
+FIXTURES = grobid_params()
 
 
 @pytest.mark.parametrize("name", FIXTURES)
@@ -107,6 +92,52 @@ def test_fixture_no_fragment_or_caption_heads(name: str) -> None:
             assert not is_fragment_head(section.heading, section.number), section.heading
 
 
+# --- author-year style (BERT: ACL Anthology CC BY copy public, arXiv original private) ---------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("acl_n19_1423_bert", id="acl_n19_1423_bert"),
+        pytest.param(
+            "bert_arxiv_1810.04805",
+            id="bert_arxiv_1810.04805 [private]",
+            marks=pytest.mark.private_fixtures,
+        ),
+    ],
+)
+def test_bert_author_year(name: str) -> None:
+    doc, _ = load(name)
+    kinds = {s.heading: s.kind for s in doc.sections if s.heading}
+    assert kinds["Related Work"] == SectionKind.INTRO
+    assert kinds["Experiments"] == SectionKind.RESULTS
+    assert kinds["Pre-training BERT"] == SectionKind.METHODS
+    assert len(doc.references) == 55
+    assert sum(1 for r in doc.references if r.doi) == 1
+
+
+# --- numeric style: TransTab (arXiv, CC BY 4.0) public; Attention (arXiv original) private -----
+
+
+def test_transtab_numeric_style() -> None:
+    doc, _ = load("arxiv_2205_09328_transtab")
+    assert doc.title == "TransTab: Learning Transferable Tabular Transformers Across Tables"
+    kinds = {s.heading: s.kind for s in doc.sections if s.heading}
+    assert kinds["Introduction"] == SectionKind.INTRO
+    assert kinds["Method"] == SectionKind.METHODS
+    assert kinds["Experiments"] == SectionKind.RESULTS
+    assert kinds["Related Works"] == SectionKind.INTRO
+    assert kinds["Conclusion"] == SectionKind.CONCLUSION
+    assert len(doc.references) == 74
+    # The bibliography carries 22 arXiv ids, all extracted.
+    assert sum(1 for r in doc.references if r.arxiv_id) == 22
+    # Numeric style: GROBID expands ranges itself, every ref carries a single target, and every
+    # reference is cited at least once.
+    assert all(" " not in (m.reference_key or "") for m in doc.mentions)
+    assert {m.reference_key for m in doc.mentions} == {r.key for r in doc.references}
+
+
+@pytest.mark.private_fixtures
 def test_attention_numeric_style() -> None:
     doc, _ = load("arxiv_1706_03762_attention")
     assert doc.title == "Attention Is All You Need"
@@ -120,16 +151,6 @@ def test_attention_numeric_style() -> None:
     assert len(doc.references) == 40
     # Numeric style: GROBID expands ranges itself, every ref carries a single target.
     assert all(" " not in (m.reference_key or "") for m in doc.mentions)
-
-
-def test_bert_author_year() -> None:
-    doc, _ = load("bert_arxiv_1810.04805")
-    kinds = {s.heading: s.kind for s in doc.sections if s.heading}
-    assert kinds["Related Work"] == SectionKind.INTRO
-    assert kinds["Experiments"] == SectionKind.RESULTS
-    assert kinds["Pre-training BERT"] == SectionKind.METHODS
-    assert len(doc.references) == 55
-    assert sum(1 for r in doc.references if r.doi) == 1
 
 
 def test_biorxiv_preprint() -> None:
@@ -146,6 +167,47 @@ def test_biorxiv_preprint() -> None:
     assert len({m.reference_key for m in doc.mentions}) / len(doc.references) >= 0.70
 
 
+# --- STAR methods: Immunity 2022 (CC BY) public; the Cell 2019 original private ---------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("immunity_2022_resident_memory_b", id="immunity_2022_resident_memory_b"),
+        pytest.param(
+            "cell_2019_ms4a3_fate_mapping",
+            id="cell_2019_ms4a3_fate_mapping [private]",
+            marks=pytest.mark.private_fixtures,
+        ),
+    ],
+)
+def test_star_methods_details_subsection_is_kept_as_methods(name: str) -> None:
+    """A STAR "METHOD DETAILS" subsection head is a real heading: it becomes a methods section,
+    not folded into the previous one, and figure-caption heads are folded away."""
+    doc, _ = load(name)
+    heads = {s.heading: s.kind for s in doc.sections if s.heading}
+    method_details = next(
+        s for s in doc.sections if s.heading and s.heading.startswith("METHOD DETAILS")
+    )
+    assert method_details.kind == SectionKind.METHODS
+    assert sum(1 for s in doc.sections if s.kind == SectionKind.METHODS) >= 4
+    assert not any(h and h.upper().startswith("FIGURE") for h in heads)
+
+
+def test_immunity_star_methods() -> None:
+    doc, _ = load("immunity_2022_resident_memory_b")
+    heads = {s.heading: s.kind for s in doc.sections if s.heading}
+    assert heads["INTRODUCTION"] == SectionKind.INTRO
+    assert heads["RESULTS"] == SectionKind.RESULTS
+    assert heads["DISCUSSION"] == SectionKind.DISCUSSION
+    assert heads["STAR+METHODS"] == SectionKind.METHODS
+    # The raw TEI carries "Figure 1 ." … "Figure 7 ." heads; all were folded, none became a
+    # section, and the mention coverage is high.
+    assert len(doc.references) == 95
+    assert len({m.reference_key for m in doc.mentions}) / len(doc.references) >= 0.83
+
+
+@pytest.mark.private_fixtures
 def test_cell_star_methods() -> None:
     doc, _ = load("cell_2019_ms4a3_fate_mapping")
     heads = {s.heading: s.kind for s in doc.sections if s.heading}

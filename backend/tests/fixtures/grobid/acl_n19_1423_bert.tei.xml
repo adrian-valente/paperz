@@ -1,0 +1,1569 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xml:space="preserve" xmlns="http://www.tei-c.org/ns/1.0" 
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+xsi:schemaLocation="http://www.tei-c.org/ns/1.0 https://raw.githubusercontent.com/kermitt2/grobid/master/grobid-home/schemas/xsd/Grobid.xsd"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+	<teiHeader xml:lang="en">
+		<fileDesc>
+			<titleStmt>
+				<title level="a" type="main">BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding</title>
+			</titleStmt>
+			<publicationStmt>
+				<publisher/>
+				<availability status="unknown"><licence/></availability>
+			</publicationStmt>
+			<sourceDesc>
+				<biblStruct status="extracted">
+					<analytic>
+						<author>
+							<persName><forename type="first">Jacob</forename><surname>Devlin</surname></persName>
+							<email>jacobdevlin@google.com</email>
+							<affiliation key="aff0">
+								<orgName type="department">Google AI Language</orgName>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Ming-Wei</forename><surname>Chang</surname></persName>
+							<email>mingweichang@google.com</email>
+							<affiliation key="aff0">
+								<orgName type="department">Google AI Language</orgName>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Kenton</forename><surname>Lee</surname></persName>
+							<email>kentonl@google.com</email>
+							<affiliation key="aff0">
+								<orgName type="department">Google AI Language</orgName>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Kristina</forename><surname>Toutanova</surname></persName>
+							<affiliation key="aff0">
+								<orgName type="department">Google AI Language</orgName>
+							</affiliation>
+						</author>
+						<title level="a" type="main">BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding</title>
+					</analytic>
+					<monogr>
+						<imprint>
+							<date/>
+						</imprint>
+					</monogr>
+					<idno type="MD5">9FFE961D898DDBAEAFEF32CEDDA9A64B</idno>
+				</biblStruct>
+			</sourceDesc>
+		</fileDesc>
+		<encodingDesc>
+			<appInfo>
+				<application version="0.9.1" ident="GROBID" when="2026-12-09T23:18+0000">
+					<desc>GROBID - A machine learning software for extracting information from scholarly documents</desc>
+					<label type="revision">0.9.1</label>
+					<label type="parameters">startPage=-1, endPage=-1, consolidateCitations=0, consolidateHeader=0, consolidateFunders=0, includeRawAffiliations=false, includeRawCitations=false, includeRawCopyrights=false, generateTeiIds=false, generateTeiCoordinates=[s, ref, head], flavor=null, debugLabelingCollector=disabled</label>
+					<ref target="https://github.com/kermitt2/grobid"/>
+				</application>
+			</appInfo>
+		</encodingDesc>
+		<profileDesc>
+			<abstract>
+<div xmlns="http://www.tei-c.org/ns/1.0"><p><s coords="1,89.01,246.89,184.25,8.64;1,89.01,258.46,184.25,9.03;1,89.01,270.41,184.25,9.03;1,89.01,282.37,56.72,8.96">We introduce a new language representation model called BERT, which stands for Bidirectional Encoder Representations from Transformers.</s><s coords="1,151.75,282.76,121.50,8.64;1,89.01,294.71,184.25,8.64;1,89.01,306.67,184.25,8.64;1,89.01,318.62,184.25,8.64;1,89.01,330.58,184.25,8.64;1,89.01,342.53,142.80,8.64">Unlike recent language representation models (Peters et al., 2018a;<ref type="bibr" coords="1,253.89,294.71,14.53,8.64;1,89.01,306.67,69.22,8.64" target="#b36">Radford et al., 2018)</ref>, BERT is designed to pretrain deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers.</s><s coords="1,238.99,342.53,34.26,8.64;1,89.01,354.49,184.25,8.64;1,89.01,366.44,184.25,8.64;1,89.01,378.40,184.25,8.64;1,89.01,390.35,184.25,8.64;1,89.01,402.31,184.25,8.64;1,89.01,414.26,139.18,8.64">As a result, the pre-trained BERT model can be finetuned with just one additional output layer to create state-of-the-art models for a wide range of tasks, such as question answering and language inference, without substantial taskspecific architecture modifications.</s></p><p><s coords="1,89.01,430.33,184.25,8.64;1,89.01,442.28,38.21,8.64">BERT is conceptually simple and empirically powerful.</s><s coords="1,135.24,442.28,138.01,8.64;1,89.01,454.24,184.25,8.64;1,89.01,466.19,184.25,8.64;1,89.01,478.15,184.25,8.64;1,89.01,490.11,184.25,8.64;1,89.01,502.06,184.25,8.64;1,89.01,514.02,184.25,8.64;1,89.01,525.97,184.25,8.64;1,89.01,537.93,135.57,8.64">It obtains new state-of-the-art results on eleven natural language processing tasks, including pushing the GLUE score to 80.5% (7.7% point absolute improvement), MultiNLI accuracy to 86.7% (4.6% absolute improvement), SQuAD v1.1 question answering Test F1 to 93.2 (1.5 point absolute improvement) and SQuAD v2.0 Test F1 to 83.1 (5.1 point absolute improvement).</s></p></div>
+			</abstract>
+		</profileDesc>
+	</teiHeader>
+	<facsimile>
+		<surface n="1" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="2" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="3" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="4" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="5" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="6" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="7" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="8" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="9" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="10" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="11" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="12" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="13" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="14" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="15" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+		<surface n="16" ulx="0.0" uly="0.0" lrx="595.276" lry="841.89"/>
+	</facsimile>
+	<text xml:lang="en">
+		<body>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="1" coords="1,72.00,558.03,82.81,10.75">Introduction</head><p><s coords="1,72.00,579.72,218.27,9.46;1,72.00,593.27,218.27,9.46;1,72.00,606.82,218.27,9.46;1,72.00,620.37,218.27,9.46;1,72.00,633.92,28.18,9.46">Language model pre-training has been shown to be effective for improving many natural language processing tasks (Dai and <ref type="bibr" coords="1,189.46,606.82,42.56,9.46" target="#b14">Le, 2015;</ref><ref type="bibr" coords="1,235.47,606.82,54.80,9.46;1,72.00,620.37,29.69,9.46">Peters et al., 2018a;</ref><ref type="bibr" coords="1,105.53,620.37,93.32,9.46" target="#b36">Radford et al., 2018;</ref><ref type="bibr" coords="1,202.69,620.37,87.58,9.46;1,72.00,633.92,23.48,9.46" target="#b20">Howard and Ruder, 2018)</ref>.</s><s coords="1,104.32,633.92,185.95,9.46;1,72.00,647.47,218.27,9.46;1,72.00,661.02,218.27,9.46;1,72.00,674.57,218.27,9.46;1,72.00,688.12,218.27,9.46;1,72.00,701.67,218.27,9.46;1,72.00,715.22,218.27,9.46;1,72.00,728.77,218.27,9.46;1,72.00,742.32,218.27,9.46;1,72.00,755.86,186.63,9.46">These include sentence-level tasks such as natural language inference <ref type="bibr" coords="1,191.86,647.47,98.41,9.46" target="#b5">(Bowman et al., 2015;</ref><ref type="bibr" coords="1,72.00,661.02,101.05,9.46" target="#b49">Williams et al., 2018)</ref> and paraphrasing <ref type="bibr" coords="1,259.97,661.02,30.29,9.46;1,72.00,674.57,86.11,9.46" target="#b16">(Dolan and Brockett, 2005)</ref>, which aim to predict the relationships between sentences by analyzing them holistically, as well as token-level tasks such as named entity recognition and question answering, where models are required to produce fine-grained output at the token level <ref type="bibr" coords="1,189.50,742.32,100.77,9.46;1,72.00,755.86,82.71,9.46" target="#b42">(Tjong Kim Sang and De Meulder, 2003;</ref><ref type="bibr" coords="1,157.44,755.86,96.50,9.46" target="#b37">Rajpurkar et al., 2016)</ref>.</s></p><p><s coords="1,318.19,226.40,207.36,9.46;1,307.28,239.95,218.27,9.46;1,307.28,253.31,195.26,9.64">There are two existing strategies for applying pre-trained language representations to downstream tasks: feature-based and fine-tuning.</s><s coords="1,508.58,253.50,16.96,9.46;1,307.28,267.05,218.27,9.46;1,307.28,280.60,218.27,9.46;1,307.28,294.14,218.27,9.46;1,307.28,307.69,65.14,9.46">The feature-based approach, such as ELMo <ref type="bibr" coords="1,495.25,267.05,30.29,9.46;1,307.28,280.60,55.69,9.46">(Peters et al., 2018a)</ref>, uses task-specific architectures that include the pre-trained representations as additional features.</s><s coords="1,376.70,307.69,148.84,9.46;1,307.28,321.24,218.27,9.46;1,307.28,334.79,218.27,9.46;1,307.28,348.34,218.27,9.46;1,307.28,361.70,218.27,9.64;1,307.28,375.44,83.83,9.46">The fine-tuning approach, such as the Generative Pre-trained Transformer (OpenAI GPT) <ref type="bibr" coords="1,335.38,334.79,95.65,9.46" target="#b36">(Radford et al., 2018)</ref>, introduces minimal task-specific parameters, and is trained on the downstream tasks by simply fine-tuning all pretrained parameters.</s><s coords="1,395.13,375.44,130.42,9.46;1,307.28,388.99,218.27,9.46;1,307.28,402.54,218.27,9.46;1,307.28,416.09,145.71,9.46">The two approaches share the same objective function during pre-training, where they use unidirectional language models to learn general language representations.</s></p><p><s coords="1,318.19,430.16,207.36,9.46;1,307.28,443.71,218.27,9.46;1,307.28,457.26,169.55,9.46">We argue that current techniques restrict the power of the pre-trained representations, especially for the fine-tuning approaches.</s><s coords="1,486.72,457.26,38.83,9.46;1,307.28,470.81,218.27,9.46;1,307.28,484.36,218.27,9.46;1,307.28,497.91,198.20,9.46">The major limitation is that standard language models are unidirectional, and this limits the choice of architectures that can be used during pre-training.</s><s coords="1,510.56,497.91,14.99,9.46;1,307.28,511.46,218.27,9.46;1,307.28,525.00,218.27,9.46;1,307.28,538.55,218.27,9.46;1,307.28,552.10,179.06,9.46">For example, in OpenAI GPT, the authors use a left-toright architecture, where every token can only attend to previous tokens in the self-attention layers of the Transformer <ref type="bibr" coords="1,390.15,552.10,91.49,9.46" target="#b44">(Vaswani et al., 2017)</ref>.</s><s coords="1,489.51,552.10,36.03,9.46;1,307.28,565.65,218.27,9.46;1,307.28,579.20,218.27,9.46;1,307.28,592.75,218.27,9.46;1,307.28,606.30,218.27,9.46;1,307.28,619.85,156.48,9.46">Such restrictions are sub-optimal for sentence-level tasks, and could be very harmful when applying finetuning based approaches to token-level tasks such as question answering, where it is crucial to incorporate context from both directions.</s></p><p><s coords="1,318.19,633.92,207.36,9.46;1,307.28,647.04,218.27,9.88;1,307.28,660.59,218.27,9.88">In this paper, we improve the fine-tuning based approaches by proposing BERT: Bidirectional Encoder Representations from Transformers.</s><s coords="1,307.28,674.57,218.27,9.46;1,307.28,688.12,218.27,9.46;1,307.28,701.67,218.27,9.46;1,307.28,715.22,189.63,9.46">BERT alleviates the previously mentioned unidirectionality constraint by using a "masked language model" (MLM) pre-training objective, inspired by the Cloze task <ref type="bibr" coords="1,428.66,715.22,63.55,9.46" target="#b41">(Taylor, 1953)</ref>.</s><s coords="1,508.58,715.22,16.96,9.46;1,307.28,728.77,218.27,9.46;1,307.28,742.32,218.27,9.46;1,307.28,755.86,218.27,9.46;2,72.00,66.67,145.08,9.46">The masked language model randomly masks some of the tokens from the input, and the objective is to predict the original vocabulary id of the masked word based only on its context.</s><s coords="2,225.86,66.67,64.41,9.46;2,72.00,80.22,218.27,9.46;2,72.00,93.76,218.27,9.46;2,72.00,107.31,218.27,9.46;2,72.00,120.86,174.21,9.46">Unlike left-toright language model pre-training, the MLM objective enables the representation to fuse the left and the right context, which allows us to pretrain a deep bidirectional Transformer.</s><s coords="2,254.42,120.86,35.85,9.46;2,72.00,134.41,218.27,9.46;2,72.00,147.96,218.27,9.46;2,72.00,161.51,136.12,9.46">In addition to the masked language model, we also use a "next sentence prediction" task that jointly pretrains text-pair representations.</s><s coords="2,212.79,161.51,77.48,9.46;2,72.00,175.06,119.39,9.46">The contributions of our paper are as follows:</s></p><p><s coords="2,74.11,195.54,216.15,9.46;2,82.91,209.09,183.79,9.46">• We demonstrate the importance of bidirectional pre-training for language representations.</s><s coords="2,273.31,209.09,16.96,9.46;2,82.91,222.64,207.36,9.46;2,82.91,236.19,207.36,9.46;2,82.91,249.74,207.36,9.46;2,82.91,263.29,183.79,9.46">Unlike <ref type="bibr" coords="2,102.04,222.64,90.16,9.46" target="#b36">Radford et al. (2018)</ref>, which uses unidirectional language models for pre-training, BERT uses masked language models to enable pretrained deep bidirectional representations.</s><s coords="2,270.87,263.29,19.40,9.46;2,82.91,276.84,207.36,9.46;2,82.91,290.39,207.36,9.46;2,82.91,303.94,182.09,9.46">This is also in contrast to <ref type="bibr" coords="2,171.76,276.84,84.72,9.46">Peters et al. (2018a)</ref>, which uses a shallow concatenation of independently trained left-to-right and right-to-left LMs.</s></p><p><s coords="2,74.11,325.64,216.15,9.46;2,82.91,339.19,207.36,9.46;2,82.91,352.74,96.23,9.46">• We show that pre-trained representations reduce the need for many heavily-engineered taskspecific architectures.</s><s coords="2,187.68,352.74,102.59,9.46;2,82.91,366.29,207.36,9.46;2,82.91,379.84,207.36,9.46;2,82.91,393.20,207.36,9.64;2,82.91,406.94,180.40,9.46">BERT is the first finetuning based representation model that achieves state-of-the-art performance on a large suite of sentence-level and token-level tasks, outperforming many task-specific architectures.</s></p><p><s coords="2,74.11,428.64,216.15,9.46;2,82.91,442.19,50.50,9.46">• BERT advances the state of the art for eleven NLP tasks.</s><s coords="2,144.67,442.19,145.60,9.46;2,82.91,455.74,80.30,9.46;2,210.66,470.31,6.39,7.68">The code and pre-trained models are available at <ref type="url" coords="2,165.90,456.76,124.36,7.68;2,82.91,470.31,127.75,7.68" target="https://github.com/google-research/bert">https://github.com/  google-research/bert</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2" coords="2,72.00,491.50,89.09,10.75">Related Work</head><p><s coords="2,72.00,513.16,218.27,9.46;2,72.00,526.71,218.27,9.46;2,72.00,540.26,195.13,9.46">There is a long history of pre-training general language representations, and we briefly review the most widely-used approaches in this section.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.1" coords="2,72.00,561.82,215.01,9.81">Unsupervised Feature-based Approaches</head><p><s coords="2,72.00,579.72,218.27,9.46;2,72.00,593.27,218.27,9.46;2,72.00,606.82,218.27,9.46;2,72.00,620.37,218.27,9.46;2,72.00,633.92,218.27,9.46;2,72.00,647.47,70.89,9.46">Learning widely applicable representations of words has been an active area of research for decades, including non-neural <ref type="bibr" coords="2,204.49,606.82,85.78,9.46" target="#b6">(Brown et al., 1992;</ref><ref type="bibr" coords="2,72.00,620.37,106.96,9.46" target="#b2">Ando and Zhang, 2005;</ref><ref type="bibr" coords="2,182.80,620.37,87.87,9.46" target="#b4">Blitzer et al., 2006)</ref> and neural <ref type="bibr" coords="2,103.99,633.92,101.19,9.46" target="#b30">(Mikolov et al., 2013;</ref><ref type="bibr" coords="2,209.90,633.92,80.37,9.46;2,72.00,647.47,25.45,9.46" target="#b32">Pennington et al., 2014)</ref> methods.</s><s coords="2,155.29,647.47,134.98,9.46;2,72.00,661.02,218.27,9.46;2,72.00,674.57,218.27,9.46;2,72.00,688.12,182.88,9.46">Pre-trained word embeddings are an integral part of modern NLP systems, offering significant improvements over embeddings learned from scratch <ref type="bibr" coords="2,164.74,688.12,85.45,9.46" target="#b43">(Turian et al., 2010)</ref>.</s><s coords="2,258.61,688.12,31.66,9.46;2,72.00,701.67,218.27,9.46;2,72.00,715.22,218.27,9.46;2,72.00,728.77,218.27,9.46;2,72.00,742.31,218.27,9.46;2,72.00,755.86,156.52,9.46">To pretrain word embedding vectors, left-to-right language modeling objectives have been used <ref type="bibr" coords="2,263.00,715.22,27.27,9.46;2,72.00,728.77,81.08,9.46">(Mnih and Hinton, 2009)</ref>, as well as objectives to discriminate correct from incorrect words in left and right context <ref type="bibr" coords="2,130.01,755.86,93.81,9.46" target="#b30">(Mikolov et al., 2013)</ref>.</s></p><p><s coords="2,318.19,66.67,207.36,9.46;2,307.28,80.21,218.27,9.46;2,307.28,93.76,218.27,9.46;2,307.28,107.31,218.27,9.46;2,307.28,120.86,28.18,9.46">These approaches have been generalized to coarser granularities, such as sentence embeddings <ref type="bibr" coords="2,335.59,93.76,87.93,9.46" target="#b24">(Kiros et al., 2015;</ref><ref type="bibr" coords="2,428.17,93.76,97.37,9.46;2,307.28,107.31,25.45,9.46" target="#b27">Logeswaran and Lee, 2018)</ref> or paragraph embeddings <ref type="bibr" coords="2,449.13,107.31,76.42,9.46;2,307.28,120.86,23.48,9.46" target="#b25">(Le and Mikolov, 2014)</ref>.</s><s coords="2,345.88,120.86,179.66,9.46;2,307.28,134.41,218.27,9.46;2,307.28,147.96,218.27,9.46;2,307.28,161.51,218.27,9.46;2,307.28,175.06,218.27,9.46;2,307.28,188.61,218.27,9.46;2,307.28,202.16,196.96,9.46">To train sentence representations, prior work has used objectives to rank candidate next sentences <ref type="bibr" coords="2,353.87,147.96,93.14,9.46" target="#b22">(Jernite et al., 2017;</ref><ref type="bibr" coords="2,451.80,147.96,73.75,9.46;2,307.28,161.51,47.18,9.46" target="#b27">Logeswaran and Lee, 2018)</ref>, left-to-right generation of next sentence words given a representation of the previous sentence <ref type="bibr" coords="2,349.00,188.61,85.05,9.46" target="#b24">(Kiros et al., 2015)</ref>, or denoising autoencoder derived objectives <ref type="bibr" coords="2,426.07,202.16,73.48,9.46" target="#b19">(Hill et al., 2016)</ref>.</s></p><p><s coords="2,318.19,217.39,207.36,9.46;2,307.28,230.94,218.27,9.46;2,307.28,244.49,156.85,9.46">ELMo and its predecessor <ref type="bibr" coords="2,438.67,217.39,81.97,9.46" target="#b33">(Peters et al., 2017</ref><ref type="bibr" coords="2,307.28,230.94,30.29,9.46">(Peters et al., , 2018a) )</ref> generalize traditional word embedding research along a different dimension.</s><s coords="2,470.16,244.49,55.39,9.46;2,307.28,257.85,218.27,9.64;2,307.28,271.58,126.85,9.46">They extract context-sensitive features from a left-to-right and a right-to-left language model.</s><s coords="2,439.17,271.58,86.38,9.46;2,307.28,285.13,218.27,9.46;2,307.28,298.68,218.27,9.46">The contextual representation of each token is the concatenation of the left-to-right and right-to-left representations.</s><s coords="2,307.28,312.23,218.27,9.46;2,307.28,325.78,218.27,9.46;2,307.28,339.33,218.27,9.46;2,307.28,352.88,218.27,9.46;2,307.28,366.43,218.27,9.46;2,307.28,379.98,218.27,9.46;2,307.28,393.53,218.27,9.46;2,307.28,407.08,28.18,9.46">When integrating contextual word embeddings with existing task-specific architectures, ELMo advances the state of the art for several major NLP benchmarks <ref type="bibr" coords="2,363.14,352.88,91.25,9.46">(Peters et al., 2018a)</ref> including question answering <ref type="bibr" coords="2,374.87,366.43,100.62,9.46" target="#b37">(Rajpurkar et al., 2016)</ref>, sentiment analysis <ref type="bibr" coords="2,346.67,379.98,91.37,9.46" target="#b39">(Socher et al., 2013)</ref>, and named entity recognition <ref type="bibr" coords="2,361.89,393.53,163.66,9.46;2,307.28,407.08,23.48,9.46" target="#b42">(Tjong Kim Sang and De Meulder, 2003)</ref>.</s><s coords="2,341.81,407.08,183.73,9.46;2,307.28,420.63,218.27,9.46;2,307.28,434.18,218.27,9.46;2,307.28,447.72,63.77,9.46"><ref type="bibr" coords="2,341.81,407.08,100.55,9.46" target="#b29">Melamud et al. (2016)</ref> proposed learning contextual representations through a task to predict a single word from both left and right context using LSTMs.</s><s coords="2,378.47,447.72,147.08,9.46;2,307.28,461.27,187.75,9.46">Similar to ELMo, their model is feature-based and not deeply bidirectional.</s><s coords="2,499.48,461.27,26.06,9.46;2,307.28,474.82,218.27,9.46;2,307.28,488.37,218.27,9.46;2,307.28,501.92,14.85,9.46"><ref type="bibr" coords="2,499.48,461.27,26.06,9.46;2,307.28,474.82,53.16,9.46" target="#b17">Fedus et al. (2018)</ref> shows that the cloze task can be used to improve the robustness of text generation models.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.2" coords="2,307.28,529.70,203.38,9.81">Unsupervised Fine-tuning Approaches</head><p><s coords="2,307.28,550.94,218.27,9.46;2,307.28,564.49,218.27,9.46;2,307.28,578.04,218.27,9.46;2,307.28,591.59,112.75,9.46">As with the feature-based approaches, the first works in this direction only pre-trained word embedding parameters from unlabeled text <ref type="bibr" coords="2,502.52,578.04,18.42,9.46;2,307.28,591.59,108.05,9.46" target="#b12">(Collobert and Weston, 2008)</ref>.</s></p><p><s coords="2,318.19,606.82,207.36,9.46;2,307.28,620.37,218.27,9.46;2,307.28,633.92,218.27,9.46;2,307.28,647.47,218.27,9.46;2,307.28,661.02,218.27,9.46;2,307.28,674.57,56.54,9.46">More recently, sentence or document encoders which produce contextual token representations have been pre-trained from unlabeled text and fine-tuned for a supervised downstream task (Dai and <ref type="bibr" coords="2,326.30,661.02,42.37,9.46" target="#b14">Le, 2015;</ref><ref type="bibr" coords="2,371.95,661.02,114.58,9.46" target="#b20">Howard and Ruder, 2018;</ref><ref type="bibr" coords="2,489.80,661.02,35.75,9.46;2,307.28,674.57,51.85,9.46" target="#b36">Radford et al., 2018)</ref>.</s><s coords="2,369.74,674.57,155.80,9.46;2,307.28,688.12,218.27,9.46;2,307.28,701.67,33.62,9.46">The advantage of these approaches is that few parameters need to be learned from scratch.</s><s coords="2,351.57,701.67,173.98,9.46;2,307.28,715.22,218.27,9.46;2,307.28,728.77,218.27,9.46;2,307.28,742.31,218.27,9.46;2,307.28,755.86,66.81,9.46">At least partly due to this advantage, OpenAI GPT <ref type="bibr" coords="2,368.90,715.22,94.87,9.46" target="#b36">(Radford et al., 2018)</ref> achieved previously state-of-the-art results on many sentencelevel tasks from the GLUE benchmark <ref type="bibr" coords="2,496.73,742.31,28.81,9.46;2,307.28,755.86,62.09,9.46">(Wang et al., 2018a)</ref>.</s><s coords="2,388.15,755.86,137.40,9.46;3,371.24,124.38,72.04,10.29;3,351.10,148.32,28.24,6.84;3,434.24,148.36,13.16,6.84;3,388.84,148.43,5.38,6.00;3,413.69,148.32,6.38,6.84;3,459.58,148.32,42.16,6.84;3,354.11,99.43,4.01,5.14;3,373.73,99.78,5.45,6.84;3,432.20,99.79,12.84,6.84">Left-to-right language model-BERT BERT E [CLS] E 1 E [SEP] ... E N E 1 ' ... E M ' C T 1 T [SEP]</s></p><p><s coords="3,388.84,99.89,5.38,6.00">...</s></p><p><s coords="3,413.85,99.78,6.07,6.84;3,456.85,99.78,21.11,6.84;3,493.87,99.78,7.71,6.84;3,352.07,173.63,28.81,3.43;3,435.83,173.67,9.45,3.43;3,388.84,172.70,5.38,6.00;3,412.15,173.63,9.46,3.43;3,458.66,172.70,43.50,6.00;3,380.79,196.57,25.92,6.00;3,462.37,196.87,30.24,6.00;3,458.29,78.05,43.90,6.00;3,151.53,124.38,29.39,10.29;3,91.50,148.32,27.47,6.84;3,171.44,148.36,13.16,6.84;3,128.12,148.43,5.38,6.00;3,151.78,148.32,6.38,6.84;3,195.90,148.32,40.83,6.84;3,94.53,99.43,24.29,7.19;3,169.46,99.79,12.84,6.84">T N T 1 ' ... T M ' [CLS] Tok 1 [SEP] ... Tok N Tok 1 ... TokM Question Paragraph Start/End Span BERT E [CLS] E 1 E [SEP] ... E N E 1 ' ... E M ' C T 1 T [SEP]</s></p><p><s coords="3,128.12,99.89,5.38,6.00">...</s></p><p><s coords="3,151.93,99.78,6.07,6.84;3,193.28,99.78,43.29,6.84;3,92.49,173.63,28.03,3.43;3,173.03,173.67,9.45,3.43;3,72.00,341.80,218.27,9.46;3,72.00,355.35,218.27,9.46;3,72.00,368.90,202.40,9.46">T N T 1 ' ... T M ' [CLS] Tok 1 [SEP] ing and auto-encoder objectives have been used for pre-training such models <ref type="bibr" coords="3,200.40,355.35,89.87,9.46;3,72.00,368.90,24.85,9.46" target="#b20">(Howard and Ruder, 2018;</ref><ref type="bibr" coords="3,99.58,368.90,89.99,9.46" target="#b36">Radford et al., 2018;</ref><ref type="bibr" coords="3,192.29,368.90,77.41,9.46" target="#b14">Dai and Le, 2015)</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="2.3" coords="3,72.00,392.07,215.38,9.81">Transfer Learning from Supervised Data</head><p><s coords="3,72.00,410.67,218.27,9.46;3,72.00,424.22,218.27,9.46;3,72.00,437.77,218.27,9.46;3,72.00,451.32,218.27,9.46;3,72.00,464.87,28.18,9.46">There has also been work showing effective transfer from supervised tasks with large datasets, such as natural language inference <ref type="bibr" coords="3,214.88,437.77,75.39,9.46;3,72.00,451.32,25.45,9.46" target="#b13">(Conneau et al., 2017)</ref> and machine translation <ref type="bibr" coords="3,217.31,451.32,72.96,9.46;3,72.00,464.87,23.48,9.46" target="#b28">(McCann et al., 2017)</ref>.</s><s coords="3,103.93,464.87,186.34,9.46;3,72.00,478.42,218.27,9.46;3,72.00,491.97,218.27,9.46;3,72.00,505.52,218.27,9.46;3,72.00,519.07,208.17,9.46">Computer vision research has also demonstrated the importance of transfer learning from large pre-trained models, where an effective recipe is to fine-tune models pre-trained with Ima-geNet <ref type="bibr" coords="3,100.78,519.07,81.50,9.46" target="#b15">(Deng et al., 2009;</ref><ref type="bibr" coords="3,185.01,519.07,90.46,9.46" target="#b51">Yosinski et al., 2014)</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3" coords="3,72.00,542.90,50.01,10.75">BERT</head><p><s coords="3,72.00,565.83,218.27,9.46;3,72.00,579.37,88.05,9.46">We introduce BERT and its detailed implementation in this section.</s><s coords="3,168.43,579.37,121.84,9.46;3,72.00,592.74,187.37,9.64">There are two steps in our framework: pre-training and fine-tuning.</s><s coords="3,269.89,592.92,20.38,9.46;3,72.00,606.47,218.27,9.46;3,72.00,620.02,169.32,9.46">During pre-training, the model is trained on unlabeled data over different pre-training tasks.</s><s coords="3,250.59,620.02,39.68,9.46;3,72.00,633.57,218.27,9.46;3,72.00,647.12,218.27,9.46;3,72.00,660.67,218.27,9.46;3,72.00,674.22,80.04,9.46">For finetuning, the BERT model is first initialized with the pre-trained parameters, and all of the parameters are fine-tuned using labeled data from the downstream tasks.</s><s coords="3,155.33,674.22,134.93,9.46;3,72.00,687.77,218.27,9.46;3,72.00,701.32,198.01,9.46">Each downstream task has separate fine-tuned models, even though they are initialized with the same pre-trained parameters.</s><s coords="3,273.31,701.32,16.96,9.46;3,72.00,714.87,218.27,9.46;3,72.00,728.42,163.15,9.46">The question-answering example in Figure <ref type="figure" coords="3,240.39,714.87,5.45,9.46" target="#fig_0">1</ref> will serve as a running example for this section.</s></p><p><s coords="3,82.91,742.32,207.36,9.46;3,72.00,755.86,145.08,9.46">A distinctive feature of BERT is its unified architecture across different tasks.</s><s coords="3,225.26,755.86,65.01,9.46;3,307.28,341.80,218.27,9.46;3,307.28,355.35,186.35,9.46">There is mini-mal difference between the pre-trained architecture and the final downstream architecture.</s></p><p><s coords="3,307.28,378.10,218.27,9.88;3,307.28,392.07,218.27,9.46;3,307.28,405.62,218.27,9.46;3,307.28,419.17,218.27,9.46;3,307.28,432.72,136.62,9.46">Model Architecture BERT's model architecture is a multi-layer bidirectional Transformer encoder based on the original implementation described in <ref type="bibr" coords="3,355.73,419.17,97.12,9.46" target="#b44">Vaswani et al. (2017)</ref> and released in the tensor2tensor library.<ref type="foot" coords="3,443.90,430.67,3.99,6.91" target="#foot_0">foot_0</ref></s><s coords="3,454.23,432.72,71.32,9.46;3,307.28,446.27,218.27,9.46;3,307.28,459.82,218.27,9.46;3,307.28,473.37,218.27,9.46;3,307.28,486.92,218.27,9.46;3,307.28,500.46,218.27,9.46;3,307.28,514.01,167.60,9.46">Because the use of Transformers has become common and our implementation is almost identical to the original, we will omit an exhaustive background description of the model architecture and refer readers to <ref type="bibr" coords="3,307.28,500.46,95.36,9.46" target="#b44">Vaswani et al. (2017)</ref> as well as excellent guides such as "The Annotated Transformer."</s><s coords="3,474.87,511.97,3.99,6.91;3,318.19,528.21,207.36,9.46;3,307.28,541.42,218.27,9.81;3,307.28,554.96,213.78,9.81;3,521.06,553.27,3.99,6.91;3,307.28,568.86,218.27,9.46;3,307.28,581.99,218.27,10.93;3,307.28,595.53,218.27,10.93;3,307.28,609.51,142.16,9.46"><ref type="foot" coords="3,474.87,511.97,3.99,6.91" target="#foot_1">2</ref>In this work, we denote the number of layers (i.e., Transformer blocks) as L, the hidden size as H, and the number of self-attention heads as A. <ref type="foot" coords="3,521.06,553.27,3.99,6.91" target="#foot_2">3</ref>We primarily report results on two model sizes: BERT BASE (L=12, H=768, A=12, Total Param-eters=110M) and BERT LARGE (L=24, H=1024, A=16, Total Parameters=340M).</s></p><p><s coords="3,318.19,623.71,207.36,10.48;3,307.28,637.26,218.27,9.46">BERT BASE was chosen to have the same model size as OpenAI GPT for comparison purposes.</s><s coords="3,307.28,650.81,218.27,9.46;3,307.28,664.36,218.27,9.46;3,307.28,677.91,218.27,9.46;3,307.28,691.46,183.65,9.46">Critically, however, the BERT Transformer uses bidirectional self-attention, while the GPT Transformer uses constrained self-attention where every token can only attend to context to its left.</s><s coords="3,490.93,689.41,3.99,6.91;4,72.00,66.24,218.27,9.88;4,72.00,80.22,218.27,9.46;4,72.00,93.76,218.27,9.46;4,72.00,107.31,218.27,9.46;4,72.00,120.86,218.27,9.46">4  Input/Output Representations To make BERT handle a variety of down-stream tasks, our input representation is able to unambiguously represent both a single sentence and a pair of sentences (e.g., Question, Answer ) in one token sequence.</s><s coords="4,72.00,134.41,218.27,9.46;4,72.00,147.96,218.27,9.46;4,72.00,161.51,83.77,9.46">Throughout this work, a "sentence" can be an arbitrary span of contiguous text, rather than an actual linguistic sentence.</s><s coords="4,159.59,161.51,130.68,9.46;4,72.00,175.06,218.27,9.46;4,72.00,188.61,203.06,9.46">A "sequence" refers to the input token sequence to BERT, which may be a single sentence or two sentences packed together.</s></p><p><s coords="4,82.91,202.69,207.36,9.46;4,72.00,216.24,173.45,9.46">We use WordPiece embeddings <ref type="bibr" coords="4,237.49,202.69,52.78,9.46;4,72.00,216.24,25.45,9.46" target="#b50">(Wu et al., 2016)</ref> with a 30,000 token vocabulary.</s><s coords="4,252.41,216.24,37.85,9.46;4,72.00,229.79,218.27,9.46;4,72.00,243.34,115.31,9.46">The first token of every sequence is always a special classification token <ref type="bibr" coords="4,144.59,243.34,32.04,9.46">([CLS]</ref>).</s><s coords="4,191.54,243.34,98.73,9.46;4,72.00,256.89,218.27,9.46;4,72.00,270.44,218.27,9.46;4,72.00,283.98,24.55,9.46">The final hidden state corresponding to this token is used as the aggregate sequence representation for classification tasks.</s><s coords="4,103.83,283.98,186.44,9.46;4,72.00,297.53,71.69,9.46">Sentence pairs are packed together into a single sequence.</s><s coords="4,147.65,297.53,142.61,9.46;4,72.00,311.08,44.69,9.46">We differentiate the sentences in two ways.</s><s coords="4,122.12,311.08,168.15,9.46;4,72.00,324.63,69.48,9.46">First, we separate them with a special token ([SEP]).</s><s coords="4,144.11,324.63,146.16,9.46;4,72.00,338.18,218.27,9.46;4,72.00,351.73,218.26,9.46;4,72.00,364.93,218.27,9.81;4,72.00,378.48,207.47,10.18;4,279.47,376.53,6.96,6.99;4,287.54,378.83,2.73,9.46;4,72.00,392.03,156.96,9.81;4,228.96,390.08,8.00,6.99;4,240.58,392.38,49.69,9.46;4,72.00,405.93,9.09,9.46">Second, we add a learned embedding to every token indicating whether it belongs to sentence A or sentence B. As shown in Figure <ref type="figure" coords="4,282.08,351.73,4.09,9.46" target="#fig_0">1</ref>, we denote input embedding as E, the final hidden vector of the special [CLS] token as C ∈ R H , and the final hidden vector for the i th input token as</s></p><formula xml:id="formula_0">T i ∈ R H .</formula><p><s coords="4,82.91,420.01,207.36,9.46;4,72.00,433.56,218.27,9.46;4,72.00,447.11,157.23,9.46">For a given token, its input representation is constructed by summing the corresponding token, segment, and position embeddings.</s><s coords="4,236.09,447.11,54.17,9.46;4,72.00,460.66,210.28,9.46">A visualization of this construction can be seen in Figure <ref type="figure" coords="4,274.10,460.66,4.09,9.46" target="#fig_2">2</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3.1" coords="4,72.00,484.46,113.91,9.81">Pre-training BERT</head><p><s coords="4,72.00,503.42,218.27,9.46;4,72.00,516.96,218.27,9.46;4,72.00,530.51,218.27,9.46">Unlike <ref type="bibr" coords="4,106.54,503.42,93.93,9.46">Peters et al. (2018a)</ref> and <ref type="bibr" coords="4,226.13,503.42,64.13,9.46;4,72.00,516.96,27.27,9.46" target="#b36">Radford et al. (2018)</ref>, we do not use traditional left-to-right or right-to-left language models to pre-train BERT.</s><s coords="4,72.00,544.06,218.27,9.46;4,72.00,557.61,169.00,9.46">Instead, we pre-train BERT using two unsupervised tasks, described in this section.</s><s coords="4,249.02,557.61,41.25,9.46;4,72.00,571.16,169.97,9.46">This step is presented in the left part of Figure <ref type="figure" coords="4,233.79,571.16,4.09,9.46" target="#fig_0">1</ref>.</s></p><p><s coords="4,72.00,593.49,218.27,9.88;4,72.00,607.47,218.27,9.46;4,72.00,621.01,218.27,9.46;4,72.00,634.56,218.27,9.46;4,72.00,648.11,143.67,9.46">Task #1: Masked LM Intuitively, it is reasonable to believe that a deep bidirectional model is strictly more powerful than either a left-to-right model or the shallow concatenation of a left-toright and a right-to-left model.</s><s coords="4,227.05,648.11,63.22,9.46;4,72.00,661.66,218.27,9.46;4,72.00,675.03,218.27,9.64;4,72.00,688.76,218.27,9.46;4,72.00,702.31,218.27,9.46;4,72.00,715.86,216.46,9.46">Unfortunately, standard conditional language models can only be trained left-to-right or right-to-left, since bidirectional conditioning would allow each word to indirectly "see itself", and the model could trivially predict the target word in a multi-layered context.</s></p><p><s coords="4,72.00,737.20,218.27,7.77;4,72.00,747.17,218.27,7.77;4,72.00,757.13,174.91,7.77">former is often referred to as a "Transformer encoder" while the left-context-only version is referred to as a "Transformer decoder" since it can be used for text generation.</s></p><p><s coords="4,318.19,66.67,207.36,9.46;4,307.28,80.22,218.27,9.46;4,307.28,93.76,218.27,9.46;4,307.28,107.31,31.10,9.46">In order to train a deep bidirectional representation, we simply mask some percentage of the input tokens at random, and then predict those masked tokens.</s><s coords="4,344.75,107.31,180.80,9.46;4,307.28,120.86,218.27,9.46;4,307.28,134.23,185.48,9.64">We refer to this procedure as a "masked LM" (MLM), although it is often referred to as a Cloze task in the literature <ref type="bibr" coords="4,426.83,134.41,61.23,9.46" target="#b41">(Taylor, 1953)</ref>.</s><s coords="4,497.51,134.41,28.04,9.46;4,307.28,147.96,218.27,9.46;4,307.28,161.51,218.27,9.46;4,307.28,175.06,161.57,9.46">In this case, the final hidden vectors corresponding to the mask tokens are fed into an output softmax over the vocabulary, as in a standard LM.</s><s coords="4,472.12,175.06,53.42,9.46;4,307.28,188.61,218.27,9.46;4,307.28,202.16,151.61,9.46">In all of our experiments, we mask 15% of all WordPiece tokens in each sequence at random.</s><s coords="4,465.70,202.16,59.85,9.46;4,307.28,215.71,218.27,9.46;4,307.28,229.26,218.27,9.46;4,307.28,242.81,109.69,9.46">In contrast to denoising auto-encoders <ref type="bibr" coords="4,415.89,215.71,89.70,9.46" target="#b45">(Vincent et al., 2008)</ref>, we only predict the masked words rather than reconstructing the entire input.</s></p><p><s coords="4,318.19,256.35,207.36,9.46;4,307.28,269.90,218.27,9.46;4,307.28,283.45,218.27,9.46;4,307.28,297.00,218.27,9.46;4,307.28,310.55,105.83,9.46">Although this allows us to obtain a bidirectional pre-trained model, a downside is that we are creating a mismatch between pre-training and fine-tuning, since the [MASK] token does not appear during fine-tuning.</s><s coords="4,420.24,310.55,105.31,9.46;4,307.28,324.10,218.27,9.46;4,307.28,337.65,90.07,9.46">To mitigate this, we do not always replace "masked" words with the actual [MASK] token.</s><s coords="4,403.91,337.65,121.64,9.46;4,307.28,351.20,218.27,9.46;4,307.28,364.75,46.96,9.46">The training data generator chooses 15% of the token positions at random for prediction.</s><s coords="4,358.71,364.40,166.83,9.81;4,307.28,377.95,218.27,9.81;4,307.28,391.85,218.27,9.46;4,307.28,405.05,188.09,9.81">If the i-th token is chosen, we replace the i-th token with (1) the [MASK] token 80% of the time (2) a random token 10% of the time (3) the unchanged i-th token 10% of the time.</s><s coords="4,500.39,405.40,25.15,9.46;4,307.28,418.60,218.27,10.63;4,307.28,432.49,81.62,9.46">Then, T i will be used to predict the original token with cross entropy loss.</s><s coords="4,393.53,432.49,132.01,9.46;4,307.28,446.04,121.49,9.46">We compare variations of this procedure in Appendix C.2.</s></p><p><s coords="4,307.28,471.97,218.27,9.81;4,307.28,485.94,218.27,9.46;4,307.28,499.49,218.27,9.46;4,307.28,512.86,218.27,9.64;4,307.28,526.41,218.27,9.64;4,307.28,540.14,173.79,9.46">Task #2: Next Sentence Prediction (NSP) Many important downstream tasks such as Question Answering (QA) and Natural Language Inference (NLI) are based on understanding the relationship between two sentences, which is not directly captured by language modeling.</s><s coords="4,489.15,540.14,36.39,9.46;4,307.28,553.69,218.27,9.46;4,307.28,567.05,218.27,9.64;4,307.28,580.60,218.27,9.64;4,307.28,594.34,157.71,9.46">In order to train a model that understands sentence relationships, we pre-train for a binarized next sentence prediction task that can be trivially generated from any monolingual corpus.</s><s coords="4,472.01,594.34,53.53,9.46;4,307.28,607.89,218.27,9.46;4,307.28,621.44,218.27,9.46;4,307.28,634.99,218.27,9.46;4,307.28,648.53,218.27,9.46;4,307.28,662.08,150.58,9.46">Specifically, when choosing the sentences A and B for each pretraining example, 50% of the time B is the actual next sentence that follows A (labeled as IsNext), and 50% of the time it is a random sentence from the corpus (labeled as NotNext).</s><s coords="4,467.99,662.08,57.56,9.46;4,307.28,675.28,218.26,9.81;4,307.28,689.18,52.11,9.46">As we show in Figure <ref type="figure" coords="4,352.49,675.63,4.09,9.46" target="#fig_0">1</ref>, C is used for next sentence prediction (NSP).</s><s coords="4,359.39,687.14,3.99,6.91;4,369.02,689.18,156.52,9.46;4,307.28,702.73,218.27,9.46;4,307.28,716.28,208.56,9.46;5,180.45,71.18,9.62,4.46;5,339.18,70.50,125.99,6.29;5,205.21,70.50,37.50,6.29;5,259.78,70.50,5.35,6.29;5,281.13,70.50,42.54,6.29;5,117.35,68.58,14.97,6.24;5,176.53,95.20,4.49,6.24;5,181.03,99.34,11.22,4.16;5,338.43,95.13,4.26,6.29;5,342.69,99.29,5.51,4.19;5,362.11,95.13,4.26,6.29;5,366.37,99.29,10.13,4.19;5,389.56,95.13,4.26,6.29;5,393.82,99.29,9.38,4.19;5,418.35,95.13,4.26,6.29;5,422.60,99.50,12.11,2.99;5,449.21,95.13,4.26,6.29;5,453.47,99.29,12.69,4.19;5,204.84,95.13,4.26,6.29;5,209.10,99.29,7.02,4.19;5,230.18,95.13,4.26,6.29;5,234.44,99.29,8.32,4.19;5,258.55,95.13,4.26,6.29;5,262.81,99.29,3.57,4.19;5,281.51,95.13,4.26,6.29;5,285.77,99.29,9.62,4.19;5,307.71,95.13,4.26,6.29;5,311.97,99.29,12.69,4.19;5,117.35,90.99,18.72,6.24;5,117.35,98.93,37.44,6.24;5,179.24,123.29,5.77,8.02;5,185.02,128.60,3.85,5.35;5,338.60,123.19,5.48,8.08;5,344.08,128.54,3.96,5.39;5,364.59,123.19,5.48,8.08;5,370.07,128.54,3.96,5.39;5,391.67,123.19,5.48,8.08;5,397.14,128.54,3.96,5.39;5,421.81,123.19,5.48,8.08;5,427.29,128.54,3.96,5.39;5,452.97,123.19,5.48,8.08;5,458.45,128.54,3.96,5.39;5,205.77,123.19,5.48,8.08;5,211.25,128.54,3.94,5.39;5,231.76,123.19,5.48,8.08;5,237.24,128.54,3.94,5.39;5,257.75,123.19,5.48,8.08;5,263.23,128.54,3.94,5.39;5,283.74,123.19,5.48,8.08;5,289.22,128.54,3.94,5.39;5,311.47,123.19,5.48,8.08;5,316.95,128.54,3.94,5.39;5,117.35,119.87,26.95,6.24;5,117.35,127.81,37.44,6.24;5,179.56,155.05,5.77,8.02;5,185.34,160.37,3.21,5.35;5,338.75,154.96,5.48,8.08;5,344.22,160.30,3.67,5.39;5,364.74,154.96,5.48,8.08;5,370.21,160.30,3.67,5.39;5,391.81,154.96,5.48,8.08;5,397.29,160.30,3.67,5.39;5,421.96,154.96,5.48,8.08;5,427.44,160.30,3.67,5.39;5,451.28,154.96,5.48,8.08;5,456.76,160.30,7.34,5.39;5,205.91,154.96,5.48,8.08;5,211.38,160.30,3.67,5.39;5,231.90,154.96,5.48,8.08;5,237.38,160.30,3.67,5.39;5,257.89,154.96,5.48,8.08;5,263.37,160.30,3.67,5.39;5,283.88,154.96,5.48,8.08;5,289.36,160.30,3.67,5.39;5,311.61,154.96,5.48,8.08;5,317.09,160.30,3.67,5.39;5,117.35,151.63,23.95,6.24;5,117.35,159.57,37.44,6.24;5,72.00,231.33,218.27,9.46;5,72.00,244.88,218.27,9.46;5,72.00,258.43,129.98,9.46"><ref type="foot" coords="4,359.39,687.14,3.99,6.91" target="#foot_4">5</ref> Despite its simplicity, we demonstrate in Section 5.1 that pre-training towards this task is very beneficial to both QA and NLI.<ref type="foot" coords="4,521.06,714.23,3.99,6.91" target="#foot_5">foot_5</ref>  CLS] he likes play ##ing [SEP] my dog is cute [SEP] Input E [CLS] E he E likes E play E ##ing E [SEP] E my E dog E is E cute E [SEP] Token Embeddings E A E B E B E B E B E B E A E A E A E A E A Segment Embeddings E 0 E 6 E 7 E 8 E 9 E 10 E 1 E 2 E 3 E 4 E 5 Position Embeddings The NSP task is closely related to representationlearning objectives used in <ref type="bibr" coords="5,188.95,244.88,83.35,9.46" target="#b22">Jernite et al. (2017)</ref> and <ref type="bibr" coords="5,72.00,258.43,125.44,9.46" target="#b27">Logeswaran and Lee (2018)</ref>.</s><s coords="5,210.04,258.43,80.23,9.46;5,72.00,271.98,218.27,9.46;5,72.00,285.53,218.27,9.46;5,72.00,299.08,212.68,9.46">However, in prior work, only sentence embeddings are transferred to down-stream tasks, where BERT transfers all parameters to initialize end-task model parameters.</s></p><p><s coords="5,72.00,320.96,218.27,9.88;5,72.00,334.94,218.27,9.46;5,72.00,348.49,83.88,9.46">Pre-training data The pre-training procedure largely follows the existing literature on language model pre-training.</s><s coords="5,159.14,348.49,131.13,9.46;5,72.00,362.04,218.27,9.46;5,72.00,375.59,218.27,9.46">For the pre-training corpus we use the BooksCorpus (800M words) <ref type="bibr" coords="5,239.65,362.04,50.62,9.46;5,72.00,375.59,25.45,9.46" target="#b54">(Zhu et al., 2015)</ref> and English Wikipedia (2,500M words).</s></p><p><s coords="5,72.00,389.14,218.27,9.46;5,72.00,402.69,166.31,9.46">For Wikipedia we extract only the text passages and ignore lists, tables, and headers.</s><s coords="5,246.48,402.69,43.79,9.46;5,72.00,416.23,218.27,9.46;5,72.00,429.78,218.27,9.46;5,72.00,443.33,218.27,9.46;5,72.00,456.88,151.93,9.46">It is critical to use a document-level corpus rather than a shuffled sentence-level corpus such as the Billion Word Benchmark <ref type="bibr" coords="5,151.96,443.33,89.75,9.46" target="#b8">(Chelba et al., 2013)</ref> in order to extract long contiguous sequences.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="3.2" coords="5,72.00,479.75,111.10,9.81">Fine-tuning BERT</head><p><s coords="5,72.00,498.17,218.27,9.46;5,72.00,511.72,218.27,9.46;5,72.00,525.27,218.27,9.46;5,72.00,538.82,218.27,9.46;5,72.00,552.36,218.27,9.46">Fine-tuning is straightforward since the selfattention mechanism in the Transformer allows BERT to model many downstream taskswhether they involve single text or text pairs-by swapping out the appropriate inputs and outputs.</s></p><p><s coords="5,72.00,565.91,218.27,9.46;5,72.00,579.46,218.27,9.46;5,72.00,593.01,218.27,9.46;5,72.00,606.56,184.60,9.46">For applications involving text pairs, a common pattern is to independently encode text pairs before applying bidirectional cross attention, such as Parikh et al. (2016); <ref type="bibr" coords="5,178.72,606.56,73.34,9.46" target="#b38">Seo et al. (2017)</ref>.</s><s coords="5,263.04,606.56,27.23,9.46;5,72.00,620.11,218.27,9.46;5,72.00,633.66,218.27,9.46;5,72.00,647.02,218.27,9.64;5,72.00,660.57,210.37,9.64">BERT instead uses the self-attention mechanism to unify these two stages, as encoding a concatenated text pair with self-attention effectively includes bidirectional cross attention between two sentences.</s></p><p><s coords="5,82.91,674.57,207.36,9.46;5,72.00,688.12,218.27,9.46;5,72.00,701.67,161.24,9.46">For each task, we simply plug in the taskspecific inputs and outputs into BERT and finetune all the parameters end-to-end.</s><s coords="5,243.72,701.67,46.55,9.46;5,72.00,715.22,218.27,9.46;5,72.00,728.77,218.27,9.46;5,72.00,742.31,218.27,9.46;5,72.00,755.86,218.27,9.46;5,307.28,231.33,218.26,9.46;5,307.28,244.88,90.25,9.46">At the input, sentence A and sentence B from pre-training are analogous to (1) sentence pairs in paraphrasing, (2) hypothesis-premise pairs in entailment, (3) question-passage pairs in question answering, and (4) a degenerate text-∅ pair in text classification or sequence tagging.</s><s coords="5,401.31,244.88,124.23,9.46;5,307.28,258.43,218.27,9.46;5,307.28,271.98,218.27,9.46;5,307.28,285.53,218.26,9.46;5,307.28,299.08,218.27,9.46;5,307.28,312.62,133.33,9.46">At the output, the token representations are fed into an output layer for tokenlevel tasks, such as sequence tagging or question answering, and the [CLS] representation is fed into an output layer for classification, such as entailment or sentiment analysis.</s></p><p><s coords="5,318.19,326.17,207.36,9.46;5,307.28,339.72,83.04,9.46">Compared to pre-training, fine-tuning is relatively inexpensive.</s><s coords="5,398.66,339.72,126.88,9.46;5,307.28,353.27,218.27,9.46;5,307.28,366.82,218.27,9.46;5,307.28,380.37,175.84,9.46">All of the results in the paper can be replicated in at most 1 hour on a single Cloud TPU, or a few hours on a GPU, starting from the exact same pre-trained model.</s><s coords="5,483.12,378.32,3.99,6.91;5,493.71,380.37,31.83,9.46;5,307.28,393.92,218.27,9.46;5,307.28,407.47,126.75,9.46"><ref type="foot" coords="5,483.12,378.32,3.99,6.91" target="#foot_6">7</ref> We describe the task-specific details in the corresponding subsections of Section 4.</s><s coords="5,438.61,407.47,86.93,9.46;5,307.28,421.02,103.93,9.46">More details can be found in Appendix A.5.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="4" coords="5,307.28,442.99,83.02,10.75">Experiments</head><p><s coords="5,307.28,464.41,218.27,9.46;5,307.28,477.96,97.89,9.46">In this section, we present BERT fine-tuning results on 11 NLP tasks.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="4.1" coords="5,307.28,499.28,55.46,9.81">GLUE</head><p><s coords="5,307.28,517.18,218.27,9.46;5,307.28,530.73,218.27,9.46;5,307.28,544.28,218.27,9.46;5,307.28,557.83,24.55,9.46">The General Language Understanding Evaluation (GLUE) benchmark <ref type="bibr" coords="5,398.11,530.73,84.29,9.46">(Wang et al., 2018a</ref>) is a collection of diverse natural language understanding tasks.</s><s coords="5,335.57,557.83,189.97,9.46;5,307.28,571.38,115.45,9.46">Detailed descriptions of GLUE datasets are included in Appendix B.1.</s></p><p><s coords="5,318.19,584.93,207.36,9.46;5,307.28,598.48,218.27,9.46;5,307.28,612.03,218.27,9.46;5,307.28,625.23,89.85,10.18;5,397.12,623.28,6.96,6.99;5,409.98,625.58,115.57,9.46;5,307.28,639.13,218.27,9.46;5,307.28,652.67,19.70,9.46">To fine-tune on GLUE, we represent the input sequence (for single sentence or sentence pairs) as described in Section 3, and use the final hidden vector C ∈ R H corresponding to the first input token ([CLS]) as the aggregate representation.</s><s coords="5,331.96,652.67,193.58,9.46;5,307.28,665.87,218.27,9.81;5,307.28,681.81,7.88,7.79;5,315.16,677.47,21.25,6.99;5,337.51,679.42,145.97,9.81">The only new parameters introduced during fine-tuning are classification layer weights W ∈ R K×H , where K is the number of labels.</s><s coords="5,486.68,679.77,38.87,9.46;5,307.28,692.97,218.27,9.81;5,307.28,706.52,97.88,9.81;5,406.67,704.57,4.93,6.99;5,413.27,706.52,11.21,9.57">We compute a standard classification loss with C and W , i.e., log(softmax(CW T )).</s><s coords="6,82.91,252.47,207.36,9.46;6,72.00,266.02,177.19,9.46">We use a batch size of 32 and fine-tune for 3 epochs over the data for all GLUE tasks.</s><s coords="6,252.57,266.02,37.70,9.46;6,72.00,279.57,218.27,9.46;6,72.00,293.12,218.27,9.46">For each task, we selected the best fine-tuning learning rate (among 5e-5, 4e-5, 3e-5, and 2e-5) on the Dev set.</s><s coords="6,72.00,306.67,218.27,10.48;6,72.00,320.22,218.27,9.46;6,72.00,333.77,218.27,9.46;6,72.00,347.32,117.98,9.46">Additionally, for BERT LARGE we found that finetuning was sometimes unstable on small datasets, so we ran several random restarts and selected the best model on the Dev set.</s><s coords="6,194.87,347.32,95.40,9.46;6,72.00,360.86,218.27,9.46;6,72.00,374.41,218.27,9.46;6,72.00,387.96,106.96,9.46">With random restarts, we use the same pre-trained checkpoint but perform different fine-tuning data shuffling and classifier layer initialization.</s><s coords="6,178.96,385.92,3.99,6.91;6,82.91,402.13,167.29,9.46">9  Results are presented in Table <ref type="table" coords="6,242.02,402.13,4.09,9.46" target="#tab_0">1</ref>.</s><s coords="6,269.05,402.13,21.22,9.46;6,72.00,415.68,218.27,10.48;6,72.00,429.23,218.27,9.46;6,72.00,442.77,218.27,9.46;6,72.00,456.32,174.76,9.46">Both BERT BASE and BERT LARGE outperform all systems on all tasks by a substantial margin, obtaining 4.5% and 7.0% respective average accuracy improvement over the prior state of the art.</s><s coords="6,250.10,456.32,40.17,9.46;6,72.00,469.87,218.27,10.48;6,72.00,483.42,218.27,9.46;6,72.00,496.97,73.24,9.46">Note that BERT BASE and OpenAI GPT are nearly identical in terms of model architecture apart from the attention masking.</s><s coords="6,150.17,496.97,140.09,9.46;6,72.00,510.52,218.27,9.46;6,72.00,524.07,144.17,9.46">For the largest and most widely reported GLUE task, MNLI, BERT obtains a 4.6% absolute accuracy improvement.</s><s coords="6,224.33,524.07,65.93,9.46;6,72.00,537.62,82.71,9.46;6,154.72,535.57,7.97,6.91;6,163.19,537.62,127.08,10.48;6,72.00,551.17,218.27,9.46;6,72.00,564.72,128.47,9.46">On the official GLUE leaderboard 10 , BERT LARGE obtains a score of 80.5, compared to OpenAI GPT, which obtains 72.8 as of the date of writing.</s></p><p><s coords="6,82.91,578.88,207.36,10.48;6,72.00,592.43,218.27,10.48;6,72.00,605.98,126.15,9.46">We find that BERT LARGE significantly outperforms BERT BASE across all tasks, especially those with very little training data.</s><s coords="6,202.88,605.98,87.39,9.46;6,72.00,619.53,209.21,9.46">The effect of model size is explored more thoroughly in Section 5.2.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="4.2" coords="6,72.00,643.62,82.73,9.81">SQuAD v1.1</head><p><s coords="6,72.00,662.74,218.27,9.46;6,72.00,676.29,218.27,9.46;6,72.00,689.84,218.27,9.46;6,72.00,703.39,28.18,9.46">The Stanford Question Answering Dataset (SQuAD v1.1) is a collection of 100k crowdsourced question/answer pairs <ref type="bibr" coords="6,212.29,689.84,77.98,9.46;6,72.00,703.39,23.48,9.46" target="#b37">(Rajpurkar et al., 2016)</ref>.</s><s coords="6,112.42,703.39,177.85,9.46;6,84.65,724.47,2.99,5.18;6,88.14,726.33,202.13,7.77;6,72.00,736.29,218.27,7.77;6,72.00,746.25,186.78,7.77">Given a question and a passage from 9 The GLUE data set distribution does not include the Test labels, and we only made a single GLUE evaluation server submission for each of BERTBASE and BERTLARGE.</s></p><p><s coords="6,81.66,755.27,5.98,5.18">10 <ref type="url" coords="6,88.14,757.13,142.69,7.77" target="https://gluebenchmark.com/leaderboard">https://gluebenchmark.com/leaderboard</ref></s></p><p><s coords="6,307.28,252.47,218.27,9.46;6,307.28,266.02,188.28,9.46">Wikipedia containing the answer, the task is to predict the answer text span in the passage.</s></p><p><s coords="6,318.19,280.78,207.36,9.46;6,307.28,294.33,218.27,9.46;6,307.28,307.88,218.27,9.46;6,307.28,321.43,218.27,9.46;6,307.28,334.98,78.06,9.46">As shown in Figure <ref type="figure" coords="6,409.77,280.78,4.09,9.46" target="#fig_0">1</ref>, in the question answering task, we represent the input question and passage as a single packed sequence, with the question using the A embedding and the passage using the B embedding.</s><s coords="6,391.00,334.98,134.55,9.46;6,307.28,348.18,48.31,10.18;6,355.59,346.23,6.96,6.99;6,367.43,348.18,117.78,10.18;6,485.22,346.23,6.96,6.99;6,497.06,348.53,28.48,9.46;6,307.28,362.08,50.61,9.46">We only introduce a start vector S ∈ R H and an end vector E ∈ R H during fine-tuning.</s><s coords="6,364.71,361.73,160.83,9.81;6,307.28,375.63,218.27,9.46;6,307.28,388.83,218.27,10.63;6,307.28,403.38,175.10,10.63;6,495.06,399.64,18.07,8.44;6,496.50,411.32,9.24,9.09;6,505.74,408.76,14.54,7.14;6,522.82,403.73,2.73,9.46">The probability of word i being the start of the answer span is computed as a dot product between T i and S followed by a softmax over all of the words in the paragraph: P i = e S•T i j e S•T j .</s><s coords="6,307.28,421.75,218.27,9.46;6,307.28,435.30,56.87,9.46">The analogous formula is used for the end of the answer span.</s><s coords="6,369.11,435.30,156.44,9.46;6,307.28,448.50,218.27,10.63;6,307.28,462.05,218.27,9.81;6,307.28,475.95,90.23,9.46">The score of a candidate span from position i to position j is defined as S•T i + E•T j , and the maximum scoring span where j ≥ i is used as a prediction.</s><s coords="6,402.03,475.95,123.51,9.46;6,307.28,489.50,218.27,9.46;6,307.28,503.05,61.82,9.46">The training objective is the sum of the log-likelihoods of the correct start and end positions.</s><s coords="6,376.13,503.05,149.41,9.46;6,307.28,516.59,189.03,9.46">We fine-tune for 3 epochs with a learning rate of 5e-5 and a batch size of 32.</s></p><p><s coords="6,318.19,531.36,207.36,9.46;6,307.28,544.91,218.27,9.46;6,307.28,558.46,218.27,9.46;6,307.28,572.00,105.76,9.46">Table <ref type="table" coords="6,346.23,531.36,5.45,9.46" target="#tab_1">2</ref> shows top leaderboard entries as well as results from top published systems <ref type="bibr" coords="6,477.50,544.91,48.04,9.46;6,307.28,558.46,24.85,9.46" target="#b38">(Seo et al., 2017;</ref><ref type="bibr" coords="6,338.16,558.46,121.42,9.46" target="#b10">Clark and Gardner, 2018;</ref><ref type="bibr" coords="6,465.61,558.46,59.93,9.46;6,307.28,572.00,29.69,9.46">Peters et al., 2018a;</ref><ref type="bibr" coords="6,340.31,572.00,68.03,9.46" target="#b21">Hu et al., 2018)</ref>.</s><s coords="6,418.27,572.00,107.28,9.46;6,307.28,585.55,218.27,9.46;6,307.28,599.10,129.05,9.46;6,436.33,597.06,7.97,6.91;6,447.11,599.10,78.44,9.46;6,307.28,612.65,218.27,9.46">The top results from the SQuAD leaderboard do not have up-to-date public system descriptions available, <ref type="foot" coords="6,436.33,597.06,7.97,6.91" target="#foot_8">11</ref> and are allowed to use any public data when training their systems.</s><s coords="6,307.28,626.20,218.27,9.46;6,307.28,639.75,218.27,9.46;6,307.28,653.30,182.71,9.46">We therefore use modest data augmentation in our system by first fine-tuning on TriviaQA <ref type="bibr" coords="6,499.48,639.75,26.06,9.46;6,307.28,653.30,52.11,9.46" target="#b23">(Joshi et al., 2017)</ref> befor fine-tuning on SQuAD.</s></p><p><s coords="6,318.19,668.06,207.36,9.46;6,307.28,681.61,218.27,9.46;6,307.28,695.16,126.89,9.46">Our best performing system outperforms the top leaderboard system by +1.5 F1 in ensembling and +1.3 F1 as a single system.</s><s coords="7,72.00,495.47,146.20,9.46">tuning data, we only lose 0.1-0.4</s><s coords="7,221.54,495.47,68.73,9.46;7,72.00,509.02,204.48,9.46">F1, still outperforming all existing systems by a wide margin.</s><s coords="7,276.48,506.97,7.97,6.91">12</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="4.3" coords="7,72.00,532.72,82.73,9.81">SQuAD v2.0</head><p><s coords="7,72.00,551.62,218.27,9.46;7,72.00,565.17,218.27,9.46;7,72.00,578.72,218.27,9.46;7,72.00,592.27,183.31,9.46">The SQuAD 2.0 task extends the SQuAD 1.1 problem definition by allowing for the possibility that no short answer exists in the provided paragraph, making the problem more realistic.</s><s coords="7,82.91,606.32,207.36,9.46;7,72.00,619.87,144.08,9.46">We use a simple approach to extend the SQuAD v1.1 BERT model for this task.</s><s coords="7,224.30,619.87,65.97,9.46;7,72.00,633.42,218.27,9.46;7,72.00,646.97,218.27,9.46;7,72.00,660.52,18.37,9.46">We treat questions that do not have an answer as having an answer span with start and end at the [CLS] token.</s><s coords="7,97.35,660.52,192.92,9.46;7,72.00,674.07,218.27,9.46;7,72.00,687.62,130.96,9.46">The probability space for the start and end answer span positions is extended to include the position of the [CLS] token.</s><s coords="7,208.52,687.62,81.75,9.46;7,72.00,700.82,189.32,9.81;7,261.32,705.03,16.94,6.64;7,281.78,700.82,8.49,9.57;7,72.00,714.36,218.26,9.81;7,81.66,735.34,5.98,5.18;7,88.14,737.20,202.13,7.77;7,72.00,747.17,218.27,7.77;7,72.00,757.13,206.56,7.77">For prediction, we compare the score of the no-answer span: s null = S•C + E•C to the score of the best non-null span 12 The TriviaQA data we used consists of paragraphs from TriviaQA-Wiki formed of the first 400 tokens in documents, that contain at least one of the provided possible answers.</s></p><formula xml:id="formula_1">ŝ i,j = max j≥i S•T i + E•T j .</formula><p><s coords="7,429.61,243.37,95.93,9.46;7,307.28,256.57,97.61,10.63;7,404.89,260.79,16.94,6.64;7,425.17,256.57,100.38,9.81;7,307.28,270.12,218.27,9.81">We predict a non-null answer when ŝ i,j &gt; s null + τ , where the threshold τ is selected on the dev set to maximize F1.</s><s coords="7,307.28,284.02,199.61,9.46">We did not use TriviaQA data for this model.</s><s coords="7,511.28,284.02,14.27,9.46;7,307.28,297.57,218.27,9.46;7,307.28,311.12,97.55,9.46">We fine-tuned for 2 epochs with a learning rate of 5e-5 and a batch size of 48.</s></p><p><s coords="7,318.19,325.22,207.36,9.46;7,307.28,338.77,218.27,9.46;7,307.28,352.32,218.27,9.46;7,307.28,365.87,218.27,9.46;7,307.28,379.42,36.67,9.46">The results compared to prior leaderboard entries and top published work <ref type="bibr" coords="7,444.48,338.77,81.07,9.46" target="#b40">(Sun et al., 2018;</ref><ref type="bibr" coords="7,307.28,352.32,80.88,9.46">Wang et al., 2018b</ref>) are shown in Table <ref type="table" coords="7,481.85,352.32,4.09,9.46">3</ref>, excluding systems that use BERT as one of their components.</s><s coords="7,347.57,379.42,177.97,9.46;7,307.28,392.97,109.42,9.46">We observe a +5.1 F1 improvement over the previous best system.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="4.4" coords="7,307.28,416.83,55.97,9.81">SWAG</head><p><s coords="7,307.28,435.83,218.27,9.46;7,307.28,449.38,218.27,9.46;7,307.28,462.93,218.27,9.46;7,307.28,476.48,160.49,9.46">The Situations With Adversarial Generations (SWAG) dataset contains 113k sentence-pair completion examples that evaluate grounded commonsense inference <ref type="bibr" coords="7,376.68,476.48,86.39,9.46" target="#b53">(Zellers et al., 2018)</ref>.</s><s coords="7,471.11,476.48,54.44,9.46;7,307.28,490.03,218.27,9.46;7,307.28,503.57,130.29,9.46">Given a sentence, the task is to choose the most plausible continuation among four choices.</s></p><p><s coords="7,318.19,517.67,207.36,9.46;7,307.28,531.22,218.27,9.46;7,307.28,544.77,218.27,9.46;7,307.28,558.32,197.57,9.46">When fine-tuning on the SWAG dataset, we construct four input sequences, each containing the concatenation of the given sentence (sentence A) and a possible continuation (sentence B).</s><s coords="7,508.58,558.32,16.96,9.46;7,307.28,571.87,218.27,9.46;7,307.28,585.42,218.26,9.46;7,307.28,598.62,218.26,9.81;7,307.28,612.52,182.71,9.46">The only task-specific parameters introduced is a vector whose dot product with the [CLS] token representation C denotes a score for each choice which is normalized with a softmax layer.</s></p><p><s coords="7,318.19,626.62,207.36,9.46;7,307.28,640.17,218.27,9.46;7,307.28,653.72,218.27,10.48;7,307.28,667.27,218.27,9.46;7,307.28,680.82,188.55,9.46">We fine-tune the model for 3 epochs with a learning rate of 2e-5 and a batch size of 16. Results are presented in Table <ref type="table" coords="7,433.44,653.72,4.09,9.46" target="#tab_2">4</ref>. BERT LARGE outperforms the authors' baseline ESIM+ELMo system by +27.1% and OpenAI GPT by 8.3%.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="5" coords="7,307.28,705.34,102.64,10.75">Ablation Studies</head><p><s coords="7,307.28,728.77,218.27,9.46;7,307.28,742.32,218.27,9.46;7,307.28,755.86,164.17,9.46">In this section, we perform ablation experiments over a number of facets of BERT in order to better understand their relative importance.</s><s coords="7,478.88,755.86,46.67,9.46">Additional</s></p><p><s coords="8,198.10,67.87,28.41,7.77;8,72.00,77.83,20.20,7.77;8,135.76,77.83,156.37,7.77;8,141.99,87.80,143.41,7.77;8,72.00,103.24,38.50,7.77;8,144.35,103.24,15.69,7.77;8,178.04,103.24,75.45,7.77;8,269.83,103.24,15.69,7.77;8,72.00,113.20,29.64,7.77;8,144.35,113.20,15.69,7.77;8,178.04,113.20,75.45,7.77;8,269.83,113.20,15.69,7.77;8,72.00,123.16,57.21,7.77;8,144.35,123.16,15.69,7.77;8,178.04,123.16,75.45,7.77;8,269.83,123.16,15.69,7.77;8,80.97,133.12,39.69,7.77;8,144.35,133.12,15.69,7.77;8,178.04,133.12,75.45,7.77;8,269.83,133.12,15.69,7.77;8,72.00,156.55,218.27,8.64;8,72.00,168.50,96.95,9.49">Dev Set Tasks MNLI-m QNLI MRPC SST-2 SQuAD (Acc) (Acc) (Acc) (Acc) (F1) BERTBASE 84.4 88.4 86.7 92.7 88.5 No NSP 83.9 84.9 86.5 92.6 87.9 LTR &amp; No NSP 82.1 84.3 77.5 92.1 77.8 + BiLSTM 82.1 84.1 75.7 91.6 84.9 Table 5: Ablation over the pre-training tasks using the BERT BASE architecture.</s><s coords="8,173.85,168.50,116.42,8.64;8,72.00,180.46,132.83,8.64">"No NSP" is trained without the next sentence prediction task.</s><s coords="8,208.26,180.46,82.01,8.64;8,72.00,192.41,218.27,8.64;8,72.00,204.37,117.43,8.64">"LTR &amp; No NSP" is trained as a left-to-right LM without the next sentence prediction, like OpenAI GPT.</s><s coords="8,191.76,204.37,98.51,8.64;8,72.00,216.32,218.27,8.64;8,72.00,228.28,127.30,8.64">"+ BiLSTM" adds a randomly initialized BiLSTM on top of the "LTR + No NSP" model during fine-tuning.</s></p><p><s coords="8,72.00,264.63,196.95,9.46">ablation studies can be found in Appendix C.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="5.1" coords="8,72.00,290.91,153.33,9.81">Effect of Pre-training Tasks</head><p><s coords="8,72.00,311.29,218.27,9.46;8,72.00,324.84,218.27,9.46;8,72.00,338.39,218.27,9.46;8,72.00,351.94,218.27,9.46;8,72.00,365.49,104.55,10.48">We demonstrate the importance of the deep bidirectionality of BERT by evaluating two pretraining objectives using exactly the same pretraining data, fine-tuning scheme, and hyperparameters as BERT BASE :</s></p><p><s coords="8,72.00,387.11,218.27,9.88;8,72.00,401.09,218.27,9.46;8,72.00,414.64,168.59,9.46">No NSP: A bidirectional model which is trained using the "masked LM" (MLM) but without the "next sentence prediction" (NSP) task.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="8,72.00,427.76,74.26,9.81">LTR &amp; No NSP:</head><p><s coords="8,148.52,428.19,141.74,9.46;8,72.00,441.74,218.27,9.46;8,72.00,455.29,112.87,9.46">A left-context-only model which is trained using a standard Left-to-Right (LTR) LM, rather than an MLM.</s><s coords="8,187.48,455.29,102.79,9.46;8,72.00,468.84,218.27,9.46;8,72.00,482.38,218.27,9.46;8,72.00,495.93,156.79,9.46">The left-only constraint was also applied at fine-tuning, because removing it introduced a pre-train/fine-tune mismatch that degraded downstream performance.</s><s coords="8,233.09,495.93,57.17,9.46;8,72.00,509.48,218.27,9.46">Additionally, this model was pre-trained without the NSP task.</s><s coords="8,72.00,523.03,218.27,9.46;8,72.00,536.58,218.27,9.46;8,72.00,550.13,166.65,9.46">This is directly comparable to OpenAI GPT, but using our larger training dataset, our input representation, and our fine-tuning scheme.</s></p><p><s coords="8,82.91,564.93,207.36,9.46;8,72.00,578.48,20.30,9.46">We first examine the impact brought by the NSP task.</s><s coords="8,101.76,578.48,188.51,9.46;8,72.00,592.03,218.27,9.46;8,72.00,605.58,76.17,9.46">In Table <ref type="table" coords="8,144.32,578.48,4.09,9.46">5</ref>, we show that removing NSP hurts performance significantly on QNLI, MNLI, and SQuAD 1.1.</s><s coords="8,156.72,605.58,133.55,9.46;8,72.00,619.12,218.27,9.46;8,72.00,632.67,175.37,9.46">Next, we evaluate the impact of training bidirectional representations by comparing "No NSP" to "LTR &amp; No NSP".</s><s coords="8,250.54,632.67,39.73,9.46;8,72.00,646.22,218.27,9.46;8,72.00,659.77,203.74,9.46">The LTR model performs worse than the MLM model on all tasks, with large drops on MRPC and SQuAD.</s></p><p><s coords="8,82.91,674.57,207.36,9.46;8,72.00,688.12,218.27,9.46;8,72.00,701.67,218.27,9.46;8,72.00,715.22,56.67,9.46">For SQuAD it is intuitively clear that a LTR model will perform poorly at token predictions, since the token-level hidden states have no rightside context.</s><s coords="8,137.14,715.22,153.13,9.46;8,72.00,728.77,218.27,9.46;8,72.00,742.32,171.94,9.46">In order to make a good faith attempt at strengthening the LTR system, we added a randomly initialized BiLSTM on top.</s><s coords="8,247.94,742.32,42.33,9.46;8,72.00,755.86,218.27,9.46;8,307.28,66.67,218.27,9.46;8,307.28,80.21,126.88,9.46">This does significantly improve results on SQuAD, but the results are still far worse than those of the pretrained bidirectional models.</s><s coords="8,440.16,80.21,85.39,9.46;8,307.28,93.76,143.90,9.46">The BiLSTM hurts performance on the GLUE tasks.</s></p><p><s coords="8,318.19,108.80,207.36,9.46;8,307.28,122.34,218.27,9.46;8,307.28,135.89,218.27,9.46;8,307.28,149.44,85.21,9.46">We recognize that it would also be possible to train separate LTR and RTL models and represent each token as the concatenation of the two models, as ELMo does.</s><s coords="8,397.60,149.44,127.94,9.46;8,307.28,162.99,218.27,9.46;8,307.28,176.54,218.27,9.46;8,307.28,190.09,218.27,9.46;8,307.28,203.64,218.27,9.46;8,307.28,217.19,218.27,9.46;8,307.28,230.74,176.95,9.46">However: (a) this is twice as expensive as a single bidirectional model; (b) this is non-intuitive for tasks like QA, since the RTL model would not be able to condition the answer on the question; (c) this it is strictly less powerful than a deep bidirectional model, since it can use both left and right context at every layer.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="5.2" coords="8,307.28,257.83,118.16,9.81">Effect of Model Size</head><p><s coords="8,307.28,278.68,218.27,9.46;8,307.28,292.23,124.59,9.46">In this section, we explore the effect of model size on fine-tuning task accuracy.</s><s coords="8,435.20,292.23,90.35,9.46;8,307.28,305.78,218.27,9.46;8,307.28,319.33,218.27,9.46;8,307.28,332.87,218.27,9.46;8,307.28,346.42,135.95,9.46">We trained a number of BERT models with a differing number of layers, hidden units, and attention heads, while otherwise using the same hyperparameters and training procedure as described previously.</s></p><p><s coords="8,318.19,361.46,207.36,9.46;8,307.28,375.00,35.64,9.46">Results on selected GLUE tasks are shown in Table <ref type="table" coords="8,334.73,375.00,4.09,9.46">6</ref>.</s><s coords="8,348.59,375.00,176.96,9.46;8,307.28,388.55,218.27,9.46">In this table, we report the average Dev Set accuracy from 5 random restarts of fine-tuning.</s><s coords="8,307.28,402.10,218.27,9.46;8,307.28,415.65,218.27,9.46;8,307.28,429.20,218.27,9.46;8,307.28,442.75,218.27,9.46;8,307.28,456.30,97.13,9.46">We can see that larger models lead to a strict accuracy improvement across all four datasets, even for MRPC which only has 3,600 labeled training examples, and is substantially different from the pre-training tasks.</s><s coords="8,411.25,456.30,114.29,9.46;8,307.28,469.85,218.27,9.46;8,307.28,483.40,218.27,9.46;8,307.28,496.95,218.27,9.46">It is also perhaps surprising that we are able to achieve such significant improvements on top of models which are already quite large relative to the existing literature.</s><s coords="8,307.28,510.50,218.27,9.46;8,307.28,524.05,218.27,9.46;8,307.28,537.59,218.27,9.46;8,307.28,551.14,218.27,9.46;8,307.28,564.69,218.27,9.46;8,307.28,578.24,102.09,9.46">For example, the largest Transformer explored in <ref type="bibr" coords="8,307.28,524.05,98.88,9.46" target="#b44">Vaswani et al. (2017)</ref> is (L=6, H=1024, A=16) with 100M parameters for the encoder, and the largest Transformer we have found in the literature is (L=64, H=512, A=2) with 235M parameters <ref type="bibr" coords="8,307.28,578.24,97.39,9.46" target="#b1">(Al-Rfou et al., 2018)</ref>.</s><s coords="8,417.28,578.24,107.56,10.48;8,307.28,591.79,218.27,10.48;8,307.28,605.34,102.71,9.46">By contrast, BERT BASE contains 110M parameters and BERT LARGE contains 340M parameters.</s></p><p><s coords="8,318.19,620.37,207.36,9.46;8,307.28,633.92,218.27,9.46;8,307.28,647.47,218.27,9.46;8,307.28,661.02,218.27,9.46;8,307.28,674.57,218.27,9.46;8,307.28,688.12,86.09,9.46">It has long been known that increasing the model size will lead to continual improvements on large-scale tasks such as machine translation and language modeling, which is demonstrated by the LM perplexity of held-out training data shown in Table <ref type="table" coords="8,385.19,688.12,4.09,9.46">6</ref>.</s><s coords="8,405.82,688.12,119.73,9.46;8,307.28,701.67,218.27,9.46;8,307.28,715.22,218.27,9.46;8,307.28,728.77,218.27,9.46;8,307.28,742.31,218.27,9.46;8,307.28,755.86,82.91,9.46">However, we believe that this is the first work to demonstrate convincingly that scaling to extreme model sizes also leads to large improvements on very small scale tasks, provided that the model has been sufficiently pre-trained.</s><s coords="8,393.53,755.86,132.01,9.46;9,72.00,66.67,218.27,9.46;9,72.00,80.22,218.27,9.46;9,72.00,93.76,218.27,9.46;9,72.00,107.31,218.27,9.46;9,72.00,120.86,218.27,9.46;9,72.00,134.41,218.27,9.46;9,72.00,147.96,28.79,9.46"><ref type="bibr" coords="8,393.53,755.86,87.58,9.46">Peters et al. (2018b)</ref> presented mixed results on the downstream task impact of increasing the pre-trained bi-LM size from two to four layers and <ref type="bibr" coords="9,159.47,93.76,103.63,9.46" target="#b29">Melamud et al. (2016)</ref> mentioned in passing that increasing hidden dimension size from 200 to 600 helped, but increasing further to 1,000 did not bring further improvements.</s><s coords="9,106.51,147.96,183.76,9.46;9,72.00,161.51,218.27,9.46;9,72.00,175.06,218.27,9.46;9,72.00,188.61,218.27,9.46;9,72.00,202.16,218.27,9.46;9,72.00,215.71,218.27,9.46;9,72.00,229.26,218.27,9.46;9,72.00,242.81,155.30,9.46">Both of these prior works used a featurebased approach -we hypothesize that when the model is fine-tuned directly on the downstream tasks and uses only a very small number of randomly initialized additional parameters, the taskspecific models can benefit from the larger, more expressive pre-trained representations even when downstream task data is very small.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="5.3" coords="9,72.00,267.34,194.99,9.81">Feature-based Approach with BERT</head><p><s coords="9,72.00,286.72,218.27,9.46;9,72.00,300.27,218.27,9.46;9,72.00,313.82,218.27,9.46;9,72.00,327.36,218.27,9.46;9,72.00,340.91,51.69,9.46">All of the BERT results presented so far have used the fine-tuning approach, where a simple classification layer is added to the pre-trained model, and all parameters are jointly fine-tuned on a downstream task.</s><s coords="9,126.93,340.91,163.34,9.46;9,72.00,354.46,218.27,9.46;9,72.00,368.01,170.91,9.46">However, the feature-based approach, where fixed features are extracted from the pretrained model, has certain advantages.</s><s coords="9,249.52,368.01,40.75,9.46;9,72.00,381.56,218.27,9.46;9,72.00,395.11,218.27,9.46;9,72.00,408.66,218.27,9.46">First, not all tasks can be easily represented by a Transformer encoder architecture, and therefore require a task-specific model architecture to be added.</s><s coords="9,72.00,422.21,218.27,9.46;9,72.00,435.76,218.27,9.46;9,72.00,449.31,218.27,9.46;9,72.00,462.86,218.15,9.46">Second, there are major computational benefits to pre-compute an expensive representation of the training data once and then run many experiments with cheaper models on top of this representation.</s></p><p><s coords="9,82.91,477.15,207.36,9.46;9,72.00,490.70,218.27,9.46;9,72.00,504.25,218.27,9.46;9,72.00,517.80,104.93,9.46">In this section, we compare the two approaches by applying BERT to the CoNLL-2003 Named Entity Recognition (NER) task <ref type="bibr" coords="9,212.47,504.25,77.80,9.46;9,72.00,517.80,100.24,9.46" target="#b42">(Tjong Kim Sang and De Meulder, 2003)</ref>.</s><s coords="9,180.73,517.80,109.54,9.46;9,72.00,531.35,218.27,9.46;9,72.00,544.90,218.27,9.46;9,72.00,558.44,51.87,9.46">In the input to BERT, we use a case-preserving WordPiece model, and we include the maximal document context provided by the data.</s><s coords="9,129.16,558.44,161.11,9.46;9,72.00,571.99,218.27,9.46">Following standard practice, we formulate this as a tagging task but do not use a CRF</s></p><p><s coords="9,89.03,607.93,48.30,7.77;9,196.14,607.93,64.87,7.77;9,85.57,623.37,191.13,7.77;9,91.05,638.81,46.46,7.77;9,152.77,638.81,15.69,7.77;9,192.32,638.81,15.69,7.77;9,227.75,638.81,45.75,7.77;9,91.05,648.77,46.46,7.77;9,152.77,648.77,15.69,7.77;9,192.32,648.77,15.69,7.77;9,227.75,648.77,45.75,7.77;9,91.05,658.74,46.46,7.77;9,152.77,658.74,15.69,7.77;9,192.32,658.74,15.69,7.77;9,227.75,658.74,45.75,7.77;9,86.57,668.70,50.95,7.77;9,152.77,668.70,15.69,7.77;9,192.32,668.70,15.69,7.77;9,227.75,668.70,45.75,7.77;9,86.57,678.66,50.95,7.77;9,152.77,678.66,15.69,7.77;9,192.32,678.66,15.69,7.77;9,227.75,678.66,45.75,7.77;9,86.57,688.62,50.95,7.77;9,152.77,688.62,15.69,7.77;9,192.32,688.62,15.69,7.77;9,227.75,688.62,45.75,7.77;9,72.00,717.03,176.09,8.64">Hyperparams Dev Set Accuracy #L #H #A LM (ppl) MNLI-m MRPC SST-2 3 768 12 5.84 77.9 79.8 88.4 6 768 3 5.24 80.6 82.2 90.7 6 768 12 4.68 81.9 84.8 91.3 12 768 12 3.99 84.4 86.7 92.9 12 1024 16 3.54 85.7 86.9 93.3 24 1024 16 3.23 86.6 87.8 93.7 Table 6: Ablation over BERT model size.</s><s coords="9,254.33,717.03,35.95,8.64;9,72.00,728.98,218.27,8.64;9,72.00,740.94,54.98,8.64">#L = the number of layers; #H = hidden size; #A = number of attention heads.</s><s coords="9,129.95,740.94,160.32,8.64;9,72.00,752.89,99.06,8.64">"LM (ppl)" is the masked LM perplexity of held-out training data.</s><s coords="9,317.02,67.87,26.41,7.77;9,456.31,67.87,59.49,7.77;9,317.02,83.31,99.61,7.77;9,461.68,83.31,15.69,7.77;9,494.69,83.31,15.69,7.77;9,317.02,93.27,88.16,7.77;9,468.03,93.27,2.99,7.77;9,494.69,93.27,15.69,7.77;9,317.02,103.24,89.16,7.77;9,468.03,103.24,2.99,7.77;9,494.70,102.89,15.69,8.06;9,317.02,118.68,76.95,7.77;9,324.49,128.64,43.65,7.77;9,461.68,128.64,15.69,7.77;9,494.70,128.64,15.69,7.77;9,324.49,138.60,38.50,7.77;9,461.68,138.60,15.69,7.77;9,494.70,138.60,15.69,7.77;9,317.02,154.04,132.75,7.77;9,324.49,164.00,44.83,7.77;9,461.68,164.00,15.69,7.77;9,501.05,164.00,2.99,7.77;9,324.49,173.97,83.42,7.77;9,461.68,173.97,15.69,7.77;9,501.05,173.97,2.99,7.77;9,324.49,183.93,44.08,7.77;9,461.68,183.93,15.69,7.77;9,501.05,183.93,2.99,7.77;9,324.49,193.89,118.20,7.77;9,461.68,193.89,15.69,7.77;9,501.05,193.89,2.99,7.77;9,324.49,203.85,90.77,7.77;9,461.68,203.85,15.69,7.77;9,501.05,203.85,2.99,7.77;9,324.49,213.82,104.38,7.77;9,461.68,213.82,15.69,7.77;9,501.05,213.82,2.99,7.77;9,307.28,237.24,218.27,8.64;9,307.28,249.20,20.76,8.64">System Dev F1 Test F1 ELMo (Peters et al., 2018a) 95.7 92.2 CVT (Clark et al., 2018) -92.6 CSE (Akbik et al., 2018) -93.1 Fine-tuning approach BERTLARGE 96.6 92.8 BERTBASE 96.4 92.4 Feature-based approach (BERTBASE) Embeddings 91.0 -Second-to-Last Hidden 95.6 -Last Hidden 94.9 -Weighted Sum Last Four Hidden 95.9 -Concat Last Four Hidden 96.1 -Weighted Sum All 12 Layers 95.5 -Table 7: CoNLL-2003 Named Entity Recognition results.</s><s coords="9,335.55,249.20,190.00,8.64;9,307.28,261.15,13.56,8.64">Hyperparameters were selected using the Dev set.</s><s coords="9,323.75,261.15,201.79,8.64;9,307.28,273.11,188.09,8.64">The reported Dev and Test scores are averaged over 5 random restarts using those hyperparameters.</s></p><p><s coords="9,307.28,314.68,84.98,9.46">layer in the output.</s><s coords="9,398.19,314.68,127.35,9.46;9,307.28,328.23,218.27,9.46;9,307.28,341.78,142.68,9.46">We use the representation of the first sub-token as the input to the token-level classifier over the NER label set.</s></p><p><s coords="9,318.19,359.19,207.36,9.46;9,307.28,372.74,218.27,9.46;9,307.28,386.11,218.27,9.64;9,307.28,399.84,115.82,9.46">To ablate the fine-tuning approach, we apply the feature-based approach by extracting the activations from one or more layers without fine-tuning any parameters of BERT.</s><s coords="9,427.82,399.84,97.72,9.46;9,307.28,413.39,218.27,9.46;9,307.28,426.94,218.27,9.46;9,307.28,440.49,99.69,9.46">These contextual embeddings are used as input to a randomly initialized two-layer 768-dimensional BiLSTM before the classification layer.</s></p><p><s coords="9,318.19,457.90,206.66,10.48;9,307.28,471.45,218.27,9.46;9,307.28,485.00,17.88,9.46">Results are presented in Table <ref type="table" coords="9,455.38,457.90,4.09,9.46">7</ref>. BERT LARGE performs competitively with state-of-the-art methods.</s><s coords="9,328.41,485.00,197.14,9.46;9,307.28,498.55,218.27,9.46;9,307.28,512.10,218.27,9.46;9,307.28,525.65,192.75,9.46">The best performing method concatenates the token representations from the top four hidden layers of the pre-trained Transformer, which is only 0.3 F1 behind fine-tuning the entire model.</s><s coords="9,506.15,525.65,19.40,9.46;9,307.28,539.20,218.27,9.46;9,307.28,552.74,162.37,9.46">This demonstrates that BERT is effective for both finetuning and feature-based approaches.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head n="6" coords="9,307.28,588.74,75.07,10.75">Conclusion</head><p><s coords="9,307.28,620.37,218.27,9.46;9,307.28,633.92,218.27,9.46;9,307.28,647.47,218.27,9.46;9,307.28,661.02,204.46,9.46">Recent empirical improvements due to transfer learning with language models have demonstrated that rich, unsupervised pre-training is an integral part of many language understanding systems.</s><s coords="9,516.46,661.02,9.09,9.46;9,307.28,674.57,218.27,9.46;9,307.28,688.12,218.27,9.46;9,307.28,701.67,23.93,9.46">In particular, these results enable even low-resource tasks to benefit from deep unidirectional architectures.</s><s coords="9,338.00,701.67,187.55,9.46;9,307.28,715.03,218.27,9.64;9,307.28,728.77,218.27,9.46;9,307.28,742.31,179.97,9.46">Our major contribution is further generalizing these findings to deep bidirectional architectures, allowing the same pre-trained model to successfully tackle a broad set of NLP tasks.</s></p><p><s coords="13,111.63,67.60,52.85,8.48;13,95.89,101.97,31.01,4.24;13,164.54,101.97,8.13,4.24;13,95.88,127.14,31.02,4.24;13,164.54,127.14,8.13,4.24;13,140.92,100.56,4.44,4.95;13,140.92,125.73,4.44,4.95;13,214.90,101.97,31.02,4.24;13,283.56,101.97,8.13,4.24;13,214.90,127.14,31.02,4.24;13,283.87,127.14,8.13,4.24;13,259.93,100.56,4.44,4.95;13,259.93,125.73,4.44,4.95;13,223.04,67.99,52.35,8.48;13,324.31,110.01,9.91,4.24;13,405.18,70.13,23.90,8.48;13,354.89,110.01,9.91,4.24;13,396.08,110.01,9.91,4.24;13,324.11,130.65,9.91,4.24;13,354.89,130.65,9.91,4.24;13,396.08,130.65,9.91,4.24;13,425.84,110.01,9.91,4.24;13,455.59,110.01,9.91,4.24;13,499.08,110.01,9.91,4.24;13,425.84,130.65,9.91,4.24;13,455.59,130.65,9.91,4.24;13,499.08,130.65,9.91,4.24;13,218.30,84.86,4.50,5.63;13,240.42,84.86,4.49,5.63;13,286.62,85.19,5.00,5.63;13,259.93,84.54,4.44,4.95;13,377.74,110.97,4.44,4.95;13,377.74,131.57,4.44,4.95;13,478.44,113.26,4.44,4.95;13,480.73,131.57,4.44,4.95;13,218.29,150.09,4.75,5.63;13,240.55,150.09,4.75,5.63;13,287.04,150.42,5.26,5.63;13,260.90,149.76,4.44,4.95;13,99.43,84.86,4.50,5.63;13,121.40,84.86,4.49,5.63;13,166.98,85.19,5.00,5.63;13,140.92,84.54,4.44,4.95;13,99.02,150.52,4.75,5.63;13,121.42,150.38,4.75,5.63;13,167.05,150.42,5.26,5.63;13,140.92,150.91,4.44,4.95;13,383.09,84.86,4.50,5.63;13,405.20,84.86,4.49,5.63;13,451.41,85.19,5.00,5.63;13,424.71,84.54,4.44,4.95;13,384.82,152.38,4.75,5.63;13,407.08,152.38,4.75,5.63;13,453.57,152.71,5.26,5.63;13,427.43,152.05,4.44,4.95;13,72.00,266.21,54.07,9.46">BERT (Ours) Trm Trm Trm Trm Trm Trm ... ... Trm Trm Trm Trm Trm Trm ... ... OpenAI GPT Lstm ELMo Lstm Lstm Lstm Lstm Lstm Lstm Lstm Lstm Lstm Lstm Lstm T 1 T 2 T N ... ... ... ... ... E 1 E 2 E N ... T 1 T 2 T N ... E 1 E 2 E N ... T 1 T 2 T N ... E 1 E 2 E N ... to converge.</s><s coords="13,132.26,266.21,158.01,9.46;13,72.00,279.76,218.27,9.46;13,72.00,293.31,218.27,9.46;13,72.00,306.86,218.27,9.46;13,72.00,320.41,175.00,9.46">In Section C.1 we demonstrate that MLM does converge marginally slower than a leftto-right model (which predicts every token), but the empirical improvements of the MLM model far outweigh the increased training cost.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="13,72.00,342.17,122.75,9.81">Next Sentence Prediction</head><p><s coords="13,205.66,342.59,84.60,9.46;13,72.00,356.14,218.27,9.46;13,72.00,369.69,43.77,9.46">The next sentence prediction task can be illustrated in the following examples.</s><s coords="13,72.00,394.95,207.98,9.81;13,111.62,415.05,150.63,4.91;13,73.22,428.03,64.49,9.81;13,72.00,461.10,203.79,9.81;13,111.62,481.21,184.11,4.91">Input = [CLS] the man went to [MASK] store [SEP] he bought a gallon [MASK] milk [SEP] Label = IsNext Input = [CLS] the man [MASK] to the store [SEP] penguin [MASK] are flight ##less birds [SEP]</s></p><p><s coords="13,73.22,494.18,68.68,9.81">Label = NotNext</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="13,72.00,520.08,135.14,9.81">A.2 Pre-training Procedure</head><p><s coords="13,72.00,538.71,218.27,9.46;13,72.00,552.26,218.27,9.46;13,72.00,565.81,218.27,9.46;13,72.00,579.36,218.27,9.46;13,72.00,592.91,70.90,9.46">To generate each training input sequence, we sample two spans of text from the corpus, which we refer to as "sentences" even though they are typically much longer than single sentences (but can be shorter also).</s><s coords="13,147.65,592.91,142.61,9.46;13,72.00,606.46,218.27,9.46;13,72.00,620.01,22.12,9.46">The first sentence receives the A embedding and the second receives the B embedding.</s><s coords="13,97.40,620.01,192.87,9.46;13,72.00,633.55,218.27,9.46;13,72.00,647.10,218.27,9.46;13,72.00,660.65,57.68,9.46">50% of the time B is the actual next sentence that follows A and 50% of the time it is a random sentence, which is done for the "next sentence prediction" task.</s><s coords="13,132.88,660.65,157.39,9.46;13,72.00,673.85,128.72,9.81">They are sampled such that the combined length is ≤ 512 tokens.</s><s coords="13,204.30,674.20,85.96,9.46;13,72.00,687.75,218.27,9.46;13,72.00,701.30,218.27,9.46;13,72.00,714.85,156.39,9.46">The LM masking is applied after WordPiece tokenization with a uniform masking rate of 15%, and no special consideration given to partial word pieces.</s><s coords="13,82.91,728.77,207.36,9.46;13,72.00,742.32,218.27,9.46;13,72.00,755.86,218.27,9.46;13,307.28,266.21,192.17,9.46">We train with batch size of 256 sequences (256 sequences * 512 tokens = 128,000 tokens/batch) for 1,000,000 steps, which is approximately 40 epochs over the 3.3 billion word corpus.</s><s coords="13,511.28,266.21,14.27,9.46;13,307.28,279.41,218.27,10.63;13,307.28,292.96,218.27,10.63;13,307.28,306.86,218.27,9.46;13,307.28,320.41,113.19,9.46">We use Adam with learning rate of 1e-4, β 1 = 0.9, β 2 = 0.999, L2 weight decay of 0.01, learning rate warmup over the first 10,000 steps, and linear decay of the learning rate.</s><s coords="13,423.82,320.41,101.73,9.46;13,307.28,333.96,118.97,9.46">We use a dropout probability of 0.1 on all layers.</s><s coords="13,432.11,333.96,93.43,9.46;13,307.28,347.51,218.27,9.46;13,307.28,361.05,197.63,9.46">We use a gelu activation <ref type="bibr" coords="13,337.53,347.51,137.29,9.46" target="#b18">(Hendrycks and Gimpel, 2016)</ref> rather than the standard relu, following OpenAI GPT.</s><s coords="13,508.58,361.05,16.96,9.46;13,307.28,374.60,218.27,9.46;13,307.28,388.15,218.27,9.46;13,307.28,401.70,46.87,9.46">The training loss is the sum of the mean masked LM likelihood and the mean next sentence prediction likelihood.</s></p><p><s coords="13,318.19,415.79,207.36,10.48;13,307.28,429.34,218.27,9.46;13,307.28,442.89,25.76,9.46">Training of BERT BASE was performed on 4 Cloud TPUs in Pod configuration (16 TPU chips total).</s><s coords="13,333.03,440.84,7.97,6.91;13,346.98,442.89,178.56,10.48;13,307.28,456.44,173.36,9.46">13 Training of BERT LARGE was performed on 16 Cloud TPUs (64 TPU chips total).</s><s coords="13,483.87,456.44,41.67,9.46;13,307.28,469.99,143.63,9.46">Each pretraining took 4 days to complete.</s></p><p><s coords="13,318.19,484.07,207.36,9.46;13,307.28,497.62,218.27,9.46;13,307.28,511.17,30.00,9.46">Longer sequences are disproportionately expensive because attention is quadratic to the sequence length.</s><s coords="13,341.74,511.17,183.81,9.46;13,307.28,524.72,218.27,9.46;13,307.28,538.27,112.68,9.46">To speed up pretraing in our experiments, we pre-train the model with sequence length of 128 for 90% of the steps.</s><s coords="13,425.14,538.27,100.41,9.46;13,307.28,551.82,218.27,9.46;13,307.28,565.37,101.21,9.46">Then, we train the rest 10% of the steps of sequence of 512 to learn the positional embeddings.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="13,307.28,589.19,132.33,9.81">A.3 Fine-tuning Procedure</head><p><s coords="13,307.28,608.17,218.27,9.46;13,307.28,621.71,218.27,9.46;13,307.28,635.26,218.27,9.46;13,307.28,648.81,50.76,9.46">For fine-tuning, most model hyperparameters are the same as in pre-training, with the exception of the batch size, learning rate, and number of training epochs.</s><s coords="13,364.64,648.81,160.91,9.46;13,307.28,662.36,51.38,9.46">The dropout probability was always kept at 0.1.</s><s coords="13,366.55,662.36,159.00,9.46;13,307.28,675.91,218.27,9.46;13,307.28,689.46,206.87,9.46">The optimal hyperparameter values are task-specific, but we found the following range of possible values to work well across all tasks:</s></p><p><s coords="13,320.30,714.97,89.45,9.88;13,316.94,735.34,5.98,5.18;13,307.28,747.17,177.34,7.77;13,307.28,757.13,58.05,7.77">• Batch size: 16, 32 13 <ref type="url" coords="13,323.42,737.20,195.28,7.77" target="https://cloudplatform.googleblog.com/2018/06/Cloud-">https://cloudplatform.googleblog.com/2018/06/Cloud-</ref>TPU-now-offers-preemptible-pricing-and-globalavailability.html</s></p><p><s coords="14,85.02,66.24,187.13,9.88;14,85.02,79.79,127.33,9.88">• Learning rate (Adam): 5e-5, 3e-5, 2e-5 • Number of epochs: 2, 3, 4</s></p><p><s coords="14,82.91,104.77,207.36,9.46;14,72.00,118.32,218.27,9.46;14,72.00,131.87,218.27,9.46;14,72.00,145.42,19.09,9.46">We also observed that large data sets (e.g., 100k+ labeled training examples) were far less sensitive to hyperparameter choice than small data sets.</s><s coords="14,94.48,145.42,195.79,9.46;14,72.00,158.96,218.27,9.46;14,72.00,172.51,218.27,9.46;14,72.00,186.06,165.60,9.46">Fine-tuning is typically very fast, so it is reasonable to simply run an exhaustive search over the above parameters and choose the model that performs best on the development set.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="14,72.00,208.82,186.35,9.81;14,98.97,222.37,62.74,9.81">A.4 Comparison of BERT, ELMo ,and OpenAI GPT</head><p><s coords="14,72.00,240.73,218.27,9.46;14,72.00,254.28,218.27,9.46;14,72.00,267.83,116.43,9.46">Here we studies the differences in recent popular representation learning models including ELMo, OpenAI GPT and BERT.</s><s coords="14,193.70,267.83,96.57,9.46;14,72.00,281.38,218.27,9.46;14,72.00,294.93,51.72,9.46">The comparisons between the model architectures are shown visually in Figure <ref type="figure" coords="14,115.54,294.93,4.09,9.46" target="#fig_3">3</ref>.</s><s coords="14,128.77,294.93,161.50,9.46;14,72.00,308.48,218.27,9.46;14,72.00,322.03,218.27,9.46;14,72.00,335.58,42.71,9.46">Note that in addition to the architecture differences, BERT and OpenAI GPT are finetuning approaches, while ELMo is a feature-based approach.</s></p><p><s coords="14,82.91,349.36,207.36,9.46;14,72.00,362.91,218.27,9.46;14,72.00,376.46,218.27,9.46;14,72.00,390.01,17.88,9.46">The most comparable existing pre-training method to BERT is OpenAI GPT, which trains a left-to-right Transformer LM on a large text corpus.</s><s coords="14,93.09,390.01,197.18,9.46;14,72.00,403.56,218.27,9.46;14,72.00,417.10,218.27,9.46;14,72.00,430.65,94.46,9.46">In fact, many of the design decisions in BERT were intentionally made to make it as close to GPT as possible so that the two methods could be minimally compared.</s><s coords="14,173.24,430.65,117.03,9.46;14,72.00,444.20,218.27,9.46;14,72.00,457.75,218.27,9.46;14,72.00,471.30,218.27,9.46;14,72.00,484.85,218.27,9.46;14,72.00,498.40,189.34,9.46">The core argument of this work is that the bi-directionality and the two pretraining tasks presented in Section 3.1 account for the majority of the empirical improvements, but we do note that there are several other differences between how BERT and GPT were trained:</s></p><p><s coords="14,85.02,522.95,205.24,9.46;14,93.82,536.50,196.45,9.46;14,93.82,550.05,196.45,9.46;14,93.82,563.60,32.91,9.46">• GPT is trained on the BooksCorpus (800M words); BERT is trained on the BooksCorpus (800M words) and Wikipedia (2,500M words).</s></p><p><s coords="14,85.02,587.04,205.25,9.46;14,93.82,600.59,196.45,9.46;14,93.82,614.14,196.45,9.46;14,93.82,627.69,196.45,9.46;14,93.82,641.24,111.81,9.46">• GPT uses a sentence separator ([SEP]) and classifier token ([CLS]) which are only introduced at fine-tuning time; BERT learns [SEP], [CLS] and sentence A/B embeddings during pre-training.</s></p><p><s coords="14,85.02,664.68,205.24,9.46;14,93.82,678.23,196.45,9.46;14,93.82,691.78,196.45,9.46">• GPT was trained for 1M steps with a batch size of 32,000 words; BERT was trained for 1M steps with a batch size of 128,000 words.</s></p><p><s coords="14,85.02,715.22,205.24,9.46;14,93.82,728.77,196.45,9.46;14,93.82,742.31,196.45,9.46;14,93.82,755.86,181.66,9.46">• GPT used the same learning rate of 5e-5 for all fine-tuning experiments; BERT chooses a task-specific fine-tuning learning rate which performs the best on the development set.</s></p><p><s coords="14,318.19,66.67,207.36,9.46;14,307.28,80.21,218.27,9.46;14,307.28,93.76,218.27,9.46;14,307.28,107.31,218.27,9.46;14,307.28,120.86,156.48,9.46">To isolate the effect of these differences, we perform ablation experiments in Section 5.1 which demonstrate that the majority of the improvements are in fact coming from the two pre-training tasks and the bidirectionality they enable.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="14,307.28,143.10,212.23,9.81;14,334.24,156.65,26.28,9.81">A.5 Illustrations of Fine-tuning on Different Tasks</head><p><s coords="14,307.28,174.72,218.27,9.46;14,307.28,188.27,218.27,9.46;14,307.28,201.81,218.27,9.46;14,307.28,215.36,218.27,9.46;14,307.28,228.91,218.27,9.46">The illustration of fine-tuning BERT on different tasks can be seen in Figure <ref type="figure" coords="14,434.76,188.27,4.09,9.46" target="#fig_4">4</ref>. Our task-specific models are formed by incorporating BERT with one additional output layer, so a minimal number of parameters need to be learned from scratch.</s><s coords="14,307.28,242.46,218.27,9.46;14,307.28,256.01,201.70,9.46">Among the tasks, (a) and (b) are sequence-level tasks while (c) and (d) are token-level tasks.</s><s coords="14,516.46,256.01,9.09,9.46;14,307.28,269.21,217.77,10.63;14,307.28,282.76,218.27,9.81;14,307.55,296.66,218.00,9.46;14,307.28,310.21,218.27,9.46;14,307.28,323.76,147.60,9.46">In the figure, E represents the input embedding, T i represents the contextual representation of token i, [CLS] is the special symbol for classification output, and [SEP] is the special symbol to separate non-consecutive token sequences.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="14,307.28,346.66,167.37,10.75">B Detailed Experimental Setup</head></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="14,307.28,368.49,193.35,9.81;14,333.64,382.04,119.39,9.81">B.1 Detailed Descriptions for the GLUE Benchmark Experiments.</head><p><s coords="14,307.28,400.10,218.27,9.46;14,307.28,413.65,218.27,9.46;14,307.28,427.20,156.07,9.46">The GLUE benchmark includes the following datasets, the descriptions of which were originally summarized in <ref type="bibr" coords="14,374.54,427.20,84.18,9.46">Wang et al. (2018a)</ref>:</s></p><p><s coords="14,307.28,447.97,218.27,9.88;14,307.28,461.95,218.27,9.46;14,307.28,475.50,149.93,9.46">MNLI Multi-Genre Natural Language Inference is a large-scale, crowdsourced entailment classification task <ref type="bibr" coords="14,356.76,475.50,95.75,9.46" target="#b49">(Williams et al., 2018)</ref>.</s><s coords="14,460.56,475.50,64.99,9.46;14,307.28,489.04,218.27,9.46;14,307.28,502.41,218.27,9.64;14,307.28,515.96,155.28,9.64">Given a pair of sentences, the goal is to predict whether the second sentence is an entailment, contradiction, or neutral with respect to the first one.</s></p><p><s coords="14,307.28,536.91,218.27,9.88;14,307.28,550.89,218.27,9.46;14,307.28,564.44,218.27,9.46;14,307.28,577.98,108.16,9.46">QQP Quora Question Pairs is a binary classification task where the goal is to determine if two questions asked on Quora are semantically equivalent <ref type="bibr" coords="14,331.21,577.98,79.53,9.46" target="#b9">(Chen et al., 2018)</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="14,307.28,598.75,218.27,9.88;14,307.28,612.73,218.27,9.46">QNLI Question Natural Language Inference is a version of the Stanford Question Answering</head><p><s coords="14,307.28,626.28,218.27,9.46;14,307.28,639.83,218.27,9.46;14,307.28,653.38,62.26,9.46">Dataset <ref type="bibr" coords="14,344.26,626.28,106.70,9.46" target="#b37">(Rajpurkar et al., 2016)</ref> which has been converted to a binary classification task <ref type="bibr" coords="14,496.73,639.83,28.81,9.46;14,307.28,653.38,57.54,9.46">(Wang et al., 2018a)</ref>.</s></p><p><s coords="14,376.79,653.38,148.76,9.46;14,307.28,666.92,218.27,9.46;14,307.28,680.47,218.27,9.46;14,307.28,694.02,218.27,9.46;14,307.28,707.57,83.92,9.46">The positive examples are (question, sentence) pairs which do contain the correct answer, and the negative examples are (question, sentence) from the same paragraph which do not contain the answer.</s><s coords="14,307.28,728.34,218.27,9.88;14,307.28,742.31,218.27,9.46;14,307.28,755.86,218.27,9.46;15,182.58,314.48,29.55,10.27;15,122.72,342.95,27.44,6.83;15,202.56,343.00,13.14,6.83;15,159.29,342.12,5.38,5.99;15,182.92,342.95,6.37,6.83;15,226.99,342.12,40.78,7.66;15,125.74,287.09,24.26,7.23;15,200.58,287.49,12.83,6.83;15,159.29,286.66,5.38,5.99;15,183.08,287.49,6.06,6.83;15,224.37,286.66,43.24,7.66;15,123.70,369.54,26.66,5.48;15,146.25,374.04,2.06,3.42;15,204.15,371.84,9.44,3.42;15,159.29,369.86,5.38,5.99;15,183.03,369.54,6.16,3.42;15,184.77,374.04,2.67,3.42;15,227.40,369.54,6.16,3.42;15,229.45,374.04,2.06,3.42;15,242.50,369.54,24.35,6.31;15,262.22,374.04,3.08,3.42;15,150.95,397.13,25.88,5.99;15,229.22,397.48,30.21,5.99;15,179.80,125.89,29.55,10.27;15,325.93,344.46,12.94,6.83;15,354.39,344.46,5.76,6.83;15,382.89,344.46,5.76,6.83;15,457.66,343.60,6.37,6.83;15,330.40,286.22,4.00,5.14;15,354.54,286.22,5.44,6.83;15,383.04,286.22,5.45,6.83;15,458.93,285.36,6.06,6.83;15,373.40,398.17,47.10,5.99;15,416.39,283.88,5.38,5.99;15,416.39,342.12,5.38,5.99;15,382.26,314.48,29.55,10.27;15,350.33,369.80,42.49,5.50;15,453.58,369.57,14.78,5.14;15,416.39,369.86,5.38,5.99;15,326.62,370.36,11.55,4.28;15,328.71,155.87,12.94,6.83;15,357.16,155.87,5.76,6.83;15,385.66,155.87,5.76,6.83;15,460.44,155.01,6.37,6.83;15,333.17,97.63,4.00,5.14;15,357.32,97.63,5.44,6.83;15,385.82,97.63,5.45,6.83;15,461.70,96.77,6.06,6.83;15,376.17,209.58,47.10,5.99;15,374.79,261.70,19.76,5.99;15,352.60,261.70,5.03,5.99;15,457.99,261.70,5.03,5.99;15,419.16,95.29,5.38,5.99;15,419.16,153.53,5.38,5.99;15,119.94,154.36,27.44,6.83;15,199.78,154.41,13.14,6.83;15,114.09,67.36,16.18,5.99;15,114.09,74.99,15.83,5.99;15,156.52,153.53,5.38,5.99;15,180.15,154.36,6.37,6.83;15,224.21,153.53,40.78,7.66;15,122.97,98.50,24.26,7.23;15,197.81,98.90,12.83,6.83;15,156.52,98.07,5.38,5.99;15,180.30,98.90,6.06,6.83;15,221.59,98.07,43.24,7.66;15,226.01,261.70,43.84,5.99;15,325.07,68.75,16.18,5.99;15,325.07,76.37,15.83,5.99;15,385.03,125.89,29.55,10.27;15,353.10,181.21,42.49,5.77;15,456.36,180.98,14.78,5.14;15,419.16,181.27,5.38,5.99;15,329.40,180.83,37.57,5.21;15,329.40,181.13,11.55,4.28">SST-2 The Stanford Sentiment Treebank is a binary single-sentence classification task consisting of sentences extracted from movie reviews BERT E [CLS] E 1 E [SEP] ... E N E 1 ' ... E M ' C T 1 T [SEP] ... T N T 1 ' ... T M ' [CLS] Tok 1 [SEP] ... Tok N Tok 1 ... Tok M Question Paragraph BERT E [CLS] E 1 E 2 E N C T 1 T 2 T N Single Sentence ... ... BERT Tok 1 Tok 2 Tok N ... [CLS] E [CLS] E 1 E 2 E N C T 1 T 2 T N Single Sentence B-PER O O ... ... E [CLS] E 1 E [SEP] Class Label ... E N E 1 ' ... E M ' C T 1 T [SEP] ... T N T 1 ' ... T M ' Start/End Span Class Label BERT Tok 1 Tok 2 Tok N ... [CLS] Tok 1 [CLS]</s></p><p><s coords="15,120.93,180.95,26.66,5.48;15,143.48,185.45,2.06,3.42;15,201.38,183.25,9.44,3.42;15,72.00,488.36,218.27,9.46;15,72.00,501.91,54.84,9.46">[CLS] Tok 1 [SEP] with human annotations of their sentiment <ref type="bibr" coords="15,256.34,488.36,33.93,9.46;15,72.00,501.91,50.14,9.46" target="#b39">(Socher et al., 2013)</ref>.</s></p><p><s coords="15,72.00,527.42,218.27,9.88;15,72.00,541.40,218.27,9.46;15,72.00,554.95,218.27,9.46;15,72.00,568.50,218.27,9.46;15,72.00,582.05,54.84,9.46">CoLA The Corpus of Linguistic Acceptability is a binary single-sentence classification task, where the goal is to predict whether an English sentence is linguistically "acceptable" or not <ref type="bibr" coords="15,248.13,568.50,42.14,9.46;15,72.00,582.05,50.14,9.46" target="#b48">(Warstadt et al., 2018)</ref>.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="15,72.00,607.56,30.32,9.81">STS-B</head><p><s coords="15,113.23,607.98,177.04,9.46;15,72.00,621.53,218.27,9.46;15,72.00,635.08,218.27,9.46;15,72.00,648.63,28.18,9.46">The Semantic Textual Similarity Benchmark is a collection of sentence pairs drawn from news headlines and other sources <ref type="bibr" coords="15,237.26,635.08,53.01,9.46;15,72.00,648.63,23.48,9.46" target="#b7">(Cer et al., 2017)</ref>.</s><s coords="15,105.91,648.63,184.36,9.46;15,72.00,662.18,218.27,9.46;15,72.00,675.73,120.59,9.46">They were annotated with a score from 1 to 5 denoting how similar the two sentences are in terms of semantic meaning.</s></p><p><s coords="15,72.00,701.24,218.27,9.88;15,72.00,715.22,218.27,9.46;15,72.00,728.77,218.27,9.46;15,72.00,742.32,218.27,9.46;15,72.00,755.86,194.16,9.46">MRPC Microsoft Research Paraphrase Corpus consists of sentence pairs automatically extracted from online news sources, with human annotations for whether the sentences in the pair are semantically equivalent <ref type="bibr" coords="15,143.56,755.86,117.90,9.46" target="#b16">(Dolan and Brockett, 2005)</ref>.</s></p><p><s coords="15,307.28,487.94,218.27,9.88;15,307.28,501.91,218.27,9.46;15,307.28,515.46,209.80,9.46">RTE Recognizing Textual Entailment is a binary entailment task similar to MNLI, but with much less training data <ref type="bibr" coords="15,410.55,515.46,101.83,9.46" target="#b3">(Bentivogli et al., 2009)</ref>.</s><s coords="15,517.08,513.41,7.97,6.91;15,307.28,548.76,218.27,9.88;15,307.28,562.73,218.27,9.46"><ref type="foot" coords="15,517.08,513.41,7.97,6.91" target="#foot_9">14</ref>WNLI Winograd NLI is a small natural language inference dataset <ref type="bibr" coords="15,417.68,562.73,103.17,9.46" target="#b26">(Levesque et al., 2011)</ref>.</s><s coords="15,307.28,576.28,218.27,9.46;15,307.28,589.83,218.26,9.46;15,307.28,603.38,218.27,9.46;15,307.28,616.93,218.27,9.46;15,307.28,630.48,140.05,9.46">The GLUE webpage notes that there are issues with the construction of this dataset,<ref type="foot" coords="15,471.01,587.79,7.97,6.91" target="#foot_10">foot_10</ref> and every trained system that's been submitted to GLUE has performed worse than the 65.1 baseline accuracy of predicting the majority class.</s><s coords="15,451.89,630.48,73.66,9.46;15,307.28,644.03,181.29,9.46">We therefore exclude this set to be fair to OpenAI GPT.</s><s coords="15,492.28,644.03,33.26,9.46;15,307.28,657.58,218.27,9.46;15,307.28,671.13,50.30,9.46">For our GLUE submission, we always predicted the majority class.</s></p></div><figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_0"><head>Figure 1 :</head><label>1</label><figDesc><div><p><s coords="3,72.00,260.13,273.15,8.64">Figure1: Overall pre-training and fine-tuning procedures for BERT.</s><s coords="3,347.87,260.13,177.67,8.64;3,72.00,272.08,203.78,8.64">Apart from output layers, the same architectures are used in both pre-training and fine-tuning.</s><s coords="3,280.35,272.08,245.20,8.64;3,72.00,284.04,162.33,8.64">The same pre-trained model parameters are used to initialize models for different down-stream tasks.</s><s coords="3,240.23,284.04,285.32,8.64;3,72.00,295.99,380.88,8.64">During fine-tuning, all parameters are fine-tuned.[CLS] is a special symbol added in front of every input example, and [SEP] is a special separator token (e.g.</s><s coords="3,459.38,295.99,66.16,8.64;3,72.00,307.95,60.04,8.64">separating questions/answers).</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_1"><head>[</head></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_2"><head>Figure 2 :</head><label>2</label><figDesc><div><p><s coords="5,72.00,185.52,149.45,8.64">Figure2: BERT input representation.</s><s coords="5,225.05,185.52,300.50,8.64;5,72.00,197.47,185.41,8.64">The input embeddings are the sum of the token embeddings, the segmentation embeddings and the position embeddings.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_3"><head>Figure 3 :</head><label>3</label><figDesc><div><p><s coords="13,72.00,184.54,231.40,8.64">Figure3: Differences in pre-training model architectures.</s><s coords="13,307.70,184.54,159.76,8.64">BERT uses a bidirectional Transformer.</s><s coords="13,471.74,184.54,53.81,8.64;13,72.00,196.49,127.71,8.64">OpenAI GPT uses a left-to-right Transformer.</s><s coords="13,203.60,196.49,321.95,8.64;13,72.00,208.45,221.05,8.64">ELMo uses the concatenation of independently trained left-to-right and right-toleft LSTMs to generate features for downstream tasks.</s><s coords="13,298.02,208.45,227.53,8.64;13,72.00,220.40,227.35,8.64">Among the three, only BERT representations are jointly conditioned on both left and right context in all layers.</s><s coords="13,305.95,220.40,219.60,8.64;13,72.00,232.36,330.89,8.64">In addition to the architecture differences, BERT and OpenAI GPT are fine-tuning approaches, while ELMo is a feature-based approach.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" xml:id="fig_4"><head>Figure 4 :</head><label>4</label><figDesc><div><p><s coords="15,172.42,454.51,252.71,8.64">Figure 4: Illustrations of Fine-tuning BERT on Different Tasks.</s></p></div></figDesc></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_0"><head>Table 1 :</head><label>1</label><figDesc><div><p><s coords="6,108.65,165.81,416.89,8.64">GLUE Test results, scored by the evaluation server (https://gluebenchmark.com/leaderboard).</s><s coords="6,72.00,177.77,281.26,8.64">The number below each task denotes the number of training examples.</s><s coords="6,356.34,177.77,169.20,8.64;6,72.00,189.72,301.44,8.64">The "Average" column is slightly different than the official GLUE score, since we exclude the problematic WNLI set.</s><s coords="6,373.44,188.06,3.49,6.05;6,381.69,189.72,143.86,8.64;6,72.00,201.68,74.29,8.64">8 BERT and OpenAI GPT are singlemodel, single task.</s><s coords="6,149.30,201.68,376.25,8.64;6,72.00,213.63,189.62,8.64">F1 scores are reported for QQP and MRPC, Spearman correlations are reported for STS-B, and accuracy scores are reported for the other tasks.</s><s coords="6,264.71,213.63,248.31,8.64">We exclude entries that use BERT as one of their components.</s></p></div></figDesc><table><row><cell>System</cell><cell>MNLI-(m/mm)</cell><cell>QQP</cell><cell>QNLI</cell><cell>SST-2</cell><cell>CoLA</cell><cell>STS-B</cell><cell>MRPC</cell><cell>RTE</cell><cell>Average</cell></row><row><cell></cell><cell>392k</cell><cell>363k</cell><cell>108k</cell><cell>67k</cell><cell>8.5k</cell><cell>5.7k</cell><cell>3.5k</cell><cell>2.5k</cell><cell>-</cell></row><row><cell>Pre-OpenAI SOTA</cell><cell>80.6/80.1</cell><cell>66.1</cell><cell>82.3</cell><cell>93.2</cell><cell>35.0</cell><cell>81.0</cell><cell>86.0</cell><cell>61.7</cell><cell>74.0</cell></row><row><cell>BiLSTM+ELMo+Attn</cell><cell>76.4/76.1</cell><cell>64.8</cell><cell>79.8</cell><cell>90.4</cell><cell>36.0</cell><cell>73.3</cell><cell>84.9</cell><cell>56.8</cell><cell>71.0</cell></row><row><cell>OpenAI GPT</cell><cell>82.1/81.4</cell><cell>70.3</cell><cell>87.4</cell><cell>91.3</cell><cell>45.4</cell><cell>80.0</cell><cell>82.3</cell><cell>56.0</cell><cell>75.1</cell></row><row><cell>BERTBASE</cell><cell>84.6/83.4</cell><cell>71.2</cell><cell>90.5</cell><cell>93.5</cell><cell>52.1</cell><cell>85.8</cell><cell>88.9</cell><cell>66.4</cell><cell>79.6</cell></row><row><cell>BERTLARGE</cell><cell>86.7/85.9</cell><cell>72.1</cell><cell>92.7</cell><cell>94.9</cell><cell>60.5</cell><cell>86.5</cell><cell>89.3</cell><cell>70.1</cell><cell>82.1</cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_1"><head>Table 2 :</head><label>2</label><figDesc><div><p><s coords="6,442.90,695.16,82.65,9.46;6,307.28,708.71,218.27,9.46;6,307.28,722.26,110.72,9.46">In fact, our single BERT model outperforms the top ensemble system in terms of F1 score.</s><s coords="6,422.36,722.26,103.19,9.46;7,115.70,252.18,81.03,8.64">Without TriviaQA fine-SQuAD 1.1 results.</s><s coords="7,204.30,252.18,85.97,8.64;7,72.00,264.14,218.27,8.64;7,72.00,276.09,114.01,8.64">The BERT ensemble is 7x systems which use different pre-training checkpoints and fine-tuning seeds.</s></p></div></figDesc><table><row><cell>System</cell><cell>Dev</cell><cell>Test</cell></row><row><cell></cell><cell cols="3">EM F1 EM F1</cell></row><row><cell cols="3">Top Leaderboard Systems (Dec 10th, 2018)</cell></row><row><cell>Human</cell><cell>-</cell><cell cols="2">-82.3 91.2</cell></row><row><cell>#1 Ensemble -nlnet</cell><cell>-</cell><cell cols="2">-86.0 91.7</cell></row><row><cell>#2 Ensemble -QANet</cell><cell>-</cell><cell cols="2">-84.5 90.5</cell></row><row><cell cols="2">Published</cell><cell></cell></row><row><cell>BiDAF+ELMo (Single)</cell><cell cols="3">-85.6 -85.8</cell></row><row><cell>R.M. Reader (Ensemble)</cell><cell cols="3">81.2 87.9 82.3 88.5</cell></row><row><cell>Ours</cell><cell></cell><cell></cell></row><row><cell>BERTBASE (Single)</cell><cell cols="2">80.8 88.5 -</cell><cell>-</cell></row><row><cell>BERTLARGE (Single)</cell><cell cols="2">84.1 90.9 -</cell><cell>-</cell></row><row><cell>BERTLARGE (Ensemble)</cell><cell cols="2">85.8 91.8 -</cell><cell>-</cell></row><row><cell cols="4">BERTLARGE (Sgl.+TriviaQA) 84.2 91.1 85.1 91.8</cell></row><row><cell cols="4">BERTLARGE (Ens.+TriviaQA) 86.2 92.2 87.4 93.2</cell></row><row><cell>System</cell><cell>Dev</cell><cell>Test</cell></row><row><cell></cell><cell cols="3">EM F1 EM F1</cell></row><row><cell cols="3">Top Leaderboard Systems (Dec 10th, 2018)</cell></row><row><cell>Human</cell><cell cols="3">86.3 89.0 86.9 89.5</cell></row><row><cell cols="2">#1 Single -MIR-MRC (F-Net) -</cell><cell cols="2">-74.8 78.0</cell></row><row><cell>#2 Single -nlnet</cell><cell>-</cell><cell cols="2">-74.2 77.1</cell></row><row><cell cols="2">Published</cell><cell></cell></row><row><cell>unet (Ensemble)</cell><cell>-</cell><cell cols="2">-71.4 74.9</cell></row><row><cell>SLQA+ (Single)</cell><cell>-</cell><cell cols="2">71.4 74.4</cell></row><row><cell>Ours</cell><cell></cell><cell></cell></row><row><cell>BERTLARGE (Single)</cell><cell cols="3">78.7 81.9 80.0 83.1</cell></row><row><cell cols="4">Table 3: SQuAD 2.0 results. We exclude entries that</cell></row><row><cell cols="2">use BERT as one of their components.</cell><cell></cell></row></table></figure>
+<figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_2"><head>Table 4 :</head><label>4</label><figDesc><div><p><s coords="7,342.33,179.53,128.45,8.64;7,473.84,177.63,1.83,6.12">SWAG Dev and Test accuracies.</s><s coords="7,475.66,177.63,1.83,6.12;7,477.99,179.53,47.55,8.64;7,307.28,191.48,218.27,8.64;7,307.28,203.44,68.96,8.64">† Human performance is measured with 100 samples, as reported in the SWAG paper.</s></p></div></figDesc><table><row><cell>System</cell><cell>Dev Test</cell></row><row><cell>ESIM+GloVe</cell><cell>51.9 52.7</cell></row><row><cell>ESIM+ELMo</cell><cell>59.1 59.2</cell></row><row><cell>OpenAI GPT</cell><cell>-78.0</cell></row><row><cell>BERTBASE</cell><cell>81.6 -</cell></row><row><cell>BERTLARGE</cell><cell>86.6 86.3</cell></row><row><cell>Human (expert)  †</cell><cell>-85.0</cell></row><row><cell cols="2">Human (5 annotations)  † -88.0</cell></row></table></figure>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="1" xml:id="foot_0"><p><s coords="3,323.42,714.54,156.09,7.77">https://github.com/tensorflow/tensor2tensor</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="2" xml:id="foot_1"><p><s coords="3,323.42,725.42,190.56,7.77">http://nlp.seas.harvard.edu/2018/04/03/attention.html</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="3" xml:id="foot_2"><p><s coords="3,323.42,736.29,184.47,7.77">In all cases we set the feed-forward/filter size to be</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" xml:id="foot_3"><p><s coords="3,510.36,736.00,15.18,7.86;3,307.28,745.97,200.75,8.06;3,319.93,755.27,2.99,5.18">4H,i.e., 3072 for the H = 768 and 4096 for the H = 1024.4</s><s coords="3,323.42,757.13,202.13,7.77">We note that in the literature the bidirectional Trans-</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="5" xml:id="foot_4"><p><s coords="4,323.42,736.29,192.74,7.77">The final model achieves 97%-98% accuracy on NSP.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="6" xml:id="foot_5"><p><s coords="4,323.42,746.88,202.13,8.06;4,307.28,757.13,180.48,7.77">The vector C is not a meaningful sentence representation without fine-tuning, since it was trained with NSP.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="7" xml:id="foot_6"><p><s coords="5,323.42,726.33,202.13,7.77;5,307.28,736.29,218.27,7.77;5,307.28,746.25,67.98,7.77">For example, the BERT SQuAD model can be trained in around 30 minutes on a single Cloud TPU to achieve a Dev F1 score of 91.0%.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="8" xml:id="foot_7"><p><s coords="5,323.42,757.13,199.84,7.77">See (10) in https://gluebenchmark.com/faq.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="11" xml:id="foot_8"><p><s coords="6,323.42,747.17,202.13,7.77;6,307.28,757.13,159.37,7.77">QANet is described in Yu et al. (2018), but the system has improved substantially after publication.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="14" xml:id="foot_9"><p><s coords="15,323.42,706.40,202.13,7.77;15,307.28,716.37,46.74,7.77">Note that we only report single-task fine-tuning results in this paper.</s><s coords="15,357.78,716.37,167.76,7.77;15,307.28,726.33,150.53,7.77">A multitask fine-tuning approach could potentially push the performance even further.</s><s coords="15,463.57,726.33,61.98,7.77;15,307.28,736.29,218.27,7.77;15,307.28,746.25,90.16,7.77">For example, we did observe substantial improvements on RTE from multitask training with MNLI.</s></p></note>
+			<note xmlns="http://www.tei-c.org/ns/1.0" place="foot" n="15" xml:id="foot_10"><p><s coords="15,323.42,757.97,156.02,6.31">https://gluebenchmark.com/faq</s></p></note>
+		</body>
+		<back>
+			<div type="annex">
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="12,85.92,670.13,190.43,10.75;12,88.18,683.68,185.90,10.75;12,113.21,697.23,135.85,10.75">Appendix for "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"</head><p><s coords="12,82.91,718.02,198.23,9.46">We organize the appendix into three sections:</s></p><p><s coords="12,85.02,742.31,205.24,9.46;12,93.82,755.86,128.45,9.46">• Additional implementation details for BERT are presented in Appendix A;</s></p><p><s coords="12,320.29,66.67,205.25,9.46;12,329.09,80.21,130.29,9.46">• Additional details for our experiments are presented in Appendix B; and</s></p><p><s coords="12,320.29,103.40,205.25,9.46;12,329.09,116.94,55.76,9.46">• Additional ablation studies are presented in Appendix C.</s></p><p><s coords="12,329.09,135.31,196.45,9.46;12,329.09,148.86,74.20,9.46">We present additional ablation studies for BERT including:</s></p><p><s coords="12,340.48,168.96,185.07,9.88;12,340.48,184.66,185.07,9.88;12,350.91,198.64,26.36,9.46">-Effect of Number of Training Steps; and -Ablation for Different Masking Procedures.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="12,307.28,221.83,166.27,10.75">A Additional Details for BERT</head><p><s coords="12,307.28,243.88,197.89,9.81">A.1 Illustration of the Pre-training Tasks</s></p><p><s coords="12,307.28,262.11,218.27,9.46;12,307.28,275.66,60.94,9.46">We provide examples of the pre-training tasks in the following.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="12,307.28,296.72,191.61,9.81">Masked LM and the Masking Procedure</head><p><s coords="12,509.79,297.15,15.75,9.46;12,307.28,310.70,218.27,9.46;12,307.28,324.25,218.27,9.46;12,307.28,337.80,218.27,9.46;12,307.28,351.35,218.27,9.46;12,307.28,364.89,51.21,9.46;12,320.29,388.07,205.25,9.46;12,329.09,401.62,196.45,9.46;12,329.09,417.28,86.08,6.31;12,320.29,438.35,205.25,9.46;12,329.09,451.90,196.45,9.46;12,329.09,467.56,64.56,6.31;12,320.29,488.63,205.25,9.46;12,329.09,502.18,196.45,9.46;12,329.09,517.84,45.77,6.31">Assuming the unlabeled sentence is my dog is hairy, and during the random masking procedure we chose the 4-th token (which corresponding to hairy), our masking procedure can be further illustrated by • 80% of the time: Replace the word with the [MASK] token, e.g., my dog is hairy → my dog is [MASK] • 10% of the time: Replace the word with a random word, e.g., my dog is hairy → my dog is apple • 10% of the time: Keep the word unchanged, e.g., my dog is hairy → my dog is hairy.</s><s coords="12,379.80,515.73,145.75,9.46;12,329.09,529.28,196.45,9.46;12,329.09,542.83,25.04,9.46">The purpose of this is to bias the representation towards the actual observed word.</s></p><p><s coords="12,318.19,566.01,207.36,9.46;12,307.28,579.56,218.27,9.46;12,307.28,593.11,218.27,9.46;12,307.28,606.66,218.27,9.46;12,307.28,620.02,218.27,9.64;12,307.28,633.57,73.01,9.64">The advantage of this procedure is that the Transformer encoder does not know which words it will be asked to predict or which have been replaced by random words, so it is forced to keep a distributional contextual representation of every input token.</s><s coords="12,390.18,633.76,135.36,9.46;12,307.28,647.30,218.27,9.46;12,307.28,660.85,218.27,9.46;12,307.28,674.40,205.46,9.46">Additionally, because random replacement only occurs for 1.5% of all tokens (i.e., 10% of 15%), this does not seem to harm the model's language understanding capability.</s><s coords="12,516.46,674.40,9.09,9.46;12,307.28,687.95,218.27,9.46;12,307.28,701.50,22.11,9.46">In Section C.2, we evaluate the impact this procedure.</s></p><p><s coords="12,318.19,715.22,207.36,9.46;12,307.28,728.77,218.27,9.46;12,307.28,742.31,218.27,9.46;12,307.28,755.86,218.27,9.46">Compared to standard langauge model training, the masked LM only make predictions on 15% of tokens in each batch, which suggests that more pre-training steps may be required for the model</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="16,72.00,65.52,162.76,10.75">C Additional Ablation Studies</head></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="16,72.00,88.50,190.69,9.81">C.1 Effect of Number of Training Steps</head><p><s coords="16,72.00,107.49,218.27,9.46;16,72.00,121.04,218.27,9.46;16,72.00,134.24,48.17,9.81">Figure <ref type="figure" coords="16,103.94,107.49,5.45,9.46">5</ref> presents MNLI Dev accuracy after finetuning from a checkpoint that has been pre-trained for k steps.</s><s coords="16,123.45,134.59,166.81,9.46;16,72.00,148.14,44.25,9.46">This allows us to answer the following questions:</s></p><p><s coords="16,80.66,174.10,209.62,9.46;16,93.82,187.65,196.45,9.46;16,93.82,201.20,196.45,9.46;16,93.82,214.75,116.17,9.46">1. Question: Does BERT really need such a large amount of pre-training (128,000 words/batch * 1,000,000 steps) to achieve high fine-tuning accuracy?</s><s coords="16,93.82,228.30,196.45,10.48;16,93.82,241.85,196.45,9.46;16,93.82,255.40,195.13,9.46">Answer: Yes, BERT BASE achieves almost 1.0% additional accuracy on MNLI when trained on 1M steps compared to 500k steps.</s></p><p><s coords="16,80.66,280.09,209.62,9.46;16,93.82,293.64,196.45,9.46;16,93.82,307.19,196.45,9.46;16,93.82,320.74,75.19,9.46">2. Question: Does MLM pre-training converge slower than LTR pre-training, since only 15% of words are predicted in each batch rather than every word?</s><s coords="16,93.82,334.29,196.45,9.46;16,93.82,347.84,164.15,9.46">Answer: The MLM model does converge slightly slower than the LTR model.</s><s coords="16,265.70,347.84,24.57,9.46;16,93.82,361.39,196.45,9.46;16,93.82,374.94,196.45,9.46;16,93.82,388.48,88.39,9.46">However, in terms of absolute accuracy the MLM model begins to outperform the LTR model almost immediately.</s></p></div>
+<div xmlns="http://www.tei-c.org/ns/1.0"><head coords="16,72.00,414.02,172.24,9.81;16,98.97,427.57,52.32,9.81">C.2 Ablation for Different Masking Procedures</head><p><s coords="16,72.00,446.56,218.27,9.46;16,72.00,460.11,218.27,9.46;16,72.00,473.66,218.27,9.46;16,72.00,487.20,80.06,9.46">In Section 3.1, we mention that BERT uses a mixed strategy for masking the target tokens when pre-training with the masked language model (MLM) objective.</s><s coords="16,160.61,487.20,129.65,9.46;16,72.00,500.75,218.27,9.46;16,72.00,514.30,43.77,9.46">The following is an ablation study to evaluate the effect of different masking strategies.</s></p><p><s coords="16,82.91,528.40,207.36,9.46;16,72.00,541.95,218.27,9.46">Note that the purpose of the masking strategies is to reduce the mismatch between pre-training</s></p><p><s coords="16,125.15,684.14,11.91,6.12;16,157.65,684.14,11.91,6.12;16,190.15,684.14,11.91,6.12;16,222.66,684.14,11.91,6.12;16,251.99,684.14,18.25,6.12;16,86.82,667.27,7.94,6.12;16,86.82,645.68,7.94,6.12;16,86.82,624.09,7.94,6.12;16,86.82,602.49,7.94,6.12;16,86.82,580.90,7.94,6.12;16,136.47,695.50,86.77,6.05;16,75.76,638.46,6.05,17.82;16,75.76,625.28,6.05,11.44;16,75.76,596.92,6.05,26.61;16,180.90,659.84,72.06,6.05;16,180.90,670.22,75.04,6.05">200 400 600 800 1,000 76 78 80 82 84 Pre-training Steps (Thousands) MNLI Dev Accuracy BERTBASE (Masked LM) BERTBASE (Left-to-Right)</s></p><p><s coords="16,72.00,717.03,197.12,8.64">Figure <ref type="figure" coords="16,100.61,717.03,3.88,8.64">5</ref>: Ablation over number of training steps.</s><s coords="16,272.56,717.03,17.71,8.64;16,72.00,728.98,218.27,8.64;16,72.00,740.94,218.27,8.64;16,72.00,752.57,30.41,8.96">This shows the MNLI accuracy after fine-tuning, starting from model parameters that have been pre-trained for k steps.</s><s coords="16,105.50,752.57,111.22,8.96">The x-axis is the value of k.</s></p><p><s coords="16,307.28,66.67,218.26,9.46;16,307.28,80.22,151.89,9.46">and fine-tuning, as the [MASK] symbol never appears during the fine-tuning stage.</s><s coords="16,464.88,80.22,60.67,9.46;16,307.28,93.76,170.72,9.46">We report the Dev results for both MNLI and NER.</s><s coords="16,482.00,93.76,43.55,9.46;16,307.28,107.31,218.27,9.46;16,307.28,120.86,218.27,9.46;16,307.28,134.41,218.27,9.46;16,307.28,147.96,218.27,9.46;16,307.28,161.51,23.95,9.46">For NER, we report both fine-tuning and feature-based approaches, as we expect the mismatch will be amplified for the feature-based approach as the model will not have the chance to adjust the representations.</s><s coords="16,318.19,333.72,153.69,9.46">The results are presented in Table <ref type="table" coords="16,463.69,333.72,4.09,9.46" target="#tab_4">8</ref>.</s><s coords="16,475.04,333.72,50.51,9.46;16,307.55,347.27,217.99,9.46;16,307.28,360.82,218.27,9.46;16,307.28,374.37,218.27,9.46;16,307.28,387.92,218.27,9.46;16,307.28,401.47,26.86,9.46">In the table, MASK means that we replace the target token with the [MASK] symbol for MLM; SAME means that we keep the target token as is; RND means that we replace the target token with another random token.</s></p><p><s coords="16,318.19,415.02,207.36,9.46;16,307.28,428.57,218.27,9.46;16,307.28,442.12,218.27,9.46;16,307.28,455.67,26.36,9.46">The numbers in the left part of the table represent the probabilities of the specific strategies used during MLM pre-training (BERT uses 80%, 10%, 10%).</s><s coords="16,340.22,455.67,185.32,9.46;16,307.28,469.22,69.24,9.46">The right part of the paper represents the Dev set results.</s><s coords="16,383.74,469.22,141.81,9.46;16,307.28,482.77,218.27,9.46;16,307.28,496.31,218.27,9.46;16,307.28,509.86,63.03,9.46">For the feature-based approach, we concatenate the last 4 layers of BERT as the features, which was shown to be the best approach in Section 5.3.</s></p><p><s coords="16,318.19,523.41,207.36,9.46;16,307.28,536.96,218.27,9.46">From the table it can be seen that fine-tuning is surprisingly robust to different masking strategies.</s><s coords="16,307.28,550.51,218.27,9.46;16,307.28,564.06,218.27,9.46;16,307.28,577.61,107.88,9.46">However, as expected, using only the MASK strategy was problematic when applying the featurebased approach to NER.</s><s coords="16,418.51,577.61,107.04,9.46;16,307.28,591.16,218.26,9.46;16,307.28,604.71,70.43,9.46">Interestingly, using only the RND strategy performs much worse than our strategy as well.</s></p></div><figure xmlns="http://www.tei-c.org/ns/1.0" type="table" xml:id="tab_4"><head>Table 8 :</head><label>8</label><figDesc><div><p><s coords="16,350.25,305.37,170.02,8.64">Ablation over different masking strategies.</s></p></div></figDesc><table><row><cell cols="2">Masking Rates</cell><cell></cell><cell></cell><cell>Dev Set Results</cell><cell></cell></row><row><cell cols="4">MASK SAME RND MNLI</cell><cell>NER</cell><cell></cell></row><row><cell></cell><cell></cell><cell></cell><cell cols="3">Fine-tune Fine-tune Feature-based</cell></row><row><cell cols="3">80% 10% 10%</cell><cell>84.2</cell><cell>95.4</cell><cell>94.9</cell></row><row><cell>100%</cell><cell>0%</cell><cell>0%</cell><cell>84.3</cell><cell>94.9</cell><cell>94.0</cell></row><row><cell>80%</cell><cell cols="2">0% 20%</cell><cell>84.1</cell><cell>95.2</cell><cell>94.6</cell></row><row><cell cols="2">80% 20%</cell><cell>0%</cell><cell>84.4</cell><cell>95.2</cell><cell>94.7</cell></row><row><cell cols="3">0% 20% 80%</cell><cell>83.7</cell><cell>94.8</cell><cell>94.6</cell></row><row><cell>0%</cell><cell cols="2">0% 100%</cell><cell>83.6</cell><cell>94.9</cell><cell>94.6</cell></row></table></figure>
+			</div>
+			<div type="references">
+
+				<listBibl>
+
+<biblStruct status="extracted" xml:id="b0">
+	<analytic>
+		<title level="a" type="main">Contextual string embeddings for sequence labeling</title>
+		<author>
+			<persName><forename type="first">Alan</forename><surname>Akbik</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Duncan</forename><surname>Blythe</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Roland</forename><surname>Vollgraf</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 27th International Conference on Computational Linguistics</title>
+		<meeting>the 27th International Conference on Computational Linguistics</meeting>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="page" from="1638" to="1649" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b1">
+	<monogr>
+		<title level="m" type="main">Character-level language modeling with deeper self-attention</title>
+		<author>
+			<persName><forename type="first">Rami</forename><surname>Al-Rfou</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dokook</forename><surname>Choe</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Noah</forename><surname>Constant</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mandy</forename><surname>Guo</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Llion</forename><surname>Jones</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1808.04444</idno>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b2">
+	<analytic>
+		<title level="a" type="main">A framework for learning predictive structures from multiple tasks and unlabeled data</title>
+		<author>
+			<persName><forename type="first">Rie</forename><surname>Kubota</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ando</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tong</forename><surname>Zhang</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Journal of Machine Learning Research</title>
+		<imprint>
+			<biblScope unit="volume">6</biblScope>
+			<biblScope unit="page" from="1817" to="1853" />
+			<date type="published" when="2005-11">2005. Nov</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b3">
+	<monogr>
+		<title level="m" type="main">The fifth PASCAL recognizing textual entailment challenge</title>
+		<author>
+			<persName><forename type="first">Luisa</forename><surname>Bentivogli</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Bernardo</forename><surname>Magnini</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ido</forename><surname>Dagan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hoa</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Trang</forename><surname>Dang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Danilo</forename><surname>Giampiccolo</surname></persName>
+		</author>
+		<editor>TAC. NIST</editor>
+		<imprint>
+			<date type="published" when="2009">2009</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b4">
+	<analytic>
+		<title level="a" type="main">Domain adaptation with structural correspondence learning</title>
+		<author>
+			<persName><forename type="first">John</forename><surname>Blitzer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ryan</forename><surname>Mcdonald</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Fernando</forename><surname>Pereira</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2006 conference on empirical methods in natural language processing</title>
+		<meeting>the 2006 conference on empirical methods in natural language processing</meeting>
+		<imprint>
+			<publisher>Association for Computational Linguistics</publisher>
+			<date type="published" when="2006">2006</date>
+			<biblScope unit="page" from="120" to="128" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b5">
+	<analytic>
+		<title level="a" type="main">A large annotated corpus for learning natural language inference</title>
+		<author>
+			<persName><forename type="first">R</forename><surname>Samuel</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Gabor</forename><surname>Bowman</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><surname>Angeli</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><forename type="middle">D</forename><surname>Potts</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Manning</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">EMNLP</title>
+		<imprint>
+			<date type="published" when="2015">2015</date>
+		</imprint>
+	</monogr>
+	<note>Association for Computational Linguistics</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b6">
+	<analytic>
+		<title level="a" type="main">Class-based n-gram models of natural language</title>
+		<author>
+			<persName><forename type="first">Peter</forename><forename type="middle">V</forename><surname>Peter F Brown</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Robert</forename><forename type="middle">L</forename><surname>Desouza</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Vincent</forename><forename type="middle">J</forename><surname>Mercer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pietra</forename><surname>Della</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jenifer</forename><forename type="middle">C</forename><surname>Lai</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Computational linguistics</title>
+		<imprint>
+			<biblScope unit="volume">18</biblScope>
+			<biblScope unit="issue">4</biblScope>
+			<biblScope unit="page" from="467" to="479" />
+			<date type="published" when="1992">1992</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b7">
+	<analytic>
+		<title level="a" type="main">Semeval-2017 task 1: Semantic textual similarity multilingual and crosslingual focused evaluation</title>
+		<author>
+			<persName><forename type="first">Daniel</forename><surname>Cer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mona</forename><surname>Diab</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Eneko</forename><surname>Agirre</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Inigo</forename><surname>Lopez-Gazpio</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Lucia</forename><surname>Specia</surname></persName>
+		</author>
+		<idno type="DOI">10.18653/v1/S17-2001</idno>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 11th International Workshop on Semantic Evaluation</title>
+		<meeting>the 11th International Workshop on Semantic Evaluation<address><addrLine>Vancouver, Canada</addrLine></address></meeting>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+			<biblScope unit="page" from="1" to="14" />
+		</imprint>
+	</monogr>
+	<note>SemEval-2017 Association for Computational Linguistics</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b8">
+	<monogr>
+		<author>
+			<persName><forename type="first">Ciprian</forename><surname>Chelba</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tomas</forename><surname>Mikolov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mike</forename><surname>Schuster</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Qi</forename><surname>Ge</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Thorsten</forename><surname>Brants</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Phillipp</forename><surname>Koehn</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tony</forename><surname>Robinson</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1312.3005</idno>
+		<title level="m">One billion word benchmark for measuring progress in statistical language modeling</title>
+		<imprint>
+			<date type="published" when="2013">2013</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b9">
+	<monogr>
+		<title/>
+		<author>
+			<persName><forename type="first">Z</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">H</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">X</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">L</forename><surname>Zhao</surname></persName>
+		</author>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note>Quora question pairs</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b10">
+	<analytic>
+		<title level="a" type="main">Simple and effective multi-paragraph reading comprehension</title>
+		<author>
+			<persName><forename type="first">Christopher</forename><surname>Clark</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Matt</forename><surname>Gardner</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACL</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b11">
+	<analytic>
+		<title level="a" type="main">Semi-supervised sequence modeling with cross-view training</title>
+		<author>
+			<persName><forename type="first">Kevin</forename><surname>Clark</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Minh-Thang</forename><surname>Luong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><forename type="middle">D</forename><surname>Manning</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quoc</forename><surname>Le</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing</title>
+		<meeting>the 2018 Conference on Empirical Methods in Natural Language Processing</meeting>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="page" from="1914" to="1925" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b12">
+	<analytic>
+		<title level="a" type="main">A unified architecture for natural language processing: Deep neural networks with multitask learning</title>
+		<author>
+			<persName><forename type="first">Ronan</forename><surname>Collobert</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jason</forename><surname>Weston</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 25th international conference on Machine learning</title>
+		<meeting>the 25th international conference on Machine learning</meeting>
+		<imprint>
+			<publisher>ACM</publisher>
+			<date type="published" when="2008">2008</date>
+			<biblScope unit="page" from="160" to="167" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b13">
+	<analytic>
+		<title level="a" type="main">Supervised learning of universal sentence representations from natural language inference data</title>
+		<author>
+			<persName><forename type="first">Alexis</forename><surname>Conneau</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Douwe</forename><surname>Kiela</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Holger</forename><surname>Schwenk</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Loïc</forename><surname>Barrault</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Antoine</forename><surname>Bordes</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2017 Conference on Empirical Methods in Natural Language Processing</title>
+		<meeting>the 2017 Conference on Empirical Methods in Natural Language Processing<address><addrLine>Copenhagen, Denmark</addrLine></address></meeting>
+		<imprint>
+			<publisher>Association for Computational Linguistics</publisher>
+			<date type="published" when="2017">2017</date>
+			<biblScope unit="page" from="670" to="680" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b14">
+	<analytic>
+		<title level="a" type="main">Semi-supervised sequence learning</title>
+		<author>
+			<persName><forename type="first">M</forename><surname>Andrew</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quoc V</forename><surname>Dai</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Le</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in neural information processing systems</title>
+		<imprint>
+			<date type="published" when="2015">2015</date>
+			<biblScope unit="page" from="3079" to="3087" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b15">
+	<analytic>
+		<title level="a" type="main">ImageNet: A Large-Scale Hierarchical Image Database</title>
+		<author>
+			<persName><forename type="first">J</forename><surname>Deng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">W</forename><surname>Dong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">R</forename><surname>Socher</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">L.-J</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">K</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">L</forename><surname>Fei-Fei</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">CVPR09</title>
+		<imprint>
+			<date type="published" when="2009">2009</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b16">
+	<analytic>
+		<title level="a" type="main">Automatically constructing a corpus of sentential paraphrases</title>
+		<author>
+			<persName><forename type="first">B</forename><surname>William</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chris</forename><surname>Dolan</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Brockett</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the Third International Workshop on Paraphrasing</title>
+		<meeting>the Third International Workshop on Paraphrasing</meeting>
+		<imprint>
+			<date type="published" when="2005">2005. 2005</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b17">
+	<monogr>
+		<title level="m" type="main">Maskgan: Better text generation via filling in the</title>
+		<author>
+			<persName><forename type="first">William</forename><surname>Fedus</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ian</forename><surname>Goodfellow</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Andrew</forename><forename type="middle">M</forename><surname>Dai</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1801.07736</idno>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b18">
+	<monogr>
+		<title level="m" type="main">Bridging nonlinearities and stochastic regularizers with gaussian error linear units</title>
+		<author>
+			<persName><forename type="first">Dan</forename><surname>Hendrycks</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kevin</forename><surname>Gimpel</surname></persName>
+		</author>
+		<idno>CoRR, abs/1606.08415</idno>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b19">
+	<analytic>
+		<title level="a" type="main">Learning distributed representations of sentences from unlabelled data</title>
+		<author>
+			<persName><forename type="first">Felix</forename><surname>Hill</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kyunghyun</forename><surname>Cho</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Anna</forename><surname>Korhonen</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2016 Conference of the North American Chapter</title>
+		<meeting>the 2016 Conference of the North American Chapter</meeting>
+		<imprint>
+			<publisher>Human Language Technologies. Association for Computational Linguistics</publisher>
+			<date type="published" when="2016">2016</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b20">
+	<analytic>
+		<title level="a" type="main">Universal language model fine-tuning for text classification</title>
+		<author>
+			<persName><forename type="first">Jeremy</forename><surname>Howard</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sebastian</forename><surname>Ruder</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACL</title>
+		<imprint>
+			<publisher>Association for Computational Linguistics</publisher>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b21">
+	<analytic>
+		<title level="a" type="main">Reinforced mnemonic reader for machine reading comprehension</title>
+		<author>
+			<persName><forename type="first">Minghao</forename><surname>Hu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yuxing</forename><surname>Peng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhen</forename><surname>Huang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xipeng</forename><surname>Qiu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Furu</forename><surname>Wei</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ming</forename><surname>Zhou</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">IJCAI</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b22">
+	<monogr>
+		<title level="m" type="main">Discourse-based objectives for fast unsupervised sentence representation learning</title>
+		<author>
+			<persName><forename type="first">Yacine</forename><surname>Jernite</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">R</forename><surname>Samuel</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">David</forename><surname>Bowman</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Sontag</surname></persName>
+		</author>
+		<idno>CoRR, abs/1705.00557</idno>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b23">
+	<analytic>
+		<title level="a" type="main">Triviaqa: A large scale distantly supervised challenge dataset for reading comprehension</title>
+		<author>
+			<persName><forename type="first">Mandar</forename><surname>Joshi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Eunsol</forename><surname>Choi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Daniel</forename><forename type="middle">S</forename><surname>Weld</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luke</forename><surname>Zettlemoyer</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACL</title>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b24">
+	<analytic>
+		<title level="a" type="main">Skip-thought vectors</title>
+		<author>
+			<persName><forename type="first">Ryan</forename><surname>Kiros</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yukun</forename><surname>Zhu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">R</forename><surname>Ruslan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Richard</forename><surname>Salakhutdinov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Raquel</forename><surname>Zemel</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Antonio</forename><surname>Urtasun</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sanja</forename><surname>Torralba</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Fidler</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in neural information processing systems</title>
+		<imprint>
+			<date type="published" when="2015">2015</date>
+			<biblScope unit="page" from="3294" to="3302" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b25">
+	<analytic>
+		<title level="a" type="main">Distributed representations of sentences and documents</title>
+		<author>
+			<persName><forename type="first">Quoc</forename><surname>Le</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tomas</forename><surname>Mikolov</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Machine Learning</title>
+		<imprint>
+			<date type="published" when="2014">2014</date>
+			<biblScope unit="page" from="1188" to="1196" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b26">
+	<analytic>
+		<title level="a" type="main">The winograd schema challenge</title>
+		<author>
+			<persName><forename type="first">Hector</forename><forename type="middle">J</forename><surname>Levesque</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ernest</forename><surname>Davis</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Leora</forename><surname>Morgenstern</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Aaai spring symposium: Logical formalizations of commonsense reasoning</title>
+		<imprint>
+			<date type="published" when="2011">2011</date>
+			<biblScope unit="volume">46</biblScope>
+			<biblScope unit="page">47</biblScope>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b27">
+	<analytic>
+		<title level="a" type="main">An efficient framework for learning sentence representations</title>
+		<author>
+			<persName><forename type="first">Lajanugen</forename><surname>Logeswaran</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Honglak</forename><surname>Lee</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">International Conference on Learning Representations</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b28">
+	<analytic>
+		<title level="a" type="main">Learned in translation: Contextualized word vectors</title>
+		<author>
+			<persName><forename type="first">Bryan</forename><surname>Mccann</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">James</forename><surname>Bradbury</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Caiming</forename><surname>Xiong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Richard</forename><surname>Socher</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">NIPS</title>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b29">
+	<analytic>
+		<title level="a" type="main">context2vec: Learning generic context embedding with bidirectional LSTM</title>
+		<author>
+			<persName><forename type="first">Oren</forename><surname>Melamud</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jacob</forename><surname>Goldberger</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ido</forename><surname>Dagan</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">CoNLL</title>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b30">
+	<analytic>
+		<title level="a" type="main">Distributed representations of words and phrases and their compositionality</title>
+		<author>
+			<persName><forename type="first">Tomas</forename><surname>Mikolov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ilya</forename><surname>Sutskever</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kai</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Greg</forename><forename type="middle">S</forename><surname>Corrado</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jeff</forename><surname>Dean</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in Neural Information Processing Systems</title>
+		<editor>
+			<persName><forename type="first">D</forename><surname>Koller</surname></persName>
+		</editor>
+		<editor>
+			<persName><forename type="first">D</forename><surname>Schuurmans</surname></persName>
+		</editor>
+		<editor>
+			<persName><forename type="first">Y</forename><surname>Bengio</surname></persName>
+		</editor>
+		<editor>
+			<persName><forename type="first">L</forename><surname>Bottou</surname></persName>
+		</editor>
+		<imprint>
+			<publisher>Curran Associates, Inc</publisher>
+			<date type="published" when="2009">2013. 2009</date>
+			<biblScope unit="volume">26</biblScope>
+			<biblScope unit="page" from="1081" to="1088" />
+		</imprint>
+	</monogr>
+	<note>A scalable hierarchical distributed language model Advances in Neural Information Processing Systems</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b31">
+	<analytic>
+		<title level="a" type="main">A decomposable attention model for natural language inference</title>
+		<author>
+			<persName><forename type="first">P</forename><surname>Ankur</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Oscar</forename><surname>Parikh</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Dipanjan</forename><surname>Täckström</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jakob</forename><surname>Das</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Uszkoreit</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">EMNLP</title>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b32">
+	<analytic>
+		<title level="a" type="main">Glove: Global vectors for word representation</title>
+		<author>
+			<persName><forename type="first">Jeffrey</forename><surname>Pennington</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Richard</forename><surname>Socher</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><forename type="middle">D</forename><surname>Manning</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Empirical Methods in Natural Language Processing (EMNLP)</title>
+		<imprint>
+			<date type="published" when="2014">2014</date>
+			<biblScope unit="page" from="1532" to="1543" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b33">
+	<analytic>
+		<title level="a" type="main">Semi-supervised sequence tagging with bidirectional language models</title>
+		<author>
+			<persName><forename type="first">Matthew</forename><surname>Peters</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Waleed</forename><surname>Ammar</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chandra</forename><surname>Bhagavatula</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Russell</forename><surname>Power</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">ACL</title>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b34">
+	<analytic>
+		<title level="a" type="main">2018a. Deep contextualized word representations</title>
+		<author>
+			<persName><forename type="first">Matthew</forename><surname>Peters</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mark</forename><surname>Neumann</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mohit</forename><surname>Iyyer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Matt</forename><surname>Gardner</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><surname>Clark</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kenton</forename><surname>Lee</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luke</forename><surname>Zettlemoyer</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">NAACL</title>
+		<imprint/>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b35">
+	<analytic>
+		<title level="a" type="main">Dissecting contextual word embeddings: Architecture and representation</title>
+		<author>
+			<persName><forename type="first">Matthew</forename><surname>Peters</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mark</forename><surname>Neumann</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Luke</forename><surname>Zettlemoyer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wen-Tau</forename><surname>Yih</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing</title>
+		<meeting>the 2018 Conference on Empirical Methods in Natural Language Processing</meeting>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="page" from="1499" to="1509" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b36">
+	<monogr>
+		<title level="m" type="main">Improving language understanding with unsupervised learning</title>
+		<author>
+			<persName><forename type="first">Alec</forename><surname>Radford</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Karthik</forename><surname>Narasimhan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tim</forename><surname>Salimans</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ilya</forename><surname>Sutskever</surname></persName>
+		</author>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<publisher>OpenAI</publisher>
+		</imprint>
+	</monogr>
+	<note type="report_type">Technical report</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b37">
+	<analytic>
+		<title level="a" type="main">Squad: 100,000+ questions for machine comprehension of text</title>
+		<author>
+			<persName><forename type="first">Pranav</forename><surname>Rajpurkar</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jian</forename><surname>Zhang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Konstantin</forename><surname>Lopyrev</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Percy</forename><surname>Liang</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing</title>
+		<meeting>the 2016 Conference on Empirical Methods in Natural Language Processing</meeting>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+			<biblScope unit="page" from="2383" to="2392" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b38">
+	<monogr>
+		<title level="m" type="main">Bidirectional attention flow for machine comprehension</title>
+		<author>
+			<persName><forename type="first">Minjoon</forename><surname>Seo</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aniruddha</forename><surname>Kembhavi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ali</forename><surname>Farhadi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hannaneh</forename><surname>Hajishirzi</surname></persName>
+		</author>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+		</imprint>
+	</monogr>
+	<note>In ICLR</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b39">
+	<analytic>
+		<title level="a" type="main">Recursive deep models for semantic compositionality over a sentiment treebank</title>
+		<author>
+			<persName><forename type="first">Richard</forename><surname>Socher</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Alex</forename><surname>Perelygin</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jean</forename><surname>Wu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jason</forename><surname>Chuang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><forename type="middle">D</forename><surname>Manning</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Andrew</forename><surname>Ng</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Christopher</forename><surname>Potts</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2013 conference on empirical methods in natural language processing</title>
+		<meeting>the 2013 conference on empirical methods in natural language processing</meeting>
+		<imprint>
+			<date type="published" when="2013">2013</date>
+			<biblScope unit="page" from="1631" to="1642" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b40">
+	<monogr>
+		<title level="m" type="main">U-net: Machine reading comprehension with unanswerable questions</title>
+		<author>
+			<persName><forename type="first">Fu</forename><surname>Sun</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Linyang</forename><surname>Li</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Xipeng</forename><surname>Qiu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yang</forename><surname>Liu</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1810.06638</idno>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b41">
+	<analytic>
+		<title level="a" type="main">Cloze procedure: A new tool for measuring readability</title>
+		<author>
+			<persName><forename type="first">L</forename><surname>Wilson</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Taylor</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="j">Journalism Bulletin</title>
+		<imprint>
+			<biblScope unit="volume">30</biblScope>
+			<biblScope unit="issue">4</biblScope>
+			<biblScope unit="page" from="415" to="433" />
+			<date type="published" when="1953">1953</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b42">
+	<monogr>
+		<title level="m" type="main">Introduction to the conll-2003 shared task: Language-independent named entity recognition</title>
+		<author>
+			<persName><forename type="first">Erik</forename><forename type="middle">F</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Tjong</forename><surname>Kim</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Sang</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Fien</forename><surname>De</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Meulder</forename></persName>
+		</author>
+		<imprint>
+			<date type="published" when="2003">2003</date>
+		</imprint>
+	</monogr>
+	<note>In CoNLL</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b43">
+	<analytic>
+		<title level="a" type="main">Word representations: A simple and general method for semi-supervised learning</title>
+		<author>
+			<persName><forename type="first">Joseph</forename><surname>Turian</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Lev</forename><surname>Ratinov</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yoshua</forename><surname>Bengio</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 48th Annual Meeting of the Association for Computational Linguistics, ACL &apos;10</title>
+		<meeting>the 48th Annual Meeting of the Association for Computational Linguistics, ACL &apos;10</meeting>
+		<imprint>
+			<date type="published" when="2010">2010</date>
+			<biblScope unit="page" from="384" to="394" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b44">
+	<analytic>
+		<title level="a" type="main">Attention is all you need</title>
+		<author>
+			<persName><forename type="first">Ashish</forename><surname>Vaswani</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Noam</forename><surname>Shazeer</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Niki</forename><surname>Parmar</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jakob</forename><surname>Uszkoreit</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Llion</forename><surname>Jones</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Aidan</forename><forename type="middle">N</forename><surname>Gomez</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Lukasz</forename><surname>Kaiser</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Illia</forename><surname>Polosukhin</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in Neural Information Processing Systems</title>
+		<imprint>
+			<date type="published" when="2017">2017</date>
+			<biblScope unit="page" from="6000" to="6010" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b45">
+	<analytic>
+		<title level="a" type="main">Extracting and composing robust features with denoising autoencoders</title>
+		<author>
+			<persName><forename type="first">Pascal</forename><surname>Vincent</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hugo</forename><surname>Larochelle</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yoshua</forename><surname>Bengio</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Pierre-Antoine</forename><surname>Manzagol</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 25th international conference on Machine learning</title>
+		<meeting>the 25th international conference on Machine learning</meeting>
+		<imprint>
+			<publisher>ACM</publisher>
+			<date type="published" when="2008">2008</date>
+			<biblScope unit="page" from="1096" to="1103" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b46">
+	<analytic>
+		<title level="a" type="main">Glue: A multi-task benchmark and analysis platform for natural language understanding</title>
+		<author>
+			<persName><forename type="first">Alex</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Amanpreet</forename><surname>Singh</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Julian</forename><surname>Michael</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Felix</forename><surname>Hill</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Omer</forename><surname>Levy</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Samuel</forename><surname>Bowman</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2018 EMNLP Workshop BlackboxNLP: Analyzing and Interpreting Neural Networks for NLP</title>
+		<meeting>the 2018 EMNLP Workshop BlackboxNLP: Analyzing and Interpreting Neural Networks for NLP</meeting>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="page" from="353" to="355" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b47">
+	<analytic>
+		<title level="a" type="main">Multigranularity hierarchical attention fusion networks for reading comprehension and question answering</title>
+		<author>
+			<persName><forename type="first">Wei</forename><surname>Wang</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ming</forename><surname>Yan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Chen</forename><surname>Wu</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics</title>
+		<meeting>the 56th Annual Meeting of the Association for Computational Linguistics</meeting>
+		<imprint>
+			<publisher>Long Papers). Association for Computational Linguistics</publisher>
+			<date type="published" when="2018">2018</date>
+			<biblScope unit="volume">1</biblScope>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b48">
+	<analytic>
+		<title level="a" type="main">Amanpreet Singh, and Samuel R Bowman</title>
+		<author>
+			<persName><forename type="first">Alex</forename><surname>Warstadt</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1805.12471</idno>
+	</analytic>
+	<monogr>
+		<title level="m">Neural network acceptability judgments</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b49">
+	<analytic>
+		<title level="a" type="main">A broad-coverage challenge corpus for sentence understanding through inference</title>
+		<author>
+			<persName><forename type="first">Adina</forename><surname>Williams</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Nikita</forename><surname>Nangia</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Samuel R Bowman</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">NAACL</title>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b50">
+	<monogr>
+		<author>
+			<persName><forename type="first">Yonghui</forename><surname>Wu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mike</forename><surname>Schuster</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Zhifeng</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">V</forename><surname>Quoc</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mohammad</forename><surname>Le</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Wolfgang</forename><surname>Norouzi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Maxim</forename><surname>Macherey</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yuan</forename><surname>Krikun</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Qin</forename><surname>Cao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Klaus</forename><surname>Gao</surname></persName>
+		</author>
+		<author>
+			<persName><surname>Macherey</surname></persName>
+		</author>
+		<idno type="arXiv">arXiv:1609.08144</idno>
+		<title level="m">Google&apos;s neural machine translation system: Bridging the gap between human and machine translation</title>
+		<imprint>
+			<date type="published" when="2016">2016</date>
+		</imprint>
+	</monogr>
+	<note type="report_type">arXiv preprint</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b51">
+	<analytic>
+		<title level="a" type="main">How transferable are features in deep neural networks?</title>
+		<author>
+			<persName><forename type="first">Jason</forename><surname>Yosinski</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Jeff</forename><surname>Clune</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yoshua</forename><surname>Bengio</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Hod</forename><surname>Lipson</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Advances in neural information processing systems</title>
+		<imprint>
+			<date type="published" when="2014">2014</date>
+			<biblScope unit="page" from="3320" to="3328" />
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b52">
+	<monogr>
+		<title level="m" type="main">QANet: Combining local convolution with global self-attention for reading comprehension</title>
+		<author>
+			<persName><forename type="first">Adams</forename><surname>Wei</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yu</forename></persName>
+		</author>
+		<author>
+			<persName><forename type="first">David</forename><surname>Dohan</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Minh-Thang</forename><surname>Luong</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Rui</forename><surname>Zhao</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Kai</forename><surname>Chen</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Mohammad</forename><surname>Norouzi</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Quoc V</forename><surname>Le</surname></persName>
+		</author>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+	<note>In ICLR</note>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b53">
+	<analytic>
+		<title level="a" type="main">Swag: A large-scale adversarial dataset for grounded commonsense inference</title>
+		<author>
+			<persName><forename type="first">Rowan</forename><surname>Zellers</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yonatan</forename><surname>Bisk</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Roy</forename><surname>Schwartz</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Yejin</forename><surname>Choi</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing</title>
+		<meeting>the 2018 Conference on Empirical Methods in Natural Language Processing</meeting>
+		<imprint>
+			<date type="published" when="2018">2018</date>
+		</imprint>
+	</monogr>
+</biblStruct>
+
+<biblStruct status="extracted" xml:id="b54">
+	<analytic>
+		<title level="a" type="main">Aligning books and movies: Towards story-like visual explanations by watching movies and reading books</title>
+		<author>
+			<persName><forename type="first">Yukun</forename><surname>Zhu</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Ryan</forename><surname>Kiros</surname></persName>
+		</author>
+		<author>
+			<persName><forename type="first">Rich</forename><surname>Zemel</surname></persName>
+		</author>
+	</analytic>
+	<monogr>
+		<title level="m">Proceedings of the IEEE international conference on computer vision</title>
+		<meeting>the IEEE international conference on computer vision</meeting>
+		<imprint>
+			<date type="published" when="2015">2015</date>
+			<biblScope unit="page" from="19" to="27" />
+		</imprint>
+	</monogr>
+	<note>Ruslan Salakhutdinov, Raquel Urtasun, Antonio Torralba, and Sanja Fidler</note>
+</biblStruct>
+
+				</listBibl>
+			</div>
+		</back>
+	</text>
+</TEI>

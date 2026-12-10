@@ -7,8 +7,9 @@ strong_title_match`, the guard in :mod:`paperz.references.apply`). When a link_c
 unlink, only the strong-match written entry's raw edge is folded in - an unrelated nearest
 entry is never folded in or copied onto the unlinked edge.
 
-Pure tests cover the guard helpers and the eval's keep-item payload report; database tests run
-synthetic ``link_check`` rows through :func:`paperz.references.apply.apply_verdict`.
+Pure tests cover the guard helpers and the fixture sets' keep-item payload report (the private
+benchmark and the public invented cases); database tests run synthetic ``link_check`` rows
+through :func:`paperz.references.apply.apply_verdict`.
 """
 
 from typing import Any
@@ -69,15 +70,37 @@ def test_strong_title_match() -> None:
     assert STRONG_TITLE_SIMILARITY == 0.9  # the scorer's top title tier
 
 
-def test_keep_link_payload_report_all_ok() -> None:
-    """The R6c keep cases (llama/resnet/altclip/laurel): every ``correct_link`` label routed as a
-    link_check is routed with a payload that does NOT present the written entry as a strong title
-    match of the candidate."""
-    report = keep_link_payload_report()
-    assert report["total"] == 4
+#: The R6c keep cases of each fixture set: (set_name, total, papers) - every ``correct_link``
+#: label routed as a link_check is routed with a payload that does NOT present the written entry
+#: as a strong title match of the candidate.
+KEEP_LINK_PARAMS = [
+    pytest.param(
+        "cases",
+        2,
+        {"keep_links"},
+        id="cases",
+    ),
+    pytest.param(
+        "eval",
+        4,
+        {"llama", "resnet", "altclip", "laurel"},
+        id="eval",
+        marks=pytest.mark.private_fixtures,
+    ),
+]
+
+
+@pytest.mark.parametrize("set_name,total,papers", KEEP_LINK_PARAMS)
+def test_keep_link_payload_report_all_ok(set_name: str, total: int, papers: set[str]) -> None:
+    """The R6c keep cases (eval: llama/resnet/altclip/laurel; cases: keep_links): every
+    ``correct_link`` label routed as a link_check is routed with a payload that does NOT
+    present the written entry as a strong title match of the candidate."""
+    from tests.reference_reconciliation_support import set_by_name
+
+    report = keep_link_payload_report(set_by_name(set_name).dir)
+    assert report["total"] == total
     assert report["ok"], [r for r in report["items"] if not r["ok"]]
-    papers = {r["paper"] for r in report["items"]}
-    assert papers == {"llama", "resnet", "altclip", "laurel"}
+    assert {r["paper"] for r in report["items"]} == papers
 
 
 # --- database: the apply rule per basis ---------------------------------------------------------

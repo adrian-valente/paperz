@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=7102627&format=json&resultType=core"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"hitCount\": 4, \"resultList\": {\"result\": [{\"pmcid\": \"PMC1000001\", \"isOpenAccess\": \"Y\", \"fullTextUrlList\": {\"fullTextUrl\": [{\"documentStyle\": \"pdf\", \"site\": \"Europe_PMC\", \"url\": \"https://europepmc.org/articles/PMC1000001?pdf=render\", \"availability\": \"Open access\"}]}}, {\"pmid\": \"7102627\", \"isOpenAccess\": \"N\", \"hasPDF\": \"N\"}, {\"pmcid\": \"PMC7102627\", \"pmid\": \"32142651\", \"isOpenAccess\": \"Y\", \"hasPDF\": \"Y\", \"fullTextUrlList\": {\"fullTextUrl\": [{\"documentStyle\": \"pdf\", \"site\": \"Unpaywall\", \"url\": \"https://example.com/publisher/pdf/S0000000000000000\", \"availability\": \"Free\"}, {\"documentStyle\": \"doi\", \"site\": \"DOI\", \"url\": \"https://doi.org/10.1016/j.cell.2020.02.052\", \"availability\": \"Subscription required\"}, {\"documentStyle\": \"pdf\", \"site\": \"Europe_PMC\", \"url\": \"https://europepmc.org/articles/PMC7102627?pdf=render\", \"availability\": \"Open access\"}, {\"documentStyle\": \"html\", \"site\": \"Europe_PMC\", \"url\": \"https://europepmc.org/articles/PMC7102627\", \"availability\": \"Open access\"}]}}, {\"pmcid\": \"PMC2000002\", \"isOpenAccess\": \"N\", \"fullTextUrlList\": {\"fullTextUrl\": []}}]}}"
+  },
+  "note": "hand-written synthetic replacement for the recorded live Europe PMC search response (kept in tests/fixtures_private/pubmed/; Europe PMC terms not reviewed, audit T6). Minimal: only the fields paperz.sources.pubmed reads (resultList.result[].pmcid/isOpenAccess/fullTextUrlList). The PMC7102627 record keeps its real pmcid/pmid and Europe PMC render PDF URL (facts); the other records are invented."
+}

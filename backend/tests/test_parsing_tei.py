@@ -1,28 +1,28 @@
 """Tests for ``paperz.parsing.tei.parse_tei`` .
 
-The big case is the recorded GROBID 0.9.1-crf output for BERT (arXiv 1810.04805) with exactly the
-production request options — ``tests/fixtures/grobid/bert_arxiv_1810.04805.tei.xml``. The rest
-are small handwritten TEI snippets covering the variety the recorder will produce: numeric ranges
-(``[3-5]`` with hyphen, en dash or em dash, expanded targets or left unexpanded), author-year refs
-without target, missing/unnumbered heads, refs without coords, nested divs, id-less biblStruct,
+The big case is the recorded GROBID 0.9.1-crf output for BERT (the ACL Anthology copy, NAACL 2019
+N19-1423, CC BY 4.0) with exactly the production request options —
+``tests/fixtures/grobid/acl_n19_1423_bert.tei.xml``; the arXiv 1810.04805 recording is private
+(``tests/fixtures_private/grobid/``) and gets its own test below. The rest are small handwritten
+TEI snippets covering the variety the recorder will produce: numeric ranges (``[3-5]`` with
+hyphen, en dash or em dash, expanded targets or left unexpanded), author-year refs without
+target, missing/unnumbered heads, refs without coords, nested divs, id-less biblStruct,
 identifier normalization. No live GROBID anywhere.
 """
-
-from pathlib import Path
 
 import pytest
 
 from paperz.contracts.domain import SectionKind
 from paperz.parsing.tei import coords_pages, expand_targets, first_page, parse_tei
+from tests.grobid_fixture_support import load_tei
 
-FIXTURES = Path(__file__).parent / "fixtures" / "grobid"
-BERT_TEI = (FIXTURES / "bert_arxiv_1810.04805.tei.xml").read_text()
+BERT_TEI = load_tei("acl_n19_1423_bert")
 
 EN_DASH = "\u2013"  # the dash GROBID leaves in unexpanded ranges such as [3<en dash>5]
 EM_DASH = "\u2014"
 
 
-# --- the recorded BERT fixture ---------------------------------------------------
+# --- the recorded BERT fixture (ACL Anthology copy) -------------------------------------------
 
 
 def test_bert_title_abstract_version() -> None:
@@ -109,12 +109,28 @@ def test_bert_mentions() -> None:
     assert intro_mentions
     assert all(m.section_kind == SectionKind.INTRO for m in intro_mentions)
     pages = [m.page for m in doc.mentions if m.page is not None]
-    assert all(1 <= page <= 16 for page in pages)
+    assert all(1 <= page <= 15 for page in pages)
     # Every mention points at a real section ordinal.
     assert all(
         m.section_ordinal is None or 0 <= m.section_ordinal < len(doc.sections)
         for m in doc.mentions
     )
+
+
+@pytest.mark.private_fixtures
+def test_arxiv_bert_recording_parses_like_the_public_copy() -> None:
+    """The arXiv 1810.04805 recording (private: the arXiv licence grants no redistribution right)
+    parses to the same shape as the public ACL Anthology copy used above."""
+    doc = parse_tei(load_tei("bert_arxiv_1810.04805"))
+    assert doc.title == (
+        "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
+    )
+    assert doc.grobid_version == "0.9.1"
+    assert len(doc.references) == 55
+    assert len(doc.mentions) == 77
+    assert len({m.reference_key for m in doc.mentions}) == 47
+    pages = [m.page for m in doc.mentions if m.page is not None]
+    assert all(1 <= page <= 16 for page in pages)
 
 
 # --- handwritten snippets ---------------------------------------------------------

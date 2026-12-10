@@ -22,11 +22,20 @@ import pytest
 from lxml import etree
 
 from paperz.parsing.tei import looks_like_table_row, parse_tei
+from tests.fixture_support import PRIVATE_FIXTURES_DIR
 
 pytestmark = pytest.mark.db
 
 GROBID_DIR = Path(__file__).parent / "fixtures" / "grobid"
-FIXTURE_FILES = sorted(GROBID_DIR.glob("*.tei.xml"))
+PRIVATE_GROBID_DIR = PRIVATE_FIXTURES_DIR / "grobid"
+# The public corpus plus, in the private repository, the recordings that cannot be redistributed
+# (marked ``private_fixtures`` and skipped in the public export).
+FIXTURE_FILES = [pytest.param(p, id=p.name) for p in sorted(GROBID_DIR.glob("*.tei.xml"))]
+if PRIVATE_GROBID_DIR.is_dir():
+    FIXTURE_FILES += [
+        pytest.param(p, id=f"{p.name} [private]", marks=pytest.mark.private_fixtures)
+        for p in sorted(PRIVATE_GROBID_DIR.glob("*.tei.xml"))
+    ]
 
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
@@ -95,7 +104,7 @@ def _bibl_identity(bibl: etree._Element) -> bool:
     return False
 
 
-@pytest.mark.parametrize("path", FIXTURE_FILES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", FIXTURE_FILES)
 def test_fixture_corpus_keeps_every_reference_with_an_identity(path: Path) -> None:
     tei = path.read_text()
     doc = parse_tei(tei)
@@ -124,10 +133,11 @@ def test_fixture_corpus_keeps_every_reference_with_an_identity(path: Path) -> No
             or ref.arxiv_id
             or ref.pmid
             or ref.url
+            or ref.venue  # a monogr-only entry (e.g. a product sheet) keeps its journal title
         ), f"{path.name}: reference {key} lost its identity"
 
 
-@pytest.mark.parametrize("path", FIXTURE_FILES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", FIXTURE_FILES)
 def test_fixture_corpus_keeps_all_references_that_are_not_table_rows(path: Path) -> None:
     """Stronger corpus check: the only references parse_tei may drop are table fragments — every
     biblStruct that is not a table row (by the same identity rule) must survive."""

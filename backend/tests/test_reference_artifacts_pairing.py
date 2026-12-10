@@ -1,8 +1,11 @@
 """Unit tests: the parsing-artifact triage with real fixture cases
 (``paperz.references.artifacts``), and the pairing rules (``paperz.references.pairing``).
 
-Every case is a real labelled item of ``tests/fixtures/reference_eval`` (addressed by GROBID's
-``xml:id`` / the S2 index), so the rules are pinned to the live failures."""
+Every case is a labelled item of a reference fixture set - the private benchmark
+(``tests/fixtures_private/reference_eval/``, addressed by GROBID's ``xml:id`` / the S2 index,
+params marked ``@pytest.mark.private_fixtures``) or the public invented set
+(``tests/fixtures/reference_cases/``) - so the rules are pinned to the live failures and to
+their invented counterparts."""
 
 from typing import Any
 
@@ -17,18 +20,15 @@ from paperz.references.artifacts import (
 )
 from paperz.references.pairing import pair_references, s2_title_is_short_or_venue_like
 from paperz.references.triage import plan_reconciliation
-from tests.reference_reconciliation_support import (
-    load_eval_fixtures,
-    parsed_refs,
-    plan_for,
-    s2_refs,
-)
-
-FIXTURES = load_eval_fixtures()
+from tests.reference_reconciliation_support import fixtures_of, parsed_refs, plan_for, s2_refs
 
 
-def _ref(paper: str, key: str) -> Any:
-    return next(r for r in parsed_refs(FIXTURES[paper]) if r.key == key)
+def _fx(set_name: str, paper: str) -> dict[str, Any]:
+    return fixtures_of(set_name)[paper]
+
+
+def _ref(set_name: str, paper: str, key: str) -> Any:
+    return next(r for r in parsed_refs(_fx(set_name, paper)) if r.key == key)
 
 
 # --- person-like author names -------------------------------------------------------------
@@ -83,57 +83,122 @@ def test_looks_like_instruction_text() -> None:
     )  # not an imperative start
 
 
-# --- the triage, on real labelled items ------------------------------------------------------
+# --- the triage, on the labelled items of both fixture sets ---------------------------------
 
 
-@pytest.mark.parametrize(
-    "paper,key,expected",
-    [
-        # results-table rows and model names (labelled not_a_reference): dropped
-        ("freehand", "b31", ArtifactDecision.DROP),  # authors ['† Codex', '+5']
-        ("freehand", "b33", ArtifactDecision.DROP),  # junk DOI dropped at parse, nothing left
-        ("freehand", "b34", ArtifactDecision.DROP),  # 'Last Exam (N = 105) GPT-6-astra'
-        ("freehand", "b37", ArtifactDecision.DROP),  # 'Claude Opus 5.5 Claude Code † +4'
-        ("freehand", "b44", ArtifactDecision.DROP),  # section text '4 Controlled Ablations …'
-        ("clipstral", "b123", ArtifactDecision.DROP),  # 'SigLIP2-g TIPSv2-L TIPSv2-g VideoPrism'
-        ("clipstral", "b126", ArtifactDecision.DROP),  # author 'C-Radiov', no title
-        ("clipstral", "b130", ArtifactDecision.DROP),  # author 'Videoprism-Lvt-L', no title
-        ("divide_conquer_combine", "b59", ArtifactDecision.DROP),  # 'Fsp Fcp Avg'
-        ("divide_conquer_combine", "b62", ArtifactDecision.DROP),  # year + one real surname + junk
-        ("divide_conquer_combine", "b64", ArtifactDecision.DROP),  # 'Llava-Hr-X-13b ( Luo'
-        # appendix prompt text (labelled not_a_reference): dropped
-        ("model_eats_stack", "b24", ArtifactDecision.DROP),
-        ("model_eats_stack", "b31", ArtifactDecision.DROP),
-        ("model_eats_stack", "b34", ArtifactDecision.DROP),
-        # author-contribution lists (labelled not_a_reference): dropped
-        ("agents_last_exam", "b56", ArtifactDecision.DROP),
-        ("agents_last_exam", "b57", ArtifactDecision.DROP),
-        ("agents_last_exam", "b58", ArtifactDecision.DROP),
-        # subject-list rows of c_eval (title == venue, no identity): dropped
-        ("c_eval", "b44", ArtifactDecision.DROP),
-        ("c_eval", "b71", ArtifactDecision.DROP),
-        # genuine references whose title GROBID lost: kept (authors / arXiv id)
-        ("divide_conquer_combine", "b2", ArtifactDecision.KEEP),  # 'J Bai, S Bai, Y Chu'
-        ("divide_conquer_combine", "b7", ArtifactDecision.KEEP),
-        ("divide_conquer_combine", "b10", ArtifactDecision.KEEP),
-        ("clipstral", "b0", ArtifactDecision.KEEP),  # many authors, no title
-        ("clipstral", "b76", ArtifactDecision.KEEP),  # authors + year + arXiv
-        ("clipstral", "b81", ArtifactDecision.KEEP),
-        # genuine references with full metadata: kept
-        ("freehand", "b0", ArtifactDecision.KEEP),  # title + authors + URL
-        ("model_eats_stack", "b0", ArtifactDecision.KEEP),
-        # borderline: a plausible title with no other identity -> the LLM check
-        ("freehand", "b45", ArtifactDecision.GRAY),
-    ],
-)
-def test_triage_on_real_items(paper: str, key: str, expected: ArtifactDecision) -> None:
-    assert triage_grobid_reference(_ref(paper, key)) is expected
+#: (paper, key, expected) triage decisions of the private benchmark's real labelled items.
+_EVAL_TRIAGE: list[tuple[str, str, ArtifactDecision]] = [
+    # results-table rows and model names (labelled not_a_reference): dropped
+    ("freehand", "b31", ArtifactDecision.DROP),  # authors ['† Codex', '+5']
+    ("freehand", "b33", ArtifactDecision.DROP),  # junk DOI dropped at parse, nothing left
+    ("freehand", "b34", ArtifactDecision.DROP),  # 'Last Exam (N = 105) GPT-6-astra'
+    ("freehand", "b37", ArtifactDecision.DROP),  # 'Claude Opus 5.5 Claude Code † +4'
+    ("freehand", "b44", ArtifactDecision.DROP),  # section text '4 Controlled Ablations …'
+    ("clipstral", "b123", ArtifactDecision.DROP),  # 'SigLIP2-g TIPSv2-L TIPSv2-g VideoPrism'
+    ("clipstral", "b126", ArtifactDecision.DROP),  # author 'C-Radiov', no title
+    ("clipstral", "b130", ArtifactDecision.DROP),  # author 'Videoprism-Lvt-L', no title
+    ("divide_conquer_combine", "b59", ArtifactDecision.DROP),  # 'Fsp Fcp Avg'
+    ("divide_conquer_combine", "b62", ArtifactDecision.DROP),  # year + one real surname + junk
+    ("divide_conquer_combine", "b64", ArtifactDecision.DROP),  # 'Llava-Hr-X-13b ( Luo'
+    # appendix prompt text (labelled not_a_reference): dropped
+    ("model_eats_stack", "b24", ArtifactDecision.DROP),
+    ("model_eats_stack", "b31", ArtifactDecision.DROP),
+    ("model_eats_stack", "b34", ArtifactDecision.DROP),
+    # author-contribution lists (labelled not_a_reference): dropped
+    ("agents_last_exam", "b56", ArtifactDecision.DROP),
+    ("agents_last_exam", "b57", ArtifactDecision.DROP),
+    ("agents_last_exam", "b58", ArtifactDecision.DROP),
+    # subject-list rows of c_eval (title == venue, no identity): dropped
+    ("c_eval", "b44", ArtifactDecision.DROP),
+    ("c_eval", "b71", ArtifactDecision.DROP),
+    # genuine references whose title GROBID lost: kept (authors / arXiv id)
+    ("divide_conquer_combine", "b2", ArtifactDecision.KEEP),  # 'J Bai, S Bai, Y Chu'
+    ("divide_conquer_combine", "b7", ArtifactDecision.KEEP),
+    ("divide_conquer_combine", "b10", ArtifactDecision.KEEP),
+    ("clipstral", "b0", ArtifactDecision.KEEP),  # many authors, no title
+    ("clipstral", "b76", ArtifactDecision.KEEP),  # authors + year + arXiv
+    ("clipstral", "b81", ArtifactDecision.KEEP),
+    # genuine references with full metadata: kept
+    ("freehand", "b0", ArtifactDecision.KEEP),  # title + authors + URL
+    ("model_eats_stack", "b0", ArtifactDecision.KEEP),
+    # borderline: a plausible title with no other identity -> the LLM check
+    ("freehand", "b45", ArtifactDecision.GRAY),
+]
+
+#: (paper, key, expected) triage decisions of the public invented set's labelled items.
+_CASES_TRIAGE: list[tuple[str, str, ArtifactDecision]] = [
+    # results-table rows and model names: dropped
+    ("harness_notes", "b11", ArtifactDecision.DROP),  # authors ['† Spark', '+5']
+    ("harness_notes", "b12", ArtifactDecision.DROP),  # junk DOI dropped at parse, nothing left
+    ("harness_notes", "b13", ArtifactDecision.DROP),  # 'Last Exam (N = 105) Spark-6-astra'
+    # appendix prompt text: dropped
+    ("harness_notes", "b14", ArtifactDecision.DROP),
+    # section text: dropped
+    ("harness_notes", "b15", ArtifactDecision.DROP),
+    # author-contribution list parsed as a title: dropped
+    ("harness_notes", "b16", ArtifactDecision.DROP),
+    # subject-list row (title == venue, no identity): dropped
+    ("harness_notes", "b17", ArtifactDecision.DROP),
+    # genuine references whose title GROBID lost: kept (authors / arXiv id)
+    ("harness_notes", "b8", ArtifactDecision.KEEP),  # three authors, no title
+    ("harness_notes", "b9", ArtifactDecision.KEEP),  # one author + arXiv id
+    # genuine references with full metadata: kept
+    ("harness_notes", "b0", ArtifactDecision.KEEP),  # title + authors + URL
+    ("harness_notes", "b2", ArtifactDecision.KEEP),  # title + authors + DOI + arXiv
+    # borderline: a plausible title with no other identity -> the LLM check
+    ("harness_notes", "b18", ArtifactDecision.GRAY),
+]
+
+TRIAGE_PARAMS = [
+    *(
+        pytest.param(
+            "eval",
+            paper,
+            key,
+            expected,
+            id=f"eval:{paper}:{key}",
+            marks=pytest.mark.private_fixtures,
+        )
+        for paper, key, expected in _EVAL_TRIAGE
+    ),
+    *(
+        pytest.param("cases", paper, key, expected, id=f"cases:{paper}:{key}")
+        for paper, key, expected in _CASES_TRIAGE
+    ),
+]
 
 
-def test_clean_control_loses_nothing() -> None:
-    """``bat_mers_mutations`` is the clean control (every reference genuine): nothing is
+@pytest.mark.parametrize("set_name,paper,key,expected", TRIAGE_PARAMS)
+def test_triage_on_real_items(
+    set_name: str, paper: str, key: str, expected: ArtifactDecision
+) -> None:
+    assert triage_grobid_reference(_ref(set_name, paper, key)) is expected
+
+
+def test_numeric_table_row_dropped_at_parse_time() -> None:
+    """A numeric table row never reaches the parser's reference list (dropped at extraction
+    time, before the triage)."""
+    refs = parsed_refs(_fx("cases", "harness_notes"))
+    assert not any(r.key == "b19" for r in refs)
+
+
+#: The clean control of each set: (set, paper).
+CLEAN_CONTROL_PARAMS = [
+    pytest.param("cases", "clean_control", id="cases:clean_control"),
+    pytest.param(
+        "eval",
+        "bat_mers_mutations",
+        id="eval:bat_mers_mutations",
+        marks=pytest.mark.private_fixtures,
+    ),
+]
+
+
+@pytest.mark.parametrize("set_name,paper", CLEAN_CONTROL_PARAMS)
+def test_clean_control_loses_nothing(set_name: str, paper: str) -> None:
+    """The clean control of the set (every reference genuine): nothing is
     dropped, nothing is routed to the check."""
-    plan = plan_for(FIXTURES["bat_mers_mutations"])
+    plan = plan_for(_fx(set_name, paper))
     assert plan.grobid
     assert all(not item.drop for item in plan.grobid)
     assert not plan.checks
@@ -142,53 +207,110 @@ def test_clean_control_loses_nothing() -> None:
 # --- pairing rules --------------------------------------------------------------------------
 
 
-def test_pairing_by_identifier() -> None:
-    plan = plan_for(FIXTURES["freehand"])
+#: Pairing by identifier: (set, paper, s2 index, grobid key) - the pair is an id pair and agrees.
+ID_PAIR_PARAMS = [
+    pytest.param("cases", "harness_notes", 4, "b4", id="cases"),
+    pytest.param("eval", "freehand", 1, "b10", id="eval", marks=pytest.mark.private_fixtures),
+]
+
+
+@pytest.mark.parametrize("set_name,paper,s2_index,grobid_key", ID_PAIR_PARAMS)
+def test_pairing_by_identifier(set_name: str, paper: str, s2_index: int, grobid_key: str) -> None:
+    plan = plan_for(_fx(set_name, paper))
     pairs = {p.s2_index: p for p in plan.pairs}
-    # freehand s2:1 pairs with grobid b10 by arXiv id (labelled reference + same_as)
-    pair = pairs.get(1)
-    assert pair is not None and pair.grobid_key == "b10" and pair.how == "id" and pair.agree
+    # the s2 entry pairs with its grobid counterpart by arXiv id (labelled reference + same_as)
+    pair = pairs.get(s2_index)
+    assert pair is not None and pair.grobid_key == grobid_key and pair.how == "id" and pair.agree
 
 
-def test_pairing_author_overlap_react() -> None:
-    """ReAct appears in S2 as 'LANGUAGE MODELS' with the same authors as GROBID's full entry:
-    the pair is deterministic (agree), not a check."""
-    plan = plan_for(FIXTURES["agents_last_exam"])
-    pair = next(p for p in plan.pairs if p.s2_index == 11)  # s2:11 'LANGUAGE MODELS'
-    assert pair.how == "author_overlap" and pair.agree and pair.grobid_key == "b51"
+#: Author-overlap pairing of a title-less/damaged entry: (set, paper, s2 index, grobid key).
+AUTHOR_PAIR_PARAMS = [
+    pytest.param("cases", "harness_notes", 8, "b8", id="cases"),
+    pytest.param(
+        "eval", "agents_last_exam", 11, "b51", id="eval", marks=pytest.mark.private_fixtures
+    ),
+]
 
 
-def test_pairing_subtitle_prefix_deepcoder() -> None:
-    """GROBID dropped the 'DeepCoder:' prefix: the subtitle cross-match pairs them."""
-    fx = FIXTURES["codex_humaneval"]
+@pytest.mark.parametrize("set_name,paper,s2_index,grobid_key", AUTHOR_PAIR_PARAMS)
+def test_pairing_author_overlap(set_name: str, paper: str, s2_index: int, grobid_key: str) -> None:
+    """An S2 entry pairs with the GROBID entry sharing its authors (the ReAct case: a damaged
+    all-caps S2 title; the invented case: a title-less GROBID entry): the pair is deterministic
+    (agree), not a check."""
+    plan = plan_for(_fx(set_name, paper))
+    pair = next(p for p in plan.pairs if p.s2_index == s2_index)
+    assert pair.how == "author_overlap" and pair.agree and pair.grobid_key == grobid_key
+
+
+#: Subtitle cross-match (GROBID dropped the "Prefix:" part of the title): (set, paper, s2 index).
+SUBTITLE_PAIR_PARAMS = [
+    pytest.param("cases", "harness_notes", 16, id="cases"),
+    pytest.param("eval", "codex_humaneval", 66, id="eval", marks=pytest.mark.private_fixtures),
+]
+
+
+@pytest.mark.parametrize("set_name,paper,s2_index", SUBTITLE_PAIR_PARAMS)
+def test_pairing_subtitle_prefix(set_name: str, paper: str, s2_index: int) -> None:
+    """GROBID dropped the ``"DeepCoder:"``-style prefix (the invented case: the S2 subtitle
+    ``": a replication study"``): the subtitle cross-match pairs them."""
+    fx = _fx(set_name, paper)
     pairs = pair_references(parsed_refs(fx), s2_refs(fx))
-    pair = next(p for p in pairs if p.s2_index == 66)  # s2:66 DeepCoder
+    pair = next(p for p in pairs if p.s2_index == s2_index)
     assert pair.how in ("title",) and pair.agree
 
 
-def test_pairing_same_title_different_authors_is_mismatch() -> None:
-    """'The technology trap': Frey 2019 book vs Gewin 2005 article - same title, different
-    authors and years: a mismatch pair (routed to the check)."""
-    fx = FIXTURES["codex_humaneval"]
-    plan = plan_reconciliation(parsed_refs(fx), s2_refs(fx))
-    item = plan.s2[92]
-    assert item.pair is not None and item.pair.grobid_key == "b39"
+#: Same title, different authors/years -> mismatch pair: (set, paper, s2 index, grobid key).
+MISMATCH_PAIR_PARAMS = [
+    pytest.param("cases", "harness_notes", 6, "b6", id="cases"),
+    pytest.param(
+        "eval", "codex_humaneval", 92, "b39", id="eval", marks=pytest.mark.private_fixtures
+    ),
+]
+
+
+@pytest.mark.parametrize("set_name,paper,s2_index,grobid_key", MISMATCH_PAIR_PARAMS)
+def test_pairing_same_title_different_authors_is_mismatch(
+    set_name: str, paper: str, s2_index: int, grobid_key: str
+) -> None:
+    """'The technology trap' (eval: Frey 2019 book vs Gewin 2005 article; cases: 'The caching
+    illusion') - same title, different authors and years: a mismatch pair (routed to the
+    check)."""
+    plan = plan_reconciliation(parsed_refs(_fx(set_name, paper)), s2_refs(_fx(set_name, paper)))
+    item = plan.s2[s2_index]
+    assert item.pair is not None and item.pair.grobid_key == grobid_key
     assert item.pair.agree is False and item.check is not None
 
 
-def test_pairing_exact_title_mangled_authors_agrees() -> None:
-    """scaling_laws: exact-title duplicate with a mangled GROBID author list ('Ydy + 19]
-    Zhilin') and the same year: still agrees (not a check)."""
-    fx = FIXTURES["scaling_laws"]
-    plan = plan_reconciliation(parsed_refs(fx), s2_refs(fx))
-    item = plan.s2[5]  # XLNet
+#: Exact-title duplicate with a mangled author list still agrees: (set, paper, s2 index).
+EXACT_DUP_PARAMS = [
+    pytest.param("cases", "harness_notes", 5, id="cases"),
+    pytest.param("eval", "scaling_laws", 5, id="eval", marks=pytest.mark.private_fixtures),
+]
+
+
+@pytest.mark.parametrize("set_name,paper,s2_index", EXACT_DUP_PARAMS)
+def test_pairing_exact_title_mangled_authors_agrees(
+    set_name: str, paper: str, s2_index: int
+) -> None:
+    """Exact-title duplicate with a mangled GROBID author list ('Ydy + 19]' for 'Zhilin Qao' in
+    the invented case, 'Ydy + 19] Zhilin' for 'Zhilin Yang' in the real one) and the same year:
+    still agrees (not a check)."""
+    plan = plan_reconciliation(parsed_refs(_fx(set_name, paper)), s2_refs(_fx(set_name, paper)))
+    item = plan.s2[s2_index]
     assert item.pair is not None and item.pair.agree is True and item.check is None
 
 
-def test_pairing_short_title_cursor_is_mismatch() -> None:
-    fx = FIXTURES["agents_last_exam"]
-    plan = plan_reconciliation(parsed_refs(fx), s2_refs(fx))
-    item = plan.s2[23]  # 'Cursor' 2009 K. Ross
+#: Short-title pairing is always a mismatch: (set, paper, s2 index).
+SHORT_TITLE_PARAMS = [
+    pytest.param("cases", "harness_notes", 7, id="cases"),
+    pytest.param("eval", "agents_last_exam", 23, id="eval", marks=pytest.mark.private_fixtures),
+]
+
+
+@pytest.mark.parametrize("set_name,paper,s2_index", SHORT_TITLE_PARAMS)
+def test_pairing_short_title_is_mismatch(set_name: str, paper: str, s2_index: int) -> None:
+    plan = plan_reconciliation(parsed_refs(_fx(set_name, paper)), s2_refs(_fx(set_name, paper)))
+    item = plan.s2[s2_index]  # eval: 'Cursor' 2009 K. Ross; cases: 'Anomaly detection'
     assert item.pair is not None and item.pair.how == "short_title" and not item.pair.agree
     assert item.check is not None
 

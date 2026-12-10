@@ -1,12 +1,13 @@
-"""eval tests over ``tests/fixtures/reference_eval/`` (12 real papers, 276 hand-labelled
-items; see the README there).
+"""eval tests over the reference fixture sets: the private benchmark
+(``tests/fixtures_private/reference_eval/``, 24 real papers, 290 hand-labelled items; see
+the README there — its params carry ``@pytest.mark.private_fixtures``) and the public
+invented set (``tests/fixtures/reference_cases/``, 4 invented papers; see its README).
 
 Pure tests (no database): every fixture paper's ``tei_list_bibl`` is wrapped in a minimal TEI
 document and re-parsed (so ``grobid:<key>`` items are addressed by GROBID's ``xml:id``), the
 deterministic layer (``plan_reconciliation``) runs, and for every labelled item a deterministic
 decision is never wrong (it may route to the check instead). The share of items routed to the
-LLM is reported and asserted under a ceiling. The clean control ``bat_mers_mutations`` loses
-nothing.
+LLM is reported and asserted under a ceiling. The clean controls lose nothing.
 
 Database tests (``db_session``, rolled back per test): the citing paper and S2's edges are
 seeded as the resolve step would, the reconciliation is applied
@@ -44,25 +45,40 @@ from paperz.references.identifiers import is_valid_arxiv_id, is_valid_doi, is_va
 from paperz.references.reconcile import reconcile_s2_edges
 from paperz.references.triage import plan_reconciliation
 from tests.reference_reconciliation_support import (
+    SETS,
     edges_of,
     find_linked_edge_by_ids,
     find_raw_edge,
-    labels_by_paper,
-    load_eval_fixtures,
+    fixtures_of,
+    labels_of,
     make_citing_paper,
     oracle_bases,
     oracle_responder,
+    paper_params,
     papers_by_id,
     parsed_doc,
     parsed_refs,
     plan_for,
     raw_text_of,
     s2_refs,
+    set_params,
 )
 
-FIXTURES = load_eval_fixtures()
-PAPERS = sorted(FIXTURES)
-LABELS = labels_by_paper()
+FIXTURES = {s.name: fixtures_of(s.name) for s in SETS}
+LABELS = {s.name: labels_of(s.name) for s in SETS}
+PAPER_PARAMS = paper_params()
+
+#: The clean control of each set: (set, paper, number of GROBID references).
+CLEAN_CONTROLS = [
+    pytest.param("cases", "clean_control", 25, id="cases:clean_control"),
+    pytest.param(
+        "eval",
+        "bat_mers_mutations",
+        24,
+        id="eval:bat_mers_mutations",
+        marks=pytest.mark.private_fixtures,
+    ),
+]
 
 #: The ceiling on the share of items routed to the LLM check, overall - the sprint plan's
 #: target is under ~10% of a paper's references on average. Per paper the share may be higher
@@ -75,15 +91,15 @@ ROUTED_SHARE_PER_PAPER_CEILING = 0.25
 # --- pure tests: the deterministic layer ----------------------------------------------------
 
 
-@pytest.mark.parametrize("paper", PAPERS)
-def test_deterministic_decision_never_wrong(paper: str) -> None:
+@pytest.mark.parametrize("set_name,paper", PAPER_PARAMS)
+def test_deterministic_decision_never_wrong(set_name: str, paper: str) -> None:
     """For every labelled item of one fixture paper, the deterministic decision is never wrong
     (routing to the check is allowed)."""
-    fixture = FIXTURES[paper]
+    fixture = FIXTURES[set_name][paper]
     plan = plan_for(fixture)
     grobid = {item.key: item for item in plan.grobid}
     s2 = {item.key: item for item in plan.s2}
-    for item_key, label in LABELS.get(paper, {}).items():
+    for item_key, label in LABELS[set_name].get(paper, {}).items():
         verdict = label["verdict"]
         if item_key.startswith("grobid:"):
             key = item_key.split(":", 1)[1]
@@ -109,11 +125,11 @@ def test_deterministic_decision_never_wrong(paper: str) -> None:
                 assert item.check is None, f"{item_key}: routed to the check unnecessarily"
 
 
-@pytest.mark.parametrize("paper", PAPERS)
-def test_routed_share_ceiling(paper: str) -> None:
+@pytest.mark.parametrize("set_name,paper", PAPER_PARAMS)
+def test_routed_share_ceiling(set_name: str, paper: str) -> None:
     """The share of a paper's items routed to the LLM check stays under the (looser) per-paper
     bound; the overall share is asserted separately at the 10% target."""
-    plan = plan_for(FIXTURES[paper])
+    plan = plan_for(FIXTURES[set_name][paper])
     total = len(plan.grobid) + len(plan.s2)
     routed = len(plan.checks)
     assert total > 0
@@ -122,13 +138,14 @@ def test_routed_share_ceiling(paper: str) -> None:
     )
 
 
-def test_routed_share_ceiling_overall() -> None:
+@pytest.mark.parametrize("set_name", set_params())
+def test_routed_share_ceiling_overall(set_name: str) -> None:
     total = 0
     routed = 0
     per_paper_max = 0.0
     per_paper_max_name = ""
-    for paper in PAPERS:
-        plan = plan_for(FIXTURES[paper])
+    for paper in sorted(FIXTURES[set_name]):
+        plan = plan_for(FIXTURES[set_name][paper])
         paper_total = len(plan.grobid) + len(plan.s2)
         paper_routed = len(plan.checks)
         total += paper_total
@@ -143,18 +160,21 @@ def test_routed_share_ceiling_overall() -> None:
     assert routed / total <= ROUTED_SHARE_CEILING
 
 
-def test_clean_control_loses_nothing() -> None:
-    """``bat_mers_mutations`` (every reference genuine): nothing dropped, nothing routed."""
-    plan = plan_for(FIXTURES["bat_mers_mutations"])
-    assert len(plan.grobid) == 24
+@pytest.mark.parametrize("set_name,paper,n_grobid", CLEAN_CONTROLS)
+def test_clean_control_loses_nothing(set_name: str, paper: str, n_grobid: int) -> None:
+    """The clean control of the set (every reference genuine): nothing dropped, nothing
+    routed."""
+    plan = plan_for(FIXTURES[set_name][paper])
+    assert len(plan.grobid) == n_grobid
     assert all(not item.drop for item in plan.grobid)
     assert not plan.checks
 
 
-def test_no_invalid_identifiers_survive_parsing() -> None:
+@pytest.mark.parametrize("set_name", set_params())
+def test_no_invalid_identifiers_survive_parsing(set_name: str) -> None:
     """No parsed reference carries an invalid DOI/arXiv id (they are dropped at parse time)."""
-    for paper in PAPERS:
-        for ref in parsed_refs(FIXTURES[paper]):
+    for paper in sorted(FIXTURES[set_name]):
+        for ref in parsed_refs(FIXTURES[set_name][paper]):
             assert is_valid_doi(ref.doi) or ref.doi is None, (paper, ref.key, ref.doi)
             assert is_valid_arxiv_id(ref.arxiv_id) or ref.arxiv_id is None, (
                 paper,
@@ -261,17 +281,19 @@ async def _defaults(db_session: AsyncSession) -> None:
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("paper", PAPERS)
-async def test_oracle_run_matches_every_label(db_session: AsyncSession, paper: str) -> None:
+@pytest.mark.parametrize("set_name,paper", PAPER_PARAMS)
+async def test_oracle_run_matches_every_label(
+    db_session: AsyncSession, set_name: str, paper: str
+) -> None:
     """Seed, reconcile, decide the pending checks with the oracle LLM, and assert the final
     outcome matches every label of the paper."""
-    fixture = FIXTURES[paper]
+    fixture = FIXTURES[set_name][paper]
     citing = await make_citing_paper(db_session, fixture)
     refs = s2_refs(fixture)
     await _seed_s2_edges(db_session, citing, refs)
     doc, plan = await _run_reconciliation(db_session, citing, fixture)
     # decide the pending checks with the oracle LLM (answering from the labels)
-    labels = LABELS.get(paper, {})
+    labels = LABELS[set_name].get(paper, {})
     llm = FakeLlmClient({LlmTask.CHECK_REFERENCES: oracle_responder(labels, oracle_bases(fixture))})
     ctx = AnalysisContext(
         paper_id=citing.id,
@@ -474,10 +496,13 @@ def _compose(ref: SourceRef) -> str | None:
 
 
 @pytest.mark.db
-async def test_bat_mers_mutations_clean_control_keeps_all(db_session: AsyncSession) -> None:
-    """The clean control: after reconciliation + oracle run, every one of the 24 references has
+@pytest.mark.parametrize("set_name,paper,n_grobid", CLEAN_CONTROLS)
+async def test_clean_control_keeps_all_edges(
+    db_session: AsyncSession, set_name: str, paper: str, n_grobid: int
+) -> None:
+    """The clean control: after reconciliation + oracle run, every one of the references has
     an edge and nothing was dropped or routed."""
-    fixture = FIXTURES["bat_mers_mutations"]
+    fixture = FIXTURES[set_name][paper]
     citing = await make_citing_paper(db_session, fixture)
     await _seed_s2_edges(db_session, citing, s2_refs(fixture))
     _doc, plan = await _run_reconciliation(db_session, citing, fixture)
@@ -486,7 +511,7 @@ async def test_bat_mers_mutations_clean_control_keeps_all(db_session: AsyncSessi
     llm = FakeLlmClient(
         {
             LlmTask.CHECK_REFERENCES: oracle_responder(
-                LABELS.get("bat_mers_mutations", {}), oracle_bases(FIXTURES["bat_mers_mutations"])
+                LABELS[set_name].get(paper, {}), oracle_bases(fixture)
             )
         }
     )
@@ -500,4 +525,4 @@ async def test_bat_mers_mutations_clean_control_keeps_all(db_session: AsyncSessi
     await CheckReferencesSubstep().run(ctx)
     assert not llm.calls  # nothing was routed: no LLM call at all
     edges = await edges_of(db_session, citing.id)
-    assert len(edges) >= 24
+    assert len(edges) >= n_grobid

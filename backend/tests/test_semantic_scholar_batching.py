@@ -4,14 +4,15 @@ Runs the **real** pipeline (dispatcher + steps built by ``build_steps``) with th
 :class:`~paperz.sources.semantic_scholar.SemanticScholarClient` (per-identifier cache over the
 in-memory ``CacheRepo``) and the real
 :class:`~paperz.sources.pdf_candidates.SourcePdfCandidateProvider`, against respx. The S2
-responses are *derived* from the recorded fixtures (no live network, no key):
+responses are *derived* from the synthetic fixtures in ``tests/fixtures/s2/`` (no live network,
+no key; the real recordings live in ``tests/fixtures_private/s2/``):
 
-- the seed is BERT (``arXiv:1810.04805``), whose paper object is derived from the recorded
+- the seed is BERT (``arXiv:1810.04805``), whose paper object is derived from the synthetic
  ``GET /paper/arXiv:1810.04805/references`` fixture's ``citingPaperInfo`` (plus derived
- ``paperId``/``externalIds``/venue/abstract) and whose 63 references are the recorded
+ ``paperId``/``externalIds``/venue/abstract) and whose 63 references are the synthetic
  ``data[].citedPaper`` objects, embedded in the batch response exactly as S2 does when
  ``references.*`` fields are requested;
-- each reference answers batch lookups with a derived paper object (its own recorded metadata,
+- each reference answers batch lookups with a derived paper object (its own fixture metadata,
  a derived ``openAccessPdf`` and, for the depth-2 scenario, one derived reference of its own).
 
 Counting requests per host with respx, the mandatory assertions are:
@@ -72,7 +73,7 @@ S2_HOST = "api.semanticscholar.org"
 S2_BATCH_PATH = "/graph/v1/paper/batch"
 
 BERT_ARXIV = "1810.04805"
-# BERT's DOI, as recorded in the openAccessPdf URL of the BERT references fixture.
+# BERT's DOI, as carried by the openAccessPdf URL of the BERT references fixture.
 BERT_DOI = "10.18653/v1/n19-1423"
 BERT_S2_ID = hashlib.sha256(f"arXiv:{BERT_ARXIV}".encode()).hexdigest()[:40]
 
@@ -87,24 +88,24 @@ NO_BACKOFF = DispatcherConfig(
 )
 
 
-# --- derived S2 batch data (from the recorded fixtures; marked derived) ---------------
+# --- derived S2 batch data (from the synthetic fixtures; marked derived) ----------------
 
 
 def _bert_references_envelope() -> dict[str, Any]:
     matches = sorted(FIXTURES_DIR.glob("s2/*arXiv_1810_04805_references*.json"))
-    assert len(matches) == 1, "recorded BERT references fixture not found"
+    assert len(matches) == 1, "synthetic BERT references fixture not found"
     envelope: dict[str, Any] = json.loads(matches[0].read_text())
     return envelope
 
 
 DERIVED_NOTE = (
-    "derived from the recorded s2/GET_..._arXiv_1810_04805_references_... fixture "
+    "derived from the synthetic s2/GET_..._arXiv_1810_04805_references_... fixture "
     "(citingPaperInfo + data[].citedPaper); not recorded live"
 )
 
 
 def build_bert_object() -> dict[str, Any]:
-    """The BERT paper object for batch responses: citingPaperInfo of the recorded references
+    """The BERT paper object for batch responses: citingPaperInfo of the synthetic references
     fixture plus derived paperId/externalIds/venue/abstract/date (marked derived)."""
     envelope = _bert_references_envelope()
     body: dict[str, Any] = json.loads(envelope["response"]["body"])
@@ -140,7 +141,7 @@ def _d2_ref(parent_paper_id: str, index: int) -> dict[str, Any]:
 
 
 def _child_paper_id(cited: dict[str, Any]) -> str:
-    """The child's S2 paper id: the recorded one, or derived from its DOI when S2 reported none."""
+    """The child's S2 paper id: the fixture's one, or derived from its DOI when it has none."""
     recorded = cited.get("paperId")
     if isinstance(recorded, str) and recorded:
         return recorded
@@ -151,7 +152,7 @@ def _child_paper_id(cited: dict[str, Any]) -> str:
 
 
 def _child_ids(cited: dict[str, Any]) -> list[str]:
-    """The S2 paper ids (``DOI:...`` etc.) a recorded reference answers to, or ``[]`` when the
+    """The S2 paper ids (``DOI:...`` etc.) a reference answers to, or ``[]`` when the
     reference carries no id the client understands (it then stays a raw citation)."""
     ext = cited.get("externalIds") or {}
     ids: list[str] = []
@@ -205,7 +206,7 @@ def build_papers_by_id() -> dict[str, dict[str, Any]]:
 
 
 def n_children() -> int:
-    """How many of BERT's 63 recorded references carry a usable id (the rest stay raw)."""
+    """How many of BERT's 63 synthetic references carry a usable id (the rest stay raw)."""
     return sum(1 for cited in build_bert_object()["references"] if _child_ids(cited))
 
 
@@ -441,9 +442,9 @@ async def test_depth_1_seed_with_63_references_costs_at_most_3_s2_requests(
             .scalars()
             .all()
         )
-        # 63 recorded references: 59 resolved + 4 id-less. Two of the id-less ones are S2 junk
-        # (sentence fragments of BERT stored as "references") and are filtered by the resolve
-        # step (PR "resolve unresolved references"), so 61 citations remain: 59 resolved + 2 raw.
+        # 63 synthetic references: 59 resolved + 4 id-less. Two of the id-less ones are junk
+        # (sentence fragments stored as "references") and are filtered by the resolve step
+        # (PR "resolve unresolved references"), so 61 citations remain: 59 resolved + 2 raw.
         assert len(total) == 61
     by_depth = await _items_by_depth(committed_sm, before_ids)
     assert by_depth == {0: 1, 1: n_children()}  # no depth-2 items at max depth 1

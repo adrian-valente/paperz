@@ -5,27 +5,20 @@ some currently FAIL against the implementation (that failure is the finding), th
 regression guards for behavior that is already correct (entity bombs, XXE, deep nesting).
 """
 
-import json
-from pathlib import Path
-
 import pytest
 from lxml import etree
 
 from paperz.contracts.domain import SectionKind
 from paperz.parsing.sections import classify_heading, is_fragment_head
 from paperz.parsing.tei import _norm_text, parse_tei
+from tests.grobid_fixture_support import grobid_params, load_tei
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
-GROBID_DIR = FIXTURES / "grobid"
-MANIFEST = json.loads((FIXTURES / "grobid.manifest.json").read_text())
-FIXTURE_NAMES = sorted(MANIFEST["fixtures"])
+FIXTURE_NAMES = grobid_params()
 T = "{http://www.tei-c.org/ns/1.0}"
-XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 
 
 def load_fixture(name: str) -> tuple[str, etree._Element]:
-    entry = MANIFEST["fixtures"][name]
-    tei = (GROBID_DIR / entry["file"]).read_text()
+    tei = load_tei(name)
     return tei, etree.fromstring(tei.encode("utf-8"))
 
 
@@ -69,6 +62,7 @@ def test_no_body_sentence_is_dropped(name: str) -> None:
 # --- 2. The fragment-head heuristic must not fold real headings ------------------
 
 
+@pytest.mark.private_fixtures
 def test_cell_fixture_keeps_lowercase_methods_heading() -> None:
     """The Cell fixture has a real STAR "METHOD DETAILS" subsection headed
     "scRNA-seq data analysis" (lowercase). It classifies as methods, so it must be a
@@ -81,6 +75,24 @@ def test_cell_fixture_keeps_lowercase_methods_heading() -> None:
     )
     sec = next(s for s in doc.sections if s.heading == "scRNA-seq data analysis")
     assert sec.kind == SectionKind.METHODS
+
+
+def test_immunity_fixture_keeps_star_methods_subsections() -> None:
+    """The public STAR fixture (Immunity 2022, CC BY) has "METHOD DETAILS" subsections such as
+    "Bulk and single cell RNA-seq analysis". They classify as methods, so they must be
+    sections, not folded into the previous one."""
+    tei, _ = load_fixture("immunity_2022_resident_memory_b")
+    doc = parse_tei(tei)
+    headings = [s.heading for s in doc.sections]
+    assert "Bulk and single cell RNA-seq analysis" in headings, (
+        "real methods subsection folded away as a 'fragment head'"
+    )
+    sec = next(s for s in doc.sections if s.heading == "Bulk and single cell RNA-seq analysis")
+    assert sec.kind == SectionKind.METHODS
+    method_details = next(
+        s for s in doc.sections if s.heading and s.heading.startswith("METHOD DETAILS")
+    )
+    assert method_details.kind == SectionKind.METHODS
 
 
 @pytest.mark.parametrize(
