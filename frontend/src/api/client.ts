@@ -1,6 +1,6 @@
 /**
  * Typed API client generated from backend/openapi.json (`make openapi`).
- * Never hand-write request/response types: regenerate instead (planning/2026-11-26-sprint.md).
+ * Never hand-write request/response types: regenerate instead (see CONTRIBUTING.md).
  */
 import createClient from "openapi-fetch";
 

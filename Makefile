@@ -8,9 +8,17 @@ unexport UV_INDEX_URL PIP_INDEX_URL UV_EXTRA_INDEX_URL
 
 UV := uv run --locked
 PAPERZ_DB_PORT ?= 5432
-DEV_DATABASE_URL := postgresql+asyncpg://paperz:paperz@localhost:$(PAPERZ_DB_PORT)/paperz
+# Password of the dev Postgres started by `make dev-db`: docker compose reads PAPERZ_DB_PASSWORD
+# from .env (default "paperz" -- see docker-compose.yml and .env.example), so the local API must
+# use the same one. Precedence: the environment, then .env, then the development default.
+DEV_DB_PASSWORD := $(if $(PAPERZ_DB_PASSWORD),$(PAPERZ_DB_PASSWORD),$(shell grep -E '^PAPERZ_DB_PASSWORD=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r\n'))
+ifeq ($(strip $(DEV_DB_PASSWORD)),)
+DEV_DB_PASSWORD := paperz
+endif
+# Local dev database URL; the dev targets use it only when PAPERZ_DATABASE_URL is not set.
+DEV_DATABASE_URL := postgresql+asyncpg://paperz:$(DEV_DB_PASSWORD)@localhost:$(PAPERZ_DB_PORT)/paperz
 
-# One throwaway test database per worktree (planning/2026-11-26-sprint.md, parallel-work rules).
+# One throwaway test database per checkout (see CONTRIBUTING.md, "Tests").
 TEST_PROJECT := paperz-test-$(shell basename "$(CURDIR)" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n' '-')
 TEST_COMPOSE := docker compose -p $(TEST_PROJECT) -f docker-compose.test.yml
 
@@ -37,14 +45,14 @@ dev-db: ## Start only Postgres for local development
 	docker compose up -d --wait postgres
 
 dev-api: dev-db ## Run the API locally with autoreload (http://localhost:8000)
-	cd backend && PAPERZ_DATABASE_URL=$(DEV_DATABASE_URL) $(UV) alembic upgrade head
-	cd backend && PAPERZ_DATABASE_URL=$(DEV_DATABASE_URL) $(UV) uvicorn paperz.main:app --reload
+	cd backend && PAPERZ_DATABASE_URL="$${PAPERZ_DATABASE_URL:-$(DEV_DATABASE_URL)}" $(UV) alembic upgrade head
+	cd backend && PAPERZ_DATABASE_URL="$${PAPERZ_DATABASE_URL:-$(DEV_DATABASE_URL)}" $(UV) uvicorn paperz.main:app --reload
 
 dev-web: ## Run the Vite dev server (http://localhost:5173, proxies /api to :8000)
 	cd frontend && pnpm dev
 
 migrate: dev-db ## Apply migrations to the dev database
-	cd backend && PAPERZ_DATABASE_URL=$(DEV_DATABASE_URL) $(UV) alembic upgrade head
+	cd backend && PAPERZ_DATABASE_URL="$${PAPERZ_DATABASE_URL:-$(DEV_DATABASE_URL)}" $(UV) alembic upgrade head
 
 lint: lint-backend lint-frontend ## Lint and type-check everything
 
@@ -84,7 +92,7 @@ openapi: ## Regenerate backend/openapi.json and the frontend API client
 openapi-check: openapi ## Fail if the committed API contract is out of date
 	git diff --exit-code -- backend/openapi.json frontend/src/api/schema.d.ts
 
-leaks: ## Leak check of the tracked files (docs/open-source-audit.md); gitleaks runs in pre-commit/CI
+leaks: ## Leak check of the tracked files (see CONTRIBUTING.md, "Leak checks"); gitleaks runs in pre-commit/CI
 	sh scripts/check_leaks.sh
 
 # Each `make e2e` run starts from a clean stack (volumes wiped), so the suite always exercises
@@ -108,10 +116,13 @@ e2e-down: ## Stop and remove the E2E stack (volumes included)
 
 # Opt-in, costs real money: runs the real prompts on papers of the live library inside the
 # running stack's worker, which already has PAPERZ_MISTRAL_API_KEY from .env, and copies the
-# Markdown report to planning/eval/. Usage: make llm-eval PAPERS="<id> <id>" [LIBRARY=3] [LABEL=x]
+# Markdown report to the private, non-exported eval directory (EVAL_DIR below).
+# Usage: make llm-eval PAPERS="<id> <id>" [LIBRARY=3] [LABEL=x]
+PLAN_DIR := planning
+EVAL_DIR := $(PLAN_DIR)/eval
 llm-eval: ## Opt-in: eval the real prompts on live-library papers (needs the dev stack + Mistral key)
 	docker compose exec -T worker python -m paperz.devtools.llm_eval \
 		$(foreach p,$(PAPERS),--paper $(p)) $(if $(LIBRARY),--library $(LIBRARY)) \
 		--label $(or $(LABEL),run) --out /tmp/llm-eval
-	mkdir -p planning/eval
-	docker compose cp worker:/tmp/llm-eval/. planning/eval/
+	mkdir -p $(EVAL_DIR)
+	docker compose cp worker:/tmp/llm-eval/. $(EVAL_DIR)/

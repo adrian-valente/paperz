@@ -1,3 +1,12 @@
+{
+	# Trust X-Forwarded-* from private-range proxies (e.g. a TLS terminator on the host or
+	# LAN in front of Caddy), so X-Forwarded-Proto: https reaches the API and the session
+	# cookies are marked Secure. When Caddy terminates TLS itself it sets the header anyway.
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
 :80 {
 	encode gzip
 

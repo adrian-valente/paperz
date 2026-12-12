@@ -152,7 +152,7 @@ async def setup(
     session_id = await create_session(db, user.id)
     await db.commit()
     await db.refresh(user)
-    set_auth_cookies(response, request.app.state.settings, session_id)
+    set_auth_cookies(request, response, session_id)
     return UserOut.model_validate(user)
 
 
@@ -178,7 +178,7 @@ async def login(
     session_id = await create_session(db, user.id)
     await db.commit()
     await db.refresh(user)
-    set_auth_cookies(response, request.app.state.settings, session_id)
+    set_auth_cookies(request, response, session_id)
     return UserOut.model_validate(user)
 
 
@@ -189,7 +189,7 @@ async def logout(user: CurrentUser, request: Request, response: Response, db: Se
     if raw_session_id is not None:
         await delete_session(db, raw_session_id)
         await db.commit()
-    clear_auth_cookies(response, request.app.state.settings)
+    clear_auth_cookies(request, response)
 
 
 @router.post("/auth/signup")
@@ -219,7 +219,7 @@ async def signup(
     session_id = await create_session(db, user.id)
     await db.commit()
     await db.refresh(user)
-    set_auth_cookies(response, request.app.state.settings, session_id)
+    set_auth_cookies(request, response, session_id)
     return UserOut.model_validate(user)
 
 

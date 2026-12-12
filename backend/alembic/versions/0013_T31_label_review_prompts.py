@@ -3,7 +3,7 @@
 Inserts the five version-1 ACTIVE ``prompt_templates`` rows shipped in
 ``paperz.llm.defaults.labels`` / ``paperz.llm.defaults.reviews`` — ``label_paper``,
 ``label_dedup``, ``review_update``, ``review_notes``, ``review_rebuild`` (design §6.5c, §6.8,
-§12; planning/2026-11-30-sprint-3.md T31) — using the same lightweight ``sa.table`` clauses and
+§12) — using the same lightweight ``sa.table`` clauses and
 ``prompt_template_row`` helper as 0008/0011. The tables and the ``llm_task`` enum (which already
 has the five members, T28) come from T14's migration ``0007``; T29's ``0012`` runs before this one
 in the merged chain.

@@ -1,4 +1,4 @@
-# Leak-avoidance hooks (docs/open-source-audit.md, "Leak checks").
+# Leak-avoidance hooks (see CONTRIBUTING.md, "Leak checks").
 # Install once per clone: `pipx install pre-commit` (or run it as `uvx pre-commit`), then
 # `pre-commit install`. Check everything: `pre-commit run --all-files`.
 minimum_pre_commit_version: "3.2.0"
@@ -16,7 +16,7 @@ repos:
       - id: detect-private-key
       - id: check-added-large-files
         # Newly added files only. The largest test fixtures are ~320 KB; the design mockup PNGs
-        # (up to 1.35 MB) predate this hook and are reported in docs/open-source-audit.md.
+        # (up to 1.35 MB) predate this hook and are grandfathered (see CONTRIBUTING.md, "Leak checks").
         args: ["--maxkb=512"]
       - id: check-merge-conflict
       - id: forbid-new-submodules

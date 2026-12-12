@@ -3,7 +3,7 @@
 
 The real API responses recorded by ``paperz.devtools.record_fixtures`` live in
 ``tests/fixtures_private/s2/`` (the Semantic Scholar API licence forbids redistributing its
-output; see ``docs/open-source-audit.md`` T5). The envelopes here are **synthetic**: they answer
+output; see CONTRIBUTING.md, "Fixtures"). The envelopes here are **synthetic**: they answer
 exactly the same requests (same method, host, path and scrubbed query — and, for the two POST
 batch envelopes, the same request body) so fixture matching works unchanged, but every value
 that is not a plain bibliographic fact is invented:

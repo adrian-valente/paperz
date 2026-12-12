@@ -2,8 +2,9 @@
 
 Cookie contract (mirrors ``frontend/src/lib/csrf.ts``):
 
-- ``paperz_session`` — HttpOnly, SameSite=Lax, Secure outside dev/test; carries the raw session
-  id. Only its SHA-256 digest is stored in ``user_sessions.token_hash``.
+- ``paperz_session`` — HttpOnly, SameSite=Lax, ``Secure`` exactly when the request reached the
+  API over HTTPS (design §13); carries the raw session id. Only its SHA-256 digest is stored in
+  ``user_sessions.token_hash``.
 - ``csrftoken`` — readable (NOT HttpOnly) so the SPA can echo it in the ``X-CSRF-Token`` header
   on mutating requests (double-submit cookie, see ``paperz.auth.csrf``). Long-lived so it
   outlives the session cookie and a logged-in browser never gets locked out.
@@ -17,7 +18,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.auth.secrets import hash_secret, new_secret, new_session_id
-from paperz.core.settings import Settings
 from paperz.models.sessions import UserSession
 from paperz.models.users import User
 
@@ -31,14 +31,19 @@ SESSION_TTL = timedelta(days=30)
 CSRF_COOKIE_TTL = timedelta(days=365)
 
 
-def cookie_secure(settings: Settings) -> bool:
-    """``Secure`` attribute unless we are in dev/test (design §13)."""
-    return settings.env not in ("dev", "test")
+def cookie_secure(request: Request) -> bool:
+    """``Secure`` attribute exactly when the request reached paperz over HTTPS (design §13).
+
+    Behind the reverse proxy the API sees plain HTTP and trusts ``X-Forwarded-Proto``
+    (uvicorn runs with ``--forwarded-allow-ips``), so ``request.url.scheme`` is the scheme the
+    browser used. ``PAPERZ_ENV`` deliberately plays no role here.
+    """
+    return request.url.scheme == "https"
 
 
-def set_auth_cookies(response: Response, settings: Settings, session_id: str) -> None:
+def set_auth_cookies(request: Request, response: Response, session_id: str) -> None:
     """Set the session and CSRF cookies after login/setup/signup."""
-    secure = cookie_secure(settings)
+    secure = cookie_secure(request)
     response.set_cookie(
         SESSION_COOKIE_NAME,
         session_id,
@@ -59,7 +64,7 @@ def set_auth_cookies(response: Response, settings: Settings, session_id: str) ->
     )
 
 
-def ensure_csrf_cookie(request: Request, response: Response, settings: Settings) -> None:
+def ensure_csrf_cookie(request: Request, response: Response) -> None:
     """Issue a fresh ``csrftoken`` cookie when the request did not carry one (e.g. the browser
     kept the session cookie but lost the CSRF cookie)."""
     if request.cookies.get(CSRF_COOKIE_NAME) is None:
@@ -68,15 +73,15 @@ def ensure_csrf_cookie(request: Request, response: Response, settings: Settings)
             new_secret(32),
             max_age=int(CSRF_COOKIE_TTL.total_seconds()),
             path="/",
-            secure=cookie_secure(settings),
+            secure=cookie_secure(request),
             httponly=False,
             samesite="lax",
         )
 
 
-def clear_auth_cookies(response: Response, settings: Settings) -> None:
+def clear_auth_cookies(request: Request, response: Response) -> None:
     """Clear both cookies on logout."""
-    secure = cookie_secure(settings)
+    secure = cookie_secure(request)
     response.delete_cookie(
         SESSION_COOKIE_NAME, path="/", secure=secure, httponly=True, samesite="lax"
     )

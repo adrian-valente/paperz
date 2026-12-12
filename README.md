@@ -100,8 +100,8 @@ node frontend/scripts/shots/shoot.mjs --port 5281 --out /tmp/paperz-shots --rout
 node frontend/scripts/shots/shoot.mjs --list
 ```
 
-See `frontend/scripts/shots/README.md`. `AGENTS.md` describes the repository layout, conventions
-and the rules for parallel work in worktrees.
+See `frontend/scripts/shots/README.md`. `CONTRIBUTING.md` describes the repository layout and
+conventions; `docs/architecture.md` is the reference for the code as built.
 
 ## Architecture
 
@@ -126,7 +126,7 @@ PDF parsing uses [GROBID](https://grobid.readthedocs.io). LLM calls go through
 
 ## Project status
 
-Sprints 1–5 are complete (see `planning/`): foundation, parsing/queue/graph, LLM analysis,
+Sprints 1–5 are complete: foundation, parsing/queue/graph, LLM analysis,
 labels and review pages, reader/annotations/search, and the Reading Room interface redesign.
 CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Not (yet)
 built: chat with the library, BibTeX/Zotero import and export, the browser extension, and the

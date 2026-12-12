@@ -2,8 +2,8 @@
 
 Tests never talk to GROBID: they read the recorded TEI under ``tests/fixtures/grobid/`` (see
 ``manifest.json`` there). This script is the only place that produces those fixtures. Run it by
-hand from ``backend/`` against a GROBID you are allowed to use (coding agents must not use the
-live dev stack's GROBID, see ``AGENTS.md``):
+hand from ``backend/`` against a GROBID you are allowed to use (never a shared stack's GROBID,
+see ``CONTRIBUTING.md``):
 
     uv run python -m paperz.devtools.record_grobid \
         --grobid-url http://localhost:8070 \

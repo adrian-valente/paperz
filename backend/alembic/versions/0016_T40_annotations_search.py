@@ -1,5 +1,5 @@
 """T40: sprint-4 schema 0016 — annotations and the trigger-maintained paper search index (design
-§4.6, §7, §9.3; planning/2026-12-04-sprint-4.md).
+§4.6, §7, §9.3).
 
 Revision ID: 0016
 Revises: 0015

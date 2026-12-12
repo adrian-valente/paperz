@@ -1,6 +1,6 @@
-"""Interfaces shared across the backend packages (see "Parallel-work rules" in ``AGENTS.md``).
+"""Interfaces shared across the backend packages (see CONTRIBUTING.md).
 
-Frozen: changes need the integrator's approval and land as their own small PR. Modules:
+Frozen: changes land as their own small PR. Modules:
 
 - ``domain``: shared enums (statuses, kinds, sources, setting keys).
 - ``sources``: identifiers, ``SourcePaper``/``SourceRef``, ``SourceClient``,

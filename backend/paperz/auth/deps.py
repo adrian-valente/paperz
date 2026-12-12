@@ -102,7 +102,7 @@ async def current_user(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid or expired session"
         )
     # Re-issue the readable CSRF cookie if the browser lost it (it outlives the session cookie).
-    ensure_csrf_cookie(request, response, request.app.state.settings)
+    ensure_csrf_cookie(request, response)
     return AuthenticatedUser(
         id=user.id, email=user.email, name=user.name, role=user.role, via="session"
     )

@@ -237,8 +237,88 @@ async def test_setup_stays_closed_after_last_admin_demotion_attempt(
 # --- cookies / sessions -------------------------------------------------------------
 
 
-async def test_prod_cookies_carry_secure_flag(clean_db: None) -> None:
-    """Outside dev/test the session and csrf cookies must be Secure."""
+@asynccontextmanager
+async def scheme_client(app: FastAPI, scheme: str) -> AsyncIterator[httpx.AsyncClient]:
+    """An anonymous client whose requests carry the given URL scheme (http/https)."""
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=f"{scheme}://test") as client:
+        yield client
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+async def test_cookies_are_secure_exactly_when_the_request_is_https(
+    scheme: str, app: FastAPI, clean_db: None
+) -> None:
+    """The session and CSRF cookies carry ``Secure`` exactly when the request reached the API
+    over HTTPS (``request.url.scheme == "https"``) — for setup, login, invite signup, logout and
+    the CSRF-cookie refresh alike."""
+    secure = scheme == "https"
+
+    def check_cookies(response: httpx.Response, *names: str) -> None:
+        headers = response.headers.get_list("set-cookie")
+        for name in names:
+            cookie = next((h for h in headers if h.startswith(f"{name}=")), None)
+            assert cookie is not None, f"no {name} cookie among {headers}"
+            if secure:
+                assert "Secure" in cookie, cookie
+            else:
+                assert "secure" not in cookie.lower(), cookie
+            assert "samesite=lax" in cookie.lower(), cookie
+            if name == "paperz_session":
+                assert "HttpOnly" in cookie, cookie
+            if name == "csrftoken":
+                assert "HttpOnly" not in cookie, cookie
+
+    async with scheme_client(app, scheme) as client:
+        # setup
+        response = await client.post("/api/v1/auth/setup", json=ADMIN)
+        assert response.status_code == 200, response.text
+        check_cookies(response, "paperz_session", "csrftoken")
+
+        # login
+        await client.post("/api/v1/auth/logout", headers=csrf_headers(client))
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": ADMIN["email"], "password": ADMIN["password"]},
+        )
+        assert response.status_code == 200, response.text
+        check_cookies(response, "paperz_session", "csrftoken")
+
+        # invite signup (fresh anonymous browser)
+        invite = await client.post(
+            "/api/v1/auth/invites",
+            json={"email": MEMBER_EMAIL, "role": "member"},
+            headers=csrf_headers(client),
+        )
+        assert invite.status_code == 200, invite.text
+        async with scheme_client(app, scheme) as anon:
+            response = await anon.post(
+                "/api/v1/auth/signup",
+                json={
+                    "token": invite.json()["token"],
+                    "name": "MEMBER",
+                    "password": MEMBER_PASSWORD,
+                },
+            )
+            assert response.status_code == 200, response.text
+            check_cookies(response, "paperz_session", "csrftoken")
+
+            # CSRF refresh: a safe request after the browser lost the csrftoken cookie
+            # re-issues it with the same Secure flag.
+            anon.cookies.delete("csrftoken")
+            me = await anon.get("/api/v1/auth/me")
+            assert me.status_code == 200, me.text
+            check_cookies(me, "csrftoken")
+
+        # logout clears both cookies with the same Secure flag
+        response = await client.post("/api/v1/auth/logout", headers=csrf_headers(client))
+        assert response.status_code == 204
+        check_cookies(response, "paperz_session", "csrftoken")
+
+
+async def test_paperz_env_does_not_influence_cookie_secure(clean_db: None) -> None:
+    """``PAPERZ_ENV`` no longer affects cookies: even with ``env="prod"``, a plain-HTTP
+    request gets non-Secure cookies — only the request's scheme decides."""
     settings = Settings(
         env="prod",
         database_url=os.environ.get(
@@ -251,15 +331,12 @@ async def test_prod_cookies_carry_secure_flag(clean_db: None) -> None:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.post("/api/v1/auth/setup", json=ADMIN)
             assert response.status_code == 200, response.text
-            set_cookies = response.headers.get_list("set-cookie")
-            session_cookie = next(h for h in set_cookies if h.startswith("paperz_session="))
-            csrf_cookie = next(h for h in set_cookies if h.startswith("csrftoken="))
-            assert "Secure" in session_cookie, session_cookie
-            assert "HttpOnly" in session_cookie, session_cookie
-            assert "samesite=lax" in session_cookie.lower(), session_cookie
-            assert "Secure" in csrf_cookie, csrf_cookie
-            assert "HttpOnly" not in csrf_cookie, csrf_cookie
-            assert "samesite=lax" in csrf_cookie.lower(), csrf_cookie
+            session_cookie = next(
+                h
+                for h in response.headers.get_list("set-cookie")
+                if h.startswith("paperz_session=")
+            )
+            assert "secure" not in session_cookie.lower(), session_cookie
 
 
 async def test_login_rotates_session_id_no_fixation(

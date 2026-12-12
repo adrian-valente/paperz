@@ -1,7 +1,7 @@
 # Reading Room: the chosen interface design (2026-12-07)
 
 Design iteration D1 produced three proposals; the user chose **A · Reading Room**. This folder
-holds proposal A only. The implementation plan is `planning/2026-12-07-sprint-5.md`.
+holds proposal A only. How it was built is described in `docs/architecture.md`.
 
 > **A calm, editorial library: a quiet sidebar for places, and every paper reads as one column
 > that unfolds only where you ask.**

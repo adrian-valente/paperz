@@ -1,0 +1,148 @@
+# Contributing to paperz
+
+paperz is a self-hosted research-paper library: a FastAPI + Postgres backend (`backend/`,
+Python 3.12), a React 19 + TypeScript frontend (`frontend/`, Vite, TanStack Router/Query,
+Tailwind v4 + shadcn/ui), a Playwright E2E suite (`e2e/`), all wired together by one Docker
+Compose stack. `README.md` is the overview; `docs/architecture.md` is the reference for the
+code as built; `docs/design.md` is the original design, marked where the implementation
+superseded it.
+
+## Requirements and setup
+
+- A Docker engine — on macOS, [Colima](https://github.com/abiosoft/colima) started as
+  `colima start --vm-type vz --vz-rosetta --cpu 4 --memory 8` (not Docker Desktop; all images
+  ship `linux/arm64` builds).
+- `uv` (backend, resolves against public PyPI), `pnpm` + Node 24 (frontend), GNU make.
+
+```bash
+make install        # backend (uv sync --locked) and frontend (pnpm install --frozen-lockfile) deps
+cp .env.example .env   # only needed to run the stack; fill in your keys (see README)
+```
+
+Never run `uv` or `pip` directly — always through the `make` targets, so the lockfiles stay
+portable (the Makefile forces `UV_DEFAULT_INDEX=https://pypi.org/simple`).
+
+## Make targets
+
+| Command | What it does |
+|---|---|
+| `make install` | install backend and frontend dependencies from the lockfiles |
+| `make dev` | run the full stack in Docker (http://localhost:8080) |
+| `make dev-db` | start only Postgres for local development |
+| `make dev-api` | run the API locally with autoreload (http://localhost:8000) |
+| `make dev-web` | run the Vite dev server (http://localhost:5173, proxies /api to :8000) |
+| `make migrate` | apply migrations to the dev database |
+| `make lint` | ruff, ruff format --check, mypy (strict), eslint, tsc |
+| `make fmt` | auto-format the backend |
+| `make test` | backend tests (starts this checkout's throwaway Postgres), then vitest |
+| `make test-db-up` / `make test-db-down` | start / remove that throwaway test database |
+| `make openapi` | regenerate `backend/openapi.json` and `frontend/src/api/schema.d.ts` |
+| `make openapi-check` | fail if the committed API contract is out of date |
+| `make e2e` | build the isolated E2E stack (`docker-compose.e2e.yml`, web on 127.0.0.1:18080, mock sources) and run the Playwright suite in `e2e/` |
+| `make e2e-down` | stop and remove the E2E stack (volumes included) |
+| `make leaks` | leak check of the tracked files (`scripts/check_leaks.sh`) |
+| `make llm-eval` | opt-in, costs real money: run the real prompts on live-library papers (needs the dev stack + a Mistral key) |
+
+## Tests
+
+- `make test` runs the backend pytest suite and then the frontend vitest suite. The backend
+  tests start a throwaway Postgres per checkout (`docker-compose.test.yml`, compose project
+  `paperz-test-<checkout-dir>` on a random host port) unless `PAPERZ_DATABASE_URL` is already
+  set (CI does that). `make test-db-down` removes it again.
+- Database tests are marked `@pytest.mark.db` and use the `db_session` fixture — a transaction
+  that is rolled back after each test.
+- Tests never touch the live network: external HTTP is mocked with `respx` against recorded
+  fixtures under `backend/tests/fixtures/<source>/` (and recorded GROBID TEI under
+  `backend/tests/fixtures/grobid/`). GROBID is never live in tests — use the recorded TEI or
+  `paperz.contracts.fakes.FakeGrobidClient`. The LLM is never live either — use
+  `paperz.contracts.fakes.FakeLlmClient` or `respx` against handwritten provider-shaped
+  responses.
+- **Public/private fixtures rule:** everything under `backend/tests/fixtures/` must be
+  redistributable — never add an API response, full text or user data there without a licence
+  that allows redistribution. `backend/tests/fixtures_private/` exists only in the maintainer's
+  repository (the public export leaves it out); tests that use it are marked
+  `@pytest.mark.private_fixtures` and skip when the directory is absent, and every behaviour
+  they check must also be checked on a public fixture.
+- Frontend tests run in vitest/jsdom, which has no canvas: mock `react-pdf` (or `@/lib/pdfjs`)
+  in component tests — `frontend/src/components/reader/pdfjs-fake.tsx` is the ready-made fake —
+  and import pdf.js only through `src/lib/pdfjs.ts`. Real PDF rendering is covered by the
+  Playwright suite.
+- E2E: `make e2e` builds the isolated stack (own compose project `paperz-e2e`, web on
+  127.0.0.1:18080, mock sources/GROBID/LLM in synthetic mode, two worker replicas) and runs the
+  specs in `e2e/specs/` against it; `make e2e-down` tears it down. Run it for anything that
+  touches the pipeline, queue or reader.
+
+## The API contract
+
+The API contract is generated, never hand-written: `make openapi` runs
+`python -m paperz.openapi` to write `backend/openapi.json` and then regenerates
+`frontend/src/api/schema.d.ts` (the typed `openapi-fetch` client in `frontend/src/api/client.ts`
+consumes it — never hand-write API types). Commit both generated files with your change; CI's
+`api-contract` job runs `make openapi-check` and fails on drift. Add routers in their own module
+under `backend/paperz/api/` and register them in `api/__init__.py`; schemas live in
+`backend/paperz/schemas/`.
+
+## Migrations
+
+Add a new file in `backend/alembic/versions/` named `<rev>_<task-id>_<slug>.py`. Never edit an
+already-merged migration — write a new one instead.
+
+## Secrets
+
+API keys come only from the environment / `.env` (git-ignored; `.env.example` lists the keys).
+Never put a key in code, fixtures, logs, error messages, cache keys, or the frontend. Fake
+secrets in tests contain `not-a-real` (e.g. `sk-test-not-a-real-key`), and people in fixtures and
+examples use `example.org` addresses.
+
+## Leak checks
+
+Three layers, sharing one vocabulary (the `PAPERZ_*` secret names, the `pz_` API token format,
+the `not-a-real` convention for fake values):
+
+- `make leaks` (= `scripts/check_leaks.sh`), locally, in pre-commit and in CI. It fails on: a
+  tracked `.env` (other than `.env.example`); a non-placeholder value in `.env.example` (values
+  must be empty or `<placeholder>`); a `PAPERZ_*KEY/SECRET/PASSWORD/TOKEN` set to a literal;
+  private-key blocks; `sk-`, GitHub, Slack, AWS, Google, JWT and `pz_` token patterns; long
+  literal API-key values; URLs with a password other than the development default; email
+  addresses outside the reserved example domains (`example.com/.org/.net`, `*.example`,
+  `*.test`, `*.invalid`, `*.localhost`). It prints only the first 4 characters of a secret.
+  `--untracked` also scans files you have not added yet.
+- gitleaks with `.gitleaks.toml` (default rules plus paperz's secret names and token format) —
+  in pre-commit on staged changes and in CI over the full history. Without installing it, from
+  a full clone (in a git worktree `.git` is only a pointer, so scan the main checkout):
+
+  ```bash
+  docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.1 git /repo --redact
+  ```
+
+  Do not `gitleaks dir` a working directory that holds a real `.env`, `node_modules/` or
+  `.venv/` (it reads ignored files too); scan the tracked files instead:
+  `git ls-files -z | tar --null -T - -cf - | docker run --rm -i --entrypoint sh zricethezav/gitleaks:v8.30.1 -c 'mkdir /s && tar -xf - -C /s && gitleaks dir /s --redact'`.
+- `.pre-commit-config.yaml` on every commit: gitleaks, `detect-private-key`,
+  `check-added-large-files`, `check-merge-conflict`, `forbid-new-submodules` and
+  `check_leaks.sh`. Set it up once per clone:
+
+  ```bash
+  pipx install pre-commit     # or run it without installing: uvx pre-commit <command>
+  pre-commit install          # hooks now run on every git commit
+  pre-commit run --all-files  # run everything once
+  ```
+
+When a check fires:
+
+- **A real secret:** remove it and rotate it at the provider; if it was ever committed, treat it
+  as leaked even after a history rewrite. Never allowlist a real secret.
+- **A fake value in a test:** make it contain `not-a-real`, or keep it short.
+- **A person in a fixture or an example:** use an `example.org` address.
+- **A genuine false positive:** for `check_leaks.sh`, add an anchored line to `.leaks-allowlist`
+  in the form `CHECK:FILE:MATCH` (a POSIX ERE scoped to one file and the exact value, with a
+  comment saying why it is safe); for gitleaks, add an allowlist entry in `.gitleaks.toml` with a
+  `description`, scoped by rule, path or regex.
+
+## Pull request checklist
+
+1. `make lint` and `make test` pass.
+2. If you changed an API route or schema: `make openapi`, and commit both
+   `backend/openapi.json` and `frontend/src/api/schema.d.ts`.
+3. `make leaks` passes (run it before pushing; CI runs it too).
+4. For changes to the pipeline, queue, reader or any screen: `make e2e` passes.

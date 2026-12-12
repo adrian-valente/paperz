@@ -497,7 +497,7 @@ GET    /events                      SSE
 
 ## 13. Auth and security
 
-- Local accounts store passwords as argon2id hashes. Sessions use HTTP-only secure cookies with CSRF protection on mutating requests.
+- Local accounts store passwords as argon2id hashes. Sessions use HTTP-only cookies — marked `Secure` exactly when the request reached paperz over HTTPS (behind the reverse proxy the API trusts `X-Forwarded-Proto`, so the browser's scheme decides) — with CSRF protection on mutating requests.
 - The first user to sign up becomes admin. After that, signup requires an invite link.
 - Personal API tokens (hashed) are used by the browser extension and the live .bib URLs.
 - Uploaded PDFs are only served to authenticated users.
@@ -589,8 +589,7 @@ paperz/
 ## 16. Milestones
 
 **Status (2026-12-09):** milestones 1–5 are built (5 minus chat), plus the sprint-5 interface
-redesign; milestones 6 (capture/export/extension) and 7 (global graph) are not started. See
-`planning/` for the sprint files.
+redesign; milestones 6 (capture/export/extension) and 7 (global graph) are not started.
 
 1. **Foundation.** Compose stack, auth, papers CRUD, DOI/arXiv/URL ingestion, S2/Crossref/arXiv resolution, OA PDF fetch, blob store, library UI.
 2. **Parsing, queue and graph.** GROBID parsing, citation contexts, paper queue + dispatcher + queue view, reference exploration (default depth 1), Needs-PDF inbox, local graph view.

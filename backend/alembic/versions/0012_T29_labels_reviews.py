@@ -1,5 +1,4 @@
-"""T29: sprint-3 schema 0012 — labels and live review pages (design §4.5, §6.5c, §6.8, §9.5;
-planning/2026-11-30-sprint-3.md).
+"""T29: sprint-3 schema 0012 — labels and live review pages (design §4.5, §6.5c, §6.8, §9.5).
 
 Revision ID: 0012
 Revises: 0011

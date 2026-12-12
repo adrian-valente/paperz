@@ -1,8 +1,6 @@
 /**
- * Route table. Owned by the integrator (T0 for sprint 1, T13 for sprint 2, T28 for sprint 3, T39
- * for sprint 4) and frozen: tasks fill in their page components under src/routes/<area>/ instead of
- * editing this file (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md,
- * planning/2026-11-30-sprint-3.md, planning/2026-12-04-sprint-4.md).
+ * Route table. Frozen: fill in your page components under src/routes/<area>/ instead of
+ * editing this file (see CONTRIBUTING.md).
  */
 import type { QueryClient } from "@tanstack/react-query";
 import {

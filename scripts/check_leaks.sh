@@ -1,5 +1,5 @@
 #!/bin/sh
-# Leak check for paperz (docs/open-source-audit.md, "Leak checks"). Run by pre-commit and CI.
+# Leak check for paperz (see CONTRIBUTING.md, "Leak checks"). Run by pre-commit and CI.
 #
 # Fails (exit 1) when a tracked file:
 #   env-file      is a .env file other than .env.example;

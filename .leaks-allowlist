@@ -1,4 +1,4 @@
-# Known false positives of scripts/check_leaks.sh (see docs/open-source-audit.md, "Leak checks").
+# Known false positives of scripts/check_leaks.sh (see CONTRIBUTING.md, "Leak checks").
 #
 # Format: one POSIX extended regular expression per line, matched against "CHECK:FILE:MATCH":
 #   CHECK  the check name the script prints (email, env-secret, token-sk, db-password, ...)
@@ -10,6 +10,9 @@
 
 # Placeholder addresses in a cache-key test (x.io/y.io are not reserved example domains).
 ^email:backend/tests/test_http_layer\.py:(a@x\.io|b@y\.io)$
+
+# SSH remote addresses of the private and public repositories in the maintainer docs (not emails).
+^email:AGENTS\.md:git@github\.com$
 
 # GROBID's default config, copied verbatim from the grobid/grobid image, shows a dummy address.
 ^email:docker/grobid/grobid\.yaml:toto@titi\.tutu$

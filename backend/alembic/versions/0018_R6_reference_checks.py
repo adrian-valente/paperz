@@ -4,7 +4,7 @@ Revision ID: 0018
 Revises: 0017
 Create Date: 2026-12-05
 
-Adds (follow-up round R4-R7, planning/2026-12-04-sprint-4.md, row References):
+Adds (follow-up round R4-R7, row References):
 
 - ``reference_checks`` (new model module ``paperz.models.references``): one row per ambiguous
   reference item of a citing paper - ``citing_id`` (FK papers CASCADE), ``citation_id`` (FK

@@ -1,4 +1,4 @@
-# Isolated E2E stack for T12b (planning/2026-11-26-sprint.md). Own compose project
+# Isolated E2E stack. Own compose project
 # (paperz-e2e) and own host port (web on 127.0.0.1:18080 by default), so it never collides
 # with `make dev` or another worktree's test database. Only the web service is published;
 # everything else talks over the compose network by service name.
@@ -13,7 +13,7 @@
 # so the suite keeps enough queued items to exercise pause/bump and keeps testing "no queue
 # item deeper than max depth".
 #
-# Runtime: Colima (VZ + Rosetta), not Docker Desktop — see AGENTS.md. All base images ship
+# Runtime: Colima (VZ + Rosetta), not Docker Desktop — see README.md. All base images ship
 # linux/arm64 builds, so this also works natively on CI's amd64 runners via emulation-free
 # multi-arch pulls.
 name: paperz-e2e
@@ -33,8 +33,8 @@ x-backend: &backend
     PAPERZ_MISTRAL_API_KEY: e2e-not-a-real-key
     # Unpaywall requires a contact email (design §13.2); a fake one is fine against the mock.
     PAPERZ_CONTACT_EMAIL: e2e@paperz.example
-    # Cookies stay non-Secure so the suite can run over plain http://127.0.0.1.
-    PAPERZ_ENV: dev
+    # The suite runs over plain http://127.0.0.1, so the scheme-based cookie rule keeps the
+    # session/CSRF cookies non-Secure there automatically.
   volumes:
     - blobs:/data/blobs
 
@@ -74,7 +74,7 @@ services:
 
   api:
     <<: *backend
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000"]
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips '*'"]
     depends_on:
       postgres:
         condition: service_healthy

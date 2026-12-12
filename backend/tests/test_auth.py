@@ -182,7 +182,7 @@ async def test_login_logout_flow_and_cookie_flags(
     csrf_cookie = next(h for h in set_cookies if h.startswith("csrftoken="))
     assert "HttpOnly" in session_cookie
     assert "samesite=lax" in session_cookie.lower()
-    assert "secure" not in session_cookie.lower()  # settings.env == "test"
+    assert "secure" not in session_cookie.lower()  # the request came over plain http://
     assert "HttpOnly" not in csrf_cookie  # readable by the SPA for the double-submit header
     assert "samesite=lax" in csrf_cookie.lower()
 

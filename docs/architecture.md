@@ -240,7 +240,11 @@ status, origin; scopes: whole library or one label.
 ## Auth and users
 
 Local accounts: argon2id hashes (`auth/passwords.py`), HTTP-only session cookies with
-double-submit CSRF on mutating requests (`auth/csrf.py`), login throttling (`auth/throttle.py`).
+double-submit CSRF on mutating requests (`auth/csrf.py`) — the cookies are marked `Secure`
+exactly when the request reached the API over HTTPS (`auth/sessions.py::cookie_secure`; behind
+Caddy the API trusts `X-Forwarded-Proto` via uvicorn's `--forwarded-allow-ips`, and Caddy's
+`trusted_proxies` lets a TLS terminator in front of it pass the header through) — login
+throttling (`auth/throttle.py`).
 `POST /auth/setup` creates the first admin and is gated on "no admin exists" under an advisory
 lock (`auth/service.py`); afterwards signup requires an invite (`invites` table, token URLs).
 Roles: admin/member; admins manage users, invites and the Administration pages. Personal API
@@ -392,4 +396,4 @@ collide with the dev stack.
    `frontend/scripts/shots/routes.ts`, shoot it, then build the page in `src/routes/<area>/` with
    primitives from `src/components/primitives/` and query keys from `src/lib/query-keys.ts`.
 6. Before handing off: `make lint test`, `make leaks`, and the screenshot harness for any touched
-   screen. Conventions and parallel-work rules: `AGENTS.md`.
+   screen. Conventions: `CONTRIBUTING.md`.

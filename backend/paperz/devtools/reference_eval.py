@@ -1,8 +1,7 @@
-"""The R6 reference-reconciliation eval over a fixture set (design §6.4; planning
-2026-12-04-sprint-4.md, "Follow-up round R4-R7", eval set ``backend/tests/fixtures_private/
-reference_eval/`` — the private benchmark built from a real library; the public export
-keeps only the invented ``backend/tests/fixtures/reference_cases/``, which this tool also
-runs on when given as a path argument).
+"""The R6 reference-reconciliation eval over a fixture set (design §6.4; eval set
+``backend/tests/fixtures_private/reference_eval/`` — the private benchmark built from a real
+library; the public export keeps only the invented ``backend/tests/fixtures/reference_cases/``,
+which this tool also runs on when given as a path argument).
 
     uv run python -m paperz.devtools.reference_eval            # deterministic triage metrics
     uv run python -m paperz.devtools.reference_eval --llm      # real LLM on the routed items

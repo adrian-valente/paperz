@@ -66,7 +66,7 @@ jobs:
       - run: make openapi-check
 
   leaks:
-    # Leak checks (docs/open-source-audit.md): gitleaks with .gitleaks.toml over the full history
+    # Leak checks (see CONTRIBUTING.md, "Leak checks"): gitleaks with .gitleaks.toml over the full history
     # reachable from the checked-out commit (main + the PR's commits), then scripts/check_leaks.sh
     # over the tracked files. Pinned image (tag + digest); no secrets needed.
     runs-on: ubuntu-latest

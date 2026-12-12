@@ -1,6 +1,7 @@
 /**
- * CSRF protection for mutating requests (design §13: "Sessions use HTTP-only secure cookies
- * with CSRF protection on mutating requests").
+ * CSRF protection for mutating requests (design §13: sessions use HTTP-only cookies, marked
+ * `Secure` exactly when the request arrived over HTTPS, with CSRF protection on mutating
+ * requests).
  *
  * Mechanism (double-submit cookie, mirrored by `backend/paperz/auth/sessions.py`):
  * - the API sets a readable (non-HttpOnly) cookie named `csrftoken` alongside the session cookie;

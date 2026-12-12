@@ -2,7 +2,7 @@
 
 Seven JSON envelopes in the `record_fixtures` format (see `tests/fixture_support.py`), one per
 recorded request. **They are synthetic, not recorded API output**: the Semantic Scholar API
-licence forbids redistributing its responses (docs/open-source-audit.md, T5), so the real
+licence forbids redistributing its responses (see CONTRIBUTING.md, "Fixtures"), so the real
 recordings live in `tests/fixtures_private/s2/` (private repository only; tests using them are
 marked `@pytest.mark.private_fixtures`).
 

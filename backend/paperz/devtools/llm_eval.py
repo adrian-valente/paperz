@@ -1,8 +1,9 @@
-"""Opt-in LLM eval harness (planning/2026-11-28-sprint-2.md T17; design §6.5, §12).
+"""Opt-in LLM eval harness (design §6.5, §12).
 
 Runs the shipped prompts against the **real** provider (needs ``PAPERZ_MISTRAL_API_KEY`` in the
 environment/.env) on a few papers and writes a Markdown report to
-``planning/eval/<date>-<label>.md`` with every output, its rationale, and the tokens/cost — for a
+``<out>/<date>-<label>.md`` (default out: the private, non-exported ``eval`` directory at the
+repo root) with every output, its rationale, and the tokens/cost — for a
 human to judge prompt quality before the backfill. Never run in CI or tests: tests call
 :func:`run_eval` with ``paperz.contracts.fakes.FakeLlmClient``.
 
@@ -1129,7 +1130,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=DEFAULT_OUT_DIR,
-        help="report directory (default: planning/eval)",
+        help="report directory (default: the private eval dir at the repo root, DEFAULT_OUT_DIR)",
     )
     parser.add_argument(
         "--max-edges",

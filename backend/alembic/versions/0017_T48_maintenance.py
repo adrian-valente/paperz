@@ -4,7 +4,7 @@ Revision ID: 0017
 Revises: 0016
 Create Date: 2026-12-04
 
-Adds (sprint 4, planning/2026-12-04-sprint-4.md T48):
+Adds (sprint 4, task T48):
 
 - ``review_page_revisions.change_summary`` (text, nullable): the LLM build's own 2-4 sentence
   summary of what the revision changed (``review_update`` / ``review_rebuild`` output), stored

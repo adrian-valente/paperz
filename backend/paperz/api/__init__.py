@@ -1,7 +1,5 @@
-"""Router registration. Every sprint router is pre-registered here (T0 for sprint 1, T13 for
-sprint 2, T28 for sprint 3, T39 for sprint 4); do not edit concurrently -- tasks fill in their own
-module instead (planning/2026-11-26-sprint.md, planning/2026-11-28-sprint-2.md,
-planning/2026-11-30-sprint-3.md, planning/2026-12-04-sprint-4.md)."""
+"""Router registration. Every area's router is pre-registered here; do not edit concurrently --
+add your own module instead (see CONTRIBUTING.md, "The API contract")."""
 
 from fastapi import APIRouter
 

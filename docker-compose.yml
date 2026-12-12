@@ -1,4 +1,4 @@
-# paperz stack. Runtime: Colima (VZ + Rosetta), not Docker Desktop -- see AGENTS.md.
+# paperz stack. Runtime: Colima (VZ + Rosetta), not Docker Desktop -- see README.md.
 # Services reach each other by service name; nothing goes through the host.
 name: paperz
 
@@ -9,7 +9,7 @@ x-backend: &backend
     - path: .env
       required: false
   environment:
-    PAPERZ_DATABASE_URL: postgresql+asyncpg://paperz:paperz@postgres:5432/paperz
+    PAPERZ_DATABASE_URL: postgresql+asyncpg://paperz:${PAPERZ_DB_PASSWORD:-paperz}@postgres:5432/paperz
     PAPERZ_BLOB_DIR: /data/blobs
     PAPERZ_GROBID_URL: http://grobid:8070
   volumes:
@@ -41,7 +41,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: paperz
-      POSTGRES_PASSWORD: paperz
+      POSTGRES_PASSWORD: ${PAPERZ_DB_PASSWORD:-paperz}
       POSTGRES_DB: paperz
     ports:
       - "127.0.0.1:${PAPERZ_DB_PORT:-5432}:5432"
@@ -56,7 +56,7 @@ services:
   api:
     <<: *backend
     restart: unless-stopped
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000"]
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn paperz.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips '*'"]
     depends_on:
       postgres:
         condition: service_healthy

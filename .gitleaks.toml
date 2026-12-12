@@ -1,4 +1,4 @@
-# gitleaks configuration for paperz (docs/open-source-audit.md, "Leak checks").
+# gitleaks configuration for paperz (see CONTRIBUTING.md, "Leak checks").
 # Extends gitleaks' default rules with paperz's secret settings and token format. Allowlists hold
 # documented false positives only, each with a description saying why it is safe. Used by the
 # pre-commit hook, the CI `leaks` job and manual runs (gitleaks picks up .gitleaks.toml from the

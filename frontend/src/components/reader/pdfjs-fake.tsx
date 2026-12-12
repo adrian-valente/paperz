@@ -3,7 +3,7 @@
  * (pdfDocumentOptions, pdfjs) from one module. */
 /**
  * Fake `@/lib/pdfjs` for vitest — jsdom has no canvas, so component tests mock the module (see
- * AGENTS.md): each test file wires it in with
+ * CONTRIBUTING.md): each test file wires it in with
  *
  *   vi.mock("@/lib/pdfjs", async () => await import("@/components/reader/pdfjs-fake"));
  *
