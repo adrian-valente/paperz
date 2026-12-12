@@ -208,7 +208,6 @@ export function ProcessingPanel({ paper, substep }: { paper: PaperDetail; subste
             )}
             {queue.position != null && <Kv label="Position">#{queue.position} pending</Kv>}
             <Kv label="Priority">{queue.priority}</Kv>
-            <Kv label="Depth">{queue.depth}</Kv>
             <Kv label="Kind">{KIND_LABELS[queue.kind]}</Kv>
             {queue.attempts > 0 && <Kv label="Attempts">{queue.attempts}</Kv>}
             <Kv label="Enqueued">{formatLongDate(queue.enqueued_at)}</Kv>

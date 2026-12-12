@@ -9,9 +9,10 @@ on commit). Paths, request/response models and status codes are the contract.
 deduplicated with ``find_existing`` and created race-safely through ``upsert_paper`` with a
 minimal ``SourcePaper`` (source ``human``); an unresolved publisher URL becomes a placeholder
 paper whose ``landing_url`` artifact the resolve step resolves in the worker. Either way the
-paper becomes a seed at depth 0, an ``exploration_runs`` row is created and the paper is
-enqueued at ``Priority.USER_ADDED``. ``POST /papers/{id}/seed`` ("Make seed") does the same for
-a paper already in the database, through the same helper.
+paper is added to the library and enqueued at ``Priority.USER_ADDED``.
+``POST /papers/{id}/library`` ("Add to library") does the same for a paper already in the
+database (typically a reference), through the same helper. Only library papers are ever
+processed; their references get metadata only, through the ``references`` step.
 """
 
 from typing import Annotated
@@ -31,18 +32,17 @@ from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import (
     ArtifactKind,
     ClassificationSource,
-    ExplorationRunState,
     PaperStatus,
     PdfStatus,
     QueueItemKind,
     QueueItemState,
     SourceName,
 )
-from paperz.contracts.pipeline import Priority
+from paperz.contracts.pipeline import Priority, StepName
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
 from paperz.labels import service as label_service
-from paperz.library import library_search_predicate
+from paperz.library import library_predicate, library_search_predicate
 from paperz.library.counts import (
     library_counts,
     paper_cited_by_count,
@@ -63,13 +63,12 @@ from paperz.models.analysis import (
     PaperType,
 )
 from paperz.models.papers import Artifact, Citation, Paper
-from paperz.models.queue import ExplorationRun, QueueItem
+from paperz.models.queue import QueueItem
 from paperz.notes import service as notes_service
 from paperz.notes.service import NotesError
 from paperz.pipeline import pdf_fetch, pdf_research
 from paperz.pipeline.dedup import ID_COLUMNS, find_existing
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
-from paperz.pipeline.max_depth import exploration_max_depth
 from paperz.pipeline.pdf_fetch import InvalidPdfError, PaperNotFound, attach_uploaded_pdf
 from paperz.pipeline.reference_resolution import parse_raw_reference
 from paperz.pipeline.references import display_authors
@@ -93,6 +92,7 @@ from paperz.schemas.analysis import ClassificationBasis, ReprocessRequest
 from paperz.schemas.papers import (
     AddPaperRequest,
     AddPaperResponse,
+    AddToLibraryResponse,
     ArtifactOut,
     AuthorOut,
     CitationDirection,
@@ -110,9 +110,7 @@ from paperz.schemas.papers import (
     PdfResearchRequest,
     PdfResearchResponse,
     PdfUploadResponse,
-    SeedPaperResponse,
 )
-from paperz.search.scope import library_predicate
 
 router = APIRouter(tags=["papers"])
 
@@ -154,27 +152,6 @@ async def _advisory_lock(session: AsyncSession, key: str) -> None:
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
 
 
-async def _active_run_for_seed(session: AsyncSession, paper_id: UUID) -> ExplorationRun | None:
-    """The seed's currently ``active`` exploration run, if any (reused on re-add instead of
-    creating a new one). Callers hold the paper's advisory lock, so concurrent adds of the same
-    seed serialize and yield one active run."""
-    return (
-        (
-            await session.execute(
-                select(ExplorationRun)
-                .where(
-                    ExplorationRun.seed_paper_id == paper_id,
-                    ExplorationRun.state == ExplorationRunState.ACTIVE,
-                )
-                .order_by(ExplorationRun.started_at.desc(), ExplorationRun.id.desc())
-                .limit(1)
-            )
-        )
-        .scalars()
-        .first()
-    )
-
-
 async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus | None:
     """The paper's queue item as a ``PaperQueueStatus``: its open (queued/running/parked) item
     when it has one, else its most recent ``failed`` item (so the paper page can show
@@ -205,7 +182,6 @@ async def _queue_status(session: AsyncSession, paper: Paper) -> PaperQueueStatus
         state=item.state,
         current_step=item.current_step.value if item.current_step is not None else None,
         priority=item.priority,
-        depth=item.depth,
         position=position,
         attempts=item.attempts,
         last_error=item.last_error,
@@ -278,8 +254,7 @@ async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDe
             pmcid=paper.pmcid,
         ),
         citation_key=paper.citation_key,
-        is_seed=paper.is_seed,
-        min_depth=paper.min_depth,
+        in_library=paper.in_library,
         status=paper.status,
         pdf_status=paper.pdf_status,
         field_sources=paper.field_sources or {},
@@ -319,10 +294,10 @@ async def add_paper(
     No synchronous external calls: a known identifier is deduplicated and created through
     ``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a
     placeholder paper with a normalized ``landing_url`` artifact that the resolve step
-    resolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration
-    run (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.
-    Concurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock
-    taken before the lookup, so they yield one paper, one open queue item and one active run.
+    resolves in the worker. The paper is added to the library (:func:`_add_to_library`) and
+    enqueued at ``Priority.USER_ADDED``. Concurrent adds of the same identifier/URL serialize on
+    a transaction-scoped advisory lock taken before the lookup, so they yield one paper and one
+    open queue item.
     """
     try:
         parsed = parse_identifier(body.identifier)
@@ -345,14 +320,13 @@ async def add_paper(
             result = await upsert_paper(
                 session,
                 SourcePaper(source=SourceName.HUMAN, ids=ExternalIds(), landing_url=url),
-                is_seed=True,
-                min_depth=0,
+                in_library=True,
                 added_by=user.id,
             )
             paper, created = result.paper, result.created
     else:
         # Known identifier: lock on it before the lookup, so concurrent adds of the same
-        # identifier (and the exploration-run reuse below) serialize on one key.
+        # identifier serialize on one key.
         await _advisory_lock(session, identifier_lock_key(parsed.kind, parsed.value))
         existing = await find_existing(session, parsed)
         if existing is not None:
@@ -362,49 +336,63 @@ async def add_paper(
             result = await upsert_paper(
                 session,
                 SourcePaper(source=SourceName.HUMAN, ids=ids),
-                is_seed=True,
-                min_depth=0,
+                in_library=True,
                 added_by=user.id,
             )
             paper, created = result.paper, result.created
 
-    await _make_seed(session, paper, user.id)
+    await _add_to_library(session, paper, user.id)
     # Build the response before committing (a commit may expire objects again).
     detail = await _detail(session, paper, user.id)
     await session.commit()
     return AddPaperResponse(paper=detail, created=created)
 
 
-async def _make_seed(session: AsyncSession, paper: Paper, user_id: UUID) -> None:
-    """Make ``paper`` a seed and start its exploration — what adding a paper means, shared by
-    ``POST /papers`` and ``POST /papers/{id}/seed``: ``is_seed`` at depth 0 (never demotes),
-    ``added_by`` filled when NULL, the seed's active exploration run reused (one created with
-    the current ``exploration.max_depth`` only when none is active), and a ``process`` item
-    enqueued at ``Priority.USER_ADDED``, depth 0, by the user. Idempotent: the enqueuer keeps at
-    most one open item per paper and an active run is reused.
+async def _add_to_library(session: AsyncSession, paper: Paper, user_id: UUID) -> None:
+    """Add ``paper`` to the library — what adding a paper means, shared by ``POST /papers`` and
+    ``POST /papers/{id}/library``: ``in_library`` (never demotes), ``added_by`` filled when NULL,
+    and a ``process`` item at ``Priority.USER_ADDED`` enqueued by the user. Which steps the item
+    runs depends on the paper's status:
+
+    - ``unprocessed`` (a reference never processed), ``queued``, ``failed`` or ``needs_pdf``:
+      a full ``process`` (from ``resolve``). For ``needs_pdf`` the paper's progress is reset too,
+      so the reactivated parked item re-runs ``pdf_search``.
+    - ``ready`` (already analysed, e.g. by the old exploration before the paper left the
+      library): a ``process`` item that starts at ``references``, so only the cheap last step
+      runs.
+
+    Idempotent: the enqueuer keeps at most one open item per paper, so re-adding a library paper
+    never queues a second item.
 
     The paper's row is locked first (``FOR UPDATE``, reloading its attributes), so concurrent
-    calls for the same paper — through either route — serialize and see each other's run.
-    Leaves the instance refreshed (the enqueuer's raw ``UPDATE papers`` expires it); never
-    commits."""
+    calls for the same paper — through either route — serialize. Leaves the instance refreshed
+    (the enqueuer's raw ``UPDATE papers`` expires it); never commits."""
     await session.flush()  # the refresh below must not drop pending changes to the paper
     await session.refresh(paper, with_for_update=True)
-    paper.is_seed = True
-    paper.min_depth = 0
+    paper.in_library = True
     if paper.added_by is None:
         paper.added_by = user_id
-    run = await _active_run_for_seed(session, paper.id)
-    if run is None:
-        run = ExplorationRun(seed_paper_id=paper.id, max_depth=await exploration_max_depth(session))
-        session.add(run)
-        await session.flush()
+    start_step: StepName | None = None
+    if paper.status == PaperStatus.UNPROCESSED:
+        # The paper was a reference; it now waits for its queue item like any added paper.
+        paper.status = PaperStatus.QUEUED
+    elif paper.status == PaperStatus.READY:
+        # Already analysed: only the references step is worth re-running.
+        start_step = StepName.REFERENCES
+    elif paper.status == PaperStatus.NEEDS_PDF:
+        # The enqueuer reactivates the parked item but keeps the paper's
+        # ``last_completed_step``, which would skip ``pdf_search`` — reset the progress so the
+        # full process (PDF search included) re-runs.
+        await session.execute(
+            text("UPDATE papers SET last_completed_step = NULL WHERE id = :paper_id"),
+            {"paper_id": paper.id},
+        )
     await PgEnqueuer(session)(
         paper_id=paper.id,
         kind=QueueItemKind.PROCESS,
         priority=Priority.USER_ADDED,
-        depth=0,
-        exploration_run_id=run.id,
         enqueued_by=user_id,
+        start_step=start_step,
     )
     await session.refresh(paper)
 
@@ -415,7 +403,6 @@ async def list_papers(
     session: Annotated[AsyncSession, Depends(get_session)],
     status: Annotated[PaperStatus | None, Query()] = None,
     pdf_status: Annotated[PdfStatus | None, Query()] = None,
-    is_seed: Annotated[bool | None, Query()] = None,
     year_from: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     year_to: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     q: Annotated[
@@ -452,18 +439,6 @@ async def list_papers(
             )
         ),
     ] = None,
-    show_unexplored: Annotated[
-        bool,
-        Query(
-            description=(
-                "Lift the library restriction — by default only resolved papers are listed "
-                "(the resolve step completed at least once; "
-                ":func:`paperz.search.scope.library_predicate`, shared with the search's "
-                "`scope=library`). Pass true to also list papers still waiting in the queue and "
-                "unexplored reference stubs."
-            )
-        ),
-    ] = False,
     sort: Annotated[
         PaperListSort,
         Query(
@@ -489,12 +464,10 @@ async def list_papers(
 ) -> PaperListResponse:
     """The library list: all filters, the free-form search, the sort and keyset pagination.
 
-    By default only **resolved** papers are listed — the resolve step completed at least once
-    (:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):
-    papers waiting in the queue and unexplored reference stubs are hidden. Pass
-    ``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /
-    ``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes
-    (the Needs-PDF page uses ``status=needs_pdf``).
+    Only **library** papers are listed (``papers.in_library`` — the papers the user added;
+    references are reachable through a library paper's references, not here). The ``status`` /
+    ``pdf_status`` / year / label / pool / type filters compose with the list (the Needs-PDF
+    page uses ``status=needs_pdf``).
 
     ``q`` is the free-form search (title, author, year, effective label name/alias — every
     term must match one of them; see :mod:`paperz.library.query`).
@@ -519,8 +492,6 @@ async def list_papers(
         stmt = stmt.where(Paper.status == status)
     if pdf_status is not None:
         stmt = stmt.where(Paper.pdf_status == pdf_status)
-    if is_seed is not None:
-        stmt = stmt.where(Paper.is_seed == is_seed)
     if year_from is not None:
         stmt = stmt.where(Paper.year >= year_from)
     if year_to is not None:
@@ -535,11 +506,10 @@ async def list_papers(
         stmt = stmt.where(label_service.papers_pool_filter(pool_id))
     if type is not None:
         stmt = stmt.where(label_service.papers_type_filter(type))
-    if not show_unexplored:
-        # The Library lists resolved papers only (the resolve step completed at least
-        # once) — the same predicate the search's ``scope=library`` applies, so the two can
-        # never drift; see :func:`paperz.search.scope.library_predicate`.
-        stmt = stmt.where(await library_predicate(session))
+    # The Library lists library papers only (``in_library``) — the same predicate the
+    # search's ``scope=library`` applies, so the two can never drift; see
+    # :func:`paperz.library.library_predicate`.
+    stmt = stmt.where(await library_predicate(session))
     rows = (await session.execute(paginate(stmt, order, after, limit))).all()
     has_more = len(rows) > limit
     page = [row[0] for row in rows[:limit]]
@@ -559,12 +529,12 @@ async def get_library_counts(
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> LibraryCounts:
-    """The sidebar's preset counts: library papers (all), seeds, explored
-    (non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected
-    excluded, merged labels counted on their target; only labels with at least one paper).
+    """The sidebar's preset counts: library papers (all), ``needs_pdf``, and one count per
+    effective label (human overrides, rejected excluded, merged labels counted on their target;
+    only labels with at least one paper).
 
-    "Library" is the library predicate (:func:`paperz.search.scope.library_predicate`), the
-    same one ``GET /papers`` applies by default. Computed as aggregate SQL in
+    "Library" is the library predicate (:func:`paperz.library.library_predicate`,
+    ``papers.in_library``), the same one ``GET /papers`` applies. Computed as aggregate SQL in
     :mod:`paperz.library.counts` — a handful of queries, no per-label loop. Declared **before**
     ``/papers/{paper_id}`` so "counts" is not parsed as a UUID. Same auth as ``GET /papers``.
     """
@@ -584,29 +554,28 @@ async def get_paper(
     return await _detail(session, paper, user.id)
 
 
-@router.post("/papers/{paper_id}/seed", response_model=SeedPaperResponse)
-async def seed_paper(
+@router.post("/papers/{paper_id}/library", response_model=AddToLibraryResponse)
+async def add_to_library(
     paper_id: UUID,
     user: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
-) -> SeedPaperResponse:
-    """Make a paper already in the database a seed (the paper page's "Make seed"): exactly what
-    ``POST /papers`` does for a paper that exists (:func:`_make_seed`): seed at depth 0,
-    ``added_by`` filled when NULL, the active exploration run reused or one created, a
-    ``process`` item at ``Priority.USER_ADDED``. Its references are processed at depth 1 when
-    its ``explore`` step runs; ``references_queued`` says how many (cited papers
-    already processed are not re-processed, and outputs already current are not recomputed by
-    the analyze sub-steps).
+) -> AddToLibraryResponse:
+    """Add a paper already in the database to the library (the reference page's "Add to
+    library"): exactly what ``POST /papers`` does for a paper that exists
+    (:func:`_add_to_library`) — ``in_library``, ``added_by`` filled when NULL, and a
+    ``process`` item at ``Priority.USER_ADDED``: a full process for a paper that was never
+    processed, failed or ``needs_pdf`` (the parked item is reactivated and ``pdf_search``
+    re-runs), or one starting at ``references`` for a paper that is already ``ready``.
 
-    Idempotent: on a paper that is already a seed it answers 200 again without a second run or
-    a second open item. 404 for an unknown paper. Commits in the route."""
+    Idempotent: on a paper already in the library it answers 200 again without a second open
+    item. 404 for an unknown paper. Commits in the route."""
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
-    await _make_seed(session, paper, user.id)
+    await _add_to_library(session, paper, user.id)
     detail = await _detail(session, paper, user.id)
     await session.commit()
-    return SeedPaperResponse(paper=detail, references_queued=detail.reference_counts.unprocessed)
+    return AddToLibraryResponse(paper=detail)
 
 
 @router.get("/papers/{paper_id}/citations", response_model=CitationsResponse)
@@ -750,8 +719,6 @@ async def upload_pdf(
         paper_id=paper.id,
         kind=QueueItemKind.RESUME_AFTER_PDF,
         priority=Priority.RESUME_AFTER_PDF,
-        depth=paper.min_depth,
-        exploration_run_id=None,
         enqueued_by=user.id,
     )
     # The enqueuer's raw ``UPDATE papers`` expires the ORM instance; refresh it, then build the
@@ -950,7 +917,6 @@ async def reprocess_paper(
     await enqueue_reprocess(
         session,
         paper_id=paper_id,
-        depth=paper.min_depth,
         steps=body.steps,
         substeps=body.substeps,
         enqueued_by=user.id,

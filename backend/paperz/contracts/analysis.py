@@ -48,7 +48,7 @@ ANALYSIS_ORDER: tuple[AnalysisSubstepName, ...] = (
 contributions (design §5: type → summary → labels → citation types → embeddings); citation
 classification and the paper embedding use the summary's tldr. ``check_references`` runs right
 before ``classify_citations``: citation types are classified on the cleaned reference list,
-and the sub-step runs before ``explore``, so a wrong link is never explored."""
+and the sub-step runs before ``references``, so a wrong link is never fetched."""
 
 
 @dataclass

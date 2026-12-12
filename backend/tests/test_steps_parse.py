@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.blobstore import sha256_hex
-from paperz.contracts.domain import ArtifactKind, PdfStatus, QueueItemKind, SourceName
+from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus, QueueItemKind, SourceName
 from paperz.contracts.fakes import (
     FakeGrobidClient,
     InMemoryBlobStore,
@@ -59,13 +59,11 @@ BERT_REPARSE_PARAMS = [
 ]
 
 
-def make_ctx(session: AsyncSession, paper_id: uuid.UUID, *, depth: int = 0) -> StepContext:
+def make_ctx(session: AsyncSession, paper_id: uuid.UUID) -> StepContext:
     return StepContext(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=depth,
-        exploration_run_id=None,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -203,7 +201,11 @@ async def test_parse_stores_tei_sections_chunks_and_merges_citations(
     assert stubs, "references with a DOI should have become edges to stub papers"
     for e in stubs:
         stub = await db_session.get(Paper, e.cited_id)
-        assert stub is not None and stub.discovered_from == paper.id and stub.min_depth == 1
+        assert (
+            stub is not None
+            and stub.discovered_from == paper.id
+            and stub.status == PaperStatus.UNPROCESSED
+        )
         assert "grobid" in e.sources
     assert raw_edges, "references without ids should become raw citations"
 

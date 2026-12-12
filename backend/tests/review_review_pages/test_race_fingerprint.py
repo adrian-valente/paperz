@@ -31,19 +31,19 @@ from tests.test_reviews_support import (
     make_user,
 )
 from tests.test_reviews_support import (
-    clock as clock,  # fixture re-export
+    clock as clock,  # fixture re-export,
 )
 from tests.test_reviews_support import (
-    db_sm as db_sm,  # fixture re-export
+    db_sm as db_sm,  # fixture re-export,
 )
 from tests.test_reviews_support import (
-    engine as engine,  # fixture re-export
+    engine as engine,  # fixture re-export,
 )
 from tests.test_reviews_support import (
-    llm as llm,  # fixture re-export
+    llm as llm,  # fixture re-export,
 )
 from tests.test_reviews_support import (
-    publisher as publisher,  # fixture re-export
+    publisher as publisher,  # fixture re-export,
 )
 
 pytestmark = pytest.mark.db

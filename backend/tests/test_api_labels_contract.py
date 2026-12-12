@@ -302,8 +302,7 @@ def test_labeled_paper_out_round_trip() -> None:
         citation_key="doe2026paper",
         status="ready",
         pdf_status="found",
-        is_seed=True,
-        min_depth=0,
+        in_library=True,
         created_at=NOW,
     )
     out = LabeledPaperOut(
@@ -329,8 +328,7 @@ def test_paper_list_item_and_detail_label_fields_default_additively() -> None:
         citation_key=None,
         status="ready",
         pdf_status="found",
-        is_seed=True,
-        min_depth=0,
+        in_library=True,
         created_at=NOW,
     )
     assert item.labels == []
@@ -342,8 +340,7 @@ def test_paper_list_item_and_detail_label_fields_default_additively() -> None:
         venue=None,
         citation_key=None,
         ids={},
-        is_seed=True,
-        min_depth=0,
+        in_library=True,
         status="ready",
         pdf_status="found",
         created_at=NOW,

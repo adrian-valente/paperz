@@ -3,8 +3,8 @@
  * never zeros), links following the URL contract, the active entry from the URL, label pools as
  * remembered disclosure groups with per-label counts, All labels, Graph, Activity with the live
  * ring, Settings, the user menu and the attribution; no admin pages (they are in Settings).
- * Library is the one library entry (its count: the seeds) for every origin; a label's count is
- * its seeds, the busiest labels still ranked by all their papers.
+ * Library is the one library entry (its count: all library papers); a label's count is
+ * its library papers, the busiest labels still ranked by their papers.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -55,11 +55,8 @@ const METHOD_LABELS = [label("l-ct", METHODS.id, "Contrastive Learning"), label(
 
 const COUNTS = {
   all: 452,
-  seeds: 41,
-  explored: 411,
   needs_pdf: 37,
   labels: { "l-agent": 6, "l-dyn": 5, "l-op": 4, "l-emb": 7, "l-crash": 2, "l-scale": 1, "l-ct": 8 },
-  label_seeds: { "l-agent": 2, "l-dyn": 0, "l-op": 1, "l-emb": 3, "l-crash": 2, "l-scale": 0, "l-ct": 4 },
 };
 
 beforeAll(() => {
@@ -88,7 +85,7 @@ function hrefOf(link: HTMLElement): string {
 }
 
 describe("Sidebar: library", () => {
-  it("links Library and Needs PDF, Library counting the seeds", async () => {
+  it("links Library and Needs PDF, Library counting the library papers", async () => {
     renderApp("/settings");
     const nav = within(await mainNav());
     const library = within(nav.getByRole("group", { name: "Library" }));
@@ -101,9 +98,9 @@ describe("Sidebar: library", () => {
       expect(nav.queryByRole("link", { name: absent })).not.toBeInTheDocument();
     }
 
-    await waitFor(() => expect(entry).toHaveAccessibleDescription("41 seeds"));
+    await waitFor(() => expect(entry).toHaveAccessibleDescription("452 papers"));
     expect(library.getByRole("link", { name: "Needs PDF" })).toHaveAccessibleDescription("37 papers");
-    expect(within(entry).getByText("41")).toBeInTheDocument();
+    expect(within(entry).getByText("452")).toBeInTheDocument();
   });
 
   it("shows skeleton counts while the counts load, never zeros", async () => {
@@ -158,20 +155,20 @@ describe("Sidebar: labels", () => {
       .map((link) => link.textContent?.replace(/,.*$/, "").replace(/\d+$/, ""));
     expect(names).toEqual(["Multimodal Embedding", "Agent Harness", "Explicit Dynamics", "Neural Operator", "Crashworthiness"]);
 
-    // Ranked by all their papers, counted by their seeds (what a click lists by default).
+    // Ranked by all their library papers, each counted by its library papers.
     const agent = within(list).getByRole("link", { name: /Agent Harness/ });
     expect(hrefOf(agent)).toBe("/library?label_id=l-agent");
-    expect(agent).toHaveAccessibleName("Agent Harness, 2 seeds");
-    // A label no seed carries still shows, at 0.
+    expect(agent).toHaveAccessibleName("Agent Harness, 6 papers");
+    // Every label shows its library-paper count.
     const dynamics = within(list).getByRole("link", { name: /Explicit Dynamics/ });
-    expect(dynamics).toHaveAccessibleName("Explicit Dynamics, 0 seeds");
-    expect(within(dynamics).getByText("0")).toBeInTheDocument();
+    expect(dynamics).toHaveAccessibleName("Explicit Dynamics, 5 papers");
+    expect(within(dynamics).getByText("5")).toBeInTheDocument();
     expect(within(list).queryByText("Merged away")).not.toBeInTheDocument();
 
     // The rest is one click away.
     await userEvent.click(within(list).getByRole("button", { name: "Show 2 more" }));
     expect(within(list).getByRole("link", { name: /Scaling Laws/ })).toBeInTheDocument();
-    expect(within(list).getByRole("link", { name: /Zero-Shot/ })).toHaveAccessibleName("Zero-Shot, 0 seeds");
+    expect(within(list).getByRole("link", { name: /Zero-Shot/ })).toHaveAccessibleName("Zero-Shot, 0 papers");
     expect(within(list).getByRole("button", { name: "Show fewer" })).toBeInTheDocument();
   });
 
@@ -233,7 +230,7 @@ describe("Sidebar: explore, foot and admin", () => {
   it("turns the live ring on Activity while the queue works", async () => {
     installShellBackend({
       counts: COUNTS,
-      queue: { ...IDLE_QUEUE, counts: { by_state: { running: 1 }, by_depth: {} } },
+      queue: { ...IDLE_QUEUE, counts: { by_state: { running: 1 } } },
     });
     renderApp("/settings");
     const sidebar = within(await screen.findByRole("complementary", { name: "Sidebar" }));

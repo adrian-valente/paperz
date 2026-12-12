@@ -43,7 +43,7 @@ const SEED = makeDetail({
   title: "Attention Is All You Need",
   status: "ready",
   pdf_status: "found",
-  is_seed: true,
+  in_library: true,
 });
 // PAYWALL_A is cited by two in-library papers, PAYWALL_B by one (citing_count from the list API).
 const PAYWALL_A = { ...makeDetail({
@@ -51,24 +51,21 @@ const PAYWALL_A = { ...makeDetail({
   title: "Alpha Paywalled Paper",
   status: "needs_pdf",
   pdf_status: "not_found",
-  is_seed: false,
-  min_depth: 1,
+  in_library: false,
 }), citing_count: 2 };
 const PAYWALL_B = { ...makeDetail({
   id: "paywall-b",
   title: "Beta Paywalled Paper",
   status: "needs_pdf",
   pdf_status: "not_found",
-  is_seed: false,
-  min_depth: 1,
+  in_library: false,
 }), citing_count: 1 };
 const READY_REF = makeDetail({
   id: "ready-ref",
   title: "An Open Reference",
   status: "ready",
   pdf_status: "found",
-  is_seed: false,
-  min_depth: 1,
+  in_library: false,
 });
 
 function renderAt(path: string) {

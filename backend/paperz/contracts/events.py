@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from paperz.contracts.annotations import AnnotationAction
 from paperz.contracts.domain import (
-    ExplorationRunState,
     PaperStatus,
     QueueItemState,
     SourceName,
@@ -66,14 +65,6 @@ class PaperStatusChanged(BaseModel):
     type: Literal["paper.status"] = "paper.status"
     paper_id: UUID
     status: PaperStatus
-
-
-class ExplorationRunChanged(BaseModel):
-    type: Literal["exploration_run"] = "exploration_run"
-    run_id: UUID
-    seed_paper_id: UUID
-    state: ExplorationRunState
-    counts: dict[str, int]
 
 
 class SourcePaused(BaseModel):
@@ -130,7 +121,6 @@ Event = Annotated[
     | AnalysisProgress
     | QueueStateChanged
     | PaperStatusChanged
-    | ExplorationRunChanged
     | SourcePaused
     | LabelCreated
     | ReviewPageUpdated

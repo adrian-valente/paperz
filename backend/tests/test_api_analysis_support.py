@@ -47,6 +47,7 @@ DEFAULT_SCHEMA: dict[str, Any] = {
 async def make_paper(db: AsyncSession, title: str = "A paper", **kwargs: Any) -> Paper:
     kwargs.setdefault("status", PaperStatus.READY)
     kwargs.setdefault("pdf_status", PdfStatus.FOUND)
+    kwargs.setdefault("in_library", True)
     paper = Paper(title=title, **kwargs)
     db.add(paper)
     await db.flush()
@@ -229,7 +230,6 @@ async def make_queue_item(
         state=state,
         current_step=current_step,
         priority=priority,
-        depth=paper.min_depth,
         steps=steps,
         start_step=start_step,
         enqueued_by=enqueued_by,

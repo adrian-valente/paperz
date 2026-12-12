@@ -86,8 +86,6 @@ async def test_hub_fans_out_and_drops_slow_subscribers(
                     paper_id=paper.id,
                     kind=QueueItemKind.PROCESS,
                     priority=10,
-                    depth=0,
-                    exploration_run_id=None,
                     enqueued_by=None,
                 )
             received.append(await asyncio.wait_for(fast.get(), timeout=5))
@@ -222,8 +220,6 @@ async def test_sse_end_to_end_queued_running_done(
             paper_id=paper.id,
             kind=QueueItemKind.PROCESS,
             priority=100,
-            depth=0,
-            exploration_run_id=None,
             enqueued_by=None,
         )
 
@@ -260,7 +256,13 @@ async def test_sse_end_to_end_queued_running_done(
     ]
     assert all(e.item_id == item_id and e.paper_id == paper.id for e in item_events)
     step_events = [e for e in events if isinstance(e, QueueStepChanged)]
-    assert [e.step for e in step_events] == ["resolve", "pdf_search", "parse", "analyze", "explore"]
+    assert [e.step for e in step_events] == [
+        "resolve",
+        "pdf_search",
+        "parse",
+        "analyze",
+        "references",
+    ]
     status_events = [e for e in events if isinstance(e, PaperStatusChanged)]
     assert status_events[-1].status is PaperStatus.READY
     # frame ids increase monotonically across the stream

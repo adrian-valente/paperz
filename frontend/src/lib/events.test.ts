@@ -16,13 +16,6 @@ describe("parseEvent", () => {
       { type: "analysis.substep", item_id: "i", paper_id: "p", substep: "summarize" },
       { type: "queue.state", paused: true, concurrency: 1, reason: "lunch" },
       { type: "paper.status", paper_id: "p", status: "ready" },
-      {
-        type: "exploration_run",
-        run_id: "r",
-        seed_paper_id: "p",
-        state: "active",
-        counts: { discovered: 3, queued: 2 },
-      },
       { type: "source.paused", source: "s2", until: null },
       { type: "label.created", label_id: "l", pool_id: "pool", name: "RNNs", created_by: "llm" },
       { type: "review.updated", label_id: "l", revision_id: "r", author: "user" },
@@ -66,13 +59,6 @@ describe("queryKeysForEvent", () => {
     expect(queryKeys.papers.detail("p").slice(0, 1)).toEqual(queryKeys.papers.all);
   });
 
-  it("maps exploration_run to runs and queue", () => {
-    expect(
-      queryKeysForEvent(
-        parseEvent(JSON.stringify({ type: "exploration_run", run_id: "r", seed_paper_id: "p", state: "done", counts: {} }))!,
-      ),
-    ).toEqual([queryKeys.explorationRuns(), queryKeys.queue()]);
-  });
 
   it("maps source.paused to the sources key", () => {
     expect(queryKeysForEvent(parseEvent(JSON.stringify({ type: "source.paused", source: "arxiv", until: "2026-11-26T11:00:00Z" }))!)).toEqual([queryKeys.sources()]);

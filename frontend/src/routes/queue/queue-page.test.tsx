@@ -1,7 +1,6 @@
 /**
  * Activity page tests (`/queue`). The generated client (`@/lib/api`) and the auth module
  * (`@/api/auth-api`) are mocked; responses are schema-valid `QueueOverview` /
- * `ExplorationRunView` fixtures.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -33,7 +32,6 @@ const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 type QueueOverview = components["schemas"]["QueueOverview"];
 type QueueItemView = components["schemas"]["QueueItemView"];
 type PaperListItem = components["schemas"]["PaperListItem"];
-type ExplorationRunView = components["schemas"]["ExplorationRunView"];
 
 const MEMBER: User = {
   id: "22222222-2222-2222-2222-222222222222",
@@ -50,8 +48,7 @@ function paper(id: string, title: string, extra: Partial<PaperListItem> = {}): P
     authors: [{ id: `author-${id}`, name: "Ada Lovelace" }],
     citation_key: null,
     created_at: "2026-11-26T09:00:00Z",
-    is_seed: false,
-    min_depth: 1,
+    in_library: false,
     pdf_status: "unknown",
     status: "queued",
     venue: "arXiv",
@@ -66,11 +63,9 @@ const RUNNING_ITEM: QueueItemView = {
   kind: "process",
   state: "running",
   priority: 40,
-  depth: 2,
   current_step: "pdf_search",
   attempts: 1,
   position: null,
-  exploration_run_id: "run-1",
   enqueued_by: null,
   enqueued_at: "2026-11-26T10:00:00Z",
   started_at: "2026-11-26T10:05:00Z",
@@ -84,10 +79,8 @@ const QUEUED_ITEM: QueueItemView = {
   kind: "process",
   state: "queued",
   priority: 40,
-  depth: 1,
   attempts: 0,
   position: 1,
-  exploration_run_id: "run-1",
   enqueued_by: null,
   enqueued_at: "2026-11-26T10:01:00Z",
 };
@@ -98,10 +91,8 @@ const FAILED_ITEM: QueueItemView = {
   kind: "process",
   state: "failed",
   priority: 30,
-  depth: 2,
   attempts: 3,
   position: null,
-  exploration_run_id: "run-1",
   enqueued_by: null,
   enqueued_at: "2026-11-26T10:02:00Z",
   last_error: "HTTP 500 from arXiv",
@@ -112,32 +103,18 @@ const OVERVIEW: QueueOverview = {
   paused_reason: null,
   concurrency: 1,
   running: RUNNING_ITEM,
-  counts: { by_state: { queued: 1, running: 1, failed: 1 }, by_depth: { "1": 1, "2": 2 } },
+  counts: { by_state: { queued: 1, running: 1, failed: 1 } },
   next_items: [QUEUED_ITEM, FAILED_ITEM],
   eta_seconds: 187.5,
   paused_sources: [{ source: "unpaywall", until: "2026-11-26T13:00:00Z" }],
 };
 
-const RUN: ExplorationRunView = {
-  id: "run-1",
-  seed_paper: paper("paper-seed", "Seed Paper", { is_seed: true, min_depth: 0 }),
-  max_depth: 2,
-  state: "active",
-  started_at: "2026-11-26T09:30:00Z",
-  // 4 of the 16 discovered papers are beyond the max depth (unexplored): the progress bar
-  // uses (ready + needs_pdf + failed) / (discovered - unexplored) = 10 / 12.
-  counts: { discovered: 16, queued: 2, ready: 8, needs_pdf: 1, failed: 1, unexplored: 4 },
-};
-
-function mockApi(overview: QueueOverview, runs: ExplorationRunView[] = [RUN]) {
+function mockApi(overview: QueueOverview) {
   mockGET.mockImplementation((path: string) => {
     if (path === "/api/v1/queue") return Promise.resolve({ data: overview, error: undefined });
-    if (path === "/api/v1/exploration-runs") {
-      return Promise.resolve({ data: { items: runs, next_cursor: null }, error: undefined });
-    }
     // The shell's sidebar.
     if (path === "/api/v1/papers/counts") {
-      const counts = { all: 3, seeds: 1, explored: 2, needs_pdf: 0, labels: {} };
+      const counts = { all: 3, needs_pdf: 0, labels: {} };
       return Promise.resolve({ data: counts, error: undefined, response: new Response("{}") });
     }
     if (path === "/api/v1/label-pools") {
@@ -226,7 +203,7 @@ describe("Activity — rendering", () => {
     expect(within(now).getByRole("link", { name: "Running Paper" })).toHaveAttribute("href", "/papers/paper-running");
     expect(within(now).getByTestId("running-step")).toHaveTextContent("Find PDF");
     expect(within(now).getByText(/Elapsed/)).toBeInTheDocument();
-    expect(within(now).getByText(/Explored from Seed Paper · depth 2 · priority 40/)).toBeInTheDocument();
+    expect(within(now).getByText(/Queued by the system · priority 40/)).toBeInTheDocument();
 
     const steps = within(within(now).getByRole("list", { name: "Pipeline steps" })).getAllByRole("listitem");
     expect(steps.map((step) => step.textContent)).toEqual([
@@ -234,13 +211,13 @@ describe("Activity — rendering", () => {
       "Find PDF, in progress",
       "Parse, to do",
       "Analyze, to do",
-      "Explore, to do",
+      "References, to do",
     ]);
     expect(steps[1]).toHaveAttribute("aria-current", "step");
     expect(screen.getByTestId("activity-summary")).toHaveTextContent("Running · 1 now, 1 up next");
   });
 
-  it("shows four numbers, with the counts by state and depth one click away", async () => {
+  it("shows four numbers, with the counts by state one click away", async () => {
     renderAt("/queue");
     await findActivity();
     const stats = await screen.findByTestId("queue-stats");
@@ -249,28 +226,25 @@ describe("Activity — rendering", () => {
     expect(within(stats).getByText("LLM cost not estimated yet")).toBeInTheDocument();
     expect(within(stats).getByText("running at once")).toBeInTheDocument();
 
-    await userEvent.click(within(stats).getByRole("button", { name: "1 up next: counts by state and depth" }));
+    await userEvent.click(within(stats).getByRole("button", { name: "1 up next: counts by state" }));
     const popover = await screen.findByRole("dialog");
     for (const [name, count] of [
       ["running", "1"],
       ["queued", "1"],
       ["failed", "1"],
-      ["depth 1", "1"],
-      ["depth 2", "2"],
     ] as const) {
       expect(within(popover).getByText(name).nextElementSibling).toHaveTextContent(count);
     }
   });
 
-  it("lists the next items with kind, state, depth and who enqueued them; failures inline", async () => {
+  it("lists the next items with kind, state and who enqueued them; failures inline", async () => {
     renderAt("/queue");
     await findActivity();
     const list = await screen.findByRole("list", { name: "Up next" });
     const queued = within(list).getByRole("listitem", { name: "Queued Paper" });
     expect(queued).toHaveTextContent("Process · queued");
-    expect(within(queued).getByTestId("queue-item-depth")).toHaveTextContent("depth 1");
-    expect(queued).toHaveTextContent(/Seed Paper · .*\d{1,2}:\d{2}/);
-    expect(queued).toHaveAccessibleDescription(/#1 in claim order · priority 40 · depth 1 · enqueued by Seed Paper/);
+    expect(queued).toHaveTextContent(/system · .*\d{1,2}:\d{2}/);
+    expect(queued).toHaveAccessibleDescription(/#1 in claim order · priority 40 · enqueued by system/);
 
     const failed = within(list).getByRole("listitem", { name: "Failed Paper" });
     expect(failed).toHaveTextContent("HTTP 500 from arXiv · attempt 3");
@@ -296,21 +270,6 @@ describe("Activity — rendering", () => {
     expect(sources).toHaveTextContent(/circuit\s+breaker/);
   });
 
-  it("shows each exploration run with its progress, and its counts behind Details", async () => {
-    renderAt("/queue");
-    await findActivity();
-    expect(await screen.findByRole("link", { name: "Seed Paper" })).toHaveAttribute("href", "/papers/paper-seed");
-    expect(screen.getByText("10 of 12 references")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: /Seed Paper/ })).toHaveAttribute("aria-valuenow", "83");
-    expect(screen.queryByText("8 ready")).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("8 ready")).toBeInTheDocument();
-    expect(screen.getByText("16 discovered")).toBeInTheDocument();
-    expect(screen.getByText("4 unexplored (beyond max depth)")).toBeInTheDocument();
-    expect(screen.getByText("max depth 2")).toBeInTheDocument();
-  });
 
   it("shows an empty running card and empty queue when nothing is pending", async () => {
     mockApi({
@@ -318,7 +277,7 @@ describe("Activity — rendering", () => {
       paused_reason: null,
       concurrency: 1,
       running: null,
-      counts: { by_state: {}, by_depth: {} },
+      counts: { by_state: {} },
       next_items: [],
       eta_seconds: null,
       paused_sources: [],
@@ -477,59 +436,6 @@ describe("Activity — item actions", () => {
   });
 });
 
-describe("Activity — exploration run actions", () => {
-  it("pauses an active run", async () => {
-    renderAt("/queue");
-    const user = userEvent.setup();
-    await screen.findByRole("link", { name: "Seed Paper" });
-
-    await user.click(screen.getByRole("button", { name: "Pause" }));
-
-    await waitFor(() =>
-      expect(mockPOST).toHaveBeenCalledWith("/api/v1/exploration-runs/{run_id}/pause", {
-        params: { path: { run_id: "run-1" } },
-      }),
-    );
-  });
-
-  it("resumes a paused run and cancels it", async () => {
-    mockApi(OVERVIEW, [{ ...RUN, state: "paused" }]);
-    renderAt("/queue");
-    const user = userEvent.setup();
-    await screen.findByRole("link", { name: "Seed Paper" });
-    expect(screen.getByText("paused")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Resume" }));
-    await waitFor(() =>
-      expect(mockPOST).toHaveBeenCalledWith("/api/v1/exploration-runs/{run_id}/resume", {
-        params: { path: { run_id: "run-1" } },
-      }),
-    );
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(mockPOST).toHaveBeenCalledWith("/api/v1/exploration-runs/{run_id}/cancel", {
-        params: { path: { run_id: "run-1" } },
-      }),
-    );
-  });
-
-  it("offers no actions for a finished run", async () => {
-    mockApi(OVERVIEW, [{ ...RUN, state: "done" }]);
-    renderAt("/queue");
-    await screen.findByRole("link", { name: "Seed Paper" });
-    expect(screen.getByText("done")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
-  });
-
-  it("says so when there is no exploration run yet", async () => {
-    mockApi(OVERVIEW, []);
-    renderAt("/queue");
-    expect(await screen.findByText(/No exploration runs yet/)).toBeInTheDocument();
-  });
-});
 
 describe("Activity — live updates", () => {
   it("refetches the queue on queue SSE events and paused sources on source.paused, without polling", async () => {

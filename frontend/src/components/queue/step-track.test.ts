@@ -1,4 +1,4 @@
-import { enqueuedByLabel, originPhrase, shortTitle } from "@/components/queue/queue-labels";
+import { enqueuedByLabel, originPhrase } from "@/components/queue/queue-labels";
 import { currentStepFill, describeStep, stepIndex } from "@/components/queue/step-track";
 
 describe("describeStep", () => {
@@ -9,7 +9,7 @@ describe("describeStep", () => {
     ["analyze", "summarize", "Analyze · summarize, step 2 of 7"],
     ["analyze", "embed", "Analyze · embed, step 7 of 7"],
     ["analyze", "new_substep", "Analyze · new substep"],
-    ["explore", "summarize", "Explore"],
+    ["references", null, "References"],
     [null, null, "Starting"],
     ["something_else", null, "something_else"],
   ])("%s / %s → %s", (step, substep, expected) => {
@@ -18,7 +18,7 @@ describe("describeStep", () => {
 
   it("orders the five steps and fills the current one by its sub-step", () => {
     expect(stepIndex("resolve")).toBe(0);
-    expect(stepIndex("explore")).toBe(4);
+    expect(stepIndex("references")).toBe(4);
     expect(stepIndex(null)).toBe(-1);
     expect(currentStepFill("parse", null)).toBe(0.45);
     expect(currentStepFill("analyze", "classify_type")).toBeCloseTo(0.5 / 7);
@@ -27,26 +27,11 @@ describe("describeStep", () => {
 });
 
 describe("queue labels", () => {
-  const RUN = {
-    id: "run-1",
-    seed_paper: { id: "p", title: "Freehand: The Bitter Lesson Comes to Agent Harnesses" },
-  } as Parameters<typeof enqueuedByLabel>[1] extends readonly (infer R)[] | undefined ? R : never;
-
-  it("shortens a title to the part before its colon", () => {
-    expect(shortTitle("Freehand: The Bitter Lesson")).toBe("Freehand");
-    expect(shortTitle("Attention Is All You Need")).toBe("Attention Is All You Need");
-    expect(shortTitle(null)).toBe("Untitled paper");
-  });
-
   it("names who enqueued an item", () => {
-    expect(enqueuedByLabel({ exploration_run_id: "run-1", enqueued_by: null }, [RUN], null)).toBe("Freehand");
-    expect(enqueuedByLabel({ exploration_run_id: "run-x", enqueued_by: null }, [RUN], null)).toBe("exploration");
-    expect(enqueuedByLabel({ exploration_run_id: null, enqueued_by: "user-me" }, [], "user-me")).toBe("you");
-    expect(enqueuedByLabel({ exploration_run_id: null, enqueued_by: "0123456789ab" }, [], "user-me")).toBe(
-      "user 01234567",
-    );
-    expect(enqueuedByLabel({ exploration_run_id: null, enqueued_by: null }, [], null)).toBe("system");
-    expect(originPhrase({ exploration_run_id: "run-1", enqueued_by: null }, [RUN], null)).toBe("Explored from Freehand");
-    expect(originPhrase({ exploration_run_id: null, enqueued_by: "user-me" }, [], "user-me")).toBe("Added by you");
+    expect(enqueuedByLabel({ enqueued_by: "user-me" }, "user-me")).toBe("you");
+    expect(enqueuedByLabel({ enqueued_by: "0123456789ab" }, "user-me")).toBe("user 01234567");
+    expect(enqueuedByLabel({ enqueued_by: null }, null)).toBe("system");
+    expect(originPhrase({ enqueued_by: "user-me" }, "user-me")).toBe("Added by you");
+    expect(originPhrase({ enqueued_by: null }, null)).toBe("Queued by the system");
   });
 });

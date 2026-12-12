@@ -2,7 +2,7 @@
 ``reference_counts``, ``cited_by_count`` and ``note_preview``
 (:mod:`paperz.library.counts`, filled by :func:`paperz.api.papers._detail`).
 
-Covers: the counts on a fixture with linked, in-library, unexplored and unresolved
+Covers: the counts on a fixture with linked, in-library, out-of-library and unresolved
 references and human/LLM citation types; consistency with what
 ``GET /papers/{id}/citations?direction=out|in`` returns (counted client-side in the test);
 the effective-type rule (a human classification overrides the LLM ones for its edge) and
@@ -51,9 +51,8 @@ from tests.test_library_counts import select_counter as select_counter  # fixtur
 
 pytestmark = pytest.mark.db
 
-#: Statuses the library predicate hides without a resolve timing — what the test uses to
-#: count "in library" client-side from a citations response.
-_NOT_IN_LIBRARY = {PaperStatus.QUEUED, PaperStatus.RESOLVING}
+#: What the test uses to count "in library" client-side from a citations response.
+_NOT_IN_LIBRARY = (False,)  # in_library is a bool now
 
 
 async def _resolved(db: AsyncSession, paper: Paper) -> None:
@@ -65,22 +64,20 @@ async def _fixture(db: AsyncSession) -> Paper:
     """The seeded dataset.
 
     ``target``'s references (direction=out): a linked in-library reference (LLM
-    ``benchmarks``), a linked unexplored stub (LLM ``reimplements`` + ``benchmarks``), an
+    ``benchmarks``), a linked out-of-library stub (LLM ``reimplements`` + ``benchmarks``), an
     unresolved reference (human ``criticizes`` overriding an LLM ``benchmarks`` row) and a
     second linked in-library reference with no classification. Two papers cite ``target``:
-    one in the library, one unexplored stub (not counted in ``cited_by_count``). Returns the
+    one in the library, one out-of-library stub (not counted in ``cited_by_count``). Returns the
     target paper.
     """
-    target = await make_paper(db, "target")
-    await _resolved(db, target)
-    cited_in_library = await make_paper(db, "cited in library")
-    await _resolved(db, cited_in_library)
-    cited_in_library_2 = await make_paper(db, "cited in library 2")
-    await _resolved(db, cited_in_library_2)
-    stub = await make_paper(db, "unexplored stub", status=PaperStatus.QUEUED)
-    citer_in_library = await make_paper(db, "citer in library")
-    await _resolved(db, citer_in_library)
-    citer_stub = await make_paper(db, "citer stub", status=PaperStatus.QUEUED)
+    target = await make_paper(db, "target", in_library=True)
+    cited_in_library = await make_paper(db, "cited in library", in_library=True)
+    cited_in_library_2 = await make_paper(db, "cited in library 2", in_library=True)
+    stub = await make_paper(db, "reference stub", status=PaperStatus.UNPROCESSED, in_library=False)
+    citer_in_library = await make_paper(db, "citer in library", in_library=True)
+    citer_stub = await make_paper(
+        db, "citer reference", status=PaperStatus.UNPROCESSED, in_library=False
+    )
 
     benchmarks = await make_citation_type(db, "benchmarks")
     reimplements = await make_citation_type(db, "reimplements")
@@ -129,7 +126,7 @@ async def test_detail_reference_counts_and_cited_by(
         linked=3,
         in_library=2,
         unresolved=1,
-        unprocessed=1,  # the queued stub (the two ready references are processed)
+        unprocessed=1,  # the reference stub (the two in-library references are in the library)
         by_type={"benchmarks": 2, "reimplements": 1, "criticizes": 1},
     )
     assert detail.cited_by_count == 1
@@ -170,12 +167,8 @@ async def test_detail_counts_match_the_citations_endpoints(
     assert in_response.status_code == 200
     in_items = CitationsResponse.model_validate(in_response.json()).items
     assert len(in_items) == 2  # both citers are listed ...
-    # ... but only the in-library citing paper counts (the queued stub is not in the library).
-    assert (
-        detail.cited_by_count
-        == sum(1 for item in in_items if item.citing.status not in _NOT_IN_LIBRARY)
-        == 1
-    )
+    # ... but only the in-library citing paper counts (the reference is not in the library).
+    assert detail.cited_by_count == sum(1 for item in in_items if item.citing.in_library) == 1
 
 
 async def test_by_type_counts_active_types_only(db: AsyncSession) -> None:
@@ -189,7 +182,7 @@ async def test_by_type_counts_active_types_only(db: AsyncSession) -> None:
 
     counts = await paper_reference_counts(db, paper.id)
     assert counts == ReferenceCounts(
-        total=1, linked=1, in_library=1, unresolved=0, by_type={"active_type": 1}
+        total=1, linked=1, in_library=1, unresolved=0, unprocessed=0, by_type={"active_type": 1}
     )
 
 
@@ -307,8 +300,7 @@ def test_paper_detail_new_fields_default() -> None:
         authors=[],
         year=None,
         ids=ExternalIds(),
-        is_seed=False,
-        min_depth=0,
+        in_library=False,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.UNKNOWN,
         created_at=now,

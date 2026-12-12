@@ -1,10 +1,10 @@
 /**
  * Activity (`/queue`): the queue as one calm page. The running item as
  * a five-step track with its ticking elapsed time; four numbers (up next, time to empty, LLM cost
- * remaining, concurrency; the counts by state and depth one click away); the next items as a
- * windowed list with Run next / Drop / Retry; the exploration runs and the paused sources below;
+ * remaining, concurrency; the counts by state one click away); the next items as a
+ * windowed list with Run next / Drop / Retry; the paused sources below;
  * pause / resume at the top. All data comes from TanStack Query keyed under `queryKeys.queue()` /
- * `explorationRuns()` / `sources()`, which the root's `useEvents()` invalidates on SSE events —
+ * `sources()`, which the root's `useEvents()` invalidates on SSE events —
  * no polling — and every block keeps its place while it updates.
  *
  * Admins switch between two views in the header, Queue and Usage (LLM and external API usage,
@@ -15,14 +15,13 @@ import { lazy, Suspense } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { activityView, activityViewSearch, type ActivityView } from "@/components/queue/activity-view";
-import { ExplorationRunsPanel } from "@/components/queue/ExplorationRunsPanel";
 import { PausedSources } from "@/components/queue/PausedSources";
 import { QueueControls } from "@/components/queue/QueueControls";
 import { QueueStats } from "@/components/queue/QueueStats";
 import { RunningItemCard } from "@/components/queue/RunningItemCard";
 import { UpNextList } from "@/components/queue/UpNextList";
 import { UsageSkeleton } from "@/components/queue/UsageSkeleton";
-import { useExplorationRuns, useQueueOverview, type QueueOverview } from "@/components/queue/api";
+import { useQueueOverview, type QueueOverview } from "@/components/queue/api";
 import { SegmentedControl } from "@/components/primitives/segmented-control";
 import { SkeletonBlock, SkeletonList } from "@/components/primitives/skeletons";
 import { StatusDot } from "@/components/primitives/status-dot";
@@ -73,9 +72,8 @@ function ActivitySkeleton() {
   );
 }
 
-/** The queue view's body: running item, numbers, up next, runs and paused sources. */
+/** The queue view's body: running item, numbers, up next and paused sources. */
 function QueueBody({ overview }: { overview: ReturnType<typeof useQueueOverview> }) {
-  const runs = useExplorationRuns();
   if (overview.isPending) return <ActivitySkeleton />;
   if (overview.isError) {
     return (
@@ -91,10 +89,9 @@ function QueueBody({ overview }: { overview: ReturnType<typeof useQueueOverview>
   }
   return (
     <>
-      <RunningItemCard overview={overview.data} runs={runs.data} />
+      <RunningItemCard overview={overview.data} />
       <QueueStats overview={overview.data} />
-      <UpNextList overview={overview.data} runs={runs.data} />
-      <ExplorationRunsPanel />
+      <UpNextList overview={overview.data} />
       <PausedSources />
     </>
   );

@@ -1,4 +1,4 @@
-"""API schemas for the queue, its controls and exploration runs (design §6.7, §11).
+"""API schemas for the queue and its controls (design §6.7, §11).
 
 Consumed by the queue view. Queue items embed a :class:`~paperz.schemas.papers.PaperListItem`
 so the view can render rows without a second fetch.
@@ -11,7 +11,6 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from paperz.contracts.domain import (
-    ExplorationRunState,
     QueueItemKind,
     QueueItemState,
     SourceName,
@@ -27,31 +26,27 @@ class QueueItemView(BaseModel):
     kind: QueueItemKind
     state: QueueItemState
     priority: int
-    depth: int
     current_step: str | None = None
     """Step currently running (a ``StepName`` value); None unless ``state == running``."""
     attempts: int = 0
     last_error: str | None = None
     position: int | None = None
     """1-based position among pending (queued) items, in claim order; None otherwise."""
-    exploration_run_id: UUID | None = None
     enqueued_by: UUID | None = None
-    """User who enqueued the item; None for system (exploration)."""
+    """User who enqueued the item; None for the system."""
     enqueued_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
 
 
 class QueueCounts(BaseModel):
-    """Item counts for the queue view (design §6.7 "counts by state and depth").
+    """Item counts for the queue view (design §6.7).
 
     ``by_state`` counts items in **every** state, including terminal ones (the UI shows the
-    failed/done counts too); ``by_depth`` counts only the non-terminal (pending) items, by
-    depth.
+    failed/done counts too).
     """
 
     by_state: dict[QueueItemState, int] = Field(default_factory=dict)
-    by_depth: dict[int, int] = Field(default_factory=dict)
 
 
 class PausedSource(BaseModel):
@@ -71,7 +66,7 @@ class QueueOverview(BaseModel):
     """The one item currently being processed, with its ``current_step`` and ``started_at``."""
     counts: QueueCounts = Field(default_factory=QueueCounts)
     next_items: list[QueueItemView] = Field(default_factory=list)
-    """The next items in claim order (priority DESC, depth ASC, enqueued_at ASC, at most 50,
+    """The next items in claim order (priority DESC, enqueued_at ASC, at most 50,
     with 1-based ``position``), followed by the ``parked`` and ``failed`` items (``position``
     None) so the queue view can offer resume/retry on them."""
     eta_seconds: float | None = None
@@ -97,37 +92,3 @@ class QueueItemPatch(BaseModel):
 
     priority: int | None = None
     state: Literal["cancelled"] | None = None
-
-
-class ExplorationRunCounts(BaseModel):
-    """``exploration_runs.counts`` (design §4.6), kept up to date by the explore step.
-
-    The buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +
-    ``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not
-    get one at the current max depth (reference stubs discovered beyond ``max_depth``) — they
-    are discovered, but not pending work, so the UI's progress is
-    ``(ready + needs_pdf + failed) / (discovered - unexplored)``.
-    """
-
-    discovered: int = 0
-    queued: int = 0
-    ready: int = 0
-    needs_pdf: int = 0
-    failed: int = 0
-    unexplored: int = 0
-
-
-class ExplorationRunView(BaseModel):
-    """One ``exploration_runs`` row: a seed paper's reference exploration."""
-
-    id: UUID
-    seed_paper: PaperListItem
-    max_depth: int
-    state: ExplorationRunState
-    started_at: datetime
-    counts: ExplorationRunCounts = Field(default_factory=ExplorationRunCounts)
-
-
-class ExplorationRunListResponse(BaseModel):
-    items: list[ExplorationRunView]
-    next_cursor: str | None = None

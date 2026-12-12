@@ -100,7 +100,9 @@ async def _split_pair(
 ) -> tuple[ReferenceCheck, Citation, Paper]:
     """A linked S2 edge to a never-processed stub, plus the pending pair_mismatch about it
     (pointing at the S2 edge, or at the written raw edge when ``check_on_raw_edge``)."""
-    stub = Paper(title=stub_title, doi=(candidate.get("ids") or {}).get("doi"), status="queued")
+    stub = Paper(
+        title=stub_title, doi=(candidate.get("ids") or {}).get("doi"), status="unprocessed"
+    )
     stub.discovered_from = citing.id
     session.add(stub)
     await session.flush()

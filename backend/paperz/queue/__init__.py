@@ -7,7 +7,7 @@ runner back (that would be a circular import). Import from the submodules::
     from paperz.queue.dispatcher import Dispatcher
     from paperz.queue.enqueue import PgEnqueuer
     from paperz.queue.events import PgEventPublisher
-    from paperz.queue.service import get_overview, pause, resume, bump, drop, retry, cancel_run
+    from paperz.queue.service import get_overview, pause, resume, bump, drop, retry
     from paperz.queue.fakes import FakeStep, fake_steps
     from paperz.pipeline.base import Pipeline
 """

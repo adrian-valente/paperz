@@ -97,16 +97,9 @@ leaks: ## Leak check of the tracked files (see CONTRIBUTING.md, "Leak checks"); 
 
 # Each `make e2e` run starts from a clean stack (volumes wiped), so the suite always exercises
 # the fresh-bootstrap path (admin setup included).
-#
-# The seeded default exploration depth is 1 (migration 0006), but the E2E suite needs enough
-# queued items to exercise pause/bump and to keep testing "no queue item deeper than max depth",
-# so it pins the e2e stack's `exploration.max_depth` back to 2 explicitly here (SQL on the e2e
-# postgres, after migrations have run — the api service's healthcheck implies that).
 e2e: ## Build the isolated E2E stack (docker-compose.e2e.yml) and run the Playwright suite
 	$(E2E_COMPOSE) down -v >/dev/null 2>&1 || true
 	$(E2E_COMPOSE) up -d --build --wait --scale worker=2
-	$(E2E_COMPOSE) exec -T postgres psql -U paperz -d paperz -v ON_ERROR_STOP=1 \
-		-c "UPDATE settings SET value = '2'::jsonb, updated_at = now() WHERE key = 'exploration.max_depth' AND value = '1'::jsonb"
 	cd frontend && pnpm exec playwright install chromium
 	cd frontend && E2E_BASE_URL=http://127.0.0.1:$(E2E_WEB_PORT) \
 		pnpm exec playwright test -c ../e2e/playwright.config.ts

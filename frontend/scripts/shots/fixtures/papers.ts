@@ -96,8 +96,7 @@ function detail(paper: SamplePaper, options: {
     abstract: paper.abstract,
     citation_key: paper.citationKey,
     ids: { doi: paper.doi, arxiv_id: paper.arxivId, s2_id: "df2b0e26d0599ce3e70df8a9da02e51594e0e992" },
-    is_seed: paper.isSeed,
-    min_depth: paper.isSeed ? 0 : 1,
+    in_library: paper.isSeed,
     status: "ready",
     pdf_status: "found",
     analysis_status: options.staleCitationTypes ? "stale" : "done",
@@ -210,7 +209,6 @@ Object.assign(DETAILS.get(NO_PDF_ID)!, {
     state: "parked",
     current_step: "pdf_search",
     priority: 40,
-    depth: 1,
     position: null,
     attempts: 1,
     last_error: null,
@@ -229,8 +227,7 @@ function asListItem(paper: PaperDetail): PaperListItem {
     authors: paper.authors,
     citation_key: paper.citation_key ?? null,
     created_at: paper.created_at,
-    is_seed: paper.is_seed,
-    min_depth: paper.min_depth,
+    in_library: paper.in_library,
     status: paper.status,
     pdf_status: paper.pdf_status,
     primary_type: paper.classification?.primary ?? null,
@@ -247,8 +244,7 @@ function stubItem(title: string, year: number | null, index: number, group: numb
     authors: [],
     citation_key: null,
     created_at: daysAgo(3),
-    is_seed: false,
-    min_depth: 2,
+    in_library: false,
     status: "queued",
     pdf_status: "unknown",
     primary_type: null,
@@ -399,8 +395,8 @@ for (const [id, paper] of DETAILS) {
 /** An explored, processed library paper of the sample (GeoTransolver): the paper page offers
  * Make seed. Its abstract and reference counts are illustrative. */
 export const EXPLORED_ID = (
-  LIBRARY_ITEMS.find((item) => !item.is_seed && item.status === "ready" && item.title?.startsWith("GeoTransolver")) ??
-  LIBRARY_ITEMS.find((item) => !item.is_seed && item.status === "ready")!
+  LIBRARY_ITEMS.find((item) => !item.in_library && item.status === "ready" && item.title?.startsWith("GeoTransolver")) ??
+  LIBRARY_ITEMS.find((item) => !item.in_library && item.status === "ready")!
 ).id;
 Object.assign(DETAILS.get(EXPLORED_ID)!, {
   abstract:
@@ -455,7 +451,6 @@ export const analyzingBert: FixtureRoute[] = [
             state: "running",
             current_step: "analyze",
             priority: 80,
-            depth: 0,
             position: null,
             attempts: 1,
             last_error: null,
@@ -501,9 +496,9 @@ export const routes: FixtureRoute[] = [
   patch("/api/v1/papers/{paper_id}", ({ params }) => DETAILS.get(params.paper_id) ?? reply.status(404)),
   post("/api/v1/papers/{paper_id}/reprocess", () => reply.json(202, { queued: true })),
   // Make seed answers the paper as a seed (the fixtures stay as they are: shots are stateless).
-  post("/api/v1/papers/{paper_id}/seed", ({ params }) => {
+  post("/api/v1/papers/{paper_id}/library", ({ params }) => {
     const paper = DETAILS.get(params.paper_id);
     if (paper === undefined) return reply.status(404);
-    return { paper: { ...paper, is_seed: true, min_depth: 0 }, references_queued: paper.reference_counts?.unprocessed ?? 0 };
+    return { paper: { ...paper, in_library: true}, references_queued: paper.reference_counts?.unprocessed ?? 0 };
   }),
 ];

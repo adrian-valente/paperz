@@ -62,7 +62,7 @@ async def test_anagram_titles_attach_to_the_exact_title_edge(db_session: AsyncSe
             )
         ],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=doc, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=doc)
     assert stats.matched_edges == 1
 
     edges = {

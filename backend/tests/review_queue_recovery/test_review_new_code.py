@@ -4,10 +4,6 @@
    refreshing a ``running`` item that was reclaimed and re-claimed by another process (if the
    new owner died, a zombie heartbeat would keep the item looking alive until the old owner's
    current step ends).
-2. A running item of a cancelled exploration run is requeued (``queued``) with its
-   ``exploration_run_id``; a later manual re-enqueue (``exploration_run_id=None``) must clear the
-   dead run, otherwise the claim filter (which skips items of non-active runs) would never pick
-   the paper up again.
 """
 
 import asyncio
@@ -18,11 +14,9 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from paperz.contracts.domain import ExplorationRunState, QueueItemKind, QueueItemState
-from paperz.contracts.pipeline import StepContext, StepResult
-from paperz.models.queue import ExplorationRun, QueueItem
+from paperz.contracts.domain import QueueItemKind
+from paperz.models.queue import QueueItem
 from paperz.pipeline.base import Pipeline
-from paperz.queue import service
 from paperz.queue.dispatcher import Dispatcher, DispatcherConfig
 from paperz.queue.enqueue import PgEnqueuer
 from paperz.queue.fakes import fake_steps
@@ -44,16 +38,12 @@ async def _enqueue(
     paper_id: UUID,
     *,
     priority: int = 10,
-    depth: int = 0,
-    exploration_run_id: UUID | None = None,
 ) -> UUID:
     async with sm() as session, session.begin():
         return await PgEnqueuer(session)(
             paper_id=paper_id,
             kind=QueueItemKind.PROCESS,
             priority=priority,
-            depth=depth,
-            exploration_run_id=exploration_run_id,
             enqueued_by=None,
         )
 
@@ -103,72 +93,4 @@ async def test_old_owners_heartbeat_must_not_refresh_a_reclaimed_item(
     assert age_s > 3500, (
         f"the old owner's heartbeat refreshed the re-claimed item (age {age_s:.1f}s): "
         "HEARTBEAT_SQL must also match the claim epoch (started_at)"
-    )
-
-
-async def test_paper_of_cancelled_run_can_be_readded_and_claimed(
-    committed_db: CommittedDB,
-) -> None:
-    """A running item of a cancelled exploration run stops after its current step and is
-    requeued. The paper must still be processable afterwards: when the user re-adds it
-    (``exploration_run_id=None``), the re-enqueue must not keep the dead run on the item —
-    otherwise the claim filter skips it forever and the paper is stuck."""
-    seed = await committed_db.new_paper(**paper_kwargs("review-cancel-seed", is_seed=True))
-    paper = await committed_db.new_paper(**paper_kwargs("review-cancel-paper"))
-    sm = committed_db.sm
-    async with sm() as session, session.begin():
-        run = ExplorationRun(seed_paper_id=seed.id, max_depth=2, state=ExplorationRunState.ACTIVE)
-        session.add(run)
-        await session.flush()
-        run_id = run.id
-        await PgEnqueuer(session)(
-            paper_id=paper.id,
-            kind=QueueItemKind.PROCESS,
-            priority=40,
-            depth=1,
-            exploration_run_id=run.id,
-            enqueued_by=None,
-        )
-        item_id = (
-            await session.execute(select(QueueItem.id).where(QueueItem.paper_id == paper.id))
-        ).scalar_one()
-
-    step_started = asyncio.Event()
-    release = asyncio.Event()
-
-    async def blocking_resolve(ctx: StepContext) -> StepResult:
-        step_started.set()
-        await release.wait()
-        return StepResult.proceed()
-
-    steps = fake_steps(resolve=blocking_resolve)
-    dispatcher = Dispatcher(sm, Pipeline(steps), CFG)
-    claimed = await dispatcher._claim()
-    assert claimed is not None and claimed[0] == item_id
-    task = asyncio.create_task(dispatcher.process_claimed(item_id, claim_started_at=claimed[1]))
-    try:
-        await asyncio.wait_for(step_started.wait(), timeout=5)
-        async with sm() as session, session.begin():
-            await service.cancel_run(session, run_id)
-    finally:
-        release.set()
-        result = await asyncio.wait_for(task, timeout=10)
-    assert result is QueueItemState.QUEUED  # stopped after the current step, requeued
-
-    # the user re-adds the paper manually (no exploration run, high priority)
-    await _enqueue(sm, paper.id, priority=100, depth=0, exploration_run_id=None)
-
-    async with sm() as session:
-        item = (
-            await session.execute(select(QueueItem).where(QueueItem.id == item_id))
-        ).scalar_one()
-        assert item.state is QueueItemState.QUEUED
-        assert item.priority == 100
-
-    # ... and the dispatcher must now be able to claim it
-    fresh = Dispatcher(sm, Pipeline(fake_steps()), CFG)
-    reclaimed = await fresh.claim_next()
-    assert reclaimed == item_id, (
-        "item of a cancelled run is unclaimable after re-enqueue "
-        f"(run_id={item.exploration_run_id}); the paper can never be processed"
     )

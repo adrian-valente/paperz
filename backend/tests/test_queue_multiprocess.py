@@ -71,8 +71,6 @@ async def enqueue_papers(committed_db: CommittedDB, n: int, priority: int = 10) 
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=priority + i,
-                depth=0,
-                exploration_run_id=None,
                 enqueued_by=None,
             )
     return papers
@@ -184,12 +182,12 @@ async def test_two_dispatcher_processes_never_exceed_concurrency(
     assert len(per_paper) == 6
     for paper in papers:
         steps = per_paper.get(str(paper.id), [])
-        assert steps == ["resolve", "pdf_search", "parse", "analyze", "explore"], steps
+        assert steps == ["resolve", "pdf_search", "parse", "analyze", "references"], steps
     async with sm() as session:
         for paper in papers:
             row = (await session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
             assert row.status is PaperStatus.READY
-            assert row.last_completed_step is StepName.EXPLORE
+            assert row.last_completed_step is StepName.REFERENCES
             item = (
                 await session.execute(select(QueueItem).where(QueueItem.paper_id == paper.id))
             ).scalar_one()
@@ -312,7 +310,7 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
     assert item.attempts == 0
     assert item.state is QueueItemState.DONE
     assert row.status is PaperStatus.READY
-    assert row.last_completed_step is StepName.EXPLORE
+    assert row.last_completed_step is StepName.REFERENCES
     lines1 = log1.read_text().splitlines()
     lines2 = log2.read_text().splitlines()
     assert lines1 == [f"resolve:{paper.id}", f"pdf_search:{paper.id}"]  # killed mid-pdf_search
@@ -321,7 +319,7 @@ async def test_killed_dispatcher_mid_step_is_recovered_and_resumed(
         f"pdf_search:{paper.id}",
         f"parse:{paper.id}",
         f"analyze:{paper.id}",
-        f"explore:{paper.id}",
+        f"references:{paper.id}",
     ]
 
 

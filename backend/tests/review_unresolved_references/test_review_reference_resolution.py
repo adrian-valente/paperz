@@ -137,7 +137,7 @@ async def test_review_grobid_near_duplicate_same_first_author_does_not_attach(
         [ref("b1", title=ATTN_FRENCH, authors=["Ashish Vaswani"], year=2018)],
         [mention("b1", "See the French variant.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     # The French variant is a different paper: it must become its own raw citation, never
     # attach to the 'Attention is all you need' edge.
     assert stats.matched_edges == 0, (
@@ -164,7 +164,7 @@ async def test_review_grobid_superset_title_without_ref_authors_does_not_attach(
     await db_session.flush()
 
     d = doc([ref("b1", title=ATTN_FRENCH, year=2018)], [mention("b1", "Mention.")])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 0, (
         "author-less containment fallback attached a near-duplicate to the wrong edge"
     )
@@ -189,7 +189,7 @@ async def test_review_grobid_superset_title_cited_stub_without_authors_does_not_
         [ref("b1", title=ATTN_FRENCH, authors=["Ashish Vaswani"], year=2018)],
         [mention("b1", "Mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 0, (
         "near-duplicate attached although the cited stub has no first author to corroborate"
     )
@@ -210,7 +210,7 @@ async def test_review_grobid_near_duplicate_distant_year_does_not_attach(
     await db_session.flush()
 
     d = doc([ref("b1", title=ATTN_FRENCH, authors=["Ashish Vaswani"], year=2020)], [])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 0 and stats.raw_edges_created == 1
 
 

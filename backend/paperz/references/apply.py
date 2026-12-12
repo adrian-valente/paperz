@@ -238,9 +238,9 @@ async def maybe_delete_stub(
     stub = await session.get(Paper, stub_id)
     if stub is None:
         return False
-    if stub.is_seed or stub.added_by is not None:
+    if stub.in_library or stub.added_by is not None:
         return False
-    if stub.status != PaperStatus.QUEUED or stub.last_completed_step is not None:
+    if stub.status != PaperStatus.UNPROCESSED or stub.last_completed_step is not None:
         return False  # processed at least once
     query = select(func.count()).select_from(Citation).where(Citation.cited_id == stub_id)
     if exclude_edge_ids:
@@ -706,11 +706,9 @@ async def apply_verdict(
             )
             cited = await find_existing(session, source_paper)
             if cited is None:
-                paper = await session.get(Paper, citing_id)
+                # A brand-new stub is a reference: unprocessed, not in the library, never enqueued.
                 result_paper = await upsert_paper(session, source_paper, discovered_from=citing_id)
                 cited = result_paper.paper
-                if result_paper.created and paper is not None:
-                    cited.min_depth = (paper.min_depth or 0) + 1
         if cited is not None and cited.id == citing_id:
             cited = None  # self-reference: no link
         if cited is not None:

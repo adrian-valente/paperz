@@ -37,7 +37,6 @@ from paperz.contracts.annotations import AnnotationColor
 from paperz.contracts.domain import (
     ArtifactKind,
     ClassificationSource,
-    ExplorationRunState,
     LlmTask,
     PaperStatus,
     PdfStatus,
@@ -68,6 +67,17 @@ class ReadStatus(StrEnum):
     READ = "read"
 
 
+class ExplorationRunState(StrEnum):
+    """Legacy enum of the dropped ``exploration_runs`` table (sprint 6, migration 0020). The
+    contracts no longer define it (the model is gone), but migration 0002 still creates the
+    type from ``PG_ENUMS`` on fresh databases — 0020 drops it right after."""
+
+    ACTIVE = "active"
+    PAUSED = "paused"
+    CANCELLED = "cancelled"
+    DONE = "done"
+
+
 def pg_enum[StrEnumT: StrEnum](enum_cls: type[StrEnumT], name: str) -> sa.Enum:
     """A native Postgres enum that persists the enum *values* (``"queued"``), not the Python
     member names (``"QUEUED"``)."""
@@ -83,6 +93,7 @@ paper_status = pg_enum(PaperStatus, "paper_status")
 pdf_status = pg_enum(PdfStatus, "pdf_status")
 queue_item_state = pg_enum(QueueItemState, "queue_item_state")
 queue_item_kind = pg_enum(QueueItemKind, "queue_item_kind")
+# Legacy (migration 0002 creates the type on fresh databases; 0020 drops it with the table).
 exploration_run_state = pg_enum(ExplorationRunState, "exploration_run_state")
 artifact_kind = pg_enum(ArtifactKind, "artifact_kind")
 source_name = pg_enum(SourceName, "source_name")
@@ -121,6 +132,7 @@ PG_ENUMS: dict[str, list[str]] = {
     "pdf_status": [member.value for member in PdfStatus],
     "queue_item_state": [member.value for member in QueueItemState],
     "queue_item_kind": [member.value for member in QueueItemKind],
+    # Legacy: 0002 creates the type on fresh databases, 0020 drops it with the table.
     "exploration_run_state": [member.value for member in ExplorationRunState],
     "artifact_kind": [member.value for member in ArtifactKind],
     "source_name": [member.value for member in SourceName],

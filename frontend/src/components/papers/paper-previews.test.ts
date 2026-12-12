@@ -98,9 +98,9 @@ describe("Record previews", () => {
   });
 
   it("Details: identifiers, then the origin", () => {
-    const seed = makeDetail({ ids: { arxiv_id: "2612.02442" }, is_seed: true, created_at: "2026-12-05T09:41:00Z" });
-    expect(detailsPreview(seed)).toMatch(/^arXiv 2612\.02442 · Seed, added /);
-    expect(detailsPreview(makeDetail({ ids: {}, is_seed: false, min_depth: 2 }))).toBe("Explored · depth 2");
+    const seed = makeDetail({ ids: { arxiv_id: "2612.02442" }, in_library: true, created_at: "2026-12-05T09:41:00Z" });
+    expect(detailsPreview(seed)).toMatch(/^arXiv 2612\.02442 · In your library, added /);
+    expect(detailsPreview(makeDetail({ ids: {}, in_library: false }))).toBe("Reference");
   });
 
   it("Analysis: type, confidence and source, and the outputs' state", () => {
@@ -132,7 +132,6 @@ describe("Record previews", () => {
       item_id: "i",
       kind: "process" as const,
       priority: 40,
-      depth: 1,
       attempts: 0,
       enqueued_at: "2026-12-07T10:00:00Z",
     };

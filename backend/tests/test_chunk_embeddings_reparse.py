@@ -360,7 +360,6 @@ async def test_parse_step_scheduling_unit(db_session: AsyncSession) -> None:
         kind=QueueItemKind.REPROCESS,
         state=QueueItemState.RUNNING,
         priority=80,
-        depth=0,
         start_step=StepName.PARSE,
         steps=[StepName.PARSE],
     )
@@ -370,8 +369,6 @@ async def test_parse_step_scheduling_unit(db_session: AsyncSession) -> None:
         paper_id=paper.id,
         queue_item_id=item_parse_only.id,
         kind=QueueItemKind.REPROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -400,7 +397,6 @@ async def test_parse_step_scheduling_unit(db_session: AsyncSession) -> None:
         kind=QueueItemKind.PROCESS,
         state=QueueItemState.RUNNING,
         priority=10,
-        depth=0,
         steps=None,
     )
     db_session.add(item_all)
@@ -409,8 +405,6 @@ async def test_parse_step_scheduling_unit(db_session: AsyncSession) -> None:
         paper_id=paper2.id,
         queue_item_id=item_all.id,
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -425,8 +419,6 @@ async def test_parse_step_scheduling_unit(db_session: AsyncSession) -> None:
         paper_id=paper.id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),

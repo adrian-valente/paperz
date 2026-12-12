@@ -1,9 +1,12 @@
-"""Exploration runs, the paper queue and step timings (design §4.6, §6.6, §6.7).
+"""The paper queue and step timings (design §4.6, §6.7).
 
 The dispatcher and runner live in :mod:`paperz.queue`; this module only defines the tables,
 including the columns they need beyond design §4.6: ``queue_items.not_before`` (retry backoff),
 ``queue_items.heartbeat_at`` (liveness) and ``queue_items.start_step`` (where a kind of item
 starts, see ``contracts.pipeline.DEFAULT_START_STEP``).
+
+Sprint 6 (library model, migration 0020): the ``exploration_runs`` table (and the queue items'
+``depth`` / ``exploration_run_id`` columns) are gone — only library papers are ever enqueued.
 """
 
 import uuid
@@ -22,41 +25,18 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from paperz.contracts.analysis import AnalysisSubstepName
-from paperz.contracts.domain import ExplorationRunState, QueueItemKind, QueueItemState
+from paperz.contracts.domain import QueueItemKind, QueueItemState
 from paperz.contracts.pipeline import StepName
 from paperz.models import Base
 from paperz.models.enums import (
     analysis_substep,
-    exploration_run_state,
     queue_item_kind,
     queue_item_state,
     step_name,
 )
-
-
-class ExplorationRun(Base):
-    """design §4.6 ``exploration_runs``: one row per seed a user added; the pipeline keeps
-    ``counts`` (discovered/queued/ready/needs_pdf/failed) up to date incrementally."""
-
-    __tablename__ = "exploration_runs"
-    __table_args__ = (Index("ix_exploration_runs_seed_paper_id", "seed_paper_id"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
-    seed_paper_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
-    max_depth: Mapped[int] = mapped_column(Integer)
-    state: Mapped[ExplorationRunState] = mapped_column(
-        exploration_run_state, server_default=ExplorationRunState.ACTIVE.value
-    )
-    counts: Mapped[dict[str, int]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
 class QueueItem(Base):
@@ -75,15 +55,13 @@ class QueueItem(Base):
             unique=True,
             postgresql_where=text("state IN ('queued', 'running', 'parked')"),
         ),
-        # Claim order of the dispatcher (design §6.7): priority DESC, depth ASC, FIFO.
+        # Claim order of the dispatcher (design §6.7): priority DESC, FIFO.
         Index(
-            "ix_queue_items_state_priority_depth_enqueued",
+            "ix_queue_items_state_priority_enqueued",
             "state",
             text("priority DESC"),
-            "depth",
             "enqueued_at",
         ),
-        Index("ix_queue_items_exploration_run_id", "exploration_run_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -100,10 +78,6 @@ class QueueItem(Base):
         ARRAY(analysis_substep)
     )
     priority: Mapped[int] = mapped_column(Integer, server_default="0")
-    depth: Mapped[int] = mapped_column(Integer, server_default="0")
-    exploration_run_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("exploration_runs.id", ondelete="SET NULL")
-    )
     state: Mapped[QueueItemState] = mapped_column(
         queue_item_state, server_default=QueueItemState.QUEUED.value
     )

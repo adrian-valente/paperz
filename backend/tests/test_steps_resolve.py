@@ -46,15 +46,12 @@ def make_ctx(
     session: AsyncSession,
     paper_id: uuid.UUID,
     *,
-    depth: int = 0,
     run_id: uuid.UUID | None = None,
 ) -> StepContext:
     return StepContext(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=depth,
-        exploration_run_id=run_id,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -160,8 +157,7 @@ async def test_resolve_gathers_metadata_and_stores_citations(
     r2 = by_arxiv["2301.00001"]
     for stub in (r1, r2):
         assert stub.discovered_from == paper.id
-        assert stub.min_depth == 1  # discovered at ctx.depth + 1
-        assert stub.status == PaperStatus.QUEUED
+        assert stub.status == PaperStatus.UNPROCESSED  # a reference: never enqueued
         assert stub.citation_key is not None
     assert r1.title == "Ref one"
     assert r1.year == 2020

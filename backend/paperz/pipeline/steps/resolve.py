@@ -31,8 +31,9 @@ For the paper of the current queue item, ``resolve``:
    was absent. Embedded references carry no citation ``contexts``/``intents`` (those only exist
    on the ``/references`` endpoint; GROBID supplies contexts) — the ``contexts`` column
    is kept and stores what is available. A reference with a resolvable id becomes (or matches) a
-   stub paper via ``upsert_paper`` (metadata from the reference only, status ``queued``,
-   ``discovered_from`` = this paper, ``min_depth`` = ``ctx.depth + 1``); a reference without one
+   stub paper via ``upsert_paper`` (metadata from the reference only, status ``unprocessed``,
+   ``in_library = false``, ``discovered_from`` = this paper — a reference is never enqueued or
+   processed); a reference without one
    keeps ``raw_reference`` and ``cited_id = NULL`` — and also stores its structured fields
    (``raw_title`` / ``raw_year`` / ``raw_authors``), so the API can show a title for the
    unresolved reference — unless its title fails the plausibility
@@ -538,11 +539,8 @@ class ResolveStep:
                 )
                 result = await upsert_paper(session, stub, discovered_from=citing_id)
                 cited = result.paper
-                if result.created:
-                    # A brand-new stub sits at the depth it was discovered at. An existing paper's
-                    # ``min_depth`` is deliberately left alone here: the explore step lowers it
-                    # when a shorter path appears (and re-enqueues ready papers for that).
-                    cited.min_depth = ctx.depth + 1
+                # A brand-new stub is a reference: not in the library, never processed
+                # (``unprocessed`` is the insert default), and never enqueued.
                 if cited.id == citing_id:
                     continue  # self-reference
                 edge = resolved.get(cited.id)

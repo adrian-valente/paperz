@@ -135,8 +135,6 @@ def make_ctx(session: AsyncSession, paper_id: uuid.UUID) -> StepContext:
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),

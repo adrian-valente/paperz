@@ -22,7 +22,7 @@ class StepName(StrEnum):
     PDF_SEARCH = "pdf_search"
     PARSE = "parse"
     ANALYZE = "analyze"
-    EXPLORE = "explore"
+    REFERENCES = "references"
 
 
 PIPELINE_ORDER: tuple[StepName, ...] = (
@@ -30,7 +30,7 @@ PIPELINE_ORDER: tuple[StepName, ...] = (
     StepName.PDF_SEARCH,
     StepName.PARSE,
     StepName.ANALYZE,
-    StepName.EXPLORE,
+    StepName.REFERENCES,
 )
 """Steps in execution order."""
 
@@ -39,7 +39,7 @@ STEP_PAPER_STATUS: Mapping[StepName, PaperStatus] = {
     StepName.PDF_SEARCH: PaperStatus.PDF_SEARCH,
     StepName.PARSE: PaperStatus.PARSING,
     StepName.ANALYZE: PaperStatus.ANALYZING,
-    StepName.EXPLORE: PaperStatus.EXPLORING,
+    StepName.REFERENCES: PaperStatus.FETCHING_REFERENCES,
 }
 """Paper status the runner sets while a step is running."""
 
@@ -59,11 +59,6 @@ class Priority:
     MANUAL_REPROCESS = 80
     IMPORT = 50
 
-    @staticmethod
-    def exploration(depth: int) -> int:
-        """Depth 1 -> 40, depth 2 -> 30."""
-        return 50 - 10 * depth
-
 
 MAX_ATTEMPTS = 3
 """Failed steps are retried this many times in total before the item becomes ``failed``."""
@@ -79,7 +74,7 @@ class StepResult:
     - ``continue``: mark the step completed, run the next one.
     - ``park``: stop; the item becomes ``parked`` (e.g. ``needs_pdf``). It only comes back through
       a new queue item (e.g. ``resume_after_pdf``).
-    - ``done``: stop successfully, skipping the remaining steps (e.g. nothing to explore).
+    - ``done``: stop successfully, skipping the remaining steps (e.g. nothing to fetch).
     - ``defer``: put the item back to ``queued`` with ``not_before = now + delay_s``, **without**
       consuming an attempt. Used when a source is unavailable.
 
@@ -110,8 +105,8 @@ class StepResult:
 class Enqueuer(Protocol):
     """Adds work to the paper queue. Implemented by ``paperz.queue.enqueue.PgEnqueuer``.
 
-    If a non-terminal item already exists for ``paper_id``, it is updated instead (max priority,
-    min depth) and its id returned -- callers never create duplicates. Runs inside the caller's
+    If a non-terminal item already exists for ``paper_id``, it is updated instead (max priority)
+    and its id returned -- callers never create duplicates. Runs inside the caller's
     transaction.
     """
 
@@ -121,12 +116,10 @@ class Enqueuer(Protocol):
         paper_id: UUID,
         kind: QueueItemKind,
         priority: int,
-        depth: int,
-        exploration_run_id: UUID | None,
         enqueued_by: UUID | None,
         start_step: StepName | None = None,
     ) -> UUID:
-        """``enqueued_by``: user id, or ``None`` for the system (exploration)."""
+        """``enqueued_by``: user id, or ``None`` for the system."""
         ...
 
 
@@ -149,8 +142,6 @@ class StepContext:
     paper_id: UUID
     queue_item_id: UUID
     kind: QueueItemKind
-    depth: int
-    exploration_run_id: UUID | None
     session: AsyncSession
     enqueue: Enqueuer
     publish: EventPublisher

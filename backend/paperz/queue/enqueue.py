@@ -6,23 +6,19 @@ The invariant "at most one non-terminal item per paper" is enforced by the parti
 
 - **insert** when the paper has no non-terminal item — a fresh run, so the paper's
   ``last_completed_step`` is reset (the new item starts from its own ``start_step``);
-- **update** on conflict: ``priority = max(old, new)``, ``depth = min(old, new)``, the new
-  ``kind`` / ``start_step`` win, and the new ``steps`` / ``enqueued_by`` win unless they are
-  ``NULL`` (then the existing values are kept). ``exploration_run_id`` is
-  kept while the existing run is still ``active`` (COALESCE); once it is not active anymore
-  the new value wins — including ``NULL``, so a manual re-add of a paper whose run was
-  cancelled clears the dead run and makes the item claimable again. A
-  **parked** item is reactivated (``state = 'queued'``, attempts/error/backoff cleared) — e.g.
-  ``resume_after_pdf`` for a ``needs_pdf`` paper reuses the parked row instead of inserting a
-  duplicate. A queued/running item keeps its state: bumping the priority of a running item must
-  not demote it to queued.
+- **update** on conflict: ``priority = max(old, new)``, the new ``kind`` / ``start_step`` win,
+  and the new ``steps`` / ``enqueued_by`` win unless they are ``NULL`` (then the existing values
+  are kept). A **parked** item is reactivated (``state = 'queued'``, attempts/error/backoff
+  cleared) — e.g. ``resume_after_pdf`` for a ``needs_pdf`` paper reuses the parked row instead of
+  inserting a duplicate. A queued/running item keeps its state: bumping the priority of a running
+  item must not demote it to queued.
 
 Because ``INSERT ... ON CONFLICT DO UPDATE`` takes the row lock inside one statement, concurrent
 enqueues of the same paper from the API and the worker serialize on the index and never create
 duplicates.
 
 ``enqueued_at`` is set to ``clock_timestamp()`` (not the default ``now()``) because ``now()`` is
-stable within a transaction and exploration enqueues dozens of items in one step transaction —
+stable within a transaction and a single request may enqueue several items —
 ``clock_timestamp()`` keeps the FIFO order meaningful.
 
 Everything runs inside the caller's transaction (the session passed to the constructor), and a
@@ -42,32 +38,18 @@ from paperz.queue.events import PgEventPublisher
 ENQUEUE_SQL = text(
     """
     INSERT INTO queue_items
-        (paper_id, kind, steps, priority, depth, exploration_run_id,
+        (paper_id, kind, steps, priority,
          state, start_step, attempts, enqueued_by, enqueued_at)
     VALUES
         (:paper_id, CAST(:kind AS queue_item_kind), CAST(:steps AS step_name[]), :priority,
-         :depth, :exploration_run_id, 'queued'::queue_item_state,
+         'queued'::queue_item_state,
          CAST(:start_step AS step_name), 0, :enqueued_by, clock_timestamp())
     ON CONFLICT (paper_id) WHERE state IN ('queued', 'running', 'parked')
     DO UPDATE SET
         priority = GREATEST(queue_items.priority, EXCLUDED.priority),
-        depth = LEAST(queue_items.depth, EXCLUDED.depth),
         kind = EXCLUDED.kind,
         start_step = EXCLUDED.start_step,
         steps = COALESCE(EXCLUDED.steps, queue_items.steps),
-        -- Keep the existing run while it is active (e.g. a system re-enqueue must not detach
-        -- an item from its live exploration run). Once the run is no longer active (paused,
-        -- cancelled, done), the new value wins — including NULL, so a user re-add clears the
-        -- dead run and the item becomes claimable again (the claim filter skips items of
-        -- non-active runs).
-        exploration_run_id = CASE
-            WHEN queue_items.exploration_run_id IS NOT NULL AND EXISTS (
-                SELECT 1 FROM exploration_runs er
-                WHERE er.id = queue_items.exploration_run_id AND er.state = 'active'
-            )
-            THEN COALESCE(EXCLUDED.exploration_run_id, queue_items.exploration_run_id)
-            ELSE EXCLUDED.exploration_run_id
-        END,
         enqueued_by = COALESCE(EXCLUDED.enqueued_by, queue_items.enqueued_by),
         state = CASE WHEN queue_items.state = 'parked'
                      THEN 'queued'::queue_item_state ELSE queue_items.state END,
@@ -119,8 +101,6 @@ class PgEnqueuer:
         paper_id: UUID,
         kind: QueueItemKind,
         priority: int,
-        depth: int,
-        exploration_run_id: UUID | None,
         enqueued_by: UUID | None,
         start_step: StepName | None = None,
         steps: list[StepName] | None = None,
@@ -133,8 +113,6 @@ class PgEnqueuer:
                 "kind": kind.value,
                 "steps": _steps_param(steps),
                 "priority": priority,
-                "depth": depth,
-                "exploration_run_id": exploration_run_id,
                 "start_step": start_step.value if start_step is not None else None,
                 "enqueued_by": enqueued_by,
             },

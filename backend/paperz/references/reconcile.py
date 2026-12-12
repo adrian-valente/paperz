@@ -259,7 +259,6 @@ async def reconcile_s2_edges(
     doc: ParsedDocument,
     s2_refs: list[SourceRef],
     plan: Plan,
-    depth: int = 0,
 ) -> ReconciliationStats:
     """Apply the S2 side of the reconciliation plan (see the module docstring). Idempotent:
     existing edges are matched, never duplicated.
@@ -580,9 +579,9 @@ async def reconcile_s2_edges(
                 stub = await find_existing(session, source_paper)
                 if stub is None:
                     result = await upsert_paper(session, source_paper, discovered_from=citing.id)
-                    stub = result.paper
-                    if result.created:
-                        stub.min_depth = depth + 1
+                    stub = (
+                        result.paper
+                    )  # a brand-new stub is a reference: unprocessed, never enqueued
             if stub is None or stub.id == citing.id:
                 continue
             pair_edge = linked_by_cited.get(stub.id)

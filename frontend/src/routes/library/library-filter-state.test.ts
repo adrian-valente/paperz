@@ -7,7 +7,6 @@ import {
   hasActiveFilters,
   hasNarrowingFilters,
   INITIAL_FILTERS,
-  isLegacySeedSearch,
   libraryView,
   parseYear,
   presetCountValue,
@@ -24,11 +23,9 @@ function state(overrides: Partial<LibraryFilterState> = {}): LibraryFilterState 
 }
 
 describe("toLibraryFilters", () => {
-  it("maps the initial state to the seeds only (the API's default scope applies)", () => {
-    expect(INITIAL_FILTERS.seed).toBe("seed");
+  it("maps the initial state to no extra parameters (the list is library-only server-side)", () => {
     expect(toLibraryFilters(state())).toEqual({
       q: undefined,
-      is_seed: true,
       type: undefined,
       label_id: undefined,
       year_from: undefined,
@@ -45,12 +42,6 @@ describe("toLibraryFilters", () => {
     expect(toLibraryFilters(state({ q: 'vaswani 2017 "bitter lesson"' })).q).toBe(
       'vaswani 2017 "bitter lesson"',
     );
-  });
-
-  it("maps seeds vs. explored to is_seed", () => {
-    expect(toLibraryFilters(state({ seed: "seed" })).is_seed).toBe(true);
-    expect(toLibraryFilters(state({ seed: "explored" })).is_seed).toBe(false);
-    expect(toLibraryFilters(state({ seed: "all" })).is_seed).toBeUndefined();
   });
 
   it("parses the year range and ignores non-numeric input", () => {
@@ -98,7 +89,6 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
   it("round-trips a full filter state through the search params", () => {
     const original = state({
       q: "attention",
-      seed: "all",
       type: "method",
       labelId: "label-9",
       yearFrom: "2016",
@@ -107,7 +97,6 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
     const search = filtersToSearch(original);
     expect(search).toEqual({
       q: "attention",
-      seed: "all",
       type: "method",
       label_id: "label-9",
       year_from: 2016,
@@ -116,29 +105,15 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
     expect(searchToFilters(search)).toEqual(original);
   });
 
-  it("writes the origin only when it is not the seeds; reads the legacy seed=seed as the seeds", () => {
-    expect(filtersToSearch(state({ seed: "seed" }))).toEqual({});
-    expect(filtersToSearch(state({ seed: "explored" }))).toEqual({ seed: "explored" });
-    expect(filtersToSearch(state({ seed: "all" }))).toEqual({ seed: "all" });
-    expect(searchToFilters({ seed: "explored" }).seed).toBe("explored");
-    expect(searchToFilters({ seed: "all" }).seed).toBe("all");
-    expect(searchToFilters({}).seed).toBe("seed");
-    expect(searchToFilters({ seed: "seed" })).toEqual(INITIAL_FILTERS);
-    expect(isLegacySeedSearch({ seed: "seed" })).toBe(true);
-    expect(isLegacySeedSearch({ seed: "all" })).toBe(false);
-    expect(isLegacySeedSearch({})).toBe(false);
-  });
-
   it("round-trips the label filter alone (no pool_id)", () => {
     const original = state({ labelId: "label-3", type: "review" });
     expect(searchToFilters(filtersToSearch(original))).toEqual(original);
   });
 
-  it("ignores the status, needs_pdf, show_unexplored and pool_id params in the URL", () => {
+  it("ignores the status, needs_pdf and pool_id params in the URL", () => {
     const parsed = searchToFilters({
       status: "ready",
       needs_pdf: "true",
-      show_unexplored: "true",
       pool_id: "pool-1",
       label_id: "label-7",
       q: "attention",
@@ -149,8 +124,7 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
   });
 
   it("ignores unknown or malformed search params", () => {
-    const parsed = searchToFilters({ seed: "nope", label_id: 42, q: "", type: "", sort: "chaos" });
-    expect(parsed.seed).toBe("seed");
+    const parsed = searchToFilters({ label_id: 42, q: "", type: "", sort: "chaos" });
     expect(parsed.labelId).toBe("all");
     expect(parsed.q).toBe("");
     expect(parsed.type).toBe(TYPE_FILTER_ALL);
@@ -170,19 +144,10 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
 
 describe("the view", () => {
   it("counts the presets and one label with the counts API", () => {
-    expect(libraryView(state())).toEqual({ kind: "seeds", presetCount: { kind: "seeds" } });
-    expect(libraryView(state({ seed: "all" }))).toEqual({ kind: "all", presetCount: { kind: "all" } });
-    expect(libraryView(state({ seed: "explored" }))).toEqual({
-      kind: "explored",
-      presetCount: { kind: "explored" },
-    });
+    expect(libraryView(state())).toEqual({ kind: "all", presetCount: { kind: "all" } });
     expect(libraryView(state({ labelId: "l-1" }))).toEqual({
       kind: "label",
-      presetCount: { kind: "label", labelId: "l-1", origin: "seed" },
-    });
-    expect(libraryView(state({ labelId: "l-1", seed: "all" }))).toEqual({
-      kind: "label",
-      presetCount: { kind: "label", labelId: "l-1", origin: "all" },
+      presetCount: { kind: "label", labelId: "l-1" },
     });
   });
 
@@ -193,36 +158,28 @@ describe("the view", () => {
     // A label narrowed further is still named after the label.
     expect(libraryView(state({ labelId: "l-1", q: "x" }))).toEqual({ kind: "label", presetCount: null });
     // A half-typed year narrows nothing.
-    expect(libraryView(state({ yearFrom: "20" })).presetCount).toEqual({ kind: "seeds" });
+    expect(libraryView(state({ yearFrom: "20" })).presetCount).toEqual({ kind: "all" });
   });
 
-  it("reads each view's count; a label's follows the origin", () => {
+  it("reads each view's count", () => {
     const counts: LibraryCounts = {
       all: 452,
-      seeds: 41,
-      explored: 411,
       needs_pdf: 37,
       labels: { "l-1": 12 },
-      label_seeds: { "l-1": 3 },
     };
     expect(presetCountValue(counts, { kind: "all" })).toBe(452);
-    expect(presetCountValue(counts, { kind: "seeds" })).toBe(41);
-    expect(presetCountValue(counts, { kind: "explored" })).toBe(411);
-    expect(presetCountValue(counts, { kind: "label", labelId: "l-1", origin: "seed" })).toBe(3);
-    expect(presetCountValue(counts, { kind: "label", labelId: "l-1", origin: "explored" })).toBe(9);
-    expect(presetCountValue(counts, { kind: "label", labelId: "l-1", origin: "all" })).toBe(12);
-    expect(presetCountValue(counts, { kind: "label", labelId: "missing", origin: "seed" })).toBe(0);
+    expect(presetCountValue(counts, { kind: "label", labelId: "l-1" })).toBe(12);
+    expect(presetCountValue(counts, { kind: "label", labelId: "missing" })).toBe(0);
   });
 
-  it("knows when filters are active and clears them (back to the seeds), keeping the sort", () => {
+  it("knows when filters are active and clears them, keeping the sort", () => {
     expect(hasActiveFilters(state())).toBe(false);
     expect(hasActiveFilters(state({ q: "  " }))).toBe(false);
-    expect(hasActiveFilters(state({ seed: "all" }))).toBe(true);
-    expect(hasNarrowingFilters(state({ seed: "all" }))).toBe(false);
+    expect(hasNarrowingFilters(state())).toBe(false);
     expect(hasActiveFilters(state({ type: TYPE_FILTER_UNANALYZED }))).toBe(true);
     expect(hasNarrowingFilters(state({ labelId: "l" }))).toBe(true);
     expect(hasActiveFilters(state({ yearTo: "2020" }))).toBe(true);
-    expect(clearFilters(state({ q: "x", seed: "all", labelId: "l" }))).toEqual(INITIAL_FILTERS);
+    expect(clearFilters(state({ q: "x", labelId: "l" }))).toEqual(INITIAL_FILTERS);
   });
 
   it("labels a year range", () => {

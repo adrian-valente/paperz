@@ -1,9 +1,9 @@
 """Tests for the Postgres ``Enqueuer`` (``paperz.queue.enqueue.PgEnqueuer``).
 
 Covers the contract: one non-terminal item per paper, update-instead-of-duplicate with max
-priority / min depth, reactivation of a PARKED item (``resume_after_pdf``), race safety of
+priority, reactivation of a PARKED item (``resume_after_pdf``), race safety of
 concurrent enqueues, the ``last_completed_step`` reset on fresh inserts, the ``queue.item`` event
-on commit (rollback: ``test_queue_events.py``) and ``exploration_run_id`` on conflict.
+on commit (rollback: ``test_queue_events.py``).
 """
 
 import asyncio
@@ -40,7 +40,6 @@ async def enqueue(
     *,
     kind: QueueItemKind = QueueItemKind.PROCESS,
     priority: int = 10,
-    depth: int = 1,
     start_step: StepName | None = None,
     steps: list[StepName] | None = None,
 ) -> UUID:
@@ -49,8 +48,6 @@ async def enqueue(
             paper_id=paper_id,
             kind=kind,
             priority=priority,
-            depth=depth,
-            exploration_run_id=None,
             enqueued_by=None,
             start_step=start_step,
             steps=steps,
@@ -60,25 +57,24 @@ async def enqueue(
 async def test_enqueue_inserts_a_new_queued_item(db_sm: async_sessionmaker[AsyncSession]) -> None:
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
-        item_id = await enqueue(db_sm, paper.id, priority=100, depth=0, steps=[StepName.PARSE])
+        item_id = await enqueue(db_sm, paper.id, priority=100, steps=[StepName.PARSE])
         item = await get_item(session, item_id)
         assert item.paper_id == paper.id
         assert item.state is QueueItemState.QUEUED
         assert item.priority == 100
-        assert item.depth == 0
         assert item.kind is QueueItemKind.PROCESS
         assert item.attempts == 0
         assert item.steps == [StepName.PARSE]
         assert item.start_step is None
 
 
-async def test_enqueue_twice_updates_max_priority_min_depth_same_id(
+async def test_enqueue_twice_updates_max_priority_same_id(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
-    first = await enqueue(db_sm, paper.id, priority=40, depth=2)
-    second = await enqueue(db_sm, paper.id, priority=100, depth=1)
+    first = await enqueue(db_sm, paper.id, priority=40)
+    second = await enqueue(db_sm, paper.id, priority=100)
     assert first == second
     async with db_sm() as session:
         count = (
@@ -89,7 +85,6 @@ async def test_enqueue_twice_updates_max_priority_min_depth_same_id(
         assert count == 1
         item = await get_item(session, first)
         assert item.priority == 100
-        assert item.depth == 1
         assert item.state is QueueItemState.QUEUED
 
 
@@ -98,22 +93,21 @@ async def test_enqueue_lower_priority_keeps_higher(
 ) -> None:
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
-    item_id = await enqueue(db_sm, paper.id, priority=100, depth=0)
-    await enqueue(db_sm, paper.id, priority=30, depth=3)
+    item_id = await enqueue(db_sm, paper.id, priority=100)
+    await enqueue(db_sm, paper.id, priority=30)
     async with db_sm() as session:
         item = await get_item(session, item_id)
         assert item.priority == 100
-        assert item.depth == 0
 
 
 async def test_enqueue_reactivates_a_parked_item(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
     """``resume_after_pdf`` for a parked paper reuses the parked row (kind, start_step, queued,
-    priority=max, depth=min) instead of inserting a duplicate."""
+    priority=max) instead of inserting a duplicate."""
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
-    parked_id = await enqueue(db_sm, paper.id, priority=40, depth=2)
+    parked_id = await enqueue(db_sm, paper.id, priority=40)
     async with db_sm() as session, session.begin():
         item = await get_item(session, parked_id)
         item.state = QueueItemState.PARKED
@@ -127,7 +121,6 @@ async def test_enqueue_reactivates_a_parked_item(
         paper.id,
         kind=QueueItemKind.RESUME_AFTER_PDF,
         priority=90,
-        depth=2,
         start_step=StepName.PARSE,
     )
     assert reactivated == parked_id
@@ -137,7 +130,6 @@ async def test_enqueue_reactivates_a_parked_item(
         assert item.kind is QueueItemKind.RESUME_AFTER_PDF
         assert item.start_step is StepName.PARSE
         assert item.priority == 90
-        assert item.depth == 2
         assert item.attempts == 0
         assert item.last_error is None
         assert item.not_before is None
@@ -150,17 +142,16 @@ async def test_enqueue_running_item_bumps_priority_but_keeps_running(
 ) -> None:
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
-    item_id = await enqueue(db_sm, paper.id, priority=10, depth=1)
+    item_id = await enqueue(db_sm, paper.id, priority=10)
     async with db_sm() as session, session.begin():
         item = await get_item(session, item_id)
         item.state = QueueItemState.RUNNING
         item.current_step = StepName.RESOLVE
-    await enqueue(db_sm, paper.id, priority=100, depth=0)
+    await enqueue(db_sm, paper.id, priority=100)
     async with db_sm() as session:
         item = await get_item(session, item_id)
         assert item.state is QueueItemState.RUNNING
         assert item.priority == 100
-        assert item.depth == 0
         assert item.current_step is StepName.RESOLVE
 
 
@@ -168,7 +159,7 @@ async def test_fresh_insert_resets_last_completed_step_but_conflict_does_not(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
     async with db_sm() as session, session.begin():
-        paper = await make_paper(session, last_completed_step=StepName.EXPLORE)
+        paper = await make_paper(session, last_completed_step=StepName.REFERENCES)
         paper_id = paper.id
     item_id = await enqueue(db_sm, paper_id)
     async with db_sm() as session, session.begin():
@@ -193,8 +184,6 @@ async def test_concurrent_enqueues_create_a_single_item(committed_db: CommittedD
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=priority,
-                depth=1,
-                exploration_run_id=None,
                 enqueued_by=None,
             )
 
@@ -250,8 +239,8 @@ async def test_enqueue_publishes_item_event_on_commit(
 async def test_bulk_enqueue_in_one_transaction_keeps_fifo_order(
     committed_db: CommittedDB,
 ) -> None:
-    """Exploration enqueues dozens of references in one step transaction; ``clock_timestamp()``
-    keeps their FIFO order (``now()`` would be identical for all of them)."""
+    """Bulk enqueues in one step transaction; ``clock_timestamp()`` keeps their FIFO order
+    (``now()`` would be identical for all of them)."""
     papers = [await committed_db.new_paper(**paper_kwargs(f"bulk-{i}")) for i in range(5)]
     sm = committed_db.sm
     ids: list[UUID] = []
@@ -262,8 +251,6 @@ async def test_bulk_enqueue_in_one_transaction_keeps_fifo_order(
                     paper_id=paper.id,
                     kind=QueueItemKind.PROCESS,
                     priority=40,
-                    depth=1,
-                    exploration_run_id=None,
                     enqueued_by=None,
                 )
             )
@@ -277,43 +264,3 @@ async def test_bulk_enqueue_in_one_transaction_keeps_fifo_order(
             )
         ).all()
     assert [row.paper_id for row in rows] == [p.id for p in papers]
-
-
-async def test_enqueue_keeps_active_run_but_replaces_dead_run(
-    db_sm: async_sessionmaker[AsyncSession],
-) -> None:
-    """On the conflict path the existing ``exploration_run_id`` is kept while its run is active,
-    but replaced by the new value (including NULL) once the run is no longer active — so a paper
-    of a cancelled run can be re-added by a user and become claimable again."""
-    from paperz.contracts.domain import ExplorationRunState
-    from paperz.models.queue import ExplorationRun
-
-    async with db_sm() as session, session.begin():
-        seed = await make_paper(session, title="seed")
-        paper = await make_paper(session, title="paper")
-        run_active = ExplorationRun(
-            seed_paper_id=seed.id, max_depth=2, state=ExplorationRunState.ACTIVE
-        )
-        run_dead = ExplorationRun(
-            seed_paper_id=seed.id, max_depth=2, state=ExplorationRunState.CANCELLED
-        )
-        session.add_all([run_active, run_dead])
-        await session.flush()
-        # paper has an item on the ACTIVE run; a system re-enqueue with NULL keeps the run
-        item_id = await enqueue(db_sm, paper.id, priority=40, depth=1)
-        async with db_sm() as s2, s2.begin():
-            it = await get_item(s2, item_id)
-            it.exploration_run_id = run_active.id
-        await enqueue(db_sm, paper.id, priority=50, depth=1)  # exploration_run_id=None
-        async with db_sm() as session:
-            assert (await get_item(session, item_id)).exploration_run_id == run_active.id
-        # ... but once the run is dead, a re-enqueue with NULL clears it
-        async with db_sm() as s2, s2.begin():
-            it = await get_item(s2, item_id)
-            it.exploration_run_id = run_dead.id
-        await enqueue(db_sm, paper.id, priority=100, depth=0)  # user re-add, run_id=None
-        async with db_sm() as session:
-            it = await get_item(session, item_id)
-            assert it.exploration_run_id is None
-            assert it.priority == 100
-            assert it.depth == 0

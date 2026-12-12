@@ -297,7 +297,6 @@ async def test_backfill_skips_papers_with_an_open_item_but_counts_them(
             kind=QueueItemKind.REPROCESS,
             state=QueueItemState.QUEUED,
             priority=80,
-            depth=0,
             steps=[StepName.ANALYZE],
             analysis_substeps=None,
         )
@@ -331,21 +330,21 @@ async def test_scope_library_matches_get_papers_default(
         ready = await make_paper(
             db, title="Ready attention", abstract="About attention.", status=PaperStatus.READY
         )
-        deep_stub = await make_paper(
+        reference = await make_paper(
             db,
-            title="Deep stub attention",
+            title="Reference stub attention",
             abstract="About attention.",
-            status=PaperStatus.QUEUED,
-            min_depth=9,
+            status=PaperStatus.UNPROCESSED,
             pdf_status=PdfStatus.NOT_FOUND,
+            in_library=False,
         )
         queued_with_item = await make_paper(
             db,
-            title="Queued with item attention",
+            title="Queued library paper attention",
             abstract="About attention.",
             status=PaperStatus.QUEUED,
-            min_depth=9,
             pdf_status=PdfStatus.NOT_FOUND,
+            in_library=True,
         )
         from paperz.contracts.domain import QueueItemKind, QueueItemState
         from paperz.contracts.pipeline import StepName
@@ -358,13 +357,11 @@ async def test_scope_library_matches_get_papers_default(
                 kind=QueueItemKind.PROCESS,
                 state=QueueItemState.QUEUED,
                 priority=10,
-                depth=9,
                 steps=None,
                 analysis_substeps=None,
             )
         )
-        # It resolved once before being re-queued (a resolved paper stays listed even while its
-        # status is back to ``queued``).
+        # A library paper stays listed even while its status is back to ``queued``.
         db.add(
             StepTiming(
                 id=uuid.uuid4(),
@@ -378,7 +375,7 @@ async def test_scope_library_matches_get_papers_default(
         papers_resp = await client.get(PAPERS_PATH, params={"limit": 100})
         assert papers_resp.status_code == 200
         listed = {item["id"] for item in papers_resp.json()["items"]}
-        assert listed == {str(ready.id), str(queued_with_item.id)}  # deep stub hidden
+        assert listed == {str(ready.id), str(queued_with_item.id)}  # the reference is hidden
 
         search_resp = await client.get(
             SEARCH_PATH, params={"q": "attention", "mode": "fulltext", "scope": "library"}
@@ -391,6 +388,6 @@ async def test_scope_library_matches_get_papers_default(
             SEARCH_PATH, params={"q": "attention", "mode": "fulltext", "scope": "all"}
         )
         all_ids = {r["paper"]["id"] for r in all_resp.json()["results"]}
-        assert all_ids == listed | {str(deep_stub.id)}
+        assert all_ids == listed | {str(reference.id)}
     finally:
         api_app.dependency_overrides.pop(get_llm_client, None)

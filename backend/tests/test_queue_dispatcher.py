@@ -1,6 +1,6 @@
 """Tests for the dispatcher loop (``paperz.queue.dispatcher.Dispatcher``): claim order,
-``not_before``, pause, the cross-process concurrency cap, ``SKIP LOCKED``, exploration-run
-filtering, stale-``running`` recovery, heartbeats and the pause-mid-item semantics.
+``not_before``, pause, the cross-process concurrency cap, ``SKIP LOCKED``, stale-``running``
+recovery, heartbeats and the pause-mid-item semantics.
 
 The real multi-process tests (2+ OS processes against committed data) live in
 ``test_queue_multiprocess.py``.
@@ -16,14 +16,13 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paperz.contracts.domain import (
-    ExplorationRunState,
     PaperStatus,
     QueueItemKind,
     QueueItemState,
 )
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
 from paperz.models.papers import Paper
-from paperz.models.queue import ExplorationRun, QueueItem, QueueState
+from paperz.models.queue import QueueItem, QueueState
 from paperz.pipeline.base import Pipeline
 from paperz.queue import service
 from paperz.queue.dispatcher import Dispatcher, DispatcherConfig
@@ -100,28 +99,20 @@ async def set_queue_state_committed(
         qs.concurrency = concurrency
 
 
-async def test_claim_order_priority_depth_fifo(db_sm: async_sessionmaker[AsyncSession]) -> None:
+async def test_claim_order_priority_fifo(db_sm: async_sessionmaker[AsyncSession]) -> None:
     async with db_sm() as session, session.begin():
         p_low = await make_paper(session, title="low")
         p_high = await make_paper(session, title="high")
         p_same1 = await make_paper(session, title="same1")
         p_same2 = await make_paper(session, title="same2")
         p_deep = await make_paper(session, title="deep")
-        # same priority 40: depth 1 before depth 2; FIFO within equal (priority, depth)
+        # same priority 40: FIFO within equal priority
         base = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
-        await make_item(
-            session, p_low, priority=10, depth=1, enqueued_at=base + timedelta(seconds=4)
-        )
-        await make_item(
-            session, p_high, priority=100, depth=5, enqueued_at=base + timedelta(seconds=3)
-        )
-        await make_item(session, p_same1, priority=40, depth=1, enqueued_at=base)
-        await make_item(
-            session, p_same2, priority=40, depth=1, enqueued_at=base + timedelta(seconds=1)
-        )
-        await make_item(
-            session, p_deep, priority=40, depth=2, enqueued_at=base + timedelta(seconds=2)
-        )
+        await make_item(session, p_low, priority=10, enqueued_at=base + timedelta(seconds=4))
+        await make_item(session, p_high, priority=100, enqueued_at=base + timedelta(seconds=3))
+        await make_item(session, p_same1, priority=40, enqueued_at=base)
+        await make_item(session, p_same2, priority=40, enqueued_at=base + timedelta(seconds=1))
+        await make_item(session, p_deep, priority=40, enqueued_at=base + timedelta(seconds=2))
     await set_queue_state(db_sm, concurrency=10)  # claim several in one test
     dispatcher = make_dispatcher(db_sm)
     order = [await dispatcher.claim_next() for _ in range(5)]
@@ -156,32 +147,6 @@ async def test_claim_skips_not_before_in_the_future(
     assert claimed == next(i.id for i in items if i.priority == 10)
 
 
-async def test_claim_skips_items_of_paused_exploration_runs(
-    db_sm: async_sessionmaker[AsyncSession],
-) -> None:
-    async with db_sm() as session, session.begin():
-        seed = await make_paper(session, title="seed")
-        p_active = await make_paper(session, title="active-run")
-        p_paused = await make_paper(session, title="paused-run")
-        run_active = ExplorationRun(
-            seed_paper_id=seed.id, max_depth=2, state=ExplorationRunState.ACTIVE
-        )
-        run_paused = ExplorationRun(
-            seed_paper_id=seed.id, max_depth=2, state=ExplorationRunState.PAUSED
-        )
-        session.add_all([run_active, run_paused])
-        await session.flush()
-        await make_item(session, p_active, priority=10, exploration_run_id=run_active.id)
-        await make_item(session, p_paused, priority=100, exploration_run_id=run_paused.id)
-    dispatcher = make_dispatcher(db_sm)
-    claimed = await dispatcher.claim_next()
-    async with db_sm() as session:
-        item = (
-            await session.execute(select(QueueItem).where(QueueItem.id == claimed))
-        ).scalar_one()
-    assert item.priority == 10  # the paused run's item is skipped despite higher priority
-
-
 async def test_paused_queue_claims_nothing(db_sm: async_sessionmaker[AsyncSession]) -> None:
     async with db_sm() as session, session.begin():
         paper = await make_paper(session)
@@ -213,8 +178,8 @@ async def test_claim_uses_skip_locked(committed_db: CommittedDB) -> None:
     p2 = await committed_db.new_paper(**paper_kwargs("skip-free"))
     sm = committed_db.sm
     async with sm() as session, session.begin():
-        i1 = QueueItem(paper_id=p1.id, kind=QueueItemKind.PROCESS, priority=100, depth=0)
-        i2 = QueueItem(paper_id=p2.id, kind=QueueItemKind.PROCESS, priority=10, depth=0)
+        i1 = QueueItem(paper_id=p1.id, kind=QueueItemKind.PROCESS, priority=100)
+        i2 = QueueItem(paper_id=p2.id, kind=QueueItemKind.PROCESS, priority=10)
         session.add_all([i1, i2])
         await session.flush()
         i1_id, i2_id = i1.id, i2.id
@@ -282,7 +247,6 @@ async def test_heartbeat_loop_updates_heartbeat_until_item_leaves_running(
             kind=QueueItemKind.PROCESS,
             state=QueueItemState.RUNNING,
             priority=10,
-            depth=0,
             started_at=datetime.now(UTC),
             heartbeat_at=datetime.now(UTC) - timedelta(seconds=60),
         )
@@ -358,8 +322,8 @@ async def test_pause_mid_item_requeues_after_current_step(
     p2 = await committed_db.new_paper(**paper_kwargs("pause-second", status=PaperStatus.QUEUED))
     sm = committed_db.sm
     async with sm() as session, session.begin():
-        item1 = QueueItem(paper_id=p1.id, kind=QueueItemKind.PROCESS, priority=100, depth=0)
-        item2 = QueueItem(paper_id=p2.id, kind=QueueItemKind.PROCESS, priority=10, depth=0)
+        item1 = QueueItem(paper_id=p1.id, kind=QueueItemKind.PROCESS, priority=100)
+        item2 = QueueItem(paper_id=p2.id, kind=QueueItemKind.PROCESS, priority=10)
         session.add_all([item1, item2])
         await session.flush()
         item1_id = item1.id
@@ -437,7 +401,7 @@ async def test_pause_mid_item_requeues_after_current_step(
         StepName.PDF_SEARCH,
         StepName.PARSE,
         StepName.ANALYZE,
-        StepName.EXPLORE,
+        StepName.REFERENCES,
     ]
 
 
@@ -451,61 +415,3 @@ async def test_resume_after_pause_claims_again(db_sm: async_sessionmaker[AsyncSe
     async with db_sm() as session, session.begin():
         await service.resume(session)
     assert (await dispatcher.claim_next()) is not None
-
-
-async def test_cancelled_exploration_run_stops_the_running_item_after_current_step(
-    committed_db: CommittedDB,
-) -> None:
-    """``should_continue`` also stops a running item whose exploration run was cancelled —
-    after the current step, the item goes back to queued."""
-    seed = await committed_db.new_paper(**paper_kwargs("cancel-run-seed", is_seed=True))
-    paper = await committed_db.new_paper(**paper_kwargs("cancel-run-paper"))
-    sm = committed_db.sm
-    async with sm() as session, session.begin():
-        run = ExplorationRun(seed_paper_id=seed.id, max_depth=2, state=ExplorationRunState.ACTIVE)
-        session.add(run)
-        await session.flush()
-        run_id = run.id
-        item = QueueItem(
-            paper_id=paper.id,
-            kind=QueueItemKind.PROCESS,
-            state=QueueItemState.RUNNING,
-            priority=10,
-            depth=1,
-            started_at=datetime.now(UTC),
-            heartbeat_at=datetime.now(UTC),
-            exploration_run_id=run.id,
-        )
-        session.add(item)
-        await session.flush()
-        item_id = item.id
-
-    step_started = asyncio.Event()
-    release = asyncio.Event()
-
-    async def blocking_resolve(ctx: StepContext) -> StepResult:
-        step_started.set()
-        await release.wait()
-        return StepResult.proceed()
-
-    steps = fake_steps(resolve=blocking_resolve)
-    dispatcher = Dispatcher(sm, Pipeline(steps), TEST_POLL)
-    task = asyncio.create_task(dispatcher.process_claimed(item_id))
-    try:
-        await wait_until(step_started.is_set)
-        # cancel the run while the item's first step is running
-        async with sm() as session, session.begin():
-            await service.cancel_run(session, run_id)
-    finally:
-        release.set()
-        await wait_until(lambda: task.done())
-        result = task.result()
-    assert result is QueueItemState.QUEUED
-    ran = [c.step for step in steps.values() for c in step.calls]
-    assert ran == [StepName.RESOLVE]  # stopped after the current step
-    async with sm() as session:
-        fresh = (
-            await session.execute(select(QueueItem).where(QueueItem.id == item_id))
-        ).scalar_one()
-        assert fresh.state is QueueItemState.QUEUED
-        assert fresh.current_step is None

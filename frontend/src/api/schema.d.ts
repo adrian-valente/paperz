@@ -653,86 +653,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/exploration-runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Exploration Runs
-         * @description All exploration runs (one per seed a user added), newest first, cursor-paginated.
-         */
-        get: operations["list_exploration_runs_api_v1_exploration_runs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/exploration-runs/{run_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel Exploration Run
-         * @description Cancel the run and cancel its pending (queued/parked) items.
-         */
-        post: operations["cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/exploration-runs/{run_id}/pause": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Pause Exploration Run
-         * @description Pause the run; its queued items are skipped while paused.
-         */
-        post: operations["pause_exploration_run_api_v1_exploration_runs__run_id__pause_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/exploration-runs/{run_id}/resume": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resume Exploration Run
-         * @description Resume a paused run.
-         */
-        post: operations["resume_exploration_run_api_v1_exploration_runs__run_id__resume_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/files/{artifact_id}": {
         parameters: {
             query?: never;
@@ -765,8 +685,8 @@ export interface paths {
          * Get Local Graph
          * @description The compact local graph (design §9.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)
          *     returns the paper's ego graph (recursive CTE over ``citations`` in both directions, only
-         *     in-library papers — papers that are not unexplored stubs, see :mod:`paperz.graph`);
-         *     ``scope=library`` returns all ``ready``/``needs_pdf`` papers (``center``/``hops`` ignored).
+         *     in-library papers, see :mod:`paperz.graph`);
+         *     ``scope=library`` returns all library papers (``center``/``hops`` ignored).
          *     Nodes carry the effective primary type (color), in-library citation count (size) and status
          *     (``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The
          *     response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.
@@ -1138,12 +1058,10 @@ export interface paths {
          * List Papers
          * @description The library list: all filters, the free-form search, the sort and keyset pagination.
          *
-         *     By default only **resolved** papers are listed — the resolve step completed at least once
-         *     (:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):
-         *     papers waiting in the queue and unexplored reference stubs are hidden. Pass
-         *     ``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /
-         *     ``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes
-         *     (the Needs-PDF page uses ``status=needs_pdf``).
+         *     Only **library** papers are listed (``papers.in_library`` — the papers the user added;
+         *     references are reachable through a library paper's references, not here). The ``status`` /
+         *     ``pdf_status`` / year / label / pool / type filters compose with the list (the Needs-PDF
+         *     page uses ``status=needs_pdf``).
          *
          *     ``q`` is the free-form search (title, author, year, effective label name/alias — every
          *     term must match one of them; see :mod:`paperz.library.query`).
@@ -1166,10 +1084,10 @@ export interface paths {
          *     No synchronous external calls: a known identifier is deduplicated and created through
          *     ``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a
          *     placeholder paper with a normalized ``landing_url`` artifact that the resolve step
-         *     resolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration
-         *     run (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.
-         *     Concurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock
-         *     taken before the lookup, so they yield one paper, one open queue item and one active run.
+         *     resolves in the worker. The paper is added to the library (:func:`_add_to_library`) and
+         *     enqueued at ``Priority.USER_ADDED``. Concurrent adds of the same identifier/URL serialize on
+         *     a transaction-scoped advisory lock taken before the lookup, so they yield one paper and one
+         *     open queue item.
          */
         post: operations["add_paper_api_v1_papers_post"];
         delete?: never;
@@ -1187,12 +1105,12 @@ export interface paths {
         };
         /**
          * Get Library Counts
-         * @description The sidebar's preset counts: library papers (all), seeds, explored
-         *     (non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected
-         *     excluded, merged labels counted on their target; only labels with at least one paper).
+         * @description The sidebar's preset counts: library papers (all), ``needs_pdf``, and one count per
+         *     effective label (human overrides, rejected excluded, merged labels counted on their target;
+         *     only labels with at least one paper).
          *
-         *     "Library" is the library predicate (:func:`paperz.search.scope.library_predicate`), the
-         *     same one ``GET /papers`` applies by default. Computed as aggregate SQL in
+         *     "Library" is the library predicate (:func:`paperz.library.library_predicate`,
+         *     ``papers.in_library``), the same one ``GET /papers`` applies. Computed as aggregate SQL in
          *     :mod:`paperz.library.counts` — a handful of queries, no per-label loop. Declared **before**
          *     ``/papers/{paper_id}`` so "counts" is not parsed as a UUID. Same auth as ``GET /papers``.
          */
@@ -1362,6 +1280,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/papers/{paper_id}/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add To Library
+         * @description Add a paper already in the database to the library (the reference page's "Add to
+         *     library"): exactly what ``POST /papers`` does for a paper that exists
+         *     (:func:`_add_to_library`) — ``in_library``, ``added_by`` filled when NULL, and a
+         *     ``process`` item at ``Priority.USER_ADDED``: a full process for a paper that was never
+         *     processed, failed or ``needs_pdf`` (the parked item is reactivated and ``pdf_search``
+         *     re-runs), or one starting at ``references`` for a paper that is already ``ready``.
+         *
+         *     Idempotent: on a paper already in the library it answers 200 again without a second open
+         *     item. 404 for an unknown paper. Commits in the route.
+         */
+        post: operations["add_to_library_api_v1_papers__paper_id__library_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/papers/{paper_id}/notes": {
         parameters: {
             query?: never;
@@ -1470,35 +1416,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/papers/{paper_id}/seed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Seed Paper
-         * @description Make a paper already in the database a seed (the paper page's "Make seed"): exactly what
-         *     ``POST /papers`` does for a paper that exists (:func:`_make_seed`): seed at depth 0,
-         *     ``added_by`` filled when NULL, the active exploration run reused or one created, a
-         *     ``process`` item at ``Priority.USER_ADDED``. Its references are processed at depth 1 when
-         *     its ``explore`` step runs; ``references_queued`` says how many (cited papers
-         *     already processed are not re-processed, and outputs already current are not recomputed by
-         *     the analyze sub-steps).
-         *
-         *     Idempotent: on a paper that is already a seed it answers 200 again without a second run or
-         *     a second open item. 404 for an unknown paper. Commits in the route.
-         */
-        post: operations["seed_paper_api_v1_papers__paper_id__seed_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/queue": {
         parameters: {
             query?: never;
@@ -1508,7 +1425,7 @@ export interface paths {
         };
         /**
          * Get Queue
-         * @description The queue overview: running item, counts by state/depth, next items (claimable first,
+         * @description The queue overview: running item, counts by state, next items (claimable first,
          *     then parked and failed), ETA, estimated remaining LLM cost and paused sources.
          *
          *     ``estimated_cost_usd`` (design §6.7) is the estimated remaining LLM
@@ -1719,6 +1636,13 @@ export interface components {
         AddPaperResponse: {
             /** Created */
             created: boolean;
+            paper: components["schemas"]["PaperDetail"];
+        };
+        /**
+         * AddToLibraryResponse
+         * @description ``POST /papers/{id}/library``: the paper, now in the library.
+         */
+        AddToLibraryResponse: {
             paper: components["schemas"]["PaperDetail"];
         };
         /**
@@ -2280,109 +2204,11 @@ export interface components {
          */
         EventEnvelope: {
             /** Data */
-            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["ExplorationRunChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"];
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"];
             /** Event */
             event: string;
             /** Id */
             id: string;
-        };
-        /** ExplorationRunChanged */
-        ExplorationRunChanged: {
-            /** Counts */
-            counts: {
-                [key: string]: number;
-            };
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /**
-             * Seed Paper Id
-             * Format: uuid
-             */
-            seed_paper_id: string;
-            state: components["schemas"]["ExplorationRunState"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "exploration_run";
-        };
-        /**
-         * ExplorationRunCounts
-         * @description ``exploration_runs.counts`` (design §4.6), kept up to date by the explore step.
-         *
-         *     The buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +
-         *     ``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not
-         *     get one at the current max depth (reference stubs discovered beyond ``max_depth``) — they
-         *     are discovered, but not pending work, so the UI's progress is
-         *     ``(ready + needs_pdf + failed) / (discovered - unexplored)``.
-         */
-        ExplorationRunCounts: {
-            /**
-             * Discovered
-             * @default 0
-             */
-            discovered: number;
-            /**
-             * Failed
-             * @default 0
-             */
-            failed: number;
-            /**
-             * Needs Pdf
-             * @default 0
-             */
-            needs_pdf: number;
-            /**
-             * Queued
-             * @default 0
-             */
-            queued: number;
-            /**
-             * Ready
-             * @default 0
-             */
-            ready: number;
-            /**
-             * Unexplored
-             * @default 0
-             */
-            unexplored: number;
-        };
-        /** ExplorationRunListResponse */
-        ExplorationRunListResponse: {
-            /** Items */
-            items: components["schemas"]["ExplorationRunView"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
-        /**
-         * ExplorationRunState
-         * @enum {string}
-         */
-        ExplorationRunState: "active" | "paused" | "cancelled" | "done";
-        /**
-         * ExplorationRunView
-         * @description One ``exploration_runs`` row: a seed paper's reference exploration.
-         */
-        ExplorationRunView: {
-            counts?: components["schemas"]["ExplorationRunCounts"];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Max Depth */
-            max_depth: number;
-            seed_paper: components["schemas"]["PaperListItem"];
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            state: components["schemas"]["ExplorationRunState"];
         };
         /**
          * ExternalIds
@@ -2429,6 +2255,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** In Library */
+            in_library: boolean;
             /**
              * In Library Citations
              * @default 0
@@ -2809,24 +2637,9 @@ export interface components {
         LibraryCounts: {
             /**
              * All
-             * @description Library papers (the library predicate,
-             *     :func:`paperz.search.scope.library_predicate`).
+             * @description Library papers (``papers.in_library``).
              */
             all?: number;
-            /**
-             * Explored
-             * @description Library papers without ``is_seed``.
-             */
-            explored?: number;
-            /**
-             * Label Seeds
-             * @description Library **seeds** per effective label (same rules as ``labels``) — what a
-             *     label's library view lists by default. Same keys as ``labels`` (0 when no seed carries the
-             *     label).
-             */
-            label_seeds?: {
-                [key: string]: number;
-            };
             /**
              * Labels
              * @description Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,
@@ -2841,11 +2654,6 @@ export interface components {
              * @description Library papers with ``status = needs_pdf``.
              */
             needs_pdf?: number;
-            /**
-             * Seeds
-             * @description Library papers with ``is_seed``.
-             */
-            seeds?: number;
         };
         /**
          * LlmModelsOut
@@ -3038,12 +2846,10 @@ export interface components {
              */
             id: string;
             ids: components["schemas"]["ExternalIds"];
-            /** Is Seed */
-            is_seed: boolean;
+            /** In Library */
+            in_library: boolean;
             /** Labels */
             labels?: components["schemas"]["PaperLabelPoolOut"][];
-            /** Min Depth */
-            min_depth: number;
             /**
              * Note Preview
              * @description The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.
@@ -3188,12 +2994,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Is Seed */
-            is_seed: boolean;
+            /** In Library */
+            in_library: boolean;
             /** Labels */
             labels?: components["schemas"]["PaperLabelChip"][];
-            /** Min Depth */
-            min_depth: number;
             /** Pdf Searched At */
             pdf_searched_at?: string | null;
             pdf_status: components["schemas"]["PdfStatus"];
@@ -3300,8 +3104,6 @@ export interface components {
             attempts: number;
             /** Current Step */
             current_step?: string | null;
-            /** Depth */
-            depth: number;
             /**
              * Enqueued At
              * Format: date-time
@@ -3325,10 +3127,14 @@ export interface components {
         };
         /**
          * PaperStatus
-         * @description Lifecycle of a paper (design §5).
+         * @description Lifecycle of a paper (design §5, sprint 6: the library model).
+         *
+         *     ``unprocessed`` is a reference that was never processed — the default for papers created
+         *     from reference lists. Only papers the user added to the library are ever processed, so a
+         *     ``queued`` status always means "a library paper waiting for its queue item".
          * @enum {string}
          */
-        PaperStatus: "queued" | "resolving" | "pdf_search" | "needs_pdf" | "parsing" | "analyzing" | "exploring" | "ready" | "failed";
+        PaperStatus: "unprocessed" | "queued" | "resolving" | "pdf_search" | "needs_pdf" | "parsing" | "analyzing" | "fetching_references" | "ready" | "failed";
         /** PaperStatusChanged */
         PaperStatusChanged: {
             /**
@@ -3515,17 +3321,12 @@ export interface components {
         };
         /**
          * QueueCounts
-         * @description Item counts for the queue view (design §6.7 "counts by state and depth").
+         * @description Item counts for the queue view (design §6.7).
          *
          *     ``by_state`` counts items in **every** state, including terminal ones (the UI shows the
-         *     failed/done counts too); ``by_depth`` counts only the non-terminal (pending) items, by
-         *     depth.
+         *     failed/done counts too).
          */
         QueueCounts: {
-            /** By Depth */
-            by_depth?: {
-                [key: string]: number;
-            };
             /** By State */
             by_state?: {
                 [key: string]: number;
@@ -3591,8 +3392,6 @@ export interface components {
             attempts: number;
             /** Current Step */
             current_step?: string | null;
-            /** Depth */
-            depth: number;
             /**
              * Enqueued At
              * Format: date-time
@@ -3600,8 +3399,6 @@ export interface components {
             enqueued_at: string;
             /** Enqueued By */
             enqueued_by?: string | null;
-            /** Exploration Run Id */
-            exploration_run_id?: string | null;
             /** Finished At */
             finished_at?: string | null;
             /**
@@ -3753,11 +3550,9 @@ export interface components {
             total?: number;
             /**
              * Unprocessed
-             * @description Cited papers (linked references, self-citations excluded) not
-             *     processed yet — the ones the ``explore`` step enqueues as a full ``process`` when this paper
-             *     is a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``
-             *     (already processed, never re-processed), ``needs_pdf`` and ``failed`` (never
-             *     auto-enqueued). The paper page's Make seed confirm shows it.
+             * @description Cited papers (linked references, self-citations excluded) that are not in the library —
+             *     the reference pages with an "Add to library" button (references are never processed
+             *     automatically).
              */
             unprocessed?: number;
             /**
@@ -4304,16 +4099,6 @@ export interface components {
             page_to?: number | null;
         };
         /**
-         * SeedPaperResponse
-         * @description ``POST /papers/{id}/seed``: the paper, now a seed, and how many of its
-         *     references its exploration will process.
-         */
-        SeedPaperResponse: {
-            paper: components["schemas"]["PaperDetail"];
-            /** References Queued */
-            references_queued: number;
-        };
-        /**
          * SetupRequest
          * @description ``POST /auth/setup`` — creates the first (admin) account.
          */
@@ -4522,7 +4307,7 @@ export interface components {
          * StepName
          * @enum {string}
          */
-        StepName: "resolve" | "pdf_search" | "parse" | "analyze" | "explore";
+        StepName: "resolve" | "pdf_search" | "parse" | "analyze" | "references";
         /**
          * SummaryFieldOut
          * @description One field of a type-directed summary: the ordered field definition from the primary
@@ -5661,131 +5446,6 @@ export interface operations {
             };
         };
     };
-    list_exploration_runs_api_v1_exploration_runs_get: {
-        parameters: {
-            query?: {
-                cursor?: string | null;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorationRunListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorationRunView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pause_exploration_run_api_v1_exploration_runs__run_id__pause_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorationRunView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resume_exploration_run_api_v1_exploration_runs__run_id__resume_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorationRunView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     download_file_api_v1_files__artifact_id__get: {
         parameters: {
             query?: never;
@@ -6446,7 +6106,6 @@ export interface operations {
             query?: {
                 status?: components["schemas"]["PaperStatus"] | null;
                 pdf_status?: components["schemas"]["PdfStatus"] | null;
-                is_seed?: boolean | null;
                 year_from?: number | null;
                 year_to?: number | null;
                 /** @description Free-form search: every term (whitespace-separated, quoted phrases stay one term, at most 8) must match at least one of the title, an author's name, the year (4-digit terms) or the name/alias of an effective label — see paperz.library.query. */
@@ -6457,8 +6116,6 @@ export interface operations {
                 pool_id?: string | null;
                 /** @description Only papers whose effective primary type has this key (the human override wins). */
                 type?: string | null;
-                /** @description Lift the library restriction — by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs. */
-                show_unexplored?: boolean;
                 /** @description The order — `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort. */
                 sort?: components["schemas"]["PaperListSort"];
                 /** @description Opaque keyset cursor from a previous response of the same `sort` (another sort's cursor is a 422). */
@@ -6811,6 +6468,37 @@ export interface operations {
             };
         };
     };
+    add_to_library_api_v1_papers__paper_id__library_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddToLibraryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_notes_api_v1_papers__paper_id__notes_get: {
         parameters: {
             query?: never;
@@ -6978,37 +6666,6 @@ export interface operations {
             };
         };
     };
-    seed_paper_api_v1_papers__paper_id__seed_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                paper_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SeedPaperResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_queue_api_v1_queue_get: {
         parameters: {
             query?: never;
@@ -7144,7 +6801,7 @@ export interface operations {
                 q: string;
                 /** @description Which ranked lists to fuse: `hybrid` (default), `fulltext`, `semantic`. */
                 mode?: components["schemas"]["SearchMode"];
-                /** @description `library` (default): the Library list's papers, unexplored reference stubs excluded; `all`: every paper, stubs included. */
+                /** @description `library` (default): the Library list's papers (``papers.in_library``); `all`: every paper, references included. */
                 scope?: components["schemas"]["SearchScope"];
                 /** @description Only papers whose effective primary type has this `paper_types.key`. */
                 type?: string | null;

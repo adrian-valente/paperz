@@ -105,8 +105,8 @@ async def test_stale_reclaim_puts_paper_back_to_queued(
 async def test_requeue_keeps_terminal_or_parked_paper_status(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
-    """A ``ready`` paper re-enqueued for ``explore`` that gets deferred before its step starts
-    keeps ``ready``: only in-step statuses are reset."""
+    """A ``ready`` paper re-enqueued for the ``references`` step that gets deferred before its
+    step starts keeps ``ready``: only in-step statuses are reset."""
     stale = datetime.now(UTC) - timedelta(minutes=10)
     async with db_sm() as session, session.begin():
         paper = await make_paper(session, status=PaperStatus.NEEDS_PDF)
@@ -115,7 +115,7 @@ async def test_requeue_keeps_terminal_or_parked_paper_status(
             paper,
             state=QueueItemState.RUNNING,
             heartbeat_at=stale,
-            start_step=StepName.EXPLORE,
+            start_step=StepName.REFERENCES,
         )
     dispatcher = Dispatcher(db_sm, Pipeline(fake_steps()), CONFIG)
     assert await dispatcher.recover_stale_running() == 1

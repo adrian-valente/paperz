@@ -62,7 +62,7 @@ function labelledPaper(id: string, title: string, poolId: string, labels: Array<
       id,
       title,
       status: "ready",
-      is_seed: true,
+      in_library: true,
       primary_type: { key: "method", name: "Method / tool / algorithm" },
     }),
     labels: [
@@ -92,7 +92,7 @@ const MULTI_PAPER = labelledPaper("p-multi", "Many Labels Paper", POOL_TOPICS.id
   ["label-extra-3", "Extra three"],
 ]);
 const ECOLI_PAPER = labelledPaper("p-ecoli", "E. coli Gene Regulation", POOL_ORGANISMS.id, [[L_ECOLI.id, L_ECOLI.name]]);
-const PLAIN_PAPER = makeDetail({ id: "p-plain", title: "An Unlabelled Paper", status: "ready", is_seed: true });
+const PLAIN_PAPER = makeDetail({ id: "p-plain", title: "An Unlabelled Paper", status: "ready", in_library: true });
 
 beforeAll(() => {
   installDomStubs();
@@ -109,12 +109,8 @@ beforeEach(() => {
   });
   serveCounts({
     all: 4,
-    seeds: 0,
-    explored: 4,
     needs_pdf: 0,
-    // Transformers is also on one explored paper (not listed by the default view).
     labels: { [L_GNN.id]: 1, [L_TRANSFORMERS.id]: 3, [L_ECOLI.id]: 1 },
-    label_seeds: { [L_GNN.id]: 1, [L_TRANSFORMERS.id]: 2, [L_ECOLI.id]: 1 },
   });
 });
 
@@ -164,13 +160,13 @@ describe("LibraryPage — Label pill across all pools", () => {
     expect(within(listbox).getByRole("group", { name: "Topics" })).toBeInTheDocument();
     const mine = within(listbox).getByRole("group", { name: "My labels" });
     expect(within(mine).getByText("manual")).toBeInTheDocument();
-    expect(within(listbox).getByRole("option", { name: /Transformers/ })).toHaveTextContent("2");
+    expect(within(listbox).getByRole("option", { name: /Transformers/ })).toHaveTextContent("3");
     expect(within(listbox).queryByText("Archived label")).not.toBeInTheDocument();
   });
 
   it("counts each label in the current origin (all its papers under Origin: All papers)", async () => {
     const user = userEvent.setup();
-    renderAt("/library?seed=all");
+    renderAt("/library");
     const listbox = await openLabelPicker(user);
     expect(await within(listbox).findByRole("option", { name: /Transformers/ })).toHaveTextContent("3");
   });
@@ -192,7 +188,7 @@ describe("LibraryPage — Label pill across all pools", () => {
     expect(currentSearch(router).pool_id).toBeUndefined();
     expect(await screen.findByRole("button", { name: "Label: GNNs" })).toBeInTheDocument();
     expect(await findViewTitle("GNNs")).toBeInTheDocument();
-    await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 seed"));
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 paper"));
   });
 
   it("moves with the arrows and filters with Enter", async () => {
@@ -236,6 +232,6 @@ describe("LibraryPage — filter state in the URL", () => {
   it("titles a label view from the label's count", async () => {
     renderAt(`/library?label_id=${L_TRANSFORMERS.id}`);
     expect(await findViewTitle("Transformers")).toBeInTheDocument();
-    await waitFor(async () => expect(await headerCount()).toHaveTextContent("2 seeds"));
+    await waitFor(async () => expect(await headerCount()).toHaveTextContent("3 papers"));
   });
 });

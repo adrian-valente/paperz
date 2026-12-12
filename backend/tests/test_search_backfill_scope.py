@@ -32,8 +32,7 @@ async def test_backfill_skips_never_processed_library_papers(db_session: AsyncSe
         abstract="About attention.",
         status=PaperStatus.QUEUED,
         pdf_status=PdfStatus.UNKNOWN,
-        min_depth=0,
-        is_seed=False,
+        in_library=False,
     )
     parked = await make_paper(
         db_session,
@@ -89,7 +88,6 @@ async def test_backfill_reuses_a_parked_needs_pdf_item(db_session: AsyncSession)
                 kind=QueueItemKind.PROCESS,
                 state=state,
                 priority=100,
-                depth=0,
             )
         )
     await db_session.flush()

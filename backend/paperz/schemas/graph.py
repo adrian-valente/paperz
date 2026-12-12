@@ -36,6 +36,9 @@ class GraphNode(BaseModel):
     primary_type: TypeRef | None = None
     """Effective primary paper type; ``None`` when not analyzed (or overridden to none)."""
     status: PaperStatus
+    in_library: bool
+    """True for library papers (the user added them); False for reference nodes (cited by a
+    library paper but never added)."""
     in_library_citations: int = 0
     """How many in-library papers cite this one (node size, design §9.2)."""
     label_ids: list[UUID] = Field(default_factory=list)

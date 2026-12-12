@@ -369,8 +369,6 @@ class Pipeline:
                     paper_id=paper.id,
                     queue_item_id=item.id,
                     kind=item.kind,
-                    depth=item.depth,
-                    exploration_run_id=item.exploration_run_id,
                     session=session,
                     enqueue=PgEnqueuer(session, publisher),
                     publish=publisher,

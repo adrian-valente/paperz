@@ -4,13 +4,12 @@ the batch's ids is known — a "not found" answer, not an error.
 Tests cover the S2 client (all-unknown batch -> all-``None`` results, *not* negative-cached so a
 later request can succeed; per-id ``null`` entries of 200 batches still are; other 400s stay
 permanent errors), the mock (same 400 for an all-unknown batch), and the
-``resolve``/``explore`` steps (an S2 400 for a bioRxiv DOI is filled in by bioRxiv/Crossref; a
+``resolve``/``references`` steps (an S2 400 for a bioRxiv DOI is filled in by bioRxiv/Crossref; a
 permanent S2 error does not fail the step while another source yields metadata).
 """
 
-import json
 import uuid
-from typing import Any, cast
+from typing import Any
 
 import httpx
 import pytest
@@ -32,7 +31,6 @@ from paperz.contracts.sources import (
 from paperz.core.settings import Settings
 from paperz.devtools.mock_sources import S2_GRAPH_PREFIX, S2_HOST, create_app
 from paperz.models.papers import Paper
-from paperz.pipeline.steps.explore import ExploreStep
 from paperz.pipeline.steps.resolve import ResolveStep
 from paperz.sources.biorxiv import BiorxivClient
 from paperz.sources.semantic_scholar import BATCH_FIELDS, PAPER_FIELDS, SemanticScholarClient
@@ -223,16 +221,14 @@ async def test_mock_s2_batch_with_all_unknown_ids_returns_the_real_400() -> None
         assert isinstance(ok.json(), list) and len(ok.json()) == 2
 
 
-# --- the resolve / explore steps (db) ------------------------------------------------
+# --- the resolve / references steps (db) ------------------------------------------------
 
 
-def make_ctx(session: AsyncSession, paper_id: uuid.UUID, *, depth: int = 0) -> StepContext:
+def make_ctx(session: AsyncSession, paper_id: uuid.UUID) -> StepContext:
     return StepContext(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=depth,
-        exploration_run_id=None,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -328,38 +324,3 @@ async def test_resolve_still_propagates_source_unavailable(
     step = ResolveStep(clients={SourceName.S2: _UnavailableS2(SourceName.S2)}, settings=settings)
     with pytest.raises(SourceUnavailable):
         await step.run(make_ctx(db_session, paper.id))
-
-
-@pytest.mark.db
-async def test_explore_prefetch_survives_an_all_unknown_s2_chunk(
-    db_session: AsyncSession, settings: Settings
-) -> None:
-    """The explore prefetch path: a prefetch chunk whose ids are all unknown to S2 (the 400
-    case) must not fail the explore step — the client returns Nones, the cited paper is still
-    enqueued, and it resolves individually later."""
-    from paperz.models.papers import Citation
-
-    h = Harness()
-    s2 = make_s2(h)
-    seed = Paper(doi="10.5555/f1-explore", status=PaperStatus.READY, min_depth=0)
-    stub = Paper(doi="10.9999/unknown-1", status=PaperStatus.QUEUED, min_depth=1)
-    db_session.add_all([seed, stub])
-    await db_session.flush()
-    db_session.add(Citation(citing_id=seed.id, cited_id=stub.id, sources=[SourceName.S2.value]))
-    await db_session.flush()
-    ctx = make_ctx(db_session, seed.id, depth=0)
-    step = ExploreStep(clients={SourceName.S2: s2})
-    seen: list[httpx.Request] = []
-    with mocked_sources(
-        [],
-        inspect=seen.append,
-        extra={key_for("POST", BATCH_URL): no_valid_ids_response()},
-    ):
-        result = await step.run(ctx)
-    assert result.outcome == "continue"
-    batch_calls = [r for r in seen if r.url.path == "/graph/v1/paper/batch"]
-    assert len(batch_calls) == 1  # the prefetch did happen, and the 400 did not raise
-    assert json.loads(batch_calls[0].content) == {"ids": ["DOI:10.9999/unknown-1"]}
-    enqueuer = cast("RecordingEnqueuer", ctx.enqueue)
-    assert stub.id in enqueuer.items, "the cited paper is still enqueued for individual resolution"
-    await h.aclose()

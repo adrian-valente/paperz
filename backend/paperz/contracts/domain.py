@@ -5,15 +5,21 @@ from enum import StrEnum
 
 
 class PaperStatus(StrEnum):
-    """Lifecycle of a paper (design §5)."""
+    """Lifecycle of a paper (design §5, sprint 6: the library model).
 
+    ``unprocessed`` is a reference that was never processed — the default for papers created
+    from reference lists. Only papers the user added to the library are ever processed, so a
+    ``queued`` status always means "a library paper waiting for its queue item".
+    """
+
+    UNPROCESSED = "unprocessed"
     QUEUED = "queued"
     RESOLVING = "resolving"
     PDF_SEARCH = "pdf_search"
     NEEDS_PDF = "needs_pdf"
     PARSING = "parsing"
     ANALYZING = "analyzing"
-    EXPLORING = "exploring"
+    FETCHING_REFERENCES = "fetching_references"
     READY = "ready"
     FAILED = "failed"
 
@@ -45,13 +51,6 @@ class QueueItemKind(StrEnum):
     PROCESS = "process"
     REPROCESS = "reprocess"
     RESUME_AFTER_PDF = "resume_after_pdf"
-
-
-class ExplorationRunState(StrEnum):
-    ACTIVE = "active"
-    PAUSED = "paused"
-    CANCELLED = "cancelled"
-    DONE = "done"
 
 
 class ArtifactKind(StrEnum):
@@ -86,8 +85,14 @@ class UserRole(StrEnum):
 
 
 class SettingKey(StrEnum):
-    """Keys of the runtime ``settings`` table (default values seeded by the migrations)."""
+    """Keys of the runtime ``settings`` table (default values seeded by the migrations).
 
+    ``EXPLORATION_MAX_DEPTH`` is **legacy**: merged migration 0002 still seeds the row from this
+    member on fresh databases, so it must stay importable; migration 0020 deletes the row and
+    nothing reads the key anymore (sprint 6 removed the setting with exploration).
+    """
+
+    # Legacy (see the class docstring): kept only so migration 0002 can seed it; 0020 deletes it.
     EXPLORATION_MAX_DEPTH = "exploration.max_depth"
     QUEUE_CONCURRENCY = "queue.concurrency"
     LLM_MODELS = "llm.models"

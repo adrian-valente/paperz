@@ -14,14 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import (
     ArtifactKind,
-    ExplorationRunState,
     PaperStatus,
     PdfStatus,
     QueueItemKind,
     QueueItemState,
     SourceName,
 )
-from paperz.contracts.events import ExplorationRunChanged
 from paperz.contracts.fakes import (
     FakePdfCandidateProvider,
     InMemoryBlobStore,
@@ -38,7 +36,7 @@ from paperz.contracts.sources import (
 )
 from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Paper
-from paperz.models.queue import ExplorationRun, QueueItem
+from paperz.models.queue import QueueItem
 from paperz.pipeline.steps.pdf_search import PdfSearchStep
 
 pytestmark = pytest.mark.db
@@ -61,8 +59,6 @@ def make_ctx(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=run_id,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=publisher or RecordingPublisher(),
@@ -144,22 +140,15 @@ async def test_pdf_search_fetches_validates_and_stores_pdf(
     assert await store.exists(artifacts[0].storage_key)
 
 
-async def test_pdf_search_parks_needs_pdf_and_refreshes_run(
-    db_session: AsyncSession, settings: Settings
-) -> None:
+async def test_pdf_search_parks_needs_pdf(db_session: AsyncSession, settings: Settings) -> None:
     paper = Paper(doi=DOI, status=PaperStatus.PDF_SEARCH, pdf_status=PdfStatus.UNKNOWN)
     db_session.add(paper)
-    await db_session.flush()
-    run = ExplorationRun(seed_paper_id=paper.id, max_depth=2, state=ExplorationRunState.ACTIVE)
-    db_session.add(run)
     await db_session.flush()
     db_session.add(
         QueueItem(
             paper_id=paper.id,
             kind=QueueItemKind.PROCESS,
             priority=40,
-            depth=1,
-            exploration_run_id=run.id,
             state=QueueItemState.QUEUED,
         )
     )
@@ -167,30 +156,14 @@ async def test_pdf_search_parks_needs_pdf_and_refreshes_run(
     publisher = RecordingPublisher()
     step = make_step(settings, candidates={})  # no OA copy anywhere
 
-    result = await step.run(make_ctx(db_session, paper.id, run_id=run.id, publisher=publisher))
+    result = await step.run(make_ctx(db_session, paper.id, publisher=publisher))
 
     assert result.outcome == "park"
     assert result.reason == "needs_pdf"
     row = (await db_session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
     assert row.status == PaperStatus.NEEDS_PDF
     assert row.pdf_status == PdfStatus.NOT_FOUND
-    refreshed = (
-        await db_session.execute(select(ExplorationRun).where(ExplorationRun.id == run.id))
-    ).scalar_one()
-    assert refreshed.counts == {
-        "discovered": 1,
-        "queued": 0,
-        "ready": 0,
-        "needs_pdf": 1,
-        "failed": 0,
-        "unexplored": 0,
-    }
-    # The run still has an open (parked) item: not done yet, but the event was published.
-    assert refreshed.state == ExplorationRunState.ACTIVE
-    events = [e for e in publisher.events if isinstance(e, ExplorationRunChanged)]
-    assert len(events) == 1
-    assert events[0].run_id == run.id
-    assert events[0].counts["needs_pdf"] == 1
+    # (The park event is published by the runner when it applies the step result, not here.)
 
 
 class _UnavailableProvider(FakePdfCandidateProvider):

@@ -11,11 +11,8 @@ import { queryKeys } from "@/lib/query-keys";
 
 const COUNTS: LibraryCounts = {
   all: 452,
-  seeds: 41,
-  explored: 411,
   needs_pdf: 37,
   labels: { "label-1": 6 },
-  label_seeds: { "label-1": 2 },
 };
 
 const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));

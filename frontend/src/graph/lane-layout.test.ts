@@ -263,6 +263,7 @@ describe("planLaneLayout / laneHeaderElement", () => {
       year: 2020,
       primary_type: { key: "method", name: "Method" },
       status: "ready",
+      in_library: true,
       in_library_citations: 2,
       ...overrides,
     };

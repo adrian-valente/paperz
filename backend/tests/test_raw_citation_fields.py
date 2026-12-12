@@ -76,7 +76,7 @@ async def test_grobid_raw_reference_stores_structured_fields(db_session: AsyncSe
         venue="International Conference on Machine Learning (ICML)",
         url="https://openreview.net/forum?id=abc123",
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]), depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]))
     assert stats.raw_edges_created == 1
     (edge,) = await _edges_of(db_session, citing.id)
     assert edge.cited_id is None
@@ -97,7 +97,7 @@ async def test_grobid_raw_reference_without_url_stores_none(db_session: AsyncSes
         authors=["A. Author"],
         year=2026,
     )
-    await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]), depth=0)
+    await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]))
     (edge,) = await _edges_of(db_session, citing.id)
     assert edge.raw_title == "Qwen3-VL-Emb-2B"
     assert edge.raw_year == 2026
@@ -131,7 +131,7 @@ async def test_grobid_reference_updates_existing_raw_edge_fields(db_session: Asy
         venue="ICML",
         url="https://openreview.net/forum?id=abc123",
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]), depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]))
     assert stats.matched_edges == 1 and stats.raw_edges_created == 0
     edges = await _edges_of(db_session, citing.id)
     assert len(edges) == 1
@@ -161,7 +161,7 @@ async def test_grobid_reference_matches_raw_edge_by_title_containment(
         year=2021,
         url="https://doi.org/10.48550/arxiv.2104.08821",
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]), depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]))
     assert stats.matched_edges == 1 and stats.raw_edges_created == 0
     (edge,) = await _edges_of(db_session, citing.id)
     assert edge.raw_reference == s2_raw  # the stored raw string is kept
@@ -185,7 +185,7 @@ async def test_resolved_edge_from_grobid_carries_raw_fields_as_fallback(
     db_session.add(PaperAuthor(paper_id=cited.id, author_id=author.id, position=0))
     await db_session.flush()
     ref = ParsedReference(key="b0", title=CLIP_TITLE, authors=["Alec Radford"], year=2021)
-    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]), depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([ref]))
     assert stats.edges_created == 1
     (edge,) = await _edges_of(db_session, citing.id)
     assert edge.cited_id == cited.id
@@ -233,8 +233,6 @@ async def test_resolve_step_stores_fields_on_idless_s2_raw_ref(
         paper_id=paper.id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -298,8 +296,6 @@ async def test_resolve_step_merge_keeps_existing_raw_fields(
         paper_id=paper.id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),

@@ -146,10 +146,7 @@ describe("useEvents event handling", () => {
     const source = currentSource();
     act(() => source.emitOpen());
     act(() => source.emit("paper.status", { type: "paper.status", paper_id: "p", status: "ready" }));
-    act(() => source.emitMessage({ type: "exploration_run", run_id: "r", seed_paper_id: "p", state: "active", counts: {} }));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["papers"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["exploration-runs"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["queue"] });
   });
 
   it("ignores malformed payloads without throwing", () => {

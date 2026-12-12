@@ -46,7 +46,6 @@ async def test_backfill_skips_pdf_but_unparsed_paper_whose_reprocess_would_be_a_
             kind=QueueItemKind.REPROCESS,
             state=QueueItemState.QUEUED,
             priority=80,
-            depth=0,
             steps=None,
             analysis_substeps=[AnalysisSubstepName.EMBED],
         )

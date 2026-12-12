@@ -19,10 +19,6 @@ EXPECTED_ENDPOINTS: set[tuple[str, str]] = {
     ("/api/v1/queue/pause", "post"),
     ("/api/v1/queue/resume", "post"),
     ("/api/v1/queue/items/{item_id}", "patch"),
-    ("/api/v1/exploration-runs", "get"),
-    ("/api/v1/exploration-runs/{run_id}/pause", "post"),
-    ("/api/v1/exploration-runs/{run_id}/resume", "post"),
-    ("/api/v1/exploration-runs/{run_id}/cancel", "post"),
     ("/api/v1/events", "get"),
 }
 
@@ -34,8 +30,6 @@ EXPECTED_SCHEMAS = {
     "CitationEdge",
     "CitationsResponse",
     "EventEnvelope",
-    "ExplorationRunCounts",
-    "ExplorationRunView",
     "PaperDetail",
     "PaperListItem",
     "PaperListResponse",
@@ -50,7 +44,6 @@ EXPECTED_SCHEMAS = {
     "QueueStepChanged",
     "QueueStateChanged",
     "PaperStatusChanged",
-    "ExplorationRunChanged",
     "SourcePaused",
 }
 

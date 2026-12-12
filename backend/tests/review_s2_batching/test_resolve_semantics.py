@@ -39,13 +39,11 @@ SEED_DOI = "10.5555/rev-seed"
 SEED_S2 = "d" * 40
 
 
-def make_ctx(session: AsyncSession, paper_id: uuid.UUID, *, depth: int = 0) -> StepContext:
+def make_ctx(session: AsyncSession, paper_id: uuid.UUID) -> StepContext:
     return StepContext(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=depth,
-        exploration_run_id=None,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),

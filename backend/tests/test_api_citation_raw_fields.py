@@ -46,11 +46,16 @@ async def test_citations_raw_fields_stored_and_fallback(
         year=2017,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
-        is_seed=True,
+        in_library=True,
         doi="10.48550/arxiv.1706.03762",
     )
     cited = await _paper(
-        db, title="Deep Residual Learning", year=2016, status=PaperStatus.READY, doi="10.1109/x"
+        db,
+        title="Deep Residual Learning",
+        year=2016,
+        status=PaperStatus.READY,
+        doi="10.1109/x",
+        in_library=True,
     )
     # stored columns (as the pipeline / migration 0014 writes them)
     db.add(

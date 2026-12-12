@@ -18,7 +18,8 @@ export const PAPER_STATUSES = [
   "needs_pdf",
   "parsing",
   "analyzing",
-  "exploring",
+  "fetching_references",
+  "unprocessed",
   "ready",
   "failed",
 ] as const;
@@ -38,7 +39,8 @@ export const SEARCH_STATUS_LABELS: Record<(typeof PAPER_STATUSES)[number], strin
   needs_pdf: "Needs PDF",
   parsing: "Parsing",
   analyzing: "Analyzing",
-  exploring: "Exploring",
+  fetching_references: "Fetching references",
+  unprocessed: "Not processed",
   ready: "Ready",
   failed: "Failed",
 };

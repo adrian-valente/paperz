@@ -56,8 +56,7 @@ const SEED = makeDetail({
   venue: "NeurIPS",
   status: "ready",
   pdf_status: "found",
-  is_seed: true,
-  min_depth: 0,
+  in_library: true,
   citation_key: "vaswani2017attention",
   ids: { doi: "10.48550/arxiv.1706.03762", arxiv_id: "1706.03762", s2_id: "abc123s2" },
   field_sources: { title: "s2", abstract: "s2", venue: "crossref", year: "arxiv" },
@@ -89,8 +88,7 @@ const REFERENCE = makeDetail({
   title: "Deep Residual Learning",
   status: "ready",
   pdf_status: "found",
-  is_seed: false,
-  min_depth: 1,
+  in_library: false,
 });
 
 const STUB = makeDetail({
@@ -98,8 +96,7 @@ const STUB = makeDetail({
   title: "Graph Representation Learning with Transformers",
   status: "queued",
   pdf_status: "unknown",
-  is_seed: false,
-  min_depth: 1,
+  in_library: false,
 });
 
 const RUNNING = makeDetail({
@@ -108,15 +105,13 @@ const RUNNING = makeDetail({
   status: "pdf_search",
   pdf_status: "searching",
   artifacts: [],
-  is_seed: false,
-  min_depth: 2,
+  in_library: false,
   queue: {
     item_id: "item-1",
     kind: "process",
     state: "running",
     current_step: "pdf_search",
     priority: 40,
-    depth: 2,
     position: null,
     attempts: 1,
     last_error: null,
@@ -135,7 +130,6 @@ const QUEUED = makeDetail({
     state: "queued",
     current_step: null,
     priority: 40,
-    depth: 1,
     position: 3,
     attempts: 0,
     last_error: null,
@@ -154,7 +148,6 @@ const FAILED = makeDetail({
     state: "failed",
     current_step: "parse",
     priority: 40,
-    depth: 1,
     position: null,
     attempts: 3,
     last_error: "GROBID timed out",
@@ -348,12 +341,10 @@ describe("PaperPage — essentials header (A2)", () => {
       kind: "process",
       state: "queued",
       priority: 40,
-      depth: 1,
       current_step: null,
       attempts: 0,
       last_error: null,
       position: 3,
-      exploration_run_id: null,
       enqueued_by: null,
       enqueued_at: "2026-11-25T17:45:00Z",
       started_at: null,
@@ -504,7 +495,7 @@ describe("PaperPage — disclosure stack (A3)", () => {
     expect(sources).toContain("Source: Crossref"); // venue
     expect(sources).toContain("Source: arXiv"); // year
     expect(within(details).getByText(/Title: Semantic Scholar/)).toBeInTheDocument();
-    expect(within(details).getByText("Seed (added by hand)")).toBeInTheDocument();
+    expect(within(details).getByText("In your library (added by hand)")).toBeInTheDocument();
   });
 
   it("Links & files: the landing page externally, the stored PDF from the files route", async () => {

@@ -1,7 +1,7 @@
 /**
  * The action row of the paper header (A2, slide 04): Read (filled; disabled with its reason when
  * there is no PDF), Graph (the ego graph, `OpenGraphLink`), Note (unfolds and focuses the Notes
- * row), Make seed (only on a paper that is not a seed, with its confirm) and More:
+ * row), Add to library (only on a paper that is not in the library, with its confirm) and More:
  * reprocess (all steps or one), upload a PDF, copy the citation key, and the paper's external
  * pages (DOI, arXiv, PubMed, Semantic Scholar). The row wraps on a narrow window (slide 13);
  * every button keeps its icon and its label.
@@ -45,7 +45,7 @@ export function PaperActions({
   onPickPdf: () => void;
   uploading: boolean;
   onCopyCitationKey: (key: string) => void;
-  /** Make seed (shown while the paper is not a seed). */
+  /** Add to library (shown while the paper is not in the library). */
   seed: MakeSeedControl;
 }) {
   const links = externalIdLinks(paper.ids);

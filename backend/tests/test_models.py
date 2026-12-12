@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import (
     ArtifactKind,
-    ExplorationRunState,
     PaperStatus,
     PdfStatus,
     QueueItemKind,
@@ -28,7 +27,7 @@ from paperz.contracts.pipeline import StepName
 from paperz.contracts.sources import IdKind
 from paperz.models.ops import ExternalCache, RateLimitBucket, Setting
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAlias, PaperAuthor
-from paperz.models.queue import ExplorationRun, QueueItem, QueueState, StepTiming
+from paperz.models.queue import QueueItem, QueueState, StepTiming
 from paperz.models.users import ApiToken, Invite, User, UserPaperState
 
 
@@ -66,8 +65,7 @@ async def test_every_table_accepts_a_row_and_round_trips(db_session: AsyncSessio
         venue="ICLR",
         doi="10.1234/abc",
         citation_key="smith2021graph",
-        is_seed=True,
-        min_depth=0,
+        in_library=True,
         added_by=user.id,
         status=PaperStatus.NEEDS_PDF,
         pdf_status=PdfStatus.FOUND,
@@ -96,21 +94,11 @@ async def test_every_table_accepts_a_row_and_round_trips(db_session: AsyncSessio
             citing_id=paper.id, cited_id=other.id, raw_reference=None, sources=[SourceName.S2.value]
         )
     )
-    run = ExplorationRun(
-        seed_paper_id=paper.id,
-        max_depth=2,
-        state=ExplorationRunState.ACTIVE,
-        counts={"discovered": 3},
-    )
-    db_session.add(run)
-    await db_session.flush()
     item = QueueItem(
         paper_id=paper.id,
         kind=QueueItemKind.RESUME_AFTER_PDF,
-        steps=[StepName.PARSE, StepName.EXPLORE],
+        steps=[StepName.PARSE, StepName.REFERENCES],
         priority=90,
-        depth=1,
-        exploration_run_id=run.id,
         state=QueueItemState.RUNNING,
         current_step=StepName.PARSE,
         start_step=StepName.PARSE,
@@ -142,7 +130,7 @@ async def test_every_table_accepts_a_row_and_round_trips(db_session: AsyncSessio
 
     # Real database round-trip: expire everything and re-select (ids captured first: accessing
     # an expired attribute would lazy-load synchronously and fail in async context).
-    paper_id, item_id, run_id, other_id, user_id = paper.id, item.id, run.id, other.id, user.id
+    paper_id, item_id, other_id, user_id = paper.id, item.id, other.id, user.id
     db_session.expire_all()
     loaded_paper = (
         await db_session.execute(select(Paper).where(Paper.id == paper_id))
@@ -151,8 +139,7 @@ async def test_every_table_accepts_a_row_and_round_trips(db_session: AsyncSessio
     assert loaded_paper.pdf_status == PdfStatus.FOUND
     assert loaded_paper.last_completed_step == StepName.PDF_SEARCH
     assert loaded_paper.field_sources == {"abstract": "s2", "venue": "crossref"}
-    assert loaded_paper.is_seed is True
-    assert loaded_paper.min_depth == 0
+    assert loaded_paper.in_library is True
     assert isinstance(loaded_paper.id, uuid.UUID)
     assert loaded_paper.created_at is not None and loaded_paper.updated_at is not None
 
@@ -163,11 +150,10 @@ async def test_every_table_accepts_a_row_and_round_trips(db_session: AsyncSessio
     assert loaded_item.kind == QueueItemKind.RESUME_AFTER_PDF
     assert loaded_item.current_step == StepName.PARSE
     assert loaded_item.start_step == StepName.PARSE
-    assert loaded_item.steps == [StepName.PARSE, StepName.EXPLORE]
+    assert loaded_item.steps == [StepName.PARSE, StepName.REFERENCES]
     assert loaded_item.attempts == 2
     assert loaded_item.last_error == "boom"
     assert loaded_item.enqueued_by == user_id
-    assert loaded_item.exploration_run_id == run_id
 
     loaded_citation = (
         await db_session.execute(select(Citation).where(Citation.citing_id == paper_id))
@@ -175,12 +161,6 @@ async def test_every_table_accepts_a_row_and_round_trips(db_session: AsyncSessio
     assert loaded_citation.cited_id == other_id
     assert loaded_citation.sources == [SourceName.S2.value]
     assert loaded_citation.contexts == {}
-
-    loaded_run = (
-        await db_session.execute(select(ExplorationRun).where(ExplorationRun.id == run_id))
-    ).scalar_one()
-    assert loaded_run.state == ExplorationRunState.ACTIVE
-    assert loaded_run.counts == {"discovered": 3}
 
     loaded_state = (await db_session.execute(select(UserPaperState))).scalar_one()
     assert loaded_state.read_status.value == "unread"
@@ -198,10 +178,9 @@ async def test_server_defaults(db_session: AsyncSession) -> None:
     loaded_paper = (
         await db_session.execute(select(Paper).where(Paper.id == paper_id))
     ).scalar_one()
-    assert loaded_paper.status == PaperStatus.QUEUED
+    assert loaded_paper.status == PaperStatus.UNPROCESSED  # a new paper is a reference until added
     assert loaded_paper.pdf_status == PdfStatus.UNKNOWN
-    assert loaded_paper.is_seed is False
-    assert loaded_paper.min_depth == 0
+    assert loaded_paper.in_library is False
     assert loaded_paper.id is not None and loaded_paper.created_at is not None
     loaded_item = (
         await db_session.execute(select(QueueItem).where(QueueItem.id == item_id))
@@ -309,18 +288,14 @@ async def test_paper_aliases_unique_per_kind_value(db_session: AsyncSession) -> 
 @pytest.mark.db
 async def test_settings_table_is_writable(db_session: AsyncSession) -> None:
     setting = (
-        await db_session.execute(
-            select(Setting).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
-        )
+        await db_session.execute(select(Setting).where(Setting.key == SettingKey.QUEUE_CONCURRENCY))
     ).scalar_one()
-    assert setting.value == 1  # seeded 2 by migration 0002, moved to 1 by 0006
+    assert setting.value == 1  # seeded by migration 0002
     setting.value = 3
     await db_session.flush()
     db_session.expire_all()
     reloaded = (
-        await db_session.execute(
-            select(Setting).where(Setting.key == SettingKey.EXPLORATION_MAX_DEPTH)
-        )
+        await db_session.execute(select(Setting).where(Setting.key == SettingKey.QUEUE_CONCURRENCY))
     ).scalar_one()
     assert reloaded.value == 3
 

@@ -53,7 +53,7 @@ async def _run(
             )
         ],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=doc, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=doc)
     edges = list(
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
         .scalars()

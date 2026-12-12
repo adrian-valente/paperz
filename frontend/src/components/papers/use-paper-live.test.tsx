@@ -29,7 +29,6 @@ const RUNNING_ANALYZE: PaperQueueStatus = {
   state: "running",
   current_step: "analyze",
   priority: 80,
-  depth: 0,
   position: null,
   attempts: 1,
   last_error: null,
@@ -85,7 +84,7 @@ describe("usePaperLive", () => {
     expect(screen.getByTestId("substep")).toHaveTextContent("label");
     rerender(
       <QueryClientProvider client={queryClient}>
-        <Probe queue={{ ...RUNNING_ANALYZE, current_step: "explore" }} />
+        <Probe queue={{ ...RUNNING_ANALYZE, current_step: "references" }} />
       </QueryClientProvider>,
     );
     expect(screen.getByTestId("substep")).toHaveTextContent("none");

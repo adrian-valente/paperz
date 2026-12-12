@@ -1,9 +1,8 @@
 """Review tests: the parse step must never enqueue anything.
 
-The task spec: "the explore step enqueues it if depth allows; do not enqueue here". Stubs created
-from GROBID references are discovered with ``min_depth = depth + 1`` and picked up by explore when
-the citing paper's own explore step runs. This is a PASSING regression test: it pins the contract
-that ``ParseStep.run`` performs no ``ctx.enqueue`` calls even when it creates stub papers.
+Stubs created from GROBID references are references (``unprocessed``, not in the library) and are
+never enqueued. This is a PASSING regression test: it pins the contract that ``ParseStep.run``
+performs no ``ctx.enqueue`` calls even when it creates stub papers.
 """
 
 import uuid
@@ -13,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.blobstore import sha256_hex
-from paperz.contracts.domain import ArtifactKind, PdfStatus, QueueItemKind, SourceName
+from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus, QueueItemKind, SourceName
 from paperz.contracts.fakes import (
     FakeGrobidClient,
     InMemoryBlobStore,
@@ -75,8 +74,6 @@ async def test_parse_creates_stubs_but_never_enqueues(
         paper_id=paper.id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=enqueuer,
         publish=RecordingPublisher(),
@@ -97,8 +94,8 @@ async def test_parse_creates_stubs_but_never_enqueues(
     )
     assert stubs
     for stub in stubs:
-        assert stub.min_depth == 1  # depth + 1, mirroring resolve
-    # ...but nothing was enqueued: explore owns that
+        assert stub.status == PaperStatus.UNPROCESSED  # a reference: never enqueued
+    # ...but nothing was enqueued: references are never processed
     assert enqueuer.items == {}
     # and the paper was parsed
     assert (

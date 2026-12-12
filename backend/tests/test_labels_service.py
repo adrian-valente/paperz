@@ -1102,7 +1102,6 @@ async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
             kind=QueueItemKind.PROCESS,
             state=QueueItemState.QUEUED,
             priority=0,
-            depth=0,
         )
     )
     parked = await make_paper(
@@ -1117,7 +1116,6 @@ async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
         kind=QueueItemKind.PROCESS,
         state=QueueItemState.PARKED,
         priority=0,
-        depth=0,
     )
     db_session.add(parked_item)
     await db_session.flush()
@@ -1213,7 +1211,6 @@ async def test_enqueue_label_backfill_restricts_to_label_substep_and_reuses_park
         kind=QueueItemKind.PROCESS,
         state=QueueItemState.PARKED,
         priority=0,
-        depth=0,
     )
     db_session.add(parked_item)
     await db_session.flush()

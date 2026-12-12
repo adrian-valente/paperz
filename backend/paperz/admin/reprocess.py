@@ -119,7 +119,6 @@ async def enqueue_reprocess(
     session: AsyncSession,
     *,
     paper_id: UUID,
-    depth: int,
     steps: list[StepName] | None,
     enqueued_by: UUID | None,
     substeps: list[AnalysisSubstepName] | None = None,
@@ -136,8 +135,6 @@ async def enqueue_reprocess(
         paper_id=paper_id,
         kind=QueueItemKind.REPROCESS,
         priority=Priority.MANUAL_REPROCESS,
-        depth=depth,
-        exploration_run_id=None,
         enqueued_by=enqueued_by,
         start_step=start_step_of(steps),
     )
@@ -186,7 +183,6 @@ async def bulk_reprocess(
         await enqueue_reprocess(
             session,
             paper_id=paper.id,
-            depth=paper.min_depth,
             steps=steps,
             enqueued_by=enqueued_by,
         )

@@ -47,7 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.admin.reprocess import enqueue_reprocess
 from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.blobstore import BlobStore
-from paperz.contracts.domain import QueueItemKind
+from paperz.contracts.domain import PaperStatus, QueueItemKind
 from paperz.contracts.pipeline import StepName
 from paperz.contracts.references import DifferentWorkBasis, ReferenceCheckVerdict
 from paperz.contracts.repos import CacheRepo
@@ -136,9 +136,9 @@ async def _invalid_identifier_stubs(session: AsyncSession, citing_id: UUID) -> l
         )
         if not has_invalid_id:
             continue
-        if stub.is_seed or stub.added_by is not None:
+        if stub.in_library or stub.added_by is not None:
             continue
-        if stub.status.value != "queued" or stub.last_completed_step is not None:
+        if stub.status != PaperStatus.UNPROCESSED or stub.last_completed_step is not None:
             continue
         other_edges = (
             await session.execute(
@@ -252,13 +252,10 @@ async def reconcile_paper(
         session,
         citing=paper,
         doc=doc,
-        depth=paper.min_depth,
         plan=plan,
         supersede_pending=False,
     )
-    s2_stats = await reconcile_s2_edges(
-        session, citing=paper, doc=doc, s2_refs=s2_refs, plan=plan, depth=paper.min_depth
-    )
+    s2_stats = await reconcile_s2_edges(session, citing=paper, doc=doc, s2_refs=s2_refs, plan=plan)
     report.artifacts_dropped = ref_stats.artifacts_dropped + await _delete_stored_artifact_edges(
         session, paper.id
     )
@@ -288,7 +285,6 @@ async def reconcile_paper(
             await enqueue_reprocess(
                 session,
                 paper_id=paper.id,
-                depth=paper.min_depth,
                 steps=[StepName.ANALYZE],
                 enqueued_by=None,
                 substeps=[AnalysisSubstepName.CHECK_REFERENCES],

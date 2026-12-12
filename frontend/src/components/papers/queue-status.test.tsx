@@ -38,7 +38,6 @@ function makeQueue(overrides: Partial<PaperQueueStatus> = {}): PaperQueueStatus 
     state: "queued",
     current_step: null,
     priority: 40,
-    depth: 1,
     position: 3,
     attempts: 0,
     last_error: null,

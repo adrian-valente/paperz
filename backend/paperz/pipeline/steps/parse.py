@@ -207,15 +207,13 @@ class ParseStep:
         # Reconcile S2's reference list with GROBID's. The list is read without the
         # network (response cache, else the paper's current S2 edges); the plan decides the
         # clear cases deterministically and records the ambiguous ones as pending checks for
-        # the check_references sub-step (which runs before explore, so a wrong link is never
-        # explored).
+        # the check_references sub-step (which runs before references, so a wrong link is never
+        # fetched).
         s2_refs = await load_s2_refs(self._cache, session, paper)
         plan = plan_reconciliation(doc.references, s2_refs)
-        ref_stats = await apply_grobid_references(
-            session, citing=paper, doc=doc, depth=ctx.depth, plan=plan
-        )
+        ref_stats = await apply_grobid_references(session, citing=paper, doc=doc, plan=plan)
         s2_stats = await reconcile_s2_edges(
-            session, citing=paper, doc=doc, s2_refs=s2_refs, plan=plan, depth=ctx.depth
+            session, citing=paper, doc=doc, s2_refs=s2_refs, plan=plan
         )
         hits = extract_artifact_hits(
             doc.sections, reference_texts=[ref.raw or "" for ref in doc.references]
@@ -228,10 +226,9 @@ class ParseStep:
                 citing=paper,
                 clients=self._clients,
                 doc=doc,
-                depth=ctx.depth,
                 cache=self._cache,
                 max_searches=(
-                    MAX_SEARCHES_SEED_PAPER if ctx.depth == 0 else MAX_SEARCHES_PER_PAPER
+                    MAX_SEARCHES_SEED_PAPER if paper.in_library else MAX_SEARCHES_PER_PAPER
                 ),
             )
         await session.flush()

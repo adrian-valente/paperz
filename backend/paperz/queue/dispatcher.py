@@ -52,11 +52,9 @@ CLAIM_SQL = text(
     WITH next AS (
         SELECT qi.id
         FROM queue_items qi
-        LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
         WHERE qi.state = 'queued'
           AND (qi.not_before IS NULL OR qi.not_before <= now())
-          AND (qi.exploration_run_id IS NULL OR er.state = 'active')
-        ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+        ORDER BY qi.priority DESC, qi.enqueued_at ASC
         LIMIT 1
         FOR UPDATE OF qi SKIP LOCKED
     )
@@ -240,48 +238,23 @@ class Dispatcher:
 
         ``claim_started_at`` is the ``started_at`` written by the claim (the ownership epoch);
         when omitted it is read from the item. Between steps the runner also stops if the
-        item's exploration run was cancelled (design §6.6).
+        ``should_continue`` callback says so (queue paused or shutting down).
         """
         stop_beat = asyncio.Event()
         epoch = claim_started_at if claim_started_at is not None else self.claim_epochs.get(item_id)
         beat = asyncio.create_task(self._heartbeat_loop(item_id, stop_beat, epoch))
 
-        async def continue_with_run_check() -> bool:
-            if should_continue is not None and not await should_continue():
-                return False
-            return await self._run_not_cancelled(item_id)
-
         try:
             return await self.pipeline.run_item(
                 self.sessionmaker,
                 item_id,
-                should_continue=continue_with_run_check,
+                should_continue=should_continue,
                 claim_started_at=claim_started_at,
             )
         finally:
             stop_beat.set()
             await asyncio.gather(beat, return_exceptions=True)
             self.claim_epochs.pop(item_id, None)
-
-    async def _run_not_cancelled(self, item_id: UUID) -> bool:
-        """Whether the item's exploration run (if any) is not cancelled."""
-        async with self.sessionmaker() as session:
-            ok = (
-                await session.execute(
-                    text(
-                        """
-                        SELECT EXISTS(
-                            SELECT 1 FROM queue_items qi
-                            LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
-                            WHERE qi.id = :item_id AND qi.state = 'running'
-                              AND (qi.exploration_run_id IS NULL OR er.state <> 'cancelled')
-                        )
-                        """
-                    ),
-                    {"item_id": item_id},
-                )
-            ).scalar_one()
-            return bool(ok)
 
     async def _heartbeat_loop(
         self, item_id: UUID, stop: asyncio.Event, epoch: datetime | None = None

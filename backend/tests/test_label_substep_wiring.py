@@ -78,8 +78,6 @@ def make_step_ctx_with_item(
         paper_id=paper_id,
         queue_item_id=item_id,
         kind=QueueItemKind.REPROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db,
         enqueue=RecordingEnqueuer(),
         publish=publisher,

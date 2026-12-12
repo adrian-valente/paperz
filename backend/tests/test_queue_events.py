@@ -74,8 +74,6 @@ async def test_claim_and_run_publish_the_full_event_sequence(
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=100,
-                depth=0,
-                exploration_run_id=None,
                 enqueued_by=None,
             )
         events = await listener.drain(0.3)
@@ -111,7 +109,7 @@ async def test_claim_and_run_publish_the_full_event_sequence(
             "pdf_search",
             "parse",
             "analyze",
-            "explore",
+            "references",
         ]
         status_events = [e for e in events if isinstance(e, PaperStatusChanged)]
         assert status_events[-1].status is PaperStatus.READY
@@ -154,8 +152,6 @@ async def test_rollback_publishes_nothing(committed_db: CommittedDB, settings: S
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=1,
-                depth=1,
-                exploration_run_id=None,
                 enqueued_by=None,
             )
             await session.rollback()

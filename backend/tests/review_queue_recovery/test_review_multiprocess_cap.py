@@ -48,8 +48,6 @@ async def test_three_processes_never_exceed_concurrency_three(
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=10 + i,
-                depth=0,
-                exploration_run_id=None,
                 enqueued_by=None,
             )
         await session.execute(
@@ -135,4 +133,4 @@ async def test_three_processes_never_exceed_concurrency_three(
         for paper in papers:
             row = (await session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
             assert row.status is PaperStatus.READY
-            assert row.last_completed_step is StepName.EXPLORE
+            assert row.last_completed_step is StepName.REFERENCES

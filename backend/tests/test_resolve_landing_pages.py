@@ -54,7 +54,8 @@ from paperz.queue.fakes import fake_steps
 from paperz.sources.crossref import BASE_URL as CROSSREF_BASE
 from paperz.sources.crossref import CrossrefClient
 from tests.fixture_support import Harness, key_for, mocked_sources
-from tests.test_queue_support import (  # fixture re-export
+from tests.test_queue_support import (
+    # fixture re-export,
     TEST_POLL,
     get_item,
     get_paper,
@@ -397,13 +398,11 @@ async def test_crossref_search_bibliographic_other_400_is_an_error() -> None:
 # ------------------------------------------------------------- resolve step (db)
 
 
-def make_ctx(session: AsyncSession, paper_id: uuid.UUID, *, depth: int = 0) -> StepContext:
+def make_ctx(session: AsyncSession, paper_id: uuid.UUID) -> StepContext:
     return StepContext(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=depth,
-        exploration_run_id=None,
         session=session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),

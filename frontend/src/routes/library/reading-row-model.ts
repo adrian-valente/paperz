@@ -47,8 +47,10 @@ export function rowException(
       return { tone: "live", text: "Resolving" };
     case "parsing":
       return { tone: "live", text: "Parsing PDF" };
-    case "exploring":
-      return { tone: "live", text: "Exploring references" };
+    case "fetching_references":
+      return { tone: "live", text: "Fetching references" };
+    case "unprocessed":
+      return { tone: "muted", text: "Reference" };
     case "queued":
       return { tone: "waiting", text: "Queued" };
     case "needs_pdf":

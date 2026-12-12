@@ -18,21 +18,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import (
-    ExplorationRunState,
     PaperStatus,
     PdfStatus,
     QueueItemState,
     SourceName,
 )
 from paperz.contracts.events import (
-    ExplorationRunChanged,
     QueueItemChanged,
     QueueStateChanged,
 )
 from paperz.contracts.repos import CircuitBreakerRepo
 from paperz.core.ratelimit import RATE_LIMITS
 from paperz.models.papers import Author, Citation, Paper, PaperAuthor
-from paperz.models.queue import ExplorationRun, QueueItem, QueueState
+from paperz.models.queue import QueueItem, QueueState
 from paperz.queue.events import PgEventPublisher
 from paperz.schemas.papers import AuthorOut, PaperListItem
 from paperz.schemas.queue import (
@@ -86,8 +84,7 @@ def list_item(paper: Paper, authors: list[Author], *, citing_count: int = 0) -> 
         venue=paper.venue,
         status=paper.status,
         pdf_status=paper.pdf_status,
-        is_seed=paper.is_seed,
-        min_depth=paper.min_depth,
+        in_library=paper.in_library,
         citation_key=paper.citation_key,
         citing_count=citing_count,
         pdf_searched_at=paper.pdf_searched_at,
@@ -143,12 +140,10 @@ async def _item_view(
         kind=item.kind,
         state=item.state,
         priority=item.priority,
-        depth=item.depth,
         current_step=item.current_step.value if item.current_step is not None else None,
         attempts=item.attempts,
         last_error=item.last_error,
         position=position,
-        exploration_run_id=item.exploration_run_id,
         enqueued_by=item.enqueued_by,
         enqueued_at=item.enqueued_at,
         started_at=item.started_at,
@@ -157,19 +152,17 @@ async def _item_view(
 
 
 #: The claimable-item filter of the dispatcher's ``CLAIM_SQL`` (keep the two in sync), so what the
-#: UI shows as next is what the dispatcher will pick (paused/cancelled runs and backed-off items
-#: skipped).
+#: UI shows as next is what the dispatcher will pick (backed-off items skipped).
 _CLAIMABLE_QUEUED_SQL = """
     qi.state = 'queued'
-      AND (qi.exploration_run_id IS NULL OR er.state = 'active')
       AND (qi.not_before IS NULL OR qi.not_before <= now())
 """
 
 
 async def position_of(session: AsyncSession, item: QueueItem) -> int | None:
     """The 1-based claim position of a ``queued`` item among the claimable items, or ``None``
-    when the item is not claimable right now (its run is paused/cancelled, or it is in retry
-    backoff) — the same filter the dispatcher's claim uses."""
+    when the item is not claimable right now (it is in retry backoff) — the same filter the
+    dispatcher's claim uses."""
     row = (
         await session.execute(
             text(
@@ -177,10 +170,9 @@ async def position_of(session: AsyncSession, item: QueueItem) -> int | None:
                 WITH ranked AS (
                     SELECT qi.id,
                            row_number() OVER (
-                               ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+                               ORDER BY qi.priority DESC, qi.enqueued_at ASC
                            ) AS position
                     FROM queue_items qi
-                    LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
                     WHERE {_CLAIMABLE_QUEUED_SQL}
                 )
                 SELECT position FROM ranked WHERE id = :item_id
@@ -248,19 +240,17 @@ async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
     view shows the latter two in the same table, with resume/retry actions.
 
     The queued part uses the same filter and order as the dispatcher's claim (design §6.7), so
-    what the UI shows as "next" is what the dispatcher will pick: items of paused/cancelled
-    exploration runs and items whose ``not_before`` (retry backoff / defer) is in the future are
-    skipped.
+    what the UI shows as "next" is what the dispatcher will pick: items whose ``not_before``
+    (retry backoff / defer) is in the future are skipped.
     """
     queued_rows = (
         await session.execute(
             text(
                 f"""
                 SELECT qi.id, row_number() OVER (
-                    ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+                    ORDER BY qi.priority DESC, qi.enqueued_at ASC
                 ) AS position
                 FROM queue_items qi
-                LEFT JOIN exploration_runs er ON er.id = qi.exploration_run_id
                 WHERE {_CLAIMABLE_QUEUED_SQL}
                 ORDER BY position
                 LIMIT :limit
@@ -276,7 +266,7 @@ async def _next_items(session: AsyncSession, limit: int) -> list[QueueItemView]:
                 SELECT qi.id, NULL AS position
                 FROM queue_items qi
                 WHERE qi.state = 'parked'
-                ORDER BY qi.priority DESC, qi.depth ASC, qi.enqueued_at ASC
+                ORDER BY qi.priority DESC, qi.enqueued_at ASC
                 LIMIT :limit
                 """
             ),
@@ -403,8 +393,7 @@ async def get_overview(
 
     ``breaker`` is the ``CircuitBreakerRepo`` used to list ``paused_sources`` (the API passes
     the Postgres implementation; ``None`` reports no pauses). ``by_state`` counts items in every
-    state (the UI shows failed/done counts too); ``by_depth`` counts the non-terminal items
-    (the pending work) by depth.
+    state (the UI shows failed/done counts too).
     """
     qs = (await session.execute(select(QueueState))).scalar_one()
     running_row = (
@@ -428,22 +417,13 @@ async def get_overview(
         await session.execute(select(QueueItem.state, func.count()).group_by(QueueItem.state))
     ).all():
         by_state[state] = count
-    by_depth: dict[int, int] = {}
-    for depth, count in (
-        await session.execute(
-            select(QueueItem.depth, func.count())
-            .where(QueueItem.state.in_(OPEN_STATES))
-            .group_by(QueueItem.depth)
-        )
-    ).all():
-        by_depth[depth] = count
 
     return QueueOverview(
         paused=qs.paused,
         paused_reason=qs.paused_reason,
         concurrency=qs.concurrency,
         running=running,
-        counts=QueueCounts(by_state=by_state, by_depth=by_depth),
+        counts=QueueCounts(by_state=by_state),
         next_items=await _next_items(session, next_n),
         eta_seconds=await compute_eta_seconds(session),
         paused_sources=await _paused_sources(breaker),
@@ -536,10 +516,6 @@ async def drop(session: AsyncSession, item_id: UUID, *, by: UUID | None = None) 
 async def retry(session: AsyncSession, item_id: UUID) -> QueueItem:
     """Re-enqueue a ``failed`` item at its original priority (PATCH with an empty body).
 
-    The dispatcher only claims items of ``active`` runs, so a ``done`` run is reactivated
-    (``refresh_run`` marks it done again once the item finishes) and an item of a ``cancelled``
-    run is detached from it; a ``paused`` run keeps the item waiting until it is resumed.
-
     Raises ``ValueError`` (API 409) if the paper already has another non-terminal item —
     re-queueing the failed row would violate ``uq_queue_items_open_paper``.
     """
@@ -572,99 +548,9 @@ async def retry(session: AsyncSession, item_id: UUID) -> QueueItem:
     except IntegrityError as exc:
         # Lost a race with a concurrent enqueue of the same paper.
         raise ValueError(f"paper {item.paper_id} already has an open queue item") from exc
-    if item.exploration_run_id is not None:
-        run = await _locked_run(session, item.exploration_run_id)
-        if run.state == ExplorationRunState.DONE:
-            await _set_run_state(session, run, ExplorationRunState.ACTIVE)
-        elif run.state == ExplorationRunState.CANCELLED:
-            item.exploration_run_id = None
-            await session.flush()
     await PgEventPublisher(session)(
         QueueItemChanged(
             item_id=item.id, paper_id=item.paper_id, state=item.state, priority=item.priority
         )
     )
     return item
-
-
-# ---------------------------------------------------------------------------
-# Exploration runs
-# ---------------------------------------------------------------------------
-
-
-async def _locked_run(session: AsyncSession, run_id: UUID) -> ExplorationRun:
-    run = (
-        await session.execute(
-            select(ExplorationRun).where(ExplorationRun.id == run_id).with_for_update()
-        )
-    ).scalar_one_or_none()
-    if run is None:
-        raise LookupError(f"exploration run {run_id} not found")
-    return run
-
-
-async def _set_run_state(
-    session: AsyncSession, run: ExplorationRun, state: ExplorationRunState
-) -> ExplorationRun:
-    run.state = state
-    await PgEventPublisher(session)(
-        ExplorationRunChanged(
-            run_id=run.id,
-            seed_paper_id=run.seed_paper_id,
-            state=state,
-            counts=run.counts,
-        )
-    )
-    return run
-
-
-async def pause_run(session: AsyncSession, run_id: UUID) -> ExplorationRun:
-    """Pause an exploration run; its queued items are skipped while paused."""
-    return await _set_run_state(
-        session, await _locked_run(session, run_id), ExplorationRunState.PAUSED
-    )
-
-
-async def resume_run(session: AsyncSession, run_id: UUID) -> ExplorationRun:
-    """Resume a paused exploration run."""
-    return await _set_run_state(
-        session, await _locked_run(session, run_id), ExplorationRunState.ACTIVE
-    )
-
-
-async def cancel_run(session: AsyncSession, run_id: UUID) -> ExplorationRun:
-    """Cancel an exploration run and cancel its pending (queued/parked) items.
-
-    The papers stay as unprocessed stubs and can be re-enqueued later (design §6.6). A running
-    item of the run is left to finish its current step.
-    """
-    run = await _locked_run(session, run_id)
-    if run.state == ExplorationRunState.CANCELLED:
-        return run
-    publisher = PgEventPublisher(session)
-    items = (
-        (
-            await session.execute(
-                select(QueueItem)
-                .where(
-                    QueueItem.exploration_run_id == run_id,
-                    QueueItem.state.in_((QueueItemState.QUEUED, QueueItemState.PARKED)),
-                )
-                .with_for_update()
-            )
-        )
-        .scalars()
-        .all()
-    )
-    now = await _db_now(session)
-    for item in items:
-        item.state = QueueItemState.CANCELLED
-        item.finished_at = now
-        item.current_step = None
-        item.heartbeat_at = None
-        await publisher(
-            QueueItemChanged(
-                item_id=item.id, paper_id=item.paper_id, state=item.state, priority=item.priority
-            )
-        )
-    return await _set_run_state(session, run, ExplorationRunState.CANCELLED)

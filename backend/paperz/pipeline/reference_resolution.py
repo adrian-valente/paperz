@@ -110,8 +110,8 @@ logger = logging.getLogger(__name__)
 #: Hard cap on source queries (S2 match + Crossref search together) per paper per pass.
 MAX_SEARCHES_PER_PAPER = 60
 
-#: The cap for a paper the user added (queue depth 0): its references matter most (they are the
-#: ones explored), and a recent paper may have most of its ~100+ references only in its PDF, each
+#: The cap for a library paper (the user added it): its references matter most, and a recent
+#: paper may have most of its ~100+ references only in its PDF, each
 #: costing up to two searches (S2, then Crossref). Searches are rate-limited and free.
 MAX_SEARCHES_SEED_PAPER = 240
 
@@ -616,7 +616,6 @@ async def resolve_raw_references(
     citing: Paper,
     clients: Mapping[SourceName, SourceClient],
     doc: ParsedDocument | None = None,
-    depth: int = 0,
     cache: CacheRepo | None = None,
     max_searches: int = MAX_SEARCHES_PER_PAPER,
 ) -> ResolutionStats:
@@ -626,8 +625,7 @@ async def resolve_raw_references(
     reprocess of the parse step). Never enqueues anything; the parse step owns that.
 
     ``doc`` is the parsed document of the current parse run (used to recover precise
-    title/authors/year for GROBID-created raw edges); ``depth`` is the queue item's depth, used
-    for newly created stubs' ``min_depth`` (mirroring the resolve step). Idempotent.
+    title/authors/year for GROBID-created raw edges). Idempotent.
     """
     stats = ResolutionStats()
     s2 = clients.get(SourceName.S2)
@@ -711,9 +709,7 @@ async def resolve_raw_references(
                     if cited is None:
                         result = await upsert_paper(session, candidate, discovered_from=citing.id)
                         cited = result.paper
-                        if result.created:
-                            # A brand-new stub sits at the depth it was discovered at.
-                            cited.min_depth = depth + 1
+                        # A brand-new stub is a reference: unprocessed, never enqueued.
                     source_used = candidate.source.value
             elif stats.searches >= max_searches:
                 # The cap stopped us from searching this edge.

@@ -74,7 +74,7 @@ async def test_full_run_marks_item_done_paper_ready_and_records_timings(
         assert item.current_step is None
         assert item.started_at is None
         assert paper.status is PaperStatus.READY
-        assert paper.last_completed_step is StepName.EXPLORE
+        assert paper.last_completed_step is StepName.REFERENCES
         timings = (
             (
                 await session.execute(
@@ -124,16 +124,16 @@ async def test_done_outcome_skips_remaining_steps_and_sets_ready(
         paper = await make_paper(session)
         await make_item(session, paper)
 
-    steps = fake_steps(explore=lambda ctx: _done())
+    steps = fake_steps(references=lambda ctx: _done())
     pipeline = Pipeline(steps)
     result = await claim_and_run(db_sm, pipeline)
     assert result is QueueItemState.DONE
     async with db_sm() as session:
         paper = await get_paper(session, paper.id)
         assert paper.status is PaperStatus.READY
-        assert paper.last_completed_step is StepName.EXPLORE
+        assert paper.last_completed_step is StepName.REFERENCES
     ran = [c.step for step in steps.values() for c in step.calls]
-    assert ran == list(PIPELINE_ORDER)  # explore is last anyway
+    assert ran == list(PIPELINE_ORDER)  # references is last anyway
 
 
 async def test_done_mid_pipeline_skips_the_rest(
@@ -284,9 +284,9 @@ async def test_resume_from_last_completed_step_after_crash(
     result = await claim_and_run(db_sm, pipeline)
     assert result is QueueItemState.DONE
     ran = [c.step for step in steps.values() for c in step.calls]
-    assert ran == [StepName.PARSE, StepName.ANALYZE, StepName.EXPLORE]
+    assert ran == [StepName.PARSE, StepName.ANALYZE, StepName.REFERENCES]
     async with db_sm() as session:
-        assert (await get_paper(session, paper.id)).last_completed_step is StepName.EXPLORE
+        assert (await get_paper(session, paper.id)).last_completed_step is StepName.REFERENCES
 
 
 async def test_resume_after_pdf_starts_at_parse(
@@ -301,17 +301,17 @@ async def test_resume_after_pdf_starts_at_parse(
     pipeline = Pipeline(steps)
     await claim_and_run(db_sm, pipeline)
     ran = [c.step for step in steps.values() for c in step.calls]
-    assert ran == [StepName.PARSE, StepName.ANALYZE, StepName.EXPLORE]
+    assert ran == [StepName.PARSE, StepName.ANALYZE, StepName.REFERENCES]
 
 
 async def test_steps_subset_runs_only_those_steps(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
     """A ready paper re-enqueued for reprocessing (new item via the real Enqueuer, so its
-    ``last_completed_step`` is reset) with ``steps=[explore]`` re-runs only ``explore``."""
+    ``last_completed_step`` is reset) with ``steps=[references]`` re-runs only ``references``."""
     async with db_sm() as session, session.begin():
         paper = await make_paper(
-            session, status=PaperStatus.READY, last_completed_step=StepName.EXPLORE
+            session, status=PaperStatus.READY, last_completed_step=StepName.REFERENCES
         )
         paper_id = paper.id
     async with db_sm() as session, session.begin():
@@ -319,11 +319,9 @@ async def test_steps_subset_runs_only_those_steps(
             paper_id=paper_id,
             kind=QueueItemKind.REPROCESS,
             priority=80,
-            depth=0,
-            exploration_run_id=None,
             enqueued_by=None,
-            start_step=StepName.EXPLORE,
-            steps=[StepName.EXPLORE],
+            start_step=StepName.REFERENCES,
+            steps=[StepName.REFERENCES],
         )
     async with db_sm() as session:
         assert (await get_paper(session, paper_id)).last_completed_step is None
@@ -332,7 +330,7 @@ async def test_steps_subset_runs_only_those_steps(
     result = await claim_and_run(db_sm, pipeline)
     assert result is QueueItemState.DONE
     ran = [c.step for step in steps.values() for c in step.calls]
-    assert ran == [StepName.EXPLORE]
+    assert ran == [StepName.REFERENCES]
 
 
 async def test_pause_requeues_after_the_current_step(
@@ -380,24 +378,22 @@ async def test_run_item_on_non_running_item_is_a_noop(
 async def test_step_can_enqueue_other_papers(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
-    """The explore step uses ``ctx.enqueue`` (the real PgEnqueuer) to queue references."""
+    """A step can enqueue another paper through ``ctx.enqueue`` (the real PgEnqueuer)."""
     async with db_sm() as session, session.begin():
         seed = await make_paper(session, title="seed")
         await make_item(session, seed)
         ref = await make_paper(session, title="reference")
 
-    async def explore(ctx: StepContext) -> StepResult:
+    async def references(ctx: StepContext) -> StepResult:
         await ctx.enqueue(
             paper_id=ref.id,
             kind=QueueItemKind.PROCESS,
             priority=40,
-            depth=ctx.depth + 1,
-            exploration_run_id=ctx.exploration_run_id,
             enqueued_by=None,
         )
         return StepResult.proceed()
 
-    steps = fake_steps(explore=explore)
+    steps = fake_steps(references=references)
     pipeline = Pipeline(steps)
     await claim_and_run(db_sm, pipeline)
     async with db_sm() as session:
@@ -406,15 +402,14 @@ async def test_step_can_enqueue_other_papers(
         ).scalar_one()
         assert ref_item.state is QueueItemState.QUEUED
         assert ref_item.priority == 40
-        assert ref_item.depth == 1
 
 
 async def test_step_names_for_combines_start_step_progress_and_subset() -> None:
     pipeline = Pipeline(fake_steps())
     paper = Paper(title="p")
     # subset only
-    item = QueueItem(paper_id=paper.id, kind=QueueItemKind.REPROCESS, steps=[StepName.EXPLORE])
-    assert pipeline.step_names_for(item, paper) == [StepName.EXPLORE]
+    item = QueueItem(paper_id=paper.id, kind=QueueItemKind.REPROCESS, steps=[StepName.REFERENCES])
+    assert pipeline.step_names_for(item, paper) == [StepName.REFERENCES]
     # start_step + progress: resume_after_pdf after a crash at pdf_search
     paper2 = Paper(title="p2", last_completed_step=StepName.PDF_SEARCH)
     item2 = QueueItem(
@@ -423,12 +418,12 @@ async def test_step_names_for_combines_start_step_progress_and_subset() -> None:
     assert pipeline.step_names_for(item2, paper2) == [
         StepName.PARSE,
         StepName.ANALYZE,
-        StepName.EXPLORE,
+        StepName.REFERENCES,
     ]
-    # progress alone: crash after analyze resumes at explore
+    # progress alone: crash after analyze resumes at references
     paper3 = Paper(title="p3", last_completed_step=StepName.ANALYZE)
     item3 = QueueItem(paper_id=paper3.id, kind=QueueItemKind.PROCESS)
-    assert pipeline.step_names_for(item3, paper3) == [StepName.EXPLORE]
+    assert pipeline.step_names_for(item3, paper3) == [StepName.REFERENCES]
 
 
 async def _done(reason: str | None = None) -> StepResult:

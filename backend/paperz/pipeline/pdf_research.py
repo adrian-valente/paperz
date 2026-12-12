@@ -54,8 +54,8 @@ __all__ = [
 logger = logging.getLogger("paperz.pipeline.pdf_research")
 
 #: Queue priority of a PDF re-search item: below every user item (``USER_ADDED`` 100,
-#: ``RESUME_AFTER_PDF`` 90, ``MANUAL_REPROCESS`` 80, ``IMPORT`` 50) and below exploration items
-#: (40/30), so re-searches run behind all user work. The frozen
+#: ``RESUME_AFTER_PDF`` 90, ``MANUAL_REPROCESS`` 80, ``IMPORT`` 50), so re-searches run behind
+#: all user work. The frozen
 #: :class:`~paperz.contracts.pipeline.Priority` class cannot grow a member, so the constant lives
 #: here.
 PDF_RESEARCH_PRIORITY = 20
@@ -138,8 +138,6 @@ async def enqueue_pdf_research(
         paper_id=paper.id,
         kind=QueueItemKind.REPROCESS,
         priority=PDF_RESEARCH_PRIORITY,
-        depth=paper.min_depth,
-        exploration_run_id=None,
         enqueued_by=enqueued_by,
         start_step=StepName.PDF_SEARCH,
     )

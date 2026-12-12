@@ -1,10 +1,8 @@
 """Search scope and filters (design §7).
 
-``scope=library`` uses the **Library list's resolved-only predicate** — the Library lists only
-papers whose resolve step completed at least once, and unresolved papers waiting in the queue or
-unexplored reference stubs are excluded. :func:`library_predicate` is
-the single implementation; ``GET /papers`` (:mod:`paperz.api.papers`) calls it too, so the
-library list and the default search scope can never drift apart.
+``scope=library`` uses the **Library predicate** — the library papers the user added
+(``papers.in_library``; :func:`paperz.library.library_predicate`). The Library list applies the
+same predicate, so the library list and the default search scope can never drift apart.
 
 :class:`SearchParams` carries the whole ``GET /search`` parameter set;
 :func:`paper_predicate` builds the SQL predicate on ``papers`` that **every ranked list applies
@@ -23,53 +21,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from paperz.contracts.domain import ClassificationSource, PaperStatus
-from paperz.contracts.pipeline import StepName
 from paperz.contracts.search import (
     PAGE_SIZE_DEFAULT,
     SearchMode,
     SearchScope,
 )
 from paperz.labels import service as label_service
+from paperz.library import library_predicate
 from paperz.models.analysis import CitationClassification, CitationType
 from paperz.models.papers import Citation, Paper
-from paperz.models.queue import StepTiming
 
 __all__ = [
     "SearchParams",
     "library_predicate",
     "paper_predicate",
 ]
-
-
-async def library_predicate(session: AsyncSession) -> ColumnElement[bool]:
-    """The Library list's **resolved-only** predicate on ``papers``: keep a paper whose
-    **resolve step completed at least once**, or whose status has already moved past the
-    queue. Shared by ``GET /papers`` (``show_unexplored=false``, the default) and
-    ``GET /search`` (``scope=library``).
-
-    The authoritative "resolve completed" signal is a ``step_timings`` row for ``resolve``:
-    the runner writes one on every step commit and nothing ever deletes them, so the row
-    survives the ``last_completed_step = NULL`` resets of a reprocess enqueue
-    (:data:`paperz.queue.enqueue.RESET_PROGRESS_SQL`) and of the PDF re-search
-    (:mod:`paperz.pipeline.pdf_research`) — a paper being re-resolved therefore does **not**
-    disappear from the Library. ``last_completed_step`` itself cannot be used (both reset it)
-    and a bare status check cannot either (a reprocess from ``resolve`` sets the paper back
-    to ``resolving`` while it runs). The status branch keeps papers whose status is terminal
-    or a post-resolve step status visible even without a timing row (e.g. papers processed
-    before ``step_timings`` existed, or a run that failed after resolve); papers still
-    ``queued``/``resolving`` for the first time have neither and are hidden, like the
-    unexplored reference stubs.
-
-    ``session`` is currently unused: the predicate reads no runtime setting."""
-    resolve_done = (
-        select(StepTiming.id)
-        .where(StepTiming.paper_id == Paper.id, StepTiming.step == StepName.RESOLVE)
-        .exists()
-    )
-    return or_(
-        Paper.status.not_in((PaperStatus.QUEUED, PaperStatus.RESOLVING)),
-        resolve_done,
-    )
 
 
 @dataclass(frozen=True)

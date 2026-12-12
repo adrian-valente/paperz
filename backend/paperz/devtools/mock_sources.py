@@ -38,8 +38,9 @@ Behaviour:
 Synthetic mode
 --------------
 
-The recorded fixtures only cover six papers; once exploration reaches references that have no
-fixture, lookups 404. With ``--synthetic``, any request no fixture covers is answered by a small
+The recorded fixtures only cover six papers; once the ``references`` step reaches references
+that have no fixture, lookups 404. With ``--synthetic``, any request no fixture covers is
+answered by a small deterministic generator keyed on a hash of the identifier instead:
 deterministic generator keyed on a hash of the identifier instead:
 
 - S2 ``/paper/{id}``, ``/paper/{id}/references``, ``POST /paper/batch`` and
@@ -56,11 +57,12 @@ deterministic generator keyed on a hash of the identifier instead:
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
   :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
 
-Each synthetic paper has 3-5 references (so a depth-2 exploration stays small — tens of papers,
-not thousands), and whether it is open access is a hash decision, so some papers carry PDF
-candidates (served by the generated-PDF route above) and some are paywalled (no OA candidate, so
-``needs_pdf`` happens). Every reference list is guaranteed to contain at least one paywalled
-DOI. Everything is deterministic: the same identifier always yields the same paper.
+Each synthetic paper has 3-5 references (so a library paper's reference metadata fetch stays
+small — tens of papers, not thousands), and whether it is open access is a hash decision, so
+some papers carry PDF candidates (served by the generated-PDF route above) and some are paywalled
+(no OA candidate, so ``needs_pdf`` happens). Every reference list is guaranteed to contain at
+least one paywalled DOI. Everything is deterministic: the same identifier always yields the
+same paper.
 
 The same service also mocks **GROBID** and the **LLM provider**, so the E2E stack
 runs the full parse + analyze pipeline with no real services (``docker-compose.e2e.yml`` points
@@ -420,7 +422,7 @@ def _synth_int(text: str) -> int:
 
 def synthetic_is_oa(canonical_id: str) -> bool:
     """Deterministic open-access decision for one canonical identifier: ~70% OA, ~30% paywalled,
-    so explorations see both PDF-found and ``needs_pdf`` papers."""
+    so synthetic libraries see both PDF-found and ``needs_pdf`` papers."""
     return _synth_int(f"oa:{canonical_id}") % 10 < 7
 
 
@@ -556,7 +558,7 @@ def synthetic_reference_papers(parent_id: str) -> list[dict[str, Any]]:
 def synthetic_reference_items(parent_id: str) -> list[dict[str, Any]]:
     """The S2 ``/references`` ``data`` items for ``parent_id``: 3-5 references with resolvable
     ids (mostly DOIs, some PubMed-only, some bioRxiv DOIs), at least one of them paywalled so a
-    ``needs_pdf`` paper always appears in an exploration."""
+    ``needs_pdf`` paper always appears among a library paper's references."""
     count = 3 + _synth_int(parent_id) % 3
     items: list[dict[str, Any]] = []
     saw_paywalled = False

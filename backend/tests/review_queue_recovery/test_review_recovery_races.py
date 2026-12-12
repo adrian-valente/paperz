@@ -48,8 +48,6 @@ async def _enqueue(sm: async_sessionmaker[AsyncSession], paper_id: UUID) -> UUID
             paper_id=paper_id,
             kind=QueueItemKind.PROCESS,
             priority=10,
-            depth=0,
-            exploration_run_id=None,
             enqueued_by=None,
         )
 
@@ -186,8 +184,6 @@ async def test_blocked_recovery_must_not_stall_claiming_in_other_processes(
                 paper_id=p.id,
                 kind=QueueItemKind.PROCESS,
                 priority=10,
-                depth=0,
-                exploration_run_id=None,
                 enqueued_by=None,
             )
         await session.execute(

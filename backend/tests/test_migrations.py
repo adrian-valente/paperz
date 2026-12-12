@@ -31,7 +31,8 @@ async def test_trigram_similarity_available(db_session: AsyncSession) -> None:
 @pytest.mark.db
 async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: Settings) -> None:
     """Migration 0006 moves ``exploration.max_depth`` 2 → 1 **only where it is still the
-    seeded 2** (never a user's own value), and its downgrade restores 2 only where it is 1.
+    seeded 2** (never a user's own value), and its downgrade restores 2 only where it is 1;
+    migration 0020 (sprint 6) then deletes the row at head and restores it on downgrade.
 
     Runs upgrade/downgrade steps against a throwaway database (created and dropped here).
     """
@@ -79,6 +80,7 @@ async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: 
             await engine.dispose()
 
     async def depth() -> object:
+        """The ``exploration.max_depth`` row's value, or None when the row is gone (0020+)."""
         engine = create_async_engine(tmp_url, poolclass=NullPool)
         try:
             async with engine.connect() as conn:
@@ -86,7 +88,7 @@ async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: 
                     await conn.execute(
                         text("SELECT value FROM settings WHERE key = 'exploration.max_depth'")
                     )
-                ).scalar_one()
+                ).scalar_one_or_none()
         finally:
             await engine.dispose()
 
@@ -96,16 +98,21 @@ async def test_migration_0006_default_depth_1_only_where_still_seeded(settings: 
         assert await depth() == 2
         # A user's own value (3) survives upgrade and downgrade of 0006 untouched.
         await set_depth(3)
-        await alembic("upgrade", "head")
+        await alembic("upgrade", "0006")
         assert await depth() == 3
         await alembic("downgrade", "0005")
         assert await depth() == 3
-        # The seeded 2 becomes 1 on upgrade, and 1 goes back to 2 on downgrade.
+        # The seeded 2 becomes 1 on upgrade of 0006, and 1 goes back to 2 on downgrade.
         await set_depth(2)
-        await alembic("upgrade", "head")
+        await alembic("upgrade", "0006")
         assert await depth() == 1
         await alembic("downgrade", "0005")
         assert await depth() == 2
+        # Sprint 6 (0020) deletes the row at head and 0020's downgrade restores it.
+        await alembic("upgrade", "head")
+        assert await depth() is None
+        await alembic("downgrade", "0019")
+        assert await depth() == 1  # 0020's downgrade restores the seeded default
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
 

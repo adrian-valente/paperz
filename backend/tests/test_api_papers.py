@@ -1,5 +1,5 @@
 """Tests for the papers API (``paperz.api.papers``): auth, ``POST /papers`` (identifier and
-publisher-URL paths, dedup, seed/exploration-run/enqueue side effects), the filtered and
+publisher-URL paths, dedup, add-to-library/enqueue side effects), the filtered and
 cursor-paginated list, the detail endpoint, citations in both directions, and the PDF upload.
 
 All tests run against the per-worktree Postgres inside a rolled-back transaction; the routes'
@@ -26,7 +26,7 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.pipeline import Priority, StepName
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAuthor
-from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
+from paperz.models.queue import QueueItem, StepTiming
 from paperz.schemas.papers import (
     AddPaperResponse,
     CitationsResponse,
@@ -113,34 +113,23 @@ async def test_add_paper_by_doi_creates_seed_run_and_queue_item(
     assert body.created is True
     paper = body.paper
     assert paper.ids.doi == "10.48550/arxiv.1706.03762"  # normalized lowercase
-    assert paper.is_seed is True
-    assert paper.min_depth == 0
+    assert paper.in_library is True
     assert paper.status == PaperStatus.QUEUED
     assert paper.added_by == TEST_USER.id
     assert paper.queue is not None
     assert paper.queue.state == QueueItemState.QUEUED
     assert paper.queue.priority == Priority.USER_ADDED
-    assert paper.queue.depth == 0
     assert paper.queue.position == 1
 
     stored = (
         await db.execute(select(Paper).where(Paper.doi == "10.48550/arxiv.1706.03762"))
     ).scalar_one()
     assert stored.id == paper.id
-    runs = (
-        (await db.execute(select(ExplorationRun).where(ExplorationRun.seed_paper_id == stored.id)))
-        .scalars()
-        .all()
-    )
-    assert len(runs) == 1
-    assert runs[0].max_depth == 1  # seeded exploration.max_depth (migration 0006)
-    assert runs[0].state.value == "active"
     items = (
         (await db.execute(select(QueueItem).where(QueueItem.paper_id == stored.id))).scalars().all()
     )
     assert len(items) == 1
     assert items[0].kind == QueueItemKind.PROCESS
-    assert items[0].exploration_run_id == runs[0].id
     assert items[0].enqueued_by == TEST_USER.id
 
 
@@ -205,30 +194,23 @@ async def test_add_paper_twice_returns_existing_without_duplicate(
     assert len(papers) == 1
     items = (await db.execute(select(QueueItem))).scalars().all()
     assert len(items) == 1  # the enqueuer updated the open item instead of inserting
-    # the re-add reuses the seed's active exploration run instead of creating a second one
-    runs = (await db.execute(select(ExplorationRun))).scalars().all()
-    assert len(runs) == 1
-    assert runs[0].state.value == "active"
-    assert items[0].exploration_run_id == runs[0].id
 
 
 async def test_add_paper_makes_existing_paper_a_seed(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     existing = await _paper(
-        db, title="Explored Ref", doi="10.5555/ref", is_seed=False, min_depth=2, added_by=None
+        db, title="Explored Ref", doi="10.5555/ref", in_library=False, added_by=None
     )
     response = await client.post("/api/v1/papers", json={"identifier": "10.5555/ref"})
     assert response.status_code == 200
     body = AddPaperResponse.model_validate(response.json())
     assert body.created is False
     assert body.paper.id == existing.id
-    assert body.paper.is_seed is True
-    assert body.paper.min_depth == 0
+    assert body.paper.in_library is True
     assert body.paper.added_by == TEST_USER.id
     assert body.paper.queue is not None
     assert body.paper.queue.priority == Priority.USER_ADDED
-    assert body.paper.queue.depth == 0
 
 
 async def test_add_paper_by_publisher_url_creates_placeholder(
@@ -240,7 +222,7 @@ async def test_add_paper_by_publisher_url_creates_placeholder(
     body = AddPaperResponse.model_validate(response.json())
     assert body.created is True
     assert body.paper.ids.is_empty()
-    assert body.paper.is_seed is True
+    assert body.paper.in_library is True
     assert body.paper.queue is not None and body.paper.queue.priority == Priority.USER_ADDED
     landing = [a for a in body.paper.artifacts if a.kind == ArtifactKind.LANDING_URL]
     assert len(landing) == 1 and landing[0].url == url and landing[0].source == SourceName.HUMAN
@@ -269,8 +251,7 @@ async def _library(db: AsyncSession) -> dict[str, Paper]:
         venue="NeurIPS",
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
-        is_seed=True,
-        min_depth=0,
+        in_library=True,
         doi="10.48550/arxiv.1706.03762",
     )
     await _author(db, seed, "Ashish Vaswani")
@@ -280,8 +261,7 @@ async def _library(db: AsyncSession) -> dict[str, Paper]:
         year=2016,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
-        is_seed=False,
-        min_depth=1,
+        in_library=True,
         doi="10.1109/cvpr.2016.90",
     )
     paywalled = await _paper(
@@ -290,11 +270,10 @@ async def _library(db: AsyncSession) -> dict[str, Paper]:
         year=2021,
         status=PaperStatus.NEEDS_PDF,
         pdf_status=PdfStatus.NOT_FOUND,
-        is_seed=False,
-        min_depth=1,
+        in_library=True,
     )
-    stub = await _paper(db, title="Stubborn Graph Paper", year=2020, status=PaperStatus.QUEUED)
-    # The three processed papers resolved once; the stub never did (hidden by default).
+    stub = await _paper(db, title="Stubborn Graph Paper", year=2020, status=PaperStatus.UNPROCESSED)
+    # The three library papers are listed; the unprocessed reference stub is not.
     for processed in (seed, ref, paywalled):
         await _mark_resolved(db, processed)
     # seed cites ref and paywalled; ref cites paywalled too (citing_count of paywalled = 2)
@@ -319,8 +298,7 @@ async def test_list_papers_filters_and_citing_count(
 ) -> None:
     papers = await _library(db)
     body = PaperListResponse.model_validate((await client.get("/api/v1/papers")).json())
-    # Only the resolved papers are listed by default; the queued stub needs
-    # show_unexplored=true.
+    # Only library papers are listed; the reference stub is not.
     assert len(body.items) == 3
     by_id = {item.id: item for item in body.items}
     assert papers["stub"].id not in by_id
@@ -329,25 +307,10 @@ async def test_list_papers_filters_and_citing_count(
     assert by_id[papers["seed"].id].citing_count == 0
     assert by_id[papers["seed"].id].authors[0].name == "Ashish Vaswani"
 
-    everything = PaperListResponse.model_validate(
-        (await client.get("/api/v1/papers", params={"show_unexplored": "true"})).json()
-    )
-    assert {i.id for i in everything.items} == {
-        papers["seed"].id,
-        papers["ref"].id,
-        papers["paywalled"].id,
-        papers["stub"].id,
-    }
-
     ready = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"status": "ready"})).json()
     )
     assert {i.id for i in ready.items} == {papers["seed"].id, papers["ref"].id}
-
-    seeds = PaperListResponse.model_validate(
-        (await client.get("/api/v1/papers", params={"is_seed": "true"})).json()
-    )
-    assert [i.id for i in seeds.items] == [papers["seed"].id]
 
     pdf = PaperListResponse.model_validate(
         (await client.get("/api/v1/papers", params={"pdf_status": "not_found"})).json()
@@ -409,7 +372,7 @@ async def test_list_papers_cursor_pagination(
 async def test_get_paper_detail(client: httpx.AsyncClient, authed: None, db: AsyncSession) -> None:
     papers = await _library(db)
     seed = papers["seed"]
-    await _queue_item(db, seed, state=QueueItemState.QUEUED, priority=40, depth=0)
+    await _queue_item(db, seed, state=QueueItemState.QUEUED, priority=40)
     artifact = Artifact(
         paper_id=seed.id,
         kind=ArtifactKind.LANDING_URL,
@@ -427,7 +390,7 @@ async def test_get_paper_detail(client: httpx.AsyncClient, authed: None, db: Asy
     assert detail.authors[0].name == "Ashish Vaswani"
     assert {a.kind for a in detail.artifacts} == {ArtifactKind.LANDING_URL}
     assert detail.artifacts[0].url == "https://arxiv.org/abs/1706.03762"
-    assert detail.is_seed is True
+    assert detail.in_library is True
     assert detail.queue is not None
     assert detail.queue.state == QueueItemState.QUEUED
     assert detail.queue.position == 1
@@ -443,7 +406,6 @@ async def test_get_paper_running_queue_status_and_404(
         paper,
         state=QueueItemState.RUNNING,
         priority=30,
-        depth=2,
         current_step=StepName.PDF_SEARCH,
         started_at=datetime.now(UTC),
         heartbeat_at=datetime.now(UTC),
@@ -507,7 +469,7 @@ async def test_citations_stub_kind_for_queued_target(
     )
     stub_edge = next(e for e in body.items if e.cited is not None and e.cited.id == stub.id)
     assert stub_edge.kind == CitationTargetKind.STUB
-    assert stub_edge.cited is not None and stub_edge.cited.status == PaperStatus.QUEUED
+    assert stub_edge.cited is not None and stub_edge.cited.status == PaperStatus.UNPROCESSED
 
 
 async def test_citations_in_lists_in_library_citers(
@@ -577,11 +539,10 @@ async def test_upload_pdf_attaches_artifact_and_enqueues_resume(
         title="Paywalled",
         status=PaperStatus.NEEDS_PDF,
         pdf_status=PdfStatus.NOT_FOUND,
-        min_depth=1,
         doi="10.5555/pay",
     )
     parked = await _queue_item(
-        db, paper, state=QueueItemState.PARKED, priority=40, depth=1, kind=QueueItemKind.PROCESS
+        db, paper, state=QueueItemState.PARKED, priority=40, kind=QueueItemKind.PROCESS
     )
     response = await client.post(
         f"/api/v1/papers/{paper.id}/pdf",
@@ -612,7 +573,6 @@ async def test_upload_pdf_attaches_artifact_and_enqueues_resume(
     assert parked.state == QueueItemState.QUEUED
     assert parked.kind == QueueItemKind.RESUME_AFTER_PDF
     assert parked.priority == Priority.RESUME_AFTER_PDF
-    assert parked.depth == 1
     assert parked.enqueued_by == TEST_USER.id
 
 
@@ -689,17 +649,17 @@ async def test_publisher_url_normalized_before_lookup_and_storage(
     assert landing[0].url == url  # normalized form stored
 
 
-async def test_concurrent_adds_of_same_identifier_yield_one_paper_one_item_one_active_run(
+async def test_concurrent_adds_of_same_identifier_yield_one_paper_one_item(
     committed_db: CommittedDB,
 ) -> None:
     """Two sessions running the route's add sequence for the same DOI concurrently (advisory
-    lock -> find_existing -> upsert -> active-run reuse -> enqueue, committed) must yield one
-    paper, one open queue item and one active exploration run."""
+    lock -> find_existing -> upsert -> enqueue, committed) must yield one paper and one open
+    queue item."""
     import asyncio
     import uuid
 
-    from paperz.api.papers import _active_run_for_seed, _advisory_lock
-    from paperz.contracts.domain import ExplorationRunState, UserRole
+    from paperz.api.papers import _advisory_lock
+    from paperz.contracts.domain import UserRole
     from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
     from paperz.models.users import User
     from paperz.pipeline.dedup import find_existing
@@ -719,7 +679,7 @@ async def test_concurrent_adds_of_same_identifier_yield_one_paper_one_item_one_a
         session.add(user)
     barrier = asyncio.Barrier(2)
 
-    async def add() -> tuple[UUID, UUID]:
+    async def add() -> UUID:
         sm = committed_db.sm
         async with sm() as session, session.begin():
             parsed = parse_identifier(doi)
@@ -734,31 +694,22 @@ async def test_concurrent_adds_of_same_identifier_yield_one_paper_one_item_one_a
                 result = await upsert_paper(
                     session,
                     SourcePaper(source=SourceName.HUMAN, ids=ExternalIds(doi=doi)),
-                    is_seed=True,
-                    min_depth=0,
+                    in_library=True,
                     added_by=user.id,
                 )
                 paper = result.paper
-            run = await _active_run_for_seed(session, paper.id)
-            if run is None:
-                run = ExplorationRun(seed_paper_id=paper.id, max_depth=2)
-                session.add(run)
-                await session.flush()
             await PgEnqueuer(session)(
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=Priority.USER_ADDED,
-                depth=0,
-                exploration_run_id=run.id,
                 enqueued_by=user.id,
             )
             committed_db.paper_ids.append(paper.id)
-            return paper.id, run.id
+            return paper.id
 
     try:
-        (paper_a, run_a), (paper_b, run_b) = await asyncio.gather(add(), add())
+        paper_a, paper_b = await asyncio.gather(add(), add())
         assert paper_a == paper_b
-        assert run_a == run_b
         async with committed_db.sm() as session:
             papers = (await session.execute(select(Paper).where(Paper.doi == doi))).scalars().all()
             items = (
@@ -779,21 +730,8 @@ async def test_concurrent_adds_of_same_identifier_yield_one_paper_one_item_one_a
                 .scalars()
                 .all()
             )
-            runs = (
-                (
-                    await session.execute(
-                        select(ExplorationRun).where(
-                            ExplorationRun.seed_paper_id == paper_a,
-                            ExplorationRun.state == ExplorationRunState.ACTIVE,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
         assert len(papers) == 1
         assert len(items) == 1
-        assert len(runs) == 1
     finally:
         async with committed_db.sm() as session, session.begin():
             await session.execute(delete(User).where(User.id == user.id))

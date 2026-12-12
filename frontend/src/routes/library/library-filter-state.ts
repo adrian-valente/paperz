@@ -3,10 +3,8 @@
  * and its round-trip through the URL search params (`/library?label_id=…&type=…`).
  * Kept separate from the filter components so those only export components.
  *
- * The filters are pills over the URL params; the API takes the same params except where noted:
- * - Origin (`seed`, sent as `is_seed`): the library lists **seeds by default**, everywhere (no
- *   param); `seed=explored` and `seed=all` widen it. The legacy `seed=seed` reads as the
- *   default (the page rewrites it to no param).
+ * The filters are pills over the URL params; the API takes the same params except where noted
+ * (the list is library-only, so there is no origin parameter any more):
  * - Type (`type`): a paper-type key. "Not classified" (`unanalyzed`) is filtered client-side
  *   instead, because the API's `type` parameter takes a type key.
  * - Label (`label_id`): one combobox over the labels of every active pool.
@@ -14,27 +12,14 @@
  *   half-typed year never reaches it.
  * The search box is the free-form `q` (title, author, year, label), sent as-is. The API sorts
  * (`sort`) with a keyset cursor, so every order pages correctly; each order names the headings
- * the reading list groups its rows under. The view helpers name the page ("All papers",
- * "Seeds", a label…) and tell which preset count of `GET /papers/counts` applies.
+ * the reading list groups its rows under. The view helpers name the page ("All papers", a
+ * label…) and tell which preset count of `GET /papers/counts` applies.
  */
 
 import type { components } from "@/api/schema";
 import type { LibraryFilters, PaperListItem } from "@/components/papers/use-papers";
 import type { LibraryCounts } from "@/lib/use-library-counts";
 import type { ReadingListGrouping } from "@/routes/library/reading-list-entries";
-
-/** The Origin filter: seeds (the default), explored papers, or every library paper. */
-export type SeedFilter = "seed" | "explored" | "all";
-
-/** The library's default origin, everywhere: what `/library` with no `seed` param lists. */
-export const DEFAULT_SEED: SeedFilter = "seed";
-
-/** The Origin pill's words for each value. */
-export const ORIGIN_LABELS: Record<SeedFilter, string> = {
-  seed: "Seeds",
-  explored: "Explored",
-  all: "All papers",
-};
 
 /** The type filter's special values; anything else is a paper-type key. */
 export const TYPE_FILTER_ALL = "all";
@@ -79,7 +64,6 @@ export function sortGrouping(sort: LibrarySort): ReadingListGrouping {
 
 export interface LibraryFilterState {
   q: string;
-  seed: SeedFilter;
   /** Paper-type key, "unanalyzed", or "all". Sent server-side as `type` when it is a key. */
   type: string;
   /** Label id (any active pool), or "all"; sent server-side as `label_id`. */
@@ -91,7 +75,6 @@ export interface LibraryFilterState {
 
 export const INITIAL_FILTERS: LibraryFilterState = {
   q: "",
-  seed: DEFAULT_SEED,
   type: TYPE_FILTER_ALL,
   labelId: LABEL_FILTER_ALL,
   yearFrom: "",
@@ -109,10 +92,9 @@ export function parseYear(value: string): number | undefined {
 
 /**
  * The `GET /api/v1/papers` query parameters the library sends: `LibraryFilters` plus `sort`
- * (omitted for the default); `usePaperList` sends every field it is given. No scope parameter
- * is sent: the API's default scope is resolved papers only (the resolve step completed at least
- * once). `status` / `pdf_status` / `pool_id` are for other callers (the Needs-PDF page uses
- * `status=needs_pdf`).
+ * (omitted for the default); `usePaperList` sends every field it is given. The list is
+ * library-only server-side. `status` / `pdf_status` / `pool_id` are for other callers (the
+ * Needs-PDF page uses `status=needs_pdf`).
  */
 export type LibraryQueryFilters = LibraryFilters & { sort?: LibrarySort };
 
@@ -121,7 +103,6 @@ export function toLibraryFilters(state: LibraryFilterState): LibraryQueryFilters
   const q = state.q.trim();
   return {
     q: q === "" ? undefined : q,
-    is_seed: state.seed === "all" ? undefined : state.seed === "seed",
     type:
       state.type === TYPE_FILTER_ALL || state.type === TYPE_FILTER_UNANALYZED
         ? undefined
@@ -143,7 +124,7 @@ export function matchesTypeFilter(paper: PaperListItem, filter: string): boolean
   return paper.primary_type == null;
 }
 
-/** Whether a filter other than the origin (text, Type, Label, Year) narrows the list. */
+/** Whether any filter (text, Type, Label, Year) narrows the list. */
 export function hasNarrowingFilters(state: LibraryFilterState): boolean {
   return (
     state.q.trim() !== "" ||
@@ -154,12 +135,12 @@ export function hasNarrowingFilters(state: LibraryFilterState): boolean {
   );
 }
 
-/** Whether any filter differs from the default view (the seeds, unfiltered). */
+/** Whether any filter differs from the default view (unfiltered). */
 export function hasActiveFilters(state: LibraryFilterState): boolean {
-  return state.seed !== DEFAULT_SEED || hasNarrowingFilters(state);
+  return hasNarrowingFilters(state);
 }
 
-/** The filters cleared (back to the seeds), keeping the sort. */
+/** The filters cleared (back to the default), keeping the sort. */
 export function clearFilters(state: LibraryFilterState): LibraryFilterState {
   return { ...INITIAL_FILTERS, sort: state.sort };
 }
@@ -176,26 +157,19 @@ export function yearRangeLabel(yearFrom: string, yearTo: string): string | null 
 
 // --- the view: page title and its preset count -------------------------------------------
 
-/** Which `LibraryCounts` field counts the current view, when one does. A label's count follows
- * the origin: its seeds (`label_seeds`), all its papers (`labels`), or the difference. */
-export type LibraryPresetCount =
-  | { kind: "all" }
-  | { kind: "seeds" }
-  | { kind: "explored" }
-  | { kind: "label"; labelId: string; origin: SeedFilter };
+/** Which `LibraryCounts` field counts the current view, when one does. */
+export type LibraryPresetCount = { kind: "all" } | { kind: "label"; labelId: string };
 
 export interface LibraryView {
-  /** What the page is named after: the label when filtered by one, else the origin preset. */
-  kind: "all" | "seeds" | "explored" | "label";
+  /** What the page is named after: the label when filtered by one, else the library. */
+  kind: "all" | "label";
   /** The preset count that equals this view's total, or null when other filters narrow it. */
   presetCount: LibraryPresetCount | null;
 }
 
-const ORIGIN_VIEWS = { seed: "seeds", explored: "explored", all: "all" } as const;
-
 export function libraryView(state: LibraryFilterState): LibraryView {
   const labelFiltered = state.labelId !== LABEL_FILTER_ALL;
-  const kind = labelFiltered ? "label" : ORIGIN_VIEWS[state.seed];
+  const kind = labelFiltered ? "label" : "all";
   const narrowedOtherwise =
     state.q.trim() !== "" ||
     state.type !== TYPE_FILTER_ALL ||
@@ -203,25 +177,17 @@ export function libraryView(state: LibraryFilterState): LibraryView {
     parseYear(state.yearTo) !== undefined;
   if (narrowedOtherwise) return { kind, presetCount: null };
   const presetCount: LibraryPresetCount =
-    kind === "label" ? { kind: "label", labelId: state.labelId, origin: state.seed } : { kind };
+    kind === "label" ? { kind: "label", labelId: state.labelId } : { kind };
   return { kind, presetCount };
 }
 
-/** The view's count from `GET /papers/counts` (a label's per origin, see `LibraryPresetCount`). */
+/** The view's count from `GET /papers/counts` (see `LibraryPresetCount`). */
 export function presetCountValue(counts: LibraryCounts, preset: LibraryPresetCount): number {
   switch (preset.kind) {
     case "all":
       return counts.all ?? 0;
-    case "seeds":
-      return counts.seeds ?? 0;
-    case "explored":
-      return counts.explored ?? 0;
-    case "label": {
-      const total = counts.labels?.[preset.labelId] ?? 0;
-      const seeds = counts.label_seeds?.[preset.labelId] ?? 0;
-      if (preset.origin === "all") return total;
-      return preset.origin === "seed" ? seeds : Math.max(0, total - seeds);
-    }
+    case "label":
+      return counts.labels?.[preset.labelId] ?? 0;
   }
 }
 
@@ -230,12 +196,8 @@ export function presetCountValue(counts: LibraryCounts, preset: LibraryPresetCou
 // The library route declares no `validateSearch` (`src/router.tsx`), so the search params
 // are read loosely (`useSearch({ strict: false })`) and written through `navigate`; only
 // non-default values are serialized, so `/library` stays clean, and other params are ignored.
-// The seeds are the default, so `seed` is written only as `explored` or `all`; the legacy
-// `seed=seed` reads as the default (`isLegacySeedSearch` tells the page to drop it).
-
 const SEARCH_KEYS = {
   q: "q",
-  seed: "seed",
   type: "type",
   labelId: "label_id",
   yearFrom: "year_from",
@@ -260,7 +222,6 @@ export function filtersToSearch(state: LibraryFilterState): Record<string, strin
   const search: Record<string, string | number> = {};
   const q = state.q.trim();
   if (q !== "") search[SEARCH_KEYS.q] = q;
-  if (state.seed !== DEFAULT_SEED) search[SEARCH_KEYS.seed] = state.seed;
   if (state.type !== TYPE_FILTER_ALL) search[SEARCH_KEYS.type] = state.type;
   if (state.labelId !== LABEL_FILTER_ALL) search[SEARCH_KEYS.labelId] = state.labelId;
   const yearFrom = parseYear(state.yearFrom);
@@ -277,8 +238,6 @@ export function searchToFilters(search: Record<string, unknown>): LibraryFilterS
   const state = { ...INITIAL_FILTERS };
   const q = nonEmptyString(search[SEARCH_KEYS.q], { numbers: true });
   if (q !== undefined) state.q = q;
-  const seed = nonEmptyString(search[SEARCH_KEYS.seed]);
-  if (seed === "all" || seed === "explored") state.seed = seed;
   const type = nonEmptyString(search[SEARCH_KEYS.type]);
   if (type !== undefined) state.type = type;
   const labelId = nonEmptyString(search[SEARCH_KEYS.labelId]);
@@ -292,7 +251,3 @@ export function searchToFilters(search: Record<string, unknown>): LibraryFilterS
   return state;
 }
 
-/** Whether the URL carries the legacy `seed=seed` (the default, written as no param). */
-export function isLegacySeedSearch(search: Record<string, unknown>): boolean {
-  return search[SEARCH_KEYS.seed] === DEFAULT_SEED;
-}

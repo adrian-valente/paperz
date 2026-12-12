@@ -52,8 +52,10 @@ async def _seed(db_session: AsyncSession) -> tuple[Paper, InMemoryBlobStore, InM
     db_session.add(paper)
     await db_session.flush()
     db_session.add(PaperText(paper_id=paper.id, tei_storage_key=key, grobid_version="0.9.1"))
-    stub = Paper(title="Real", doi="10.1038/real", status="queued", discovered_from=paper.id)
-    bad = Paper(title="Junk", doi="<0.0010.01028/35/7", status="queued", discovered_from=paper.id)
+    stub = Paper(title="Real", doi="10.1038/real", status="unprocessed", discovered_from=paper.id)
+    bad = Paper(
+        title="Junk", doi="<0.0010.01028/35/7", status="unprocessed", discovered_from=paper.id
+    )
     db_session.add(stub)
     db_session.add(bad)
     await db_session.flush()

@@ -4,11 +4,9 @@ If the paper already has a PDF (``pdf_status`` ``found``/``uploaded``, or a ``pd
 the step continues without touching the network. Otherwise it calls
 :func:`~paperz.pipeline.pdf_fetch.find_and_fetch_pdf`, which tries the paper's OA PDF
 candidates in the design §6.3 order and stores the first valid one. When nothing is found the
-paper's status becomes ``needs_pdf``, the queue item is **detached from its exploration run**
-(a parked item is no longer pending work of the run; it re-enters the queue only via
-``resume_after_pdf`` or a manual re-add, which sets its own run link — and explore never
-re-enqueues ``needs_pdf`` papers), the run's counts are refreshed, and the step returns
-``StepResult.park("needs_pdf")`` — the item becomes ``parked`` (design §5).
+paper's status becomes ``needs_pdf`` and the step returns ``StepResult.park("needs_pdf")`` —
+the item becomes ``parked`` (design §5); it re-enters the queue only via ``resume_after_pdf``
+after a PDF upload, a re-search, or the paper being added to the library again.
 
 **Unpaywall second pass:** the first pass only queries Unpaywall when no other
 candidate exists, so an OA copy elsewhere could be missed when an id-derived candidate existed
@@ -16,17 +14,18 @@ but failed to download. If every first-pass candidate failed, the step asks the 
 Unpaywall candidates (``unpaywall_candidates``, when it has them) and tries those before
 declaring ``needs_pdf``.
 
-**Abstract-basis classification:** right before parking, the step calls the injected
-``on_needs_pdf`` hook (wired in :func:`paperz.pipeline.steps.build_steps` to the analyze package's
-``classify_type`` sub-step, so this module never imports the analyze package). The hook classifies
-the type from the title + abstract when the paper has an abstract, recording the basis in the
-row's ``prompt_version``. No ``papers`` row write is pending across the hook's LLM call:
-``find_and_fetch_pdf`` leaves ``pdf_status`` unflushed on the no-artifact path and the hook runs
-under ``session.no_autoflush``; the step flushes ``pdf_status = not_found`` together with
+**Abstract-basis classification and reference metadata:** right before parking, the step calls
+the injected ``on_needs_pdf`` hook (wired in :func:`paperz.pipeline.steps.build_steps` to the
+analyze package's ``classify_type`` sub-step — so this module never imports the analyze package —
+plus the ``references`` step's metadata fetch, since a parked paper never reaches that step). The
+hook classifies the type from the title + abstract when the paper has an abstract, recording the
+basis in the row's ``prompt_version``. No ``papers`` row write is pending across the hook's LLM
+call: ``find_and_fetch_pdf`` leaves ``pdf_status`` unflushed on the no-artifact path and the hook
+runs under ``session.no_autoflush``; the step flushes ``pdf_status = not_found`` together with
 ``status = needs_pdf`` only after the hook. :class:`~paperz.contracts.llm.LlmUnavailable` and
 :class:`~paperz.contracts.llm.LlmError` are caught and logged — **parking is never blocked by the
-LLM** (the classification can be retried by reprocessing ``analyze``); the item then parks as
-today.
+LLM** (the classification can be retried by reprocessing ``analyze``); the same holds for the
+reference-metadata fetch. The item then parks as today.
 
 :class:`~paperz.contracts.sources.SourceUnavailable` propagates from
 :func:`~paperz.pipeline.pdf_fetch.find_and_fetch_pdf`: the runner defers the item instead of
@@ -54,9 +53,7 @@ from paperz.contracts.pipeline import StepContext, StepName, StepResult
 from paperz.contracts.sources import ExternalIds, PdfCandidate, PdfCandidateProvider
 from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Paper
-from paperz.models.queue import QueueItem
 from paperz.pipeline.pdf_fetch import find_and_fetch_pdf
-from paperz.pipeline.run_counts import refresh_run
 
 __all__ = ["NeedsPdfHook", "PdfSearchStep"]
 
@@ -192,15 +189,5 @@ class PdfSearchStep:
         # status flip flush together, after the hook.
         paper.status = PaperStatus.NEEDS_PDF
         paper.pdf_status = PdfStatus.NOT_FOUND
-        item = await session.get(QueueItem, ctx.queue_item_id)
-        if item is not None:
-            # A parked item leaves the exploration run: it is no longer pending work of the run
-            # and re-enters the queue only via ``resume_after_pdf`` (or a manual re-add), which
-            # sets its own run link when it reactivates the parked row. The run's paper set still
-            # includes the paper (via ``discovered_from``, see run_counts), so its ``needs_pdf``
-            # count is kept.
-            item.exploration_run_id = None
         await session.flush()
-        if ctx.exploration_run_id is not None:
-            await refresh_run(session, ctx.exploration_run_id, ctx.publish)
         return StepResult.park("needs_pdf")

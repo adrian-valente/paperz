@@ -163,7 +163,7 @@ async def test_t30_stub_paths_reject_malformed_ids(client: httpx.AsyncClient, au
 async def test_papers_list_without_the_s3_filters_still_works(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    db.add(Paper(title="A paper", status=PaperStatus.READY))
+    db.add(Paper(title="A paper", status=PaperStatus.READY, in_library=True))
     await db.flush()
     response = await client.get("/api/v1/papers")
     assert response.status_code == 200
@@ -177,7 +177,7 @@ async def test_papers_list_s3_filters_work_now(
 ) -> None:
     """The label/pool/type filters filter server-side; unknown ids match nothing (200 with an
     empty page)."""
-    db.add(Paper(title="A paper", status=PaperStatus.READY))
+    db.add(Paper(title="A paper", status=PaperStatus.READY, in_library=True))
     await db.flush()
     for params in (
         {"label_id": str(LABEL_ID)},

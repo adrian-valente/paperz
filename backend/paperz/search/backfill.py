@@ -214,7 +214,6 @@ async def enqueue_embedding_backfill(
         await enqueue_reprocess(
             session,
             paper_id=paper.id,
-            depth=paper.min_depth,
             steps=[StepName.ANALYZE],
             substeps=[AnalysisSubstepName.EMBED],
             enqueued_by=enqueued_by,

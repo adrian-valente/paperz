@@ -85,7 +85,7 @@ export const IDLE_QUEUE: QueueOverview = {
   paused_reason: null,
   concurrency: 1,
   running: null,
-  counts: { by_state: {}, by_depth: {} },
+  counts: { by_state: {} },
   next_items: [],
   eta_seconds: null,
   estimated_cost_usd: null,
@@ -130,8 +130,6 @@ export function installShellBackend({ counts, pools = [], labels = [], queue = I
       }
       case "/api/v1/queue":
         return Promise.resolve(ok(queue));
-      case "/api/v1/exploration-runs":
-        return Promise.resolve(ok({ items: [], next_cursor: null }));
       default:
         return Promise.resolve(fail(404));
     }

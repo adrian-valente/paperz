@@ -514,7 +514,7 @@ async def edges_out(session: AsyncSession, rows: Sequence[Citation]) -> list[Cit
         cited = by_id.get(row.cited_id) if row.cited_id is not None else None
         if cited is None:
             kind = CitationTargetKind.UNRESOLVED
-        elif cited.status == PaperStatus.QUEUED:
+        elif not cited.in_library:
             kind = CitationTargetKind.STUB
         else:
             kind = CitationTargetKind.LIBRARY

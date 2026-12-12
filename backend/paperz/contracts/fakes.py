@@ -207,8 +207,6 @@ class EnqueueCall:
     paper_id: UUID
     kind: QueueItemKind
     priority: int
-    depth: int
-    exploration_run_id: UUID | None
     enqueued_by: UUID | None
     start_step: StepName | None
     item_id: UUID = field(default_factory=uuid.uuid4)
@@ -226,19 +224,14 @@ class RecordingEnqueuer:
         paper_id: UUID,
         kind: QueueItemKind,
         priority: int,
-        depth: int,
-        exploration_run_id: UUID | None,
         enqueued_by: UUID | None,
         start_step: StepName | None = None,
     ) -> UUID:
         existing = self.items.get(paper_id)
         if existing is not None:
             existing.priority = max(existing.priority, priority)
-            existing.depth = min(existing.depth, depth)
             return existing.item_id
-        call = EnqueueCall(
-            paper_id, kind, priority, depth, exploration_run_id, enqueued_by, start_step
-        )
+        call = EnqueueCall(paper_id, kind, priority, enqueued_by, start_step)
         self.items[paper_id] = call
         return call.item_id
 

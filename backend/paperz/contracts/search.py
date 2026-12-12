@@ -38,10 +38,10 @@ class SearchScope(StrEnum):
     """Which papers a search covers."""
 
     LIBRARY = "library"
-    """The Library list's papers: resolved papers only (the resolve step completed at least
-    once), with the same predicate as ``GET /papers`` (the default)."""
+    """The library papers (``papers.in_library``), with the same predicate as ``GET /papers``
+    (the default)."""
     ALL = "all"
-    """Every paper, unexplored stubs included (they are mostly title-only)."""
+    """Every paper, references included (they are mostly title-only)."""
 
 
 class SearchMatch(StrEnum):

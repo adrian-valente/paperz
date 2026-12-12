@@ -43,7 +43,7 @@ export type AnalysisOutputOut = components["schemas"]["AnalysisOutputOut"];
 export type StepName = components["schemas"]["StepName"];
 type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
 type ReprocessRequest = components["schemas"]["ReprocessRequest"];
-type SeedPaperResponse = components["schemas"]["SeedPaperResponse"];
+type AddToLibraryResponse = components["schemas"]["AddToLibraryResponse"];
 
 /** Library page size; matches the API's default `limit`. */
 const PAPERS_PAGE_SIZE = 50;
@@ -51,14 +51,13 @@ const PAPERS_PAGE_SIZE = 50;
 export const CITATIONS_PAGE_SIZE = 200;
 
 /** Filters of `GET /api/v1/papers`, as sent as query parameters. The Library view sends
- * `q` (the free-form search: title, author, year, effective label), `is_seed`, `type`,
- * `label_id` and the year range; the API's default scope is resolved papers only. The
+ * `q` (the free-form search: title, author, year, effective label), `type`,
+ * `label_id` and the year range; the list is library-only server-side. The
  * `status` / `pdf_status` / `pool_id` parameters stay for other callers
  * (the Needs-PDF page uses `status=needs_pdf`). */
 export interface LibraryFilters {
   status?: PaperStatus;
   pdf_status?: PdfStatus;
-  is_seed?: boolean;
   year_from?: number;
   year_to?: number;
   /** The free-form search — every term must match the title, an author, the year or an
@@ -254,24 +253,23 @@ export function useReprocessPaper(paperId: string) {
 }
 
 /**
- * `POST /api/v1/papers/{paper_id}/seed` — "Make seed": the paper becomes a seed
- * and is processed like a paper you add (its unprocessed references at depth 1). The response's
- * detail goes straight into the detail cache (the Seed mark appears, the button goes); every
+ * `POST /api/v1/papers/{paper_id}/library` — "Add to library": the paper becomes a library
+ * paper and is processed like a paper you add. The response's
+ * detail goes straight into the detail cache (the library mark appears, the button goes); every
  * `["papers"]` query is invalidated (the library lists and the sidebar's counts change), and
- * the queue and the exploration runs (a run may start).
+ * the queue (a process item may start).
  */
-export function useMakeSeed(paperId: string) {
+export function useAddToLibrary(paperId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (): Promise<SeedPaperResponse> =>
-      unwrap<SeedPaperResponse>(
-        api.POST("/api/v1/papers/{paper_id}/seed", { params: { path: { paper_id: paperId } } }),
+    mutationFn: async (): Promise<AddToLibraryResponse> =>
+      unwrap<AddToLibraryResponse>(
+        api.POST("/api/v1/papers/{paper_id}/library", { params: { path: { paper_id: paperId } } }),
       ),
     onSuccess: ({ paper }) => {
       queryClient.setQueryData(queryKeys.papers.detail(paperId), paper);
       void queryClient.invalidateQueries({ queryKey: queryKeys.papers.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.explorationRuns() });
     },
   });
 }

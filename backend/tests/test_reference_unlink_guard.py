@@ -123,7 +123,7 @@ async def _link_check(
     stub_doi: str = "10.1038/stub",
 ) -> tuple[ReferenceCheck, Citation, Paper]:
     """A linked S2 edge to a stub plus the pending link_check row about it."""
-    stub = Paper(title=stub_title, doi=stub_doi, status="queued")
+    stub = Paper(title=stub_title, doi=stub_doi, status="unprocessed")
     stub.discovered_from = citing.id
     session.add(stub)
     await session.flush()
@@ -439,7 +439,7 @@ async def test_pair_mismatch_split_is_independent_of_basis(db_session: AsyncSess
     arXiv id - loses its link; see ``test_reference_junk_candidates``. This candidate is
     specific.)"""
     citing = await _paper(db_session)
-    stub = Paper(title="Anomaly detection in streams", doi="10.1038/anomaly", status="queued")
+    stub = Paper(title="Anomaly detection in streams", doi="10.1038/anomaly", status="unprocessed")
     stub.discovered_from = citing.id
     db_session.add(stub)
     await db_session.flush()

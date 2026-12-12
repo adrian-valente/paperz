@@ -172,9 +172,9 @@ export function detailsPreview(paper: PaperDetail): string {
   const parts = [
     ids.arxiv_id != null && ids.arxiv_id !== "" ? `arXiv ${ids.arxiv_id}` : null,
     ids.doi != null && ids.doi !== "" ? `DOI ${ids.doi}` : null,
-    paper.is_seed
-      ? `Seed, added ${formatShortDate(paper.created_at)}`
-      : `Explored · depth ${paper.min_depth}`,
+    paper.in_library
+      ? `In your library, added ${formatShortDate(paper.created_at)}`
+      : "Reference",
   ].filter((part): part is string => part !== null);
   return parts.join(" · ");
 }
@@ -220,7 +220,8 @@ const PAPER_STATUS_WORDS: Record<PaperStatus, string> = {
   needs_pdf: "Needs a PDF",
   parsing: "Parsing",
   analyzing: "Analyzing",
-  exploring: "Exploring",
+  fetching_references: "Fetching references",
+  unprocessed: "Not processed",
   ready: "Ready",
   failed: "Failed",
 };

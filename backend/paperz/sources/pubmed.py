@@ -109,22 +109,34 @@ class PubMedClient(BaseSourceClient):
             return await self._get_by_pmcid(identifier.value)
         return await self._get_by_pmid(identifier.value)
 
-    async def _get_by_pmid(self, pmid: str) -> SourcePaper | None:
-        summary = await self._http.request_json(
-            "GET",
-            f"{self._base_url}/esummary.fcgi",
-            params=self._params({"db": "pubmed", "id": pmid}),
-        )
-        result = summary.get("result") if isinstance(summary, dict) else None
-        uids = result.get("uids") if isinstance(result, dict) else None
-        if not isinstance(uids, list) or not uids:
-            return None
-        record = result.get(str(uids[0])) if isinstance(result, dict) else None
-        if not isinstance(record, dict):
-            return None
+    async def get_papers(self, identifiers: list[Identifier]) -> list[SourcePaper | None]:
+        """Batch lookup, same order as the input. PMIDs are fetched in **one** esummary +
+        **one** efetch call (NCBI accepts comma-separated ids); other identifier kinds loop
+        :meth:`get_paper`."""
+        self._check_supported_list(identifiers)
+        out: list[SourcePaper | None] = [None] * len(identifiers)
+        pmid_indexes = [
+            (i, ident.value) for i, ident in enumerate(identifiers) if ident.kind == IdKind.PMID
+        ]
+        if pmid_indexes:
+            papers = await self._get_by_pmids([value for _, value in pmid_indexes])
+            for (i, _pmid), paper in zip(pmid_indexes, papers, strict=True):
+                out[i] = paper
+        for i, ident in enumerate(identifiers):
+            if ident.kind == IdKind.PMID or out[i] is not None:
+                continue
+            out[i] = await self.get_paper(ident)
+        return out
+
+    def _check_supported_list(self, identifiers: list[Identifier]) -> None:
+        for ident in identifiers:
+            self._check_supported(ident)
+
+    def _paper_from_summary(self, record: dict[str, Any], fallback_pmid: str) -> SourcePaper:
+        """The metadata part of one esummary record (no efetch yet)."""
         ids = _article_ids(record)
         if not ids.pmid:
-            ids = ids.model_copy(update={"pmid": pmid})
+            ids = ids.model_copy(update={"pmid": fallback_pmid})
         title = record.get("title")
         pubdate = record.get("pubdate")
         year = _year_from_pubdate(pubdate) if isinstance(pubdate, str) else None
@@ -133,30 +145,60 @@ class PubMedClient(BaseSourceClient):
             for a in record.get("authors") or []
             if isinstance(a, dict) and isinstance(a.get("name"), str)
         ]
-        paper = SourcePaper(
+        return SourcePaper(
             source=SourceName.PUBMED,
             ids=ids,
             title=title if isinstance(title, str) else None,
             authors=authors,
             year=year,
             venue=record.get("source") if isinstance(record.get("source"), str) else None,
-            landing_url=f"{PUBMED_URL}/{pmid}/",
+            landing_url=f"{PUBMED_URL}/{fallback_pmid}/",
+            publication_date=self._pubdate_to_date(pubdate),
         )
-        abstract, references = await self._efetch(pmid)
-        paper = paper.model_copy(
-            update={
-                "abstract": abstract,
-                "references": references,
-                "publication_date": self._pubdate_to_date(pubdate),
-            }
+
+    async def _get_by_pmids(self, pmids: list[str]) -> list[SourcePaper | None]:
+        """Several PMIDs in one esummary + one efetch call (NCBI's ``id`` accepts a
+        comma-separated list); same order as the input. Unknown PMIDs come back as ``None``."""
+        if not pmids:
+            return []
+        summary = await self._http.request_json(
+            "GET",
+            f"{self._base_url}/esummary.fcgi",
+            params=self._params({"db": "pubmed", "id": ",".join(pmids)}),
         )
-        if ids.pmcid:
-            candidate = await self.pmc_oa_pdf(ids.pmcid)
-            if candidate is not None:
-                paper = paper.model_copy(
-                    update={"pdf_candidates": [*paper.pdf_candidates, candidate]}
-                )
-        return paper
+        result = summary.get("result") if isinstance(summary, dict) else None
+        uids = result.get("uids") if isinstance(result, dict) else None
+        if not isinstance(uids, list):
+            return [None] * len(pmids)
+        by_pmid: dict[str, SourcePaper] = {}
+        for uid in uids:
+            record = result.get(str(uid)) if isinstance(result, dict) else None
+            if not isinstance(record, dict):
+                continue
+            paper = self._paper_from_summary(record, str(uid))
+            if paper.ids.pmid:
+                by_pmid[paper.ids.pmid] = paper
+        abstracts, references = await self._efetch_many(pmids)
+        out: list[SourcePaper | None] = []
+        for pmid in pmids:
+            found_paper = by_pmid.get(pmid)
+            if found_paper is None:
+                out.append(None)
+                continue
+            abstract, refs = abstracts.get(pmid, (None, None)), references.get(pmid)
+            paper = found_paper.model_copy(update={"abstract": abstract, "references": refs})
+            if paper.ids.pmcid:
+                candidate = await self.pmc_oa_pdf(paper.ids.pmcid)
+                if candidate is not None:
+                    paper = paper.model_copy(
+                        update={"pdf_candidates": [*paper.pdf_candidates, candidate]}
+                    )
+            out.append(paper)
+        return out
+
+    async def _get_by_pmid(self, pmid: str) -> SourcePaper | None:
+        papers = await self._get_by_pmids([pmid])
+        return papers[0]
 
     async def _get_by_pmcid(self, pmcid: str) -> SourcePaper | None:
         numeric = pmcid.removeprefix("PMC")
@@ -231,60 +273,82 @@ class PubMedClient(BaseSourceClient):
         except ValueError:
             return date(year, 1, 1)
 
-    async def _efetch(self, pmid: str) -> tuple[str | None, list[SourceRef] | None]:
-        """Abstract and reference list from the PubMed XML record (``None`` when absent)."""
+    async def _efetch_many(
+        self, pmids: list[str]
+    ) -> tuple[dict[str, str | None], dict[str, list[SourceRef] | None]]:
+        """Abstracts and reference lists for several PMIDs from **one** efetch call (NCBI's
+        ``id`` accepts a comma-separated list), keyed by PMID."""
+        if not pmids:
+            return {}, {}
         response = await self._http.request(
             "GET",
             f"{self._base_url}/efetch.fcgi",
-            params=self._params({"db": "pubmed", "id": pmid, "retmode": "xml"}),
+            params=self._params({"db": "pubmed", "id": ",".join(pmids), "retmode": "xml"}),
         )
         if response.status_code == 404:
-            return None, None
+            return {}, {}
         if not 200 <= response.status_code < 300:
             raise SourceError(
-                SourceName.PUBMED, f"efetch for {pmid} -> HTTP {response.status_code}"
+                SourceName.PUBMED, f"efetch for {pmids} -> HTTP {response.status_code}"
             )
         try:
             root = etree.fromstring(response.content)
         except etree.XMLSyntaxError as exc:
-            raise SourceError(SourceName.PUBMED, f"efetch for {pmid}: invalid XML ({exc})") from exc
-        abstract_parts = [
-            " ".join(element_text(node).split()) for node in root.iter("AbstractText")
-        ]
-        abstract = " ".join(part for part in abstract_parts if part) or None
-        references: list[SourceRef] | None = None
-        ref_list = next(root.iter("ReferenceList"), None)
-        if ref_list is not None:
-            references = []
-            for ref in ref_list.iter("Reference"):
-                title_node = next(ref.iter("ArticleTitle"), None)
-                citation = next(ref.iter("Citation"), None)
-                if citation is None:
-                    citation = next(ref.iter("CitationText"), None)
-                year_node = next(ref.iter("Year"), None)
-                year_text = year_node.text if year_node is not None else None
-                year = int(year_text) if year_text is not None and year_text.isdigit() else None
-                ids = ExternalIds()
-                for article_id in ref.iter("ArticleId"):
-                    id_type, value = article_id.get("IdType"), article_id.text
-                    if not value:
-                        continue
-                    if id_type == "doi":
-                        ids = ids.model_copy(update={"doi": value.lower()})
-                    elif id_type == "pmc":
-                        ids = ids.model_copy(update={"pmcid": value.upper()})
-                    elif id_type in ("pubmed", "pmid"):
-                        ids = ids.model_copy(update={"pmid": value})
-                references.append(
-                    SourceRef(
-                        ids=ids,
-                        title=element_text(title_node).strip() if title_node is not None else None,
-                        year=year,
-                        authors=[name for name in map(_ref_author, ref.iter("Author")) if name],
-                        raw=element_text(citation).strip() if citation is not None else None,
+            raise SourceError(
+                SourceName.PUBMED, f"efetch for {pmids}: invalid XML ({exc})"
+            ) from exc
+        abstracts: dict[str, str | None] = {}
+        references: dict[str, list[SourceRef] | None] = {}
+        for article in root.iter("PubmedArticle"):
+            pmid_node = article.find("MedlineCitation/PMID")
+            pmid = (pmid_node.text or "").strip() if pmid_node is not None else ""
+            if not pmid:
+                continue
+            abstract_parts = [
+                " ".join(element_text(node).split()) for node in article.iter("AbstractText")
+            ]
+            abstracts[pmid] = " ".join(part for part in abstract_parts if part) or None
+            ref_list = next(article.iter("ReferenceList"), None)
+            refs: list[SourceRef] | None = None
+            if ref_list is not None:
+                refs = []
+                for ref in ref_list.iter("Reference"):
+                    title_node = next(ref.iter("ArticleTitle"), None)
+                    citation = next(ref.iter("Citation"), None)
+                    if citation is None:
+                        citation = next(ref.iter("CitationText"), None)
+                    year_node = next(ref.iter("Year"), None)
+                    year_text = year_node.text if year_node is not None else None
+                    year = int(year_text) if year_text is not None and year_text.isdigit() else None
+                    ids = ExternalIds()
+                    for article_id in ref.iter("ArticleId"):
+                        id_type, value = article_id.get("IdType"), article_id.text
+                        if not value:
+                            continue
+                        if id_type == "doi":
+                            ids = ids.model_copy(update={"doi": value.lower()})
+                        elif id_type == "pmc":
+                            ids = ids.model_copy(update={"pmcid": value.upper()})
+                        elif id_type in ("pubmed", "pmid"):
+                            ids = ids.model_copy(update={"pmid": value})
+                    refs.append(
+                        SourceRef(
+                            ids=ids,
+                            title=element_text(title_node).strip()
+                            if title_node is not None
+                            else None,
+                            year=year,
+                            authors=[name for name in map(_ref_author, ref.iter("Author")) if name],
+                            raw=element_text(citation).strip() if citation is not None else None,
+                        )
                     )
-                )
-        return abstract, references
+            references[pmid] = refs
+        return abstracts, references
+
+    async def _efetch(self, pmid: str) -> tuple[str | None, list[SourceRef] | None]:
+        """Abstract and reference list from the PubMed XML record (``None`` when absent)."""
+        abstracts, references = await self._efetch_many([pmid])
+        return abstracts.get(pmid), references.get(pmid)
 
     async def get_references(self, identifier: Identifier) -> list[SourceRef] | None:
         self._check_supported(identifier)

@@ -1,6 +1,6 @@
 /**
  * Up next: the next items (up to 50, in claim order) as a calm list of fixed 52 px rows,
- * windowed (`useWindowedList`). Each row: serif title, kind and state, depth, who enqueued it and
+ * windowed (`useWindowedList`). Each row: serif title, kind and state, who enqueued it and
  * when (position and priority in its tooltip and description). "Run next" (the queue's bump:
  * `PATCH {priority}` above everything else) and "Drop" (`PATCH {state: cancelled}`) appear on
  * hover or keyboard focus; a failed row shows its error and "Retry" (`PATCH {}`, re-enqueue at the
@@ -18,7 +18,6 @@ import { useWindowedList } from "@/components/primitives/use-windowed-list";
 import {
   bumpPriority,
   usePatchQueueItem,
-  type ExplorationRunView,
   type QueueItemPatch,
   type QueueItemView,
   type QueueOverview,
@@ -41,7 +40,6 @@ function rowDetails(item: QueueItemView, by: string): string {
   return [
     item.position != null ? `#${item.position} in claim order` : null,
     `priority ${item.priority}`,
-    `depth ${item.depth}`,
     `enqueued by ${by}, ${formatFullTime(item.enqueued_at)}`,
     item.attempts > 0 ? `attempt ${item.attempts}` : null,
     item.state === "failed" ? `error: ${item.last_error ?? "failed"}` : null,
@@ -161,7 +159,7 @@ function UpNextRow({
                   "transition-opacity duration-(--duration-fast) group-focus-within:opacity-0 group-hover:opacity-0",
               )}
             >
-              <span data-testid="queue-item-depth">depth {item.depth}</span>
+              <span data-testid="queue-item-enqueued-by" className="truncate text-right">{by}</span>
               <span className="truncate text-right">
                 {by} · {formatQueueTime(item.enqueued_at)}
               </span>
@@ -197,13 +195,7 @@ function UpNextRow({
   );
 }
 
-export function UpNextList({
-  overview,
-  runs,
-}: {
-  overview: QueueOverview;
-  runs: readonly ExplorationRunView[] | undefined;
-}) {
+export function UpNextList({ overview }: { overview: QueueOverview }) {
   const patchItem = usePatchQueueItem();
   const currentUser = useCurrentUser();
   const items = overview.next_items ?? [];
@@ -245,7 +237,7 @@ export function UpNextList({
               <UpNextRow
                 key={item.id}
                 item={item}
-                by={enqueuedByLabel(item, runs, currentUser?.id)}
+                by={enqueuedByLabel(item, currentUser?.id)}
                 rowProps={list.getRowProps(index)}
                 disabled={patchItem.isPending}
                 onPatch={patch}

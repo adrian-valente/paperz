@@ -150,8 +150,6 @@ def make_ctx(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=publisher or RecordingPublisher(),

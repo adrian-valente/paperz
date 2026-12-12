@@ -52,7 +52,7 @@ All under `backend/paperz/`.
 | `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
 | `auth` | argon2id password hashes, HTTP-only session cookies + double-submit CSRF on mutating requests, invites, hashed personal API tokens, login throttling, an advisory lock guarding the admin set | `auth/service.py`, `auth/sessions.py`, `auth/csrf.py`, `auth/passwords.py`, `auth/throttle.py` |
 | `sources` | Six external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
-| `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, reference resolution, regex artifact pass, chunking, citation keys, max-depth, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `explore`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
+| `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, reference resolution, regex artifact pass, chunking, citation keys, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `references`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
 | `queue` | The paper queue: atomic enqueue (upsert), the dispatcher loop, the overview/ETA service, Postgres NOTIFY event publishing | `queue/dispatcher.py`, `queue/enqueue.py`, `queue/service.py`, `queue/events.py`, `queue/registry.py` |
 | `parsing` | GROBID client and the TEI parser: sections (with `kind` heuristics), references, in-text citation contexts | `parsing/client.py`, `parsing/tei.py`, `parsing/sections.py` |
 | `llm` | LiteLLM-backed client with structured outputs, cache, single-flight, repair retry, key scrubbing; cost from LiteLLM's price map; usage rows; versioned prompt rendering; shipped default taxonomies/templates as data; Postgres repos; per-provider throttle | `llm/client.py`, `llm/cache.py`, `llm/cost.py`, `llm/prompts.py`, `llm/defaults/`, `llm/pg_repos.py`, `llm/throttle.py`, `llm/redaction.py` |
@@ -64,15 +64,19 @@ All under `backend/paperz/`.
 | `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
 | `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, display helpers | `references/*.py` |
 | `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
-| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/llm_eval.py` |
+| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
 | `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
 
 ## Paper lifecycle and pipeline
 
-Adding a paper (paste DOI/arXiv ID/URL via `POST /papers`, or make an existing paper a seed via
-`POST /papers/{id}/seed`) creates or updates a `papers` row and enqueues a `queue_items` row; a PDF
-uploaded later (`POST /papers/{id}/pdf`) resumes a parked item. One queue item runs the
-whole pipeline for a paper end-to-end (`pipeline/base.py`):
+Sprint 6 (the library model): **the library is the set of papers the user added**
+(`papers.in_library`), and only those are processed. Adding a paper (paste DOI/arXiv ID/URL via
+`POST /papers`, or "Add to library" on a reference page via `POST /papers/{id}/library`) creates or
+updates a `papers` row, sets `in_library`, and enqueues a `queue_items` row; a PDF uploaded later
+(`POST /papers/{id}/pdf`) resumes a parked item. Every other paper is a *reference* — created
+`unprocessed` from a reference list (resolve, GROBID pairing, reference checks), never enqueued —
+and gets only its metadata and abstract, through the pipeline's last step. One queue item runs the
+whole pipeline for a library paper end-to-end (`pipeline/base.py`):
 
 ```
 queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
@@ -81,26 +85,36 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
               ▼            └────────────── parse (GROBID → TEI → sections, refs, contexts, chunks)
            analyze: classify_type → summarize → label → check_references
                     → classify_citations → extract_artifacts → embed
-              → explore: enqueue references at depth+1 (if min_depth < exploration.max_depth)
+              → references: fetch the linked references' metadata + abstract
+                    (S2 batch, then PubMed batch / capped Crossref for abstracts;
+                     no PDF, no GROBID, no LLM, nothing enqueued for them)
 ```
 
 - **Steps** (`pipeline/steps/__init__.py`, `build_steps`): `resolve`, `pdf_search`, `parse`,
-  `analyze`, `explore`. Sub-steps of `analyze` run in `ANALYSIS_ORDER`
+  `analyze`, `references`. Sub-steps of `analyze` run in `ANALYSIS_ORDER`
   (`contracts/analysis.py`) and each is **skipped when its output is current**
   (`pipeline/steps/analyze/currency.py` — same rule the API uses to mark outputs stale), so a
   crash or reprocess resumes cheaply. `papers.last_completed_step` records progress.
 - **Parking**: a paper with no open-access PDF becomes `parked` (`needs_pdf`). Before parking,
   `pdf_search` runs type classification, labelling and the paper embedding from title + abstract
   only (recorded as a `|basis=abstract` part of the version string); the full-text versions are
-  redone once a PDF is parsed. The Needs-PDF view sorts these papers by how many library papers
-  cite them.
-- **Exploration** is backward-only (references), default depth 1 (`exploration.max_depth`
-  setting, seeded by migration `0006`). Each `exploration_runs` row tracks per-seed counts.
+  redone once a PDF is parsed. The park path also fetches the paper's references' metadata (a
+  parked paper never reaches the `references` step), best-effort, never blocking the park. The
+  Needs-PDF view sorts these papers by how many library papers cite them.
+- **References are never processed.** Papers created from reference lists are `unprocessed`,
+  `in_library = false`, and nothing is ever enqueued for them; the `references` step (plus the
+  needs_pdf park path, plus the `backfill_reference_metadata` devtool) fills their metadata through
+  the fill-only S2-batch upsert (`field_sources`, dedup merges handled) and records
+  `papers.metadata_fetched_at`. "Add to library" (`POST /papers/{id}/library`, sharing
+  `_add_to_library` with `POST /papers`) processes one: a full `process` item at
+  `Priority.USER_ADDED` for a never-processed / `failed` / `needs_pdf` paper (a parked item is
+  reactivated and `pdf_search` re-runs), or one starting at `references` for an already `ready`
+  paper. Idempotent.
 - **Queue** (`queue/`): claiming is `SELECT … FOR UPDATE SKIP LOCKED` under a transaction-level
-  advisory lock, ordered by `priority DESC, depth ASC, enqueued_at ASC`, gated on
+  advisory lock, ordered by `priority DESC, enqueued_at ASC`, gated on
   `queue_state.paused` and `queue_state.concurrency` (default 1). Priorities
   (`contracts/pipeline.py: Priority`): user-added 100, `resume_after_pdf` 90, manual reprocess 80,
-  import 50, exploration `50 − 10×depth`. "Run next" (bump) sets priority above all open items;
+  import 50. "Run next" (bump) sets priority above all open items;
   "drop" cancels. Enqueue is an atomic upsert with a partial unique index (at most one open item
   per paper); a parked row is reactivated by `resume_after_pdf`.
 - **Retries and failures**: a step exception rolls back, increments `attempts`, and requeues with
@@ -148,7 +162,7 @@ which layers, in order:
 1. **Cache** — GET/batched-POST responses in `external_cache`, keyed by method + URL + body hash
    with secret-bearing query params (`email`, `api_key`, …) scrubbed out; per-source TTLs; expired
    rows are never read and physically evicted daily. The S2 client additionally caches each
-   `SourcePaper` under *all* of its identifiers (DOI, arXiv, S2, PMID, PMCID), so resolve/explore
+   `SourcePaper` under *all* of its identifiers (DOI, arXiv, S2, PMID, PMCID), so resolve/the references step
    rarely re-ask S2.
 2. **Rate limiting** — one token bucket per source in `rate_limit_buckets`, shared by all
    processes: S2 0.8 req/s (ceiling under the key's 1 req/s; **no unauthenticated fallback**),
@@ -255,18 +269,18 @@ to authenticated users. One shared library; per-user state lives in `user_paper_
 ## Data model
 
 SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
-`backend/alembic/versions/` (`0001_T0_extensions` … `0019_S2_source_usage`, named
+`backend/alembic/versions/` (`0001_T0_extensions` … `0020_L1_library_model`, named
 `<rev>_<task-id>_<slug>.py`). Main tables:
 
 | Area | Tables |
 |---|---|
-| Papers & identity | `papers` (external ids unique/nullable, `is_seed`, `min_depth`, `status`, `pdf_status`, `field_sources`, `embedding`, `search_tsv`, `last_completed_step`), `paper_aliases`, `authors`, `paper_authors`, `artifacts` |
+| Papers & identity | `papers` (external ids unique/nullable, `in_library`, `metadata_fetched_at`, `status`, `pdf_status`, `field_sources`, `embedding`, `search_tsv`, `last_completed_step`), `paper_aliases`, `authors`, `paper_authors`, `artifacts` |
 | Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`) |
 | Citations | `citations` (citing/cited, `raw_reference`, `sources`, `contexts`), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
 | Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
 | Labels & reviews | `label_pools`, `labels`, `label_aliases`, `paper_labels`, `paper_pool_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` |
 | Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |
-| Queue & ops | `exploration_runs`, `queue_items`, `queue_state`, `step_timings`, `external_cache`, `rate_limit_buckets`, `source_breakers`, `source_usage_daily`, `settings` |
+| Queue & ops | `queue_items`, `queue_state`, `step_timings`, `external_cache`, `rate_limit_buckets`, `source_breakers`, `source_usage_daily`, `settings` |
 | LLM | `prompt_templates`, `llm_cache`, `llm_usage` |
 
 Dedup matches identifiers in the order DOI → arXiv → S2 → PMID/PMCID, then fuzzy title +
@@ -282,8 +296,8 @@ REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all r
 |---|---|
 | `health` | `GET /health` |
 | `auth`, `users` | setup/login/logout/signup, invites, tokens, `GET/PATCH /users` |
-| `papers` | `POST /papers`, `GET /papers` (filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}`, `/seed`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` |
-| `queue` | `GET /queue` (state, running item, counts, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop), exploration-runs CRUD |
+| `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}`, `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` |
+| `queue` | `GET /queue` (state, running item, counts by state, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop/retry) |
 | `citations`, `graph` | `PATCH /citations/{id}`, `GET /graph/local` |
 | `labels`, `reviews` | pools, labels, merge, per-paper labels, review page get/put/revisions/rebuild/status |
 | `search` | `GET /search`, `POST /admin/search/embeddings` (backfill) |
@@ -303,7 +317,7 @@ drift. The frontend client is `openapi-fetch` over that schema (`frontend/src/ap
 asyncpg `LISTEN paperz_events` connection (`api/events.py: EventHub`); every state change in the
 worker/API publishes a NOTIFY in its transaction (`queue/events.py: PgEventPublisher`), so events
 are delivered exactly on commit. Event types (`contracts/events.py`): `queue.item`, `queue.step`,
-`analysis.substep`, `queue.state`, `paper.status`, `exploration_run`, `source.paused`,
+`analysis.substep`, `queue.state`, `paper.status`, `source.paused`,
 `label.created`, `review.updated`, `review.build`, `annotation.changed`. Slow clients are dropped
 (bounded queue) and reconnect. The frontend's `lib/events.ts` maps each type to TanStack Query
 invalidations via the key prefixes in `lib/query-keys.ts`, so lists, the Activity page and paper
@@ -337,7 +351,7 @@ v4 + shadcn/ui, pnpm.
   Paper (header + TL;DR + disclosure rows: Summary, Abstract, References/Cited by, Notes,
   Annotations, Links & files, Details, Analysis, Processing), Reader, Graph, Labels + label
   review page (essay with hover-card citations, revisions), Search, Needs PDF, Activity (queue,
-  step track, exploration runs, paused sources, usage), Settings (you / people / administration),
+  step track, paused sources, usage), Settings (you / people / administration),
   admin pages.
 
 ## Testing
@@ -354,8 +368,7 @@ v4 + shadcn/ui, pnpm.
 - **E2E** (`e2e/`): `make e2e` builds the isolated stack `docker-compose.e2e.yml` (own compose
   project `paperz-e2e`, web on 127.0.0.1:18080, mock sources in synthetic mode at `mock:8099`
   answering every outbound request via `PAPERZ_HTTP_MOCK_URL`, GROBID and LLM mocked the same way,
-  2 worker replicas to prove the one-paper-at-a-time invariant, exploration depth pinned back to 2
-  for the suite) and runs the Playwright specs in `e2e/specs/sprint1…5.spec.ts` (16 tests).
+  2 worker replicas to prove the one-paper-at-a-time invariant) and runs the Playwright specs in `e2e/specs/sprint1…5.spec.ts`.
 - **Screenshot harness** (`frontend/scripts/shots/`): serves the real frontend with Vite and
   answers every `/api/v1/*` from typed fixtures (validated against `schema.d.ts`), in light and
   dark at any width, with the clock frozen — `node frontend/scripts/shots/shoot.mjs --port <free>
@@ -377,7 +390,7 @@ Configuration is env-only: `.env` (git-ignored, from `.env.example`) → `PAPERZ
 `core/settings.py` (`PAPERZ_DATABASE_URL`, `PAPERZ_BLOB_DIR`, `PAPERZ_GROBID_URL`,
 `PAPERZ_CONTACT_EMAIL`, `PAPERZ_S2_API_KEY`, `PAPERZ_NCBI_API_KEY`, `PAPERZ_MISTRAL_API_KEY`, plus
 dev/E2E-only `PAPERZ_HTTP_MOCK_URL`, `PAPERZ_LLM_API_BASE`, `PAPERZ_ENV`); runtime-tunable values
-(depth, concurrency, models, schedules) live in the `settings` DB table, edited in the UI.
+(concurrency, models, schedules) live in the `settings` DB table, edited in the UI.
 Runtime expects Colima (VZ + Rosetta) on macOS, not Docker Desktop; all images have linux/arm64
 builds. `docker-compose.e2e.yml` and `docker-compose.test.yml` are separate projects and never
 collide with the dev stack.

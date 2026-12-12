@@ -14,19 +14,18 @@ import { queryKeys } from "@/lib/query-keys";
 // --- enums (contracts/domain.py) -------------------------------------------------
 
 export type PaperStatus =
+  | "unprocessed"
   | "queued"
   | "resolving"
   | "pdf_search"
   | "needs_pdf"
   | "parsing"
   | "analyzing"
-  | "exploring"
+  | "fetching_references"
   | "ready"
   | "failed";
 
 export type QueueItemState = "queued" | "running" | "done" | "failed" | "cancelled" | "parked";
-
-export type ExplorationRunState = "active" | "paused" | "cancelled" | "done";
 
 export type SourceName =
   | "s2"
@@ -82,14 +81,6 @@ export interface PaperStatusChangedEvent {
   status: PaperStatus;
 }
 
-export interface ExplorationRunChangedEvent {
-  type: "exploration_run";
-  run_id: string;
-  seed_paper_id: string;
-  state: ExplorationRunState;
-  counts: Record<string, number>;
-}
-
 export interface SourcePausedEvent {
   type: "source.paused";
   source: SourceName;
@@ -137,7 +128,6 @@ export type PaperzEvent =
   | AnalysisProgressEvent
   | QueueStateChangedEvent
   | PaperStatusChangedEvent
-  | ExplorationRunChangedEvent
   | SourcePausedEvent
   | LabelCreatedEvent
   | ReviewPageUpdatedEvent
@@ -150,7 +140,6 @@ export const EVENT_TYPES = [
   "analysis.substep",
   "queue.state",
   "paper.status",
-  "exploration_run",
   "source.paused",
   "label.created",
   "review.updated",
@@ -184,7 +173,7 @@ export function parseEvent(data: string): PaperzEvent | null {
  * queue view; paper status changes refresh every papers query (lists and details);
  * `analysis.substep` refreshes the affected paper's detail (the paper page shows live
  * progress and the refreshed classification/summary/artifacts when the sub-step lands);
- * exploration-run events refresh the runs and the queue; source events refresh source state.
+ * source events refresh source state.
  * A new label refreshes every labels query (pools, lists, the recent feed); a new review revision
  * refreshes that label's page, revisions and detail; a build event refreshes the review status
  * (and the label's page when the event is about one label). An annotation change refreshes that
@@ -201,8 +190,6 @@ export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknow
       return [queryKeys.papers.detail(event.paper_id)];
     case "paper.status":
       return [queryKeys.papers.all];
-    case "exploration_run":
-      return [queryKeys.explorationRuns(), queryKeys.queue()];
     case "source.paused":
       return [queryKeys.sources()];
     case "label.created":

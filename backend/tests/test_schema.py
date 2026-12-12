@@ -32,7 +32,6 @@ EXPECTED_TABLES = {
     "paper_authors",
     "artifacts",
     "citations",
-    "exploration_runs",
     "queue_items",
     "queue_state",
     "step_timings",
@@ -138,10 +137,8 @@ async def test_indexes_match_models(db_session: AsyncSession) -> None:
     assert trgm[4] == "gin"
     assert "gin_trgm_ops" in trgm[5]
     assert "lower" in trgm[5] and "title" in trgm[5]
-    queue_order = db_indexes["ix_queue_items_state_priority_depth_enqueued"][5]
-    assert (
-        "priority DESC" in queue_order and "depth" in queue_order and "enqueued_at" in queue_order
-    )
+    queue_order = db_indexes["ix_queue_items_state_priority_enqueued"][5]
+    assert "priority DESC" in queue_order and "enqueued_at" in queue_order
     assert "ix_citations_cited_id" in db_indexes
 
 
@@ -161,7 +158,11 @@ async def test_pg_enum_values_match_contracts(db_session: AsyncSession) -> None:
     db_enums: dict[str, list[str]] = {}
     for row in result:
         db_enums.setdefault(str(row[0]), []).append(str(row[1]))
-    assert db_enums == PG_ENUMS
+    # 0020 drops the exploration_run_state type; PG_ENUMS keeps it only so migration 0002 can
+    # still create it on fresh databases.
+    db_enums.pop("exploration_run_state", None)
+    expected = {k: v for k, v in PG_ENUMS.items() if k != "exploration_run_state"}
+    assert db_enums == expected
 
 
 @pytest.mark.db
@@ -182,7 +183,6 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
     }
     chat_model = "mistral/mistral-large-4"
     assert settings == {
-        SettingKey.EXPLORATION_MAX_DEPTH: 1,  # seeded 2 by 0002, moved to 1 by 0006
         SettingKey.QUEUE_CONCURRENCY: 1,
         # 0007: LLM settings
         SettingKey.LLM_MODELS: {
@@ -270,11 +270,8 @@ async def test_migration_up_down_up_on_temporary_database(settings: Settings) ->
         assert await public_tables() >= EXPECTED_TABLES
         assert await scalar("SELECT count(*) FROM queue_state") == 1
         settings_count = await scalar(
-            "SELECT count(*) FROM settings "
-            "WHERE key IN ('exploration.max_depth', 'queue.concurrency')"
+            "SELECT count(*) FROM settings WHERE key = 'queue.concurrency'"
         )
-        assert settings_count == 2
-        max_depth = await scalar("SELECT value FROM settings WHERE key = 'exploration.max_depth'")
-        assert max_depth == 1  # jsonb 1: seeded 2 by 0002, moved to 1 by 0006
+        assert settings_count == 1  # the exploration.max_depth row is deleted by 0020
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

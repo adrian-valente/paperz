@@ -57,6 +57,7 @@ LONG_ABSTRACT = "x" * 150
 
 async def make_paper(db: AsyncSession, title: str = "A paper", **kwargs: Any) -> Paper:
     kwargs.setdefault("status", PaperStatus.READY)
+    kwargs.setdefault("in_library", True)
     kwargs.setdefault("pdf_status", PdfStatus.FOUND)
     paper = Paper(title=title, **kwargs)
     db.add(paper)

@@ -43,7 +43,7 @@ SEEDED_POOL_NAME = "My labels"
 async def make_paper(db: AsyncSession, title: str = "A paper", **kwargs: Any) -> Paper:
     kwargs.setdefault("status", PaperStatus.READY)
     kwargs.setdefault("pdf_status", PdfStatus.FOUND)
-    paper = Paper(title=title, **kwargs)
+    paper = Paper(title=title, **kwargs, in_library=True)
     db.add(paper)
     await db.flush()
     return paper

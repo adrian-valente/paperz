@@ -50,8 +50,7 @@ function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): Pa
     authors: allAuthors,
     citation_key: `${(authors[0] ?? "anon").split(" ").pop()?.toLowerCase() ?? "anon"}${year ?? ""}`,
     created_at: addedAt(added, index),
-    is_seed: seed,
-    min_depth: seed ? 0 : 1,
+    in_library: seed,
     status: status as PaperStatus,
     pdf_status: pdf as PdfStatus,
     primary_type: type === null ? null : { key: type, name: typeName(type) },
@@ -77,8 +76,8 @@ function libraryItems(count: number): PaperListItem[] {
 function matches(item: PaperListItem, query: URLSearchParams): boolean {
   const text = query.get("q")?.toLowerCase();
   if (text && !(item.title ?? "").toLowerCase().includes(text)) return false;
-  const seed = query.get("is_seed");
-  if (seed !== null && String(item.is_seed) !== seed) return false;
+  const seed = query.get("in_library");
+  if (seed !== null && String(item.in_library) !== seed) return false;
   const statuses = query.getAll("status");
   if (statuses.length > 0 && !statuses.includes(item.status)) return false;
   const pdf = query.getAll("pdf_status");
@@ -149,8 +148,7 @@ const LIVE_ITEMS: PaperListItem[] = [
     })),
     citation_key: "yang2024",
     created_at: `${NOW.slice(0, 10)}T10:12:00Z`,
-    is_seed: true,
-    min_depth: 0,
+    in_library: true,
     status: "analyzing",
     pdf_status: "found",
     primary_type: { key: "method", name: typeName("method") },
@@ -168,8 +166,7 @@ const LIVE_ITEMS: PaperListItem[] = [
     })),
     citation_key: "wang2024",
     created_at: `${NOW.slice(0, 10)}T10:05:00Z`,
-    is_seed: true,
-    min_depth: 0,
+    in_library: true,
     status: "pdf_search",
     pdf_status: "searching",
     primary_type: null,
@@ -198,7 +195,7 @@ function labelCounts(items: readonly PaperListItem[]): Record<string, number> {
 /** The sample's labels with their seed counts (0 for a label only explored papers carry). */
 function labelSeedCounts(items: readonly PaperListItem[]): Record<string, number> {
   const all = labelCounts(items);
-  const seeds = labelCounts(items.filter((item) => item.is_seed));
+  const seeds = labelCounts(items.filter((item) => item.in_library));
   return Object.fromEntries(Object.keys(all).map((labelId) => [labelId, seeds[labelId] ?? 0]));
 }
 

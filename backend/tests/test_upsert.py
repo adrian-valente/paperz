@@ -73,7 +73,9 @@ async def test_create_paper_from_source(db_session: AsyncSession) -> None:
     assert paper.abstract is not None
     assert paper.publication_date == date(2017, 6, 12)
     assert paper.arxiv_id == "1706.03762"
-    assert paper.status == PaperStatus.QUEUED  # untouched default
+    assert (
+        paper.status is PaperStatus.UNPROCESSED
+    )  # a new paper is a reference until added  # untouched default
     # Every filled field records its source (design §13.1).
     fs = paper.field_sources or {}
     assert fs["title"] == SourceName.S2

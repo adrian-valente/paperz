@@ -145,7 +145,7 @@ async def _seed_live_paper(
                 doi=ids.doi,
                 arxiv_id=ids.arxiv_id,
                 s2_id=ids.s2_id,
-                status="queued",
+                status="unprocessed",
                 discovered_from=paper.id,
             )
             db_session.add(stub)

@@ -49,6 +49,19 @@
         "title": "AddPaperResponse",
         "type": "object"
       },
+      "AddToLibraryResponse": {
+        "description": "``POST /papers/{id}/library``: the paper, now in the library.",
+        "properties": {
+          "paper": {
+            "$ref": "#/components/schemas/PaperDetail"
+          }
+        },
+        "required": [
+          "paper"
+        ],
+        "title": "AddToLibraryResponse",
+        "type": "object"
+      },
       "AnalysisOutputChange": {
         "description": "Which input of an analysis output changed since the output was written.",
         "enum": [
@@ -1210,7 +1223,6 @@
               "mapping": {
                 "analysis.substep": "#/components/schemas/AnalysisProgress",
                 "annotation.changed": "#/components/schemas/AnnotationChanged",
-                "exploration_run": "#/components/schemas/ExplorationRunChanged",
                 "label.created": "#/components/schemas/LabelCreated",
                 "paper.status": "#/components/schemas/PaperStatusChanged",
                 "queue.item": "#/components/schemas/QueueItemChanged",
@@ -1237,9 +1249,6 @@
               },
               {
                 "$ref": "#/components/schemas/PaperStatusChanged"
-              },
-              {
-                "$ref": "#/components/schemas/ExplorationRunChanged"
               },
               {
                 "$ref": "#/components/schemas/SourcePaused"
@@ -1274,155 +1283,6 @@
           "data"
         ],
         "title": "EventEnvelope",
-        "type": "object"
-      },
-      "ExplorationRunChanged": {
-        "properties": {
-          "counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Counts",
-            "type": "object"
-          },
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "seed_paper_id": {
-            "format": "uuid",
-            "title": "Seed Paper Id",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ExplorationRunState"
-          },
-          "type": {
-            "const": "exploration_run",
-            "default": "exploration_run",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "run_id",
-          "seed_paper_id",
-          "state",
-          "counts"
-        ],
-        "title": "ExplorationRunChanged",
-        "type": "object"
-      },
-      "ExplorationRunCounts": {
-        "description": "``exploration_runs.counts`` (design \u00a74.6), kept up to date by the explore step.\n\nThe buckets partition ``discovered``: ``ready`` + ``needs_pdf`` + ``failed`` + ``queued`` +\n``unexplored``. ``unexplored`` counts the run's papers that have no queue item and will not\nget one at the current max depth (reference stubs discovered beyond ``max_depth``) \u2014 they\nare discovered, but not pending work, so the UI's progress is\n``(ready + needs_pdf + failed) / (discovered - unexplored)``.",
-        "properties": {
-          "discovered": {
-            "default": 0,
-            "title": "Discovered",
-            "type": "integer"
-          },
-          "failed": {
-            "default": 0,
-            "title": "Failed",
-            "type": "integer"
-          },
-          "needs_pdf": {
-            "default": 0,
-            "title": "Needs Pdf",
-            "type": "integer"
-          },
-          "queued": {
-            "default": 0,
-            "title": "Queued",
-            "type": "integer"
-          },
-          "ready": {
-            "default": 0,
-            "title": "Ready",
-            "type": "integer"
-          },
-          "unexplored": {
-            "default": 0,
-            "title": "Unexplored",
-            "type": "integer"
-          }
-        },
-        "title": "ExplorationRunCounts",
-        "type": "object"
-      },
-      "ExplorationRunListResponse": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ExplorationRunView"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "ExplorationRunListResponse",
-        "type": "object"
-      },
-      "ExplorationRunState": {
-        "enum": [
-          "active",
-          "paused",
-          "cancelled",
-          "done"
-        ],
-        "title": "ExplorationRunState",
-        "type": "string"
-      },
-      "ExplorationRunView": {
-        "description": "One ``exploration_runs`` row: a seed paper's reference exploration.",
-        "properties": {
-          "counts": {
-            "$ref": "#/components/schemas/ExplorationRunCounts"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "max_depth": {
-            "title": "Max Depth",
-            "type": "integer"
-          },
-          "seed_paper": {
-            "$ref": "#/components/schemas/PaperListItem"
-          },
-          "started_at": {
-            "format": "date-time",
-            "title": "Started At",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ExplorationRunState"
-          }
-        },
-        "required": [
-          "id",
-          "seed_paper",
-          "max_depth",
-          "state",
-          "started_at"
-        ],
-        "title": "ExplorationRunView",
         "type": "object"
       },
       "ExternalIds": {
@@ -1523,6 +1383,10 @@
             "title": "Id",
             "type": "string"
           },
+          "in_library": {
+            "title": "In Library",
+            "type": "boolean"
+          },
           "in_library_citations": {
             "default": 0,
             "title": "In Library Citations",
@@ -1576,7 +1440,8 @@
           "id",
           "title",
           "year",
-          "status"
+          "status",
+          "in_library"
         ],
         "title": "GraphNode",
         "type": "object"
@@ -2338,25 +2203,9 @@
         "description": "The sidebar's preset counts (``GET /papers/counts``) \u2014 one aggregate\nanswer over the library, no per-label loop.",
         "properties": {
           "all": {
-            "description": "Library papers (the library predicate,\n:func:`paperz.search.scope.library_predicate`).",
+            "description": "Library papers (``papers.in_library``).",
             "title": "All",
             "type": "integer"
-          },
-          "explored": {
-            "description": "Library papers without ``is_seed``.",
-            "title": "Explored",
-            "type": "integer"
-          },
-          "label_seeds": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "description": "Library **seeds** per effective label (same rules as ``labels``) \u2014 what a\nlabel's library view lists by default. Same keys as ``labels`` (0 when no seed carries the\nlabel).",
-            "propertyNames": {
-              "format": "uuid"
-            },
-            "title": "Label Seeds",
-            "type": "object"
           },
           "labels": {
             "additionalProperties": {
@@ -2372,11 +2221,6 @@
           "needs_pdf": {
             "description": "Library papers with ``status = needs_pdf``.",
             "title": "Needs Pdf",
-            "type": "integer"
-          },
-          "seeds": {
-            "description": "Library papers with ``is_seed``.",
-            "title": "Seeds",
             "type": "integer"
           }
         },
@@ -2829,8 +2673,8 @@
           "ids": {
             "$ref": "#/components/schemas/ExternalIds"
           },
-          "is_seed": {
-            "title": "Is Seed",
+          "in_library": {
+            "title": "In Library",
             "type": "boolean"
           },
           "labels": {
@@ -2839,10 +2683,6 @@
             },
             "title": "Labels",
             "type": "array"
-          },
-          "min_depth": {
-            "title": "Min Depth",
-            "type": "integer"
           },
           "note_preview": {
             "anyOf": [
@@ -2960,8 +2800,7 @@
           "authors",
           "year",
           "ids",
-          "is_seed",
-          "min_depth",
+          "in_library",
           "status",
           "pdf_status",
           "created_at",
@@ -3209,8 +3048,8 @@
             "title": "Id",
             "type": "string"
           },
-          "is_seed": {
-            "title": "Is Seed",
+          "in_library": {
+            "title": "In Library",
             "type": "boolean"
           },
           "labels": {
@@ -3219,10 +3058,6 @@
             },
             "title": "Labels",
             "type": "array"
-          },
-          "min_depth": {
-            "title": "Min Depth",
-            "type": "integer"
           },
           "pdf_searched_at": {
             "anyOf": [
@@ -3294,8 +3129,7 @@
           "venue",
           "status",
           "pdf_status",
-          "is_seed",
-          "min_depth",
+          "in_library",
           "citation_key",
           "created_at"
         ],
@@ -3469,10 +3303,6 @@
             ],
             "title": "Current Step"
           },
-          "depth": {
-            "title": "Depth",
-            "type": "integer"
-          },
           "enqueued_at": {
             "format": "date-time",
             "title": "Enqueued At",
@@ -3533,22 +3363,22 @@
           "kind",
           "state",
           "priority",
-          "depth",
           "enqueued_at"
         ],
         "title": "PaperQueueStatus",
         "type": "object"
       },
       "PaperStatus": {
-        "description": "Lifecycle of a paper (design \u00a75).",
+        "description": "Lifecycle of a paper (design \u00a75, sprint 6: the library model).\n\n``unprocessed`` is a reference that was never processed \u2014 the default for papers created\nfrom reference lists. Only papers the user added to the library are ever processed, so a\n``queued`` status always means \"a library paper waiting for its queue item\".",
         "enum": [
+          "unprocessed",
           "queued",
           "resolving",
           "pdf_search",
           "needs_pdf",
           "parsing",
           "analyzing",
-          "exploring",
+          "fetching_references",
           "ready",
           "failed"
         ],
@@ -3965,15 +3795,8 @@
         "type": "object"
       },
       "QueueCounts": {
-        "description": "Item counts for the queue view (design \u00a76.7 \"counts by state and depth\").\n\n``by_state`` counts items in **every** state, including terminal ones (the UI shows the\nfailed/done counts too); ``by_depth`` counts only the non-terminal (pending) items, by\ndepth.",
+        "description": "Item counts for the queue view (design \u00a76.7).\n\n``by_state`` counts items in **every** state, including terminal ones (the UI shows the\nfailed/done counts too).",
         "properties": {
-          "by_depth": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "By Depth",
-            "type": "object"
-          },
           "by_state": {
             "additionalProperties": {
               "type": "integer"
@@ -4105,10 +3928,6 @@
             ],
             "title": "Current Step"
           },
-          "depth": {
-            "title": "Depth",
-            "type": "integer"
-          },
           "enqueued_at": {
             "format": "date-time",
             "title": "Enqueued At",
@@ -4125,18 +3944,6 @@
               }
             ],
             "title": "Enqueued By"
-          },
-          "exploration_run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exploration Run Id"
           },
           "finished_at": {
             "anyOf": [
@@ -4209,7 +4016,6 @@
           "kind",
           "state",
           "priority",
-          "depth",
           "enqueued_at"
         ],
         "title": "QueueItemView",
@@ -4452,7 +4258,7 @@
             "type": "integer"
           },
           "unprocessed": {
-            "description": "Cited papers (linked references, self-citations excluded) not\nprocessed yet \u2014 the ones the ``explore`` step enqueues as a full ``process`` when this paper\nis a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``\n(already processed, never re-processed), ``needs_pdf`` and ``failed`` (never\nauto-enqueued). The paper page's Make seed confirm shows it.",
+            "description": "Cited papers (linked references, self-citations excluded) that are not in the library \u2014\nthe reference pages with an \"Add to library\" button (references are never processed\nautomatically).",
             "title": "Unprocessed",
             "type": "integer"
           },
@@ -5549,24 +5355,6 @@
         "title": "SectionOut",
         "type": "object"
       },
-      "SeedPaperResponse": {
-        "description": "``POST /papers/{id}/seed``: the paper, now a seed, and how many of its\nreferences its exploration will process.",
-        "properties": {
-          "paper": {
-            "$ref": "#/components/schemas/PaperDetail"
-          },
-          "references_queued": {
-            "title": "References Queued",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "paper",
-          "references_queued"
-        ],
-        "title": "SeedPaperResponse",
-        "type": "object"
-      },
       "SetupRequest": {
         "description": "``POST /auth/setup`` \u2014 creates the first (admin) account.",
         "properties": {
@@ -6018,7 +5806,7 @@
           "pdf_search",
           "parse",
           "analyze",
-          "explore"
+          "references"
         ],
         "title": "StepName",
         "type": "string"
@@ -7747,200 +7535,6 @@
         ]
       }
     },
-    "/api/v1/exploration-runs": {
-      "get": {
-        "description": "All exploration runs (one per seed a user added), newest first, cursor-paginated.",
-        "operationId": "list_exploration_runs_api_v1_exploration_runs_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExplorationRunListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Exploration Runs",
-        "tags": [
-          "queue"
-        ]
-      }
-    },
-    "/api/v1/exploration-runs/{run_id}/cancel": {
-      "post": {
-        "description": "Cancel the run and cancel its pending (queued/parked) items.",
-        "operationId": "cancel_exploration_run_api_v1_exploration_runs__run_id__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExplorationRunView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cancel Exploration Run",
-        "tags": [
-          "queue"
-        ]
-      }
-    },
-    "/api/v1/exploration-runs/{run_id}/pause": {
-      "post": {
-        "description": "Pause the run; its queued items are skipped while paused.",
-        "operationId": "pause_exploration_run_api_v1_exploration_runs__run_id__pause_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExplorationRunView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Pause Exploration Run",
-        "tags": [
-          "queue"
-        ]
-      }
-    },
-    "/api/v1/exploration-runs/{run_id}/resume": {
-      "post": {
-        "description": "Resume a paused run.",
-        "operationId": "resume_exploration_run_api_v1_exploration_runs__run_id__resume_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExplorationRunView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Resume Exploration Run",
-        "tags": [
-          "queue"
-        ]
-      }
-    },
     "/api/v1/files/{artifact_id}": {
       "get": {
         "description": "Stream the artifact's blob. 404 for unknown artifacts, artifacts without a stored blob,\nor a blob missing from the store.",
@@ -7980,7 +7574,7 @@
     },
     "/api/v1/graph/local": {
       "get": {
-        "description": "The compact local graph (design \u00a79.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)\nreturns the paper's ego graph (recursive CTE over ``citations`` in both directions, only\nin-library papers \u2014 papers that are not unexplored stubs, see :mod:`paperz.graph`);\n``scope=library`` returns all ``ready``/``needs_pdf`` papers (``center``/``hops`` ignored).\nNodes carry the effective primary type (color), in-library citation count (size) and status\n(``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The\nresponse is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.\n\n422 when ``scope=ego`` without ``center``; 404 for an unknown center paper.",
+        "description": "The compact local graph (design \u00a79.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)\nreturns the paper's ego graph (recursive CTE over ``citations`` in both directions, only\nin-library papers, see :mod:`paperz.graph`);\n``scope=library`` returns all library papers (``center``/``hops`` ignored).\nNodes carry the effective primary type (color), in-library citation count (size) and status\n(``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The\nresponse is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.\n\n422 when ``scope=ego`` without ``center``; 404 for an unknown center paper.",
         "operationId": "get_local_graph_api_v1_graph_local_get",
         "parameters": [
           {
@@ -8989,7 +8583,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nBy default only **resolved** papers are listed \u2014 the resolve step completed at least once\n(:func:`paperz.search.scope.library_predicate`, shared with the search's ``scope=library``):\npapers waiting in the queue and unexplored reference stubs are hidden. Pass\n``show_unexplored=true`` to lift that restriction and list every paper. The ``status`` /\n``pdf_status`` / ``is_seed`` / year / label / pool / type filters compose with both scopes\n(the Needs-PDF page uses ``status=needs_pdf``).\n\n``q`` is the free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`).\n\nThe ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side\n(:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\n``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
+        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nOnly **library** papers are listed (``papers.in_library`` \u2014 the papers the user added;\nreferences are reachable through a library paper's references, not here). The ``status`` /\n``pdf_status`` / year / label / pool / type filters compose with the list (the Needs-PDF\npage uses ``status=needs_pdf``).\n\n``q`` is the free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`).\n\nThe ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side\n(:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\n``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -9022,22 +8616,6 @@
                 }
               ],
               "title": "Pdf Status"
-            }
-          },
-          {
-            "in": "query",
-            "name": "is_seed",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Is Seed"
             }
           },
           {
@@ -9153,18 +8731,6 @@
             }
           },
           {
-            "description": "Lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
-            "in": "query",
-            "name": "show_unexplored",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Lift the library restriction \u2014 by default only resolved papers are listed (the resolve step completed at least once; :func:`paperz.search.scope.library_predicate`, shared with the search's `scope=library`). Pass true to also list papers still waiting in the queue and unexplored reference stubs.",
-              "title": "Show Unexplored",
-              "type": "boolean"
-            }
-          },
-          {
             "description": "The order \u2014 `recent` (newest first, the default), `year_desc` / `year_asc` (then title; no year last), `title` (A to Z, case- and accent-insensitive; non-Latin initials after Z, untitled last) or `author` (the first author's family name, then title; no authors last). Composes with every filter; see paperz.library.sort.",
             "in": "query",
             "name": "sort",
@@ -9234,7 +8800,7 @@
         ]
       },
       "post": {
-        "description": "Add a paper by any pasted identifier or URL (design \u00a76.1).\n\nNo synchronous external calls: a known identifier is deduplicated and created through\n``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a\nplaceholder paper with a normalized ``landing_url`` artifact that the resolve step\nresolves in the worker. The paper becomes a seed at depth 0, reuses its active exploration\nrun (creating one only when none is active) and is enqueued at ``Priority.USER_ADDED``.\nConcurrent adds of the same identifier/URL serialize on a transaction-scoped advisory lock\ntaken before the lookup, so they yield one paper, one open queue item and one active run.",
+        "description": "Add a paper by any pasted identifier or URL (design \u00a76.1).\n\nNo synchronous external calls: a known identifier is deduplicated and created through\n``upsert_paper`` with a minimal ``human`` record; an unresolved publisher URL becomes a\nplaceholder paper with a normalized ``landing_url`` artifact that the resolve step\nresolves in the worker. The paper is added to the library (:func:`_add_to_library`) and\nenqueued at ``Priority.USER_ADDED``. Concurrent adds of the same identifier/URL serialize on\na transaction-scoped advisory lock taken before the lookup, so they yield one paper and one\nopen queue item.",
         "operationId": "add_paper_api_v1_papers_post",
         "requestBody": {
           "content": {
@@ -9276,7 +8842,7 @@
     },
     "/api/v1/papers/counts": {
       "get": {
-        "description": "The sidebar's preset counts: library papers (all), seeds, explored\n(non-seeds), ``needs_pdf``, and one count per effective label (human overrides, rejected\nexcluded, merged labels counted on their target; only labels with at least one paper).\n\n\"Library\" is the library predicate (:func:`paperz.search.scope.library_predicate`), the\nsame one ``GET /papers`` applies by default. Computed as aggregate SQL in\n:mod:`paperz.library.counts` \u2014 a handful of queries, no per-label loop. Declared **before**\n``/papers/{paper_id}`` so \"counts\" is not parsed as a UUID. Same auth as ``GET /papers``.",
+        "description": "The sidebar's preset counts: library papers (all), ``needs_pdf``, and one count per\neffective label (human overrides, rejected excluded, merged labels counted on their target;\nonly labels with at least one paper).\n\n\"Library\" is the library predicate (:func:`paperz.library.library_predicate`,\n``papers.in_library``), the same one ``GET /papers`` applies. Computed as aggregate SQL in\n:mod:`paperz.library.counts` \u2014 a handful of queries, no per-label loop. Declared **before**\n``/papers/{paper_id}`` so \"counts\" is not parsed as a UUID. Same auth as ``GET /papers``.",
         "operationId": "get_library_counts_api_v1_papers_counts_get",
         "responses": {
           "200": {
@@ -9733,6 +9299,50 @@
         ]
       }
     },
+    "/api/v1/papers/{paper_id}/library": {
+      "post": {
+        "description": "Add a paper already in the database to the library (the reference page's \"Add to\nlibrary\"): exactly what ``POST /papers`` does for a paper that exists\n(:func:`_add_to_library`) \u2014 ``in_library``, ``added_by`` filled when NULL, and a\n``process`` item at ``Priority.USER_ADDED``: a full process for a paper that was never\nprocessed, failed or ``needs_pdf`` (the parked item is reactivated and ``pdf_search``\nre-runs), or one starting at ``references`` for a paper that is already ``ready``.\n\nIdempotent: on a paper already in the library it answers 200 again without a second open\nitem. 404 for an unknown paper. Commits in the route.",
+        "operationId": "add_to_library_api_v1_papers__paper_id__library_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddToLibraryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add To Library",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
     "/api/v1/papers/{paper_id}/notes": {
       "get": {
         "description": "The caller's own note on the paper (design \u00a74.6 ``user_paper_state.note_md``). Notes are\nprivate to their author: this returns only the caller's row, with\n``note_md`` / ``updated_at`` both ``None`` when they have none yet. 404 for an unknown\npaper; 401 without a session.",
@@ -9981,53 +9591,9 @@
         ]
       }
     },
-    "/api/v1/papers/{paper_id}/seed": {
-      "post": {
-        "description": "Make a paper already in the database a seed (the paper page's \"Make seed\"): exactly what\n``POST /papers`` does for a paper that exists (:func:`_make_seed`): seed at depth 0,\n``added_by`` filled when NULL, the active exploration run reused or one created, a\n``process`` item at ``Priority.USER_ADDED``. Its references are processed at depth 1 when\nits ``explore`` step runs; ``references_queued`` says how many (cited papers\nalready processed are not re-processed, and outputs already current are not recomputed by\nthe analyze sub-steps).\n\nIdempotent: on a paper that is already a seed it answers 200 again without a second run or\na second open item. 404 for an unknown paper. Commits in the route.",
-        "operationId": "seed_paper_api_v1_papers__paper_id__seed_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "paper_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Paper Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SeedPaperResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Seed Paper",
-        "tags": [
-          "papers"
-        ]
-      }
-    },
     "/api/v1/queue": {
       "get": {
-        "description": "The queue overview: running item, counts by state/depth, next items (claimable first,\nthen parked and failed), ETA, estimated remaining LLM cost and paused sources.\n\n``estimated_cost_usd`` (design \u00a76.7) is the estimated remaining LLM\ncost \u2014 pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per\nanalyzed paper from ``llm_usage`` \u2014 ``null`` when no per-paper cost data exists yet. The\nembedded paper list items also carry their effective ``primary_type`` (one batched query).",
+        "description": "The queue overview: running item, counts by state, next items (claimable first,\nthen parked and failed), ETA, estimated remaining LLM cost and paused sources.\n\n``estimated_cost_usd`` (design \u00a76.7) is the estimated remaining LLM\ncost \u2014 pending (queued) ``process``/``reprocess`` items x observed OA rate x median cost per\nanalyzed paper from ``llm_usage`` \u2014 ``null`` when no per-paper cost data exists yet. The\nembedded paper list items also carry their effective ``primary_type`` (one batched query).",
         "operationId": "get_queue_api_v1_queue_get",
         "responses": {
           "200": {
@@ -10217,14 +9783,14 @@
             }
           },
           {
-            "description": "`library` (default): the Library list's papers, unexplored reference stubs excluded; `all`: every paper, stubs included.",
+            "description": "`library` (default): the Library list's papers (``papers.in_library``); `all`: every paper, references included.",
             "in": "query",
             "name": "scope",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SearchScope",
               "default": "library",
-              "description": "`library` (default): the Library list's papers, unexplored reference stubs excluded; `all`: every paper, stubs included."
+              "description": "`library` (default): the Library list's papers (``papers.in_library``); `all`: every paper, references included."
             }
           },
           {

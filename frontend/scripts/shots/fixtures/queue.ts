@@ -1,5 +1,5 @@
 /**
- * The processing queue and exploration runs (Activity). Idle by default (no live ring, nothing
+ * The processing queue (Activity). Idle by default (no live ring, nothing
  * running); prepend `busyQueue` for Activity screenshots with a running item, a waiting list, a
  * failed item, exploration runs and a paused source (slide 10), or `pausedQueue` for the paused
  * state.
@@ -11,14 +11,10 @@
 
 import type { components } from "../../../src/api/schema.d.ts";
 import { daysAgo, get, NOW, patch, post, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
-import { LIBRARY_ITEMS } from "./library.ts";
-import { FREEHAND_ID } from "./papers.ts";
-import { LIBRARY_ROWS } from "./sample-data.ts";
 
 type QueueOverview = components["schemas"]["QueueOverview"];
 type QueueItemView = components["schemas"]["QueueItemView"];
 type PaperListItem = components["schemas"]["PaperListItem"];
-type ExplorationRunView = components["schemas"]["ExplorationRunView"];
 type SourceUsageBucket = components["schemas"]["SourceUsageBucket"];
 type SourceUsageResponse = components["schemas"]["SourceUsageResponse"];
 type SourceOutcomeCounts = components["schemas"]["SourceOutcomeCounts"];
@@ -32,14 +28,10 @@ const IDLE_QUEUE: QueueOverview = {
   paused_sources: [],
   running: null,
   next_items: [],
-  counts: { by_state: { done: 452 }, by_depth: {} },
+  counts: { by_state: { done: 452 } },
   eta_seconds: null,
   estimated_cost_usd: null,
 };
-
-const FREEHAND_RUN_ID = uuid(0x92, 1);
-const SEED_RUN_ID = uuid(0x92, 2);
-const FREEHAND_ITEM = LIBRARY_ITEMS[LIBRARY_ROWS.findIndex((row) => row[0].startsWith("Freehand"))] ?? LIBRARY_ITEMS[1]!;
 
 /** A reference of Freehand being explored (real titles from the sample; ids are stable). */
 function reference(index: number, title: string, year = 2026): PaperListItem {
@@ -51,8 +43,7 @@ function reference(index: number, title: string, year = 2026): PaperListItem {
     authors: [{ id: uuid(0x94, index + 1), name: "Author" }],
     citation_key: null,
     created_at: daysAgo(0.03),
-    is_seed: false,
-    min_depth: 1,
+    in_library: false,
     status: "queued",
     pdf_status: "unknown",
     primary_type: null,
@@ -77,7 +68,7 @@ const UP_NEXT_TITLES = [
   "Terminus 2: the Terminal-Bench reference agent",
 ];
 
-/** Enqueued at 09:41 by Freehand's exploration (`NOW` is 10:30 UTC). */
+/** Enqueued at 09:41 by a user (`NOW` is 10:30 UTC). */
 const ENQUEUED_AT = new Date(Date.parse(NOW) - 49 * 60_000).toISOString();
 
 function queued(index: number): QueueItemView {
@@ -87,13 +78,11 @@ function queued(index: number): QueueItemView {
     kind: "process",
     state: failed ? "failed" : "queued",
     current_step: null,
-    depth: 1,
     priority: 10,
     position: failed ? null : index + 1,
     attempts: failed ? 3 : 0,
     enqueued_at: ENQUEUED_AT,
     started_at: null,
-    exploration_run_id: FREEHAND_RUN_ID,
     enqueued_by: null,
     last_error: failed ? "Resolve failed: not found in Semantic Scholar or Crossref" : null,
     paper: reference(index + 1, UP_NEXT_TITLES[index]!),
@@ -107,14 +96,12 @@ const BUSY_QUEUE: QueueOverview = {
     kind: "process",
     state: "running",
     current_step: "analyze",
-    depth: 1,
     priority: 10,
     position: null,
     attempts: 1,
     enqueued_at: ENQUEUED_AT,
     // 1:42 before the frozen clock.
     started_at: new Date(Date.parse(NOW) - 102_000).toISOString(),
-    exploration_run_id: FREEHAND_RUN_ID,
     enqueued_by: null,
     last_error: null,
     paper: reference(0, RUNNING_TITLE, 2024),
@@ -123,7 +110,6 @@ const BUSY_QUEUE: QueueOverview = {
   paused_sources: [{ source: "unpaywall", until: new Date(Date.parse(NOW) + 4 * 60_000).toISOString() }],
   counts: {
     by_state: { running: 2, queued: 11, failed: 1, done: 443, cancelled: 3 },
-    by_depth: { "0": 1, "1": 12, "2": 1 },
   },
   eta_seconds: 1080,
   estimated_cost_usd: 1.9,
@@ -134,27 +120,8 @@ const PAUSED_QUEUE: QueueOverview = {
   running: null,
   paused: true,
   paused_reason: "waiting out a source rate limit",
-  counts: { by_state: { queued: 11, failed: 1, done: 445, cancelled: 3 }, by_depth: { "1": 12 } },
+  counts: { by_state: { queued: 11, failed: 1, done: 445, cancelled: 3 } },
 };
-
-const EXPLORATION_RUNS: ExplorationRunView[] = [
-  {
-    id: FREEHAND_RUN_ID,
-    seed_paper: { ...FREEHAND_ITEM, id: FREEHAND_ID },
-    max_depth: 2,
-    state: "active",
-    started_at: ENQUEUED_AT,
-    counts: { discovered: 34, queued: 9, ready: 18, needs_pdf: 2, failed: 1, unexplored: 4 },
-  },
-  {
-    id: SEED_RUN_ID,
-    seed_paper: LIBRARY_ITEMS[0]!,
-    max_depth: 1,
-    state: "paused",
-    started_at: daysAgo(2),
-    counts: { discovered: 40, queued: 28, ready: 10, needs_pdf: 2, failed: 0, unexplored: 0 },
-  },
-];
 
 // --- external API usage (`GET /usage/sources`) ---------------------------------------------------
 
@@ -294,7 +261,6 @@ function sourceUsage(from: string | null, to: string | null, empty = false): Sou
 export const routes: FixtureRoute[] = [
   get("/api/v1/usage/sources", ({ query }) => sourceUsage(query.get("from"), query.get("to"))),
   get("/api/v1/queue", () => IDLE_QUEUE),
-  get("/api/v1/exploration-runs", () => ({ items: [], next_cursor: null })),
   post("/api/v1/queue/pause", () => reply.noContent()),
   post("/api/v1/queue/resume", () => reply.noContent()),
 ];
@@ -302,7 +268,6 @@ export const routes: FixtureRoute[] = [
 /** The queue at work (Activity, the sidebar's live ring). */
 export const busyQueue: FixtureRoute[] = [
   get("/api/v1/queue", () => BUSY_QUEUE),
-  get("/api/v1/exploration-runs", () => ({ items: EXPLORATION_RUNS, next_cursor: null })),
   patch("/api/v1/queue/items/{item_id}", ({ params }) => {
     const item = BUSY_QUEUE.next_items?.find((candidate) => candidate.id === params.item_id);
     return item ?? reply.status(404);
@@ -317,5 +282,4 @@ export const emptySourceUsage: FixtureRoute[] = [
 /** The queue paused by hand (Activity's paused notice and Resume). */
 export const pausedQueue: FixtureRoute[] = [
   get("/api/v1/queue", () => PAUSED_QUEUE),
-  get("/api/v1/exploration-runs", () => ({ items: EXPLORATION_RUNS, next_cursor: null })),
 ];

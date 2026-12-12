@@ -221,7 +221,7 @@ async def _mark_parsed(db: AsyncSession, paper: Paper) -> None:
 
 async def _seed_backfill(db: AsyncSession) -> dict[str, Any]:
     """One current paper, one needs_pdf paper without an embedding, one parsed paper with a stale
-    model, one parsed paper with a chunk that has no embedding, and one unexplored stub (out of
+    model, one parsed paper with a chunk that has no embedding, and one out-of-library stub (out of
     scope)."""
     current = await make_paper(
         db, title="Current", abstract="A paper about attention.", embedding=unit(0)
@@ -250,9 +250,8 @@ async def _seed_backfill(db: AsyncSession) -> dict[str, Any]:
     stub = await make_paper(
         db,
         title="Stub",
-        abstract="A paper about attention, unexplored.",
+        abstract="A paper about attention, outside the library.",
         status=PaperStatus.QUEUED,
-        min_depth=5,
         pdf_status=PdfStatus.NOT_FOUND,
     )
     return {

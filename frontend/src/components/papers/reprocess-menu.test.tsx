@@ -65,7 +65,7 @@ describe("ReprocessMenu", () => {
       "Search PDF",
       "Parse (GROBID)",
       "Analyze (LLM)",
-      "Explore references",
+      "Fetch references",
     ]) {
       expect(await screen.findByRole("menuitem", { name: label })).toBeInTheDocument();
     }

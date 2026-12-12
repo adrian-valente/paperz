@@ -81,7 +81,6 @@ async def _needs_pdf(
                 paper_id=paper.id,
                 kind=QueueItemKind.PROCESS,
                 priority=40,
-                depth=paper.min_depth,
                 state=state,
             )
         )

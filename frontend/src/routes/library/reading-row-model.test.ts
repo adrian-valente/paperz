@@ -29,7 +29,8 @@ describe("rowException", () => {
     expect(rowException(paper("pdf_search", "searching"))).toEqual({ tone: "live", text: "Searching PDF" });
     expect(rowException(paper("resolving"))?.tone).toBe("live");
     expect(rowException(paper("parsing"))?.tone).toBe("live");
-    expect(rowException(paper("exploring"))?.text).toBe("Exploring references");
+    expect(rowException(paper("fetching_references"))?.text).toBe("Fetching references");
+    expect(rowException(paper("unprocessed"))?.text).toBe("Reference");
   });
 
   it("flags what needs attention", () => {

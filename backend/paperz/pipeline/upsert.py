@@ -9,9 +9,9 @@
 - :func:`merge_papers` folds a duplicate row (``drop``) into another (``keep``): every foreign
   key pointing at ``papers`` is repointed (introspected from the models), citations are
   de-duplicated per (citing, cited) pair, self-citations created by the merge are removed, the
-  two open ``queue_items`` become one (max priority, min depth), the dropped paper's external
-  IDs are written to ``paper_aliases`` so they still resolve, and ``keep`` keeps the lower
-  ``min_depth`` and the ``is_seed`` flag.
+  two open ``queue_items`` become one (max priority), the dropped paper's external
+  IDs are written to ``paper_aliases`` so they still resolve, and ``keep`` ORs the ``in_library``
+  flag.
 """
 
 import asyncio
@@ -178,20 +178,17 @@ def _apply_ingest_metadata(
     *,
     added_by: UUID | None,
     discovered_from: UUID | None,
-    is_seed: bool | None,
-    min_depth: int | None,
+    in_library: bool | None,
 ) -> None:
     """Record who/what ingested the paper onto an existing row (design §6.1: every ingested
-    paper records ``added_by``; a pasted paper is a seed at depth 0). Never demotes: ``is_seed``
-    is OR-ed, ``min_depth`` is the minimum, and the other two fill only NULL fields."""
+    paper records ``added_by``; a paper the user added to the library is ``in_library``). Never
+    demotes: ``in_library`` is OR-ed, the other two fill only NULL fields."""
     if added_by is not None and paper.added_by is None:
         paper.added_by = added_by
     if discovered_from is not None and paper.discovered_from is None:
         paper.discovered_from = discovered_from
-    if is_seed:
-        paper.is_seed = True
-    if min_depth is not None:
-        paper.min_depth = min(paper.min_depth, min_depth)
+    if in_library:
+        paper.in_library = True
 
 
 # --------------------------------------------------------------------------- upsert
@@ -212,8 +209,7 @@ async def upsert_paper(
     *,
     added_by: UUID | None = None,
     discovered_from: UUID | None = None,
-    is_seed: bool | None = None,
-    min_depth: int | None = None,
+    in_library: bool | None = None,
 ) -> UpsertResult:
     """Insert ``source`` as a new paper, or fill the existing matching paper.
 
@@ -230,8 +226,7 @@ async def upsert_paper(
             existing,
             added_by=added_by,
             discovered_from=discovered_from,
-            is_seed=is_seed,
-            min_depth=min_depth,
+            in_library=in_library,
         )
         paper = await _apply_source(session, existing, source)
         await session.flush()
@@ -255,10 +250,8 @@ async def upsert_paper(
         values["added_by"] = added_by
     if discovered_from is not None:
         values["discovered_from"] = discovered_from
-    if is_seed is not None:
-        values["is_seed"] = is_seed
-    if min_depth is not None:
-        values["min_depth"] = min_depth
+    if in_library is not None:
+        values["in_library"] = in_library
 
     stmt = pg_insert(Paper).values(**values).on_conflict_do_nothing().returning(Paper.id)
     row = (await session.execute(stmt)).first()
@@ -271,8 +264,7 @@ async def upsert_paper(
             paper,
             added_by=added_by,
             discovered_from=discovered_from,
-            is_seed=is_seed,
-            min_depth=min_depth,
+            in_library=in_library,
         )
         paper = await _apply_source(session, paper, source)
         await session.flush()
@@ -553,10 +545,9 @@ async def merge_papers(session: AsyncSession, keep: Paper | UUID, drop: Paper | 
 
     Repoints every foreign key to ``papers`` (see :func:`paper_foreign_keys`), de-duplicates
     citations per (citing, cited) pair, removes self-citations the merge would create, merges
-    the two open ``queue_items`` into one (max priority, min depth), writes ``drop``'s external
-    IDs into ``paper_aliases``, and keeps the lower ``min_depth`` and the ``is_seed`` flag on
-    ``keep``. Empty fields of ``keep`` are filled from ``drop``; non-empty ones are never
-    overwritten.
+    the two open ``queue_items`` into one (max priority), writes ``drop``'s external
+    IDs into ``paper_aliases``, and ORs the ``in_library`` flag onto ``keep``. Empty fields of
+    ``keep`` are filled from ``drop``; non-empty ones are never overwritten.
     """
     keep_id = keep.id if isinstance(keep, Paper) else keep
     drop_id = drop.id if isinstance(drop, Paper) else drop
@@ -593,8 +584,8 @@ async def merge_papers(session: AsyncSession, keep: Paper | UUID, drop: Paper | 
 
 
 def _merge_scalar_fields(keep: Paper, drop: Paper, drop_values: Mapping[str, Any]) -> None:
-    """Fill keep's empty fields from drop's captured values, merge field_sources, keep lower
-    min_depth / is_seed. (drop's unique columns were already cleared by the caller.)"""
+    """Fill keep's empty fields from drop's captured values, merge field_sources, OR the
+    ``in_library`` flag. (drop's unique columns were already cleared by the caller.)"""
     keep_sources: FieldSources = dict(keep.field_sources or {})
     drop_sources: FieldSources = dict(drop.field_sources or {})
     for field in (*_SCALAR_FIELDS, *ID_COLUMNS.values()):
@@ -605,8 +596,7 @@ def _merge_scalar_fields(keep: Paper, drop: Paper, drop_values: Mapping[str, Any
                 keep_sources[field] = source
     if keep_sources:
         keep.field_sources = keep_sources
-    keep.is_seed = keep.is_seed or drop.is_seed
-    keep.min_depth = min(keep.min_depth, drop.min_depth)
+    keep.in_library = keep.in_library or drop.in_library
     if keep.citation_key is None and drop_values.get("citation_key") is not None:
         # Safe: drop's citation_key was cleared, so the unique index is free for keep.
         keep.citation_key = drop_values["citation_key"]
@@ -751,13 +741,10 @@ async def _repoint_user_paper_state(session: AsyncSession, keep_id: UUID, drop_i
 
 
 def _merge_queue_item(survivor: QueueItem, loser: QueueItem) -> None:
-    """Fold ``loser`` into ``survivor``: max priority, min depth (the queue invariant), plus
-    the run link, retry budget and any in-flight progress of the dropped paper's item."""
+    """Fold ``loser`` into ``survivor``: max priority (the queue invariant), plus the retry
+    budget and any in-flight progress of the dropped paper's item."""
     survivor.priority = max(survivor.priority, loser.priority)
-    survivor.depth = min(survivor.depth, loser.depth)
     survivor.attempts = max(survivor.attempts, loser.attempts)
-    if survivor.exploration_run_id is None:
-        survivor.exploration_run_id = loser.exploration_run_id
     if survivor.steps is None:
         survivor.steps = loser.steps
     if loser.state == QueueItemState.RUNNING and survivor.state == QueueItemState.QUEUED:
@@ -821,7 +808,7 @@ async def _repoint_paper_aliases(session: AsyncSession, keep_id: UUID, drop_id: 
 
 async def _repoint_plain_foreign_keys(session: AsyncSession, keep_id: UUID, drop_id: UUID) -> None:
     """Repoint every FK to ``papers.id`` that has no dedicated routine (artifacts,
-    exploration_runs, step_timings, ...), discovered by introspection. The ``papers``
+    step_timings, ...), discovered by introspection. The ``papers``
     self-reference ``discovered_from`` additionally avoids pointing ``keep`` at itself."""
     for table_name, columns in paper_foreign_keys().items():
         if table_name in _SPECIAL_FK_TABLES:

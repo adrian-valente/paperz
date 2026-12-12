@@ -44,7 +44,7 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(SHELL_ADMIN);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installShellBackend({
-    counts: { all: 3, seeds: 1, explored: 2, needs_pdf: 0, labels: {} },
+    counts: { all: 3, needs_pdf: 0, labels: {} },
     pools: [pool("pool-topics", "Topics")],
   });
 });

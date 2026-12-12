@@ -117,10 +117,9 @@ class PaperListItem(BaseModel):
     venue: str | None
     status: PaperStatus
     pdf_status: PdfStatus
-    is_seed: bool
-    """True for papers a user added directly (depth 0); False for explored references."""
-    min_depth: int
-    """Shortest known path from a seed (0 for seeds, design §5/§6.6)."""
+    in_library: bool
+    """True for papers the user added to the library; False for references (papers created
+    from a reference list)."""
     citation_key: str | None
     citing_count: int = Field(default_factory=int)
     """How many in-library papers cite this one (``citations.cited_id = id`` rows; computed
@@ -164,7 +163,6 @@ class PaperQueueStatus(BaseModel):
     current_step: str | None = None
     """Step currently running (a ``StepName`` value); None unless ``state == running``."""
     priority: int
-    depth: int
     position: int | None = None
     """1-based position among the pending (queued) items; None while running, parked, failed or
     terminal."""
@@ -210,11 +208,9 @@ class ReferenceCounts(BaseModel):
     unresolved: int = Field(default_factory=int)
     """``cited_id`` is NULL — shown as written (``raw_reference``)."""
     unprocessed: int = Field(default_factory=int)
-    """Cited papers (linked references, self-citations excluded) not
-    processed yet — the ones the ``explore`` step enqueues as a full ``process`` when this paper
-    is a seed at depth 0 (:mod:`paperz.pipeline.steps.explore`): every status except ``ready``
-    (already processed, never re-processed), ``needs_pdf`` and ``failed`` (never
-    auto-enqueued). The paper page's Make seed confirm shows it."""
+    """Cited papers (linked references, self-citations excluded) that are not in the library —
+    the reference pages with an "Add to library" button (references are never processed
+    automatically)."""
     by_type: dict[str, int] = Field(default_factory=dict)
     """Citation-type key → number of edges with that **effective** type (a ``human``
     classification overrides the LLM ones for its edge; an edge may count under several
@@ -228,22 +224,13 @@ class LibraryCounts(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
     all: int = Field(default_factory=int)
-    """Library papers (the library predicate,
-    :func:`paperz.search.scope.library_predicate`)."""
-    seeds: int = Field(default_factory=int)
-    """Library papers with ``is_seed``."""
-    explored: int = Field(default_factory=int)
-    """Library papers without ``is_seed``."""
+    """Library papers (``papers.in_library``)."""
     needs_pdf: int = Field(default_factory=int)
     """Library papers with ``status = needs_pdf``."""
     labels: dict[UUID, int] = Field(default_factory=dict)
     """Library papers per **effective** label (:mod:`paperz.labels.effective`: human overrides,
     rejected excluded, merged labels counted on their merge target); only labels with at least
     one paper appear."""
-    label_seeds: dict[UUID, int] = Field(default_factory=dict)
-    """Library **seeds** per effective label (same rules as ``labels``) — what a
-    label's library view lists by default. Same keys as ``labels`` (0 when no seed carries the
-    label)."""
 
 
 class PaperDetail(BaseModel):
@@ -258,8 +245,7 @@ class PaperDetail(BaseModel):
     publication_date: date | None = None
     ids: ExternalIds
     citation_key: str | None = None
-    is_seed: bool
-    min_depth: int
+    in_library: bool
     status: PaperStatus
     pdf_status: PdfStatus
     field_sources: FieldSources = Field(default_factory=dict)
@@ -318,7 +304,7 @@ class PaperDetail(BaseModel):
         ),
     )
     discovered_from: UUID | None = None
-    """The paper this one was discovered from during exploration, if any."""
+    """The library paper whose reference list first listed this one, if any."""
     added_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
@@ -336,14 +322,10 @@ class AddPaperResponse(BaseModel):
     """False when the identifier resolved to a paper already in the library (no duplicate)."""
 
 
-class SeedPaperResponse(BaseModel):
-    """``POST /papers/{id}/seed``: the paper, now a seed, and how many of its
-    references its exploration will process."""
+class AddToLibraryResponse(BaseModel):
+    """``POST /papers/{id}/library``: the paper, now in the library."""
 
     paper: PaperDetail
-    references_queued: int
-    """The references the paper's ``explore`` step enqueues at depth 1 once it gets there
-    (``paper.reference_counts.unprocessed``): cited papers already processed are not."""
 
 
 class PaperPatchRequest(BaseModel):
@@ -402,7 +384,8 @@ class CitationTargetKind(StrEnum):
     LIBRARY = "library"
     """The cited paper is in the library with full metadata; ``cited`` is set."""
     STUB = "stub"
-    """The cited paper exists as a stub row (created from a reference); ``cited`` is set."""
+    """The cited paper is a reference (a stub row created from a reference list, not in the
+    library); ``cited`` is set."""
     UNRESOLVED = "unresolved"
     """The reference could not be resolved to a paper; only ``raw_reference`` is set."""
 

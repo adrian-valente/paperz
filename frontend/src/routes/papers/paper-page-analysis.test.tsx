@@ -43,7 +43,7 @@ const SEED = makeDetail({
   title: "Attention Is All You Need",
   status: "ready",
   pdf_status: "found",
-  is_seed: true,
+  in_library: true,
   analysis_status: "done",
   primary_type: { key: "method", name: "Method / tool / algorithm" },
   classification: {

@@ -24,10 +24,9 @@ bibliography order:
    :func:`~paperz.pipeline.dedup.find_existing` (ID match, aliases, fuzzy title). If a paper is
    found (and is not the citing paper itself — self-citations are skipped), create the edge to
    it. Otherwise, when the reference carries a DOI/arXiv/PMID, create the cited paper as a **stub**
-   through :func:`~paperz.pipeline.upsert.upsert_paper` (``discovered_from`` = the citing paper,
-   ``min_depth`` = ``depth + 1`` when newly created, mirroring the resolve step) and add the
-   citation edge. The explore step enqueues the stub if depth allows — the parse step never
-   enqueues.
+   through :func:`~paperz.pipeline.upsert.upsert_paper` (``discovered_from`` = the citing paper;
+   a stub is a reference — ``in_library = false``, status ``unprocessed``, never enqueued) and add
+   the citation edge. The parse step never enqueues.
 3. **no ids and no paper**: a citation with ``cited_id = NULL`` and ``raw_reference`` (GROBID's
    raw string, or one synthesized from title/authors/year/venue when GROBID gave none),
    deduplicated against existing raw edges by the raw string (and by title containment). The raw
@@ -708,14 +707,11 @@ async def apply_grobid_references(
     *,
     citing: Paper,
     doc: ParsedDocument,
-    depth: int,
     plan: Plan | None = None,
     supersede_pending: bool = True,
 ) -> ReferenceMatchStats:
     """Match the parsed document's references to the citing paper's citations and store the
     result (see the module docstring for the matching order). Never enqueues anything.
-
-    ``depth`` is the queue item's depth, used for newly created stubs' ``min_depth``.
 
     ``plan`` is the reconciliation plan of the document's references against S2's list
     (:func:`paperz.references.triage.plan_reconciliation`; computed from the document alone
@@ -912,8 +908,7 @@ async def apply_grobid_references(
             result = await upsert_paper(session, source_paper, discovered_from=citing.id)
             cited = result.paper
             if result.created:
-                # A brand-new stub sits at the depth it was discovered at (mirrors resolve).
-                cited.min_depth = depth + 1
+                # A brand-new stub is a reference: unprocessed, not in the library, never enqueued.
                 stats.stubs_created += 1
         if cited is not None:
             existing_edge = edge_by_cited_id.get(cited.id)

@@ -64,9 +64,9 @@ class RateLimitBucket(Base):
 class Setting(Base):
     """design §4.6 ``settings``: runtime-tunable key/value store (unlike ``core.settings``, which
     is process config from env vars). Migration 0002 seeds ``exploration.max_depth = 2`` and
-    ``queue.concurrency = 1`` (``contracts.domain.SettingKey``); migration 0006 then sets
-    ``exploration.max_depth`` to ``1`` (depth 1 is the permanent default), but only where the
-    value is still the seeded 2."""
+    ``queue.concurrency = 1`` (``contracts.domain.SettingKey``); migration 0006 then set
+    ``exploration.max_depth`` to ``1``, and migration 0020 deleted the row with the rest of the
+    exploration settings."""
 
     __tablename__ = "settings"
 

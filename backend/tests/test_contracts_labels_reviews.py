@@ -29,7 +29,7 @@ def test_label_substep_runs_after_summary_and_before_citation_types() -> None:
     label = order.index(AnalysisSubstepName.LABEL)
     assert order[label - 1] is AnalysisSubstepName.SUMMARIZE
     # check_references sits right before classify_citations (citation types are classified
-    # on the cleaned list, and the sub-step runs before explore)
+    # on the cleaned list)
     assert order[label + 1] is AnalysisSubstepName.CHECK_REFERENCES
     check = order.index(AnalysisSubstepName.CHECK_REFERENCES)
     assert order[check + 1] is AnalysisSubstepName.CLASSIFY_CITATIONS

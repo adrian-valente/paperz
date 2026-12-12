@@ -65,7 +65,6 @@ async def test_drop_running_item_cancels_mid_step(
             kind=QueueItemKind.PROCESS,
             state=QueueItemState.RUNNING,
             priority=10,
-            depth=0,
             started_at=datetime.now(UTC),
             heartbeat_at=datetime.now(UTC),
         )

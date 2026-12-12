@@ -85,8 +85,8 @@ async def search(
         SearchScope,
         Query(
             description=(
-                "`library` (default): the Library list's papers, unexplored reference stubs "
-                "excluded; `all`: every paper, stubs included."
+                "`library` (default): the Library list's papers (``papers.in_library``); "
+                "`all`: every paper, references included."
             )
         ),
     ] = SearchScope.LIBRARY,

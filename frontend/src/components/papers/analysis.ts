@@ -52,7 +52,7 @@ export const PIPELINE_STEPS: readonly { step: StepName; label: string; running: 
   { step: "pdf_search", label: "Search PDF", running: "Searching for a PDF" },
   { step: "parse", label: "Parse (GROBID)", running: "Parsing the PDF" },
   { step: "analyze", label: "Analyze (LLM)", running: "Analyzing" },
-  { step: "explore", label: "Explore references", running: "Exploring references" },
+  { step: "references", label: "Fetch references", running: "Fetching reference metadata" },
 ];
 
 /** The status-line verb of a pipeline step ("Analyzing"), or the raw name for unknown steps. */

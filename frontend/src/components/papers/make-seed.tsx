@@ -1,19 +1,16 @@
 /**
- * "Make seed": the action-row button of a paper that is not a seed, and its
- * confirm dialog. Making a paper a seed does what adding it does (`POST /papers/{id}/seed`):
- * it is processed at depth 0 and its unprocessed references at depth 1; outputs already up to
- * date are not recomputed. The dialog says how many references that is
- * (`reference_counts.unprocessed`, from the server).
+ * "Add to library": the action-row button of a paper that is not in the library, and its
+ * confirm dialog. Adding it does what adding a paper by identifier does
+ * (`POST /papers/{id}/library`): the paper is processed like a paper you add.
  *
  * The mutation lives with the caller (the paper header, which stays mounted and shows the
- * toast); this component owns the dialog. Once the paper is a seed the button is gone, so the
- * dialog's focus return goes to `fallbackFocus` instead of the vanished trigger.
+ * toast); this component owns the dialog. Once the paper is in the library the button is gone,
+ * so the dialog's focus return goes to `fallbackFocus` instead of the vanished trigger.
  */
 
 import { SproutIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { makeSeedConsequence } from "@/components/papers/make-seed-copy";
 import { ACTION_BUTTON, PRIMARY_BUTTON } from "@/components/papers/paper-ui";
 import type { PaperDetail } from "@/components/papers/use-papers";
 import { Button } from "@/components/ui/button";
@@ -48,7 +45,6 @@ export function MakeSeed({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const unprocessed = paper.reference_counts?.unprocessed ?? 0;
 
   const openChange = (next: boolean) => {
     if (next) control.reset();
@@ -64,17 +60,17 @@ export function MakeSeed({
 
   return (
     <>
-      {!paper.is_seed && (
+      {!paper.in_library && (
         <Button
           ref={trigger}
           type="button"
           variant="outline"
           className={ACTION_BUTTON}
           onClick={() => openChange(true)}
-          title="Make this paper a seed: process it and its references like a paper you add"
+          title="Add this paper to your library: it is processed like a paper you add"
         >
           <SproutIcon aria-hidden />
-          Make seed
+          Add to library
         </Button>
       )}
       <Dialog open={open} onOpenChange={openChange}>
@@ -87,8 +83,8 @@ export function MakeSeed({
           }}
         >
           <DialogHeader>
-            <DialogTitle>Make this paper a seed?</DialogTitle>
-            <DialogDescription>{makeSeedConsequence(unprocessed)}</DialogDescription>
+            <DialogTitle>Add this paper to your library?</DialogTitle>
+            <DialogDescription>It is processed like a paper you add.</DialogDescription>
           </DialogHeader>
           {control.error !== null && (
             <p role="alert" className="text-sm text-danger">
@@ -101,7 +97,7 @@ export function MakeSeed({
             </Button>
             <Button type="button" className={PRIMARY_BUTTON} onClick={confirm} disabled={control.pending}>
               <SproutIcon aria-hidden />
-              {control.pending ? "Making seed…" : "Make seed"}
+              {control.pending ? "Adding…" : "Add to library"}
             </Button>
           </DialogFooter>
         </DialogContent>

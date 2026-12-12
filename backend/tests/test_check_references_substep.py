@@ -205,7 +205,9 @@ async def test_different_work_unlinks_and_deletes_orphan_stub(db_session: AsyncS
     """``different_work`` removes the link, keeps the reference as written (raw, with its URL),
     and deletes the stub that was created only for that link."""
     paper = await make_paper(db_session)
-    stub = await make_paper(db_session, title="Wrong work", doi="10.1038/wrong", status="queued")
+    stub = await make_paper(
+        db_session, title="Wrong work", doi="10.1038/wrong", status="unprocessed"
+    )
     stub.discovered_from = paper.id
     edge = Citation(
         citing_id=paper.id,
@@ -265,7 +267,9 @@ async def test_different_work_keeps_protected_stub(db_session: AsyncSession) -> 
     user = User(email="u@example.org", password_hash="x", name="U")
     db_session.add(user)
     await db_session.flush()
-    stub = await make_paper(db_session, title="User-added", doi="10.1038/keep", status="queued")
+    stub = await make_paper(
+        db_session, title="User-added", doi="10.1038/keep", status="unprocessed"
+    )
     stub.added_by = user.id  # added by a user -> protected
     edge = Citation(citing_id=paper.id, cited_id=stub.id, sources=["s2"], contexts=[])
     db_session.add(edge)
@@ -337,7 +341,7 @@ async def test_human_citation_types_survive_a_merge(db_session: AsyncSession) ->
     ct = (
         await db_session.execute(select(CitationType).where(CitationType.key == "uses_method"))
     ).scalar_one()
-    stub = await make_paper(db_session, title="Linked", doi="10.1038/linked", status="queued")
+    stub = await make_paper(db_session, title="Linked", doi="10.1038/linked", status="unprocessed")
     linked = Citation(citing_id=paper.id, cited_id=stub.id, sources=["s2"], contexts=[])
     raw = Citation(
         citing_id=paper.id,
@@ -431,7 +435,9 @@ async def test_link_check_overflow_leaves_the_edge_unlinked(
     from paperz.references.triage import plan_reconciliation
 
     paper = await make_paper(db_session)
-    stub = await make_paper(db_session, title="Wrong work", doi="10.1038/overflow", status="queued")
+    stub = await make_paper(
+        db_session, title="Wrong work", doi="10.1038/overflow", status="unprocessed"
+    )
     stub.discovered_from = paper.id
     edge = Citation(
         citing_id=paper.id, cited_id=stub.id, sources=["s2"], contexts=[], raw_reference=None
@@ -451,7 +457,7 @@ async def test_link_check_overflow_leaves_the_edge_unlinked(
     monkeypatch.setattr(checks_module, "MAX_PENDING_CHECKS_PER_PAPER", 0)  # cap reached
     with caplog.at_level(logging.WARNING, logger="paperz.references.reconcile"):
         stats = await reconcile_s2_edges(
-            db_session, citing=paper, doc=doc, s2_refs=[s2_ref], plan=plan, depth=0
+            db_session, citing=paper, doc=doc, s2_refs=[s2_ref], plan=plan
         )
     assert stats.checks_recorded == 0
     unlinked = await db_session.get(Citation, edge.id)

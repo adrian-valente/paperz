@@ -85,7 +85,7 @@ async def test_concurrent_title_only_upsert_creates_single_row(settings: Setting
 @pytest.mark.db
 async def test_race_loser_still_records_added_by_and_seed(settings: Settings) -> None:
     """The worker (no added_by) wins the insert race for a DOI; the API session (added_by,
-    is_seed=True) loses it. Design §6.1: "Every ingested paper records added_by" and a pasted
+    in_library=True) loses it. Design §6.1: "Every ingested paper records added_by" and a pasted
     paper is a seed — the losing session's metadata must still land on the winning row.
     """
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
@@ -114,7 +114,7 @@ async def test_race_loser_still_records_added_by_and_seed(settings: Settings) ->
             t1 = asyncio.create_task(upsert_paper(s1, worker_source))
             r1 = await asyncio.wait_for(t1, timeout=15)  # worker inserted, uncommitted
             t2 = asyncio.create_task(
-                upsert_paper(s2, api_source, added_by=user_id, is_seed=True, min_depth=0)
+                upsert_paper(s2, api_source, added_by=user_id, in_library=True)
             )
             await asyncio.sleep(0.3)  # let s2 block on the conflicting DOI insert
             await s1.commit()
@@ -125,7 +125,7 @@ async def test_race_loser_still_records_added_by_and_seed(settings: Settings) ->
         async with sessionmaker() as s:
             paper = (await s.execute(select(Paper).where(Paper.doi == doi))).scalar_one()
             assert paper.added_by == user_id, "the losing API session's added_by was dropped"
-            assert paper.is_seed is True, "the losing API session's is_seed flag was dropped"
+            assert paper.in_library is True, "the losing API session's in_library flag was dropped"
     finally:
         async with sessionmaker() as s:
             await s.execute(delete(PaperAlias).where(PaperAlias.value == doi))

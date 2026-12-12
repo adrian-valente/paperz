@@ -46,13 +46,19 @@ CENTER = UUID("11111111-1111-4111-8111-111111111111")
 
 
 async def _library_fixture(db: AsyncSession) -> tuple[Paper, Paper, Paper, Paper, Paper]:
-    """A small graph: center cites B; C cites center (in-edge); B cites E (hop 2); D is an
-    unexplored stub (status queued, no queue item) cited by center and must be excluded."""
-    center = await make_paper(db, title="Center", status=PaperStatus.READY)
-    b = await make_paper(db, title="B", status=PaperStatus.READY)
-    c = await make_paper(db, title="C", status=PaperStatus.READY)
-    e = await make_paper(db, title="E", status=PaperStatus.NEEDS_PDF)
-    d = await make_paper(db, title="D stub", status=PaperStatus.QUEUED, pdf_status="unknown")
+    """A small graph: center cites B; C cites center (in-edge); B cites E (hop 2); D is a
+    reference (not in the library) cited by center and must be excluded."""
+    center = await make_paper(db, title="Center", status=PaperStatus.READY, in_library=True)
+    b = await make_paper(db, title="B", status=PaperStatus.READY, in_library=True)
+    c = await make_paper(db, title="C", status=PaperStatus.READY, in_library=True)
+    e = await make_paper(db, title="E", status=PaperStatus.NEEDS_PDF, in_library=True)
+    d = await make_paper(
+        db,
+        title="D stub",
+        status=PaperStatus.UNPROCESSED,
+        pdf_status="unknown",
+        in_library=False,
+    )
     method = await make_paper_type(db, "method")
     observation = await make_paper_type(db, "observation")
     await make_classification(db, center, method)
@@ -77,7 +83,7 @@ async def test_ego_graph_hops1(client: httpx.AsyncClient, authed: None, db: Asyn
     assert response.status_code == 200
     graph = LocalGraphResponse.model_validate(response.json())
     assert {n.id for n in graph.nodes} == {center.id, b.id, c.id}
-    assert d.id not in {n.id for n in graph.nodes}  # unexplored stub excluded
+    assert d.id not in {n.id for n in graph.nodes}  # reference (not in the library) excluded
     assert graph.truncated is False and graph.node_cap == GRAPH_NODE_CAP
     edges = {(edge.source, edge.target): edge.types for edge in graph.edges}
     assert edges[(center.id, b.id)] == ["uses_method"]
@@ -118,18 +124,17 @@ async def test_library_scope_includes_ready_and_needs_pdf_only(
 ) -> None:
     await _library_fixture(db)
     queued_in_flight = await make_paper(
-        db, title="In flight", status=PaperStatus.QUEUED, pdf_status="found"
+        db, title="In flight", status=PaperStatus.QUEUED, pdf_status="found", in_library=True
     )
     await make_queue_item(db, queued_in_flight, state=QueueItemState.QUEUED)
     response = await client.get("/api/v1/graph/local", params={"scope": "library"})
     assert response.status_code == 200
     graph = LocalGraphResponse.model_validate(response.json())
     titles = {n.title for n in graph.nodes}
-    # library scope = ready/needs_pdf papers only; the unexplored stub and the queued
-    # in-flight paper are both out
-    assert {"Center", "B", "C", "E"} <= titles
+    # library scope = in-library papers; the reference stub is out, the queued
+    # in-flight library paper is in
+    assert {"Center", "B", "C", "E", "In flight"} <= titles
     assert "D stub" not in titles
-    assert "In flight" not in titles
     # edges only between included nodes (the stub edge is dropped)
     node_ids = {n.id for n in graph.nodes}
     assert all(edge.source in node_ids and edge.target in node_ids for edge in graph.edges)
@@ -151,8 +156,8 @@ async def test_graph_ego_unknown_center_404_and_validation(
 
 
 async def test_graph_node_cap_truncates(db: AsyncSession) -> None:
-    center = await make_paper(db)
-    others = [await make_paper(db, title=f"P{i}") for i in range(4)]
+    center = await make_paper(db, in_library=True)
+    others = [await make_paper(db, title=f"P{i}", in_library=True) for i in range(4)]
     for other in others:
         await make_citation(db, center, other)
     graph = await local_graph(db, scope=GraphScope.EGO, center=center.id, hops=1, cap=3)
@@ -168,6 +173,6 @@ async def test_graph_node_cap_truncates(db: AsyncSession) -> None:
 
 async def test_graph_library_cap_truncates(db: AsyncSession) -> None:
     for i in range(5):
-        await make_paper(db, title=f"P{i}")
+        await make_paper(db, title=f"P{i}", in_library=True)
     graph = await local_graph(db, scope=GraphScope.LIBRARY, center=None, hops=1, cap=2)
     assert len(graph.nodes) == 2 and graph.truncated is True

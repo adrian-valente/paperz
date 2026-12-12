@@ -21,10 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import PaperStatus, PdfStatus
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
-from paperz.contracts.pipeline import StepName
 from paperz.models.labels import Label, LabelPool, PaperLabel
 from paperz.models.papers import Paper
-from paperz.models.queue import StepTiming
 from paperz.schemas.papers import LibraryCounts
 from tests.test_api_support import api_app as api_app  # fixture re-export
 from tests.test_api_support import authed as authed  # fixture re-export
@@ -40,21 +38,14 @@ async def _paper(
     db: AsyncSession,
     title: str,
     *,
-    is_seed: bool = False,
+    in_library: bool = False,
     status: PaperStatus = PaperStatus.READY,
     resolved: bool = True,
 ) -> Paper:
-    """A paper; ``resolved`` adds the ``step_timings`` row the runner writes on every resolve
-    commit (the library predicate's signal). A QUEUED paper without it is an unexplored
-    reference stub — not in the library."""
-    paper = Paper(
-        title=title, status=status, pdf_status=PdfStatus.FOUND, is_seed=is_seed, min_depth=0
-    )
+    """A paper; ``in_library`` marks the papers the user added (the library predicate)."""
+    paper = Paper(title=title, status=status, pdf_status=PdfStatus.FOUND, in_library=in_library)
     db.add(paper)
     await db.flush()
-    if resolved:
-        db.add(StepTiming(paper_id=paper.id, step=StepName.RESOLVE, duration_ms=5))
-        await db.flush()
     return paper
 
 
@@ -123,7 +114,7 @@ async def test_counts_route_is_not_shadowed_by_paper_id(
 ) -> None:
     """The route is declared before ``/papers/{paper_id}``: "counts" must not be parsed as a
     UUID (which would 422), and an unknown paper id still 404s."""
-    await _paper(db, "one")
+    await _paper(db, "one", in_library=True)
     response = await client.get("/api/v1/papers/counts")
     assert response.status_code == 200
     counts = LibraryCounts.model_validate(response.json())
@@ -146,34 +137,32 @@ async def test_counts_presets_and_effective_labels(
     label_c = await _label(db, pool, "gamma")
     await _label(db, pool, "delta")  # no papers at all: must not appear in labels
 
-    seed = await _paper(db, "seed", is_seed=True)
-    await _paper(db, "seed needs pdf", is_seed=True, status=PaperStatus.NEEDS_PDF)
-    explored_llm = await _paper(db, "explored llm")
-    explored_merged = await _paper(db, "explored merged")
-    explored_rejected = await _paper(db, "explored rejected")
-    explored_human = await _paper(db, "explored human")
-    stub = await _paper(db, "unexplored stub", status=PaperStatus.QUEUED, resolved=False)
+    library = await _paper(db, "library paper", in_library=True)
+    await _paper(db, "library needs pdf", in_library=True, status=PaperStatus.NEEDS_PDF)
+    library_llm = await _paper(db, "library llm", in_library=True)
+    library_merged = await _paper(db, "library merged", in_library=True)
+    library_rejected = await _paper(db, "library rejected", in_library=True)
+    library_human = await _paper(db, "library human", in_library=True)
+    reference = await _paper(db, "reference", status=PaperStatus.UNPROCESSED)
 
-    await _assign(db, explored_llm, label_a)
-    await _assign(db, explored_merged, label_b)  # counts under alpha (merge target)
-    await _assign(db, explored_rejected, label_a)  # llm row ...
-    await _assign(db, explored_rejected, label_a, source=PaperLabelSource.HUMAN, rejected=True)
-    await _assign(db, explored_human, label_a, source=PaperLabelSource.HUMAN)
-    await _assign(db, stub, label_a)  # not a library paper: must not count
-    await _assign(db, seed, label_c)
+    await _assign(db, library_llm, label_a)
+    await _assign(db, library_merged, label_b)  # counts under alpha (merge target)
+    await _assign(db, library_rejected, label_a)  # llm row ...
+    await _assign(db, library_rejected, label_a, source=PaperLabelSource.HUMAN, rejected=True)
+    await _assign(db, library_human, label_a, source=PaperLabelSource.HUMAN)
+    await _assign(db, reference, label_a)  # not a library paper: must not count
+    await _assign(db, library, label_c)
 
     select_counter["selects"] = 0
     response = await client.get("/api/v1/papers/counts")
     assert response.status_code == 200
     counts = LibraryCounts.model_validate(response.json())
 
-    # 6 library papers (the queued stub without a resolve timing is excluded).
+    # 6 library papers (the reference is not in the library).
     assert counts.all == 6
-    assert counts.seeds == 2
-    assert counts.explored == 4
     assert counts.needs_pdf == 1
     # Effective labels of library papers: alpha via the llm row, the merged beta row and the
-    # human row = 3; the rejected pair and the stub's row do not count; gamma has the seed.
+    # human row = 3; the rejected pair and the reference's row do not count; gamma has one.
     assert counts.labels == {label_a.id: 3, label_c.id: 1}
     # A handful of queries in total, no per-label loop (2 expected: the presets aggregation
     # and the grouped label counts).
@@ -186,7 +175,7 @@ async def test_counts_empty_library(
     response = await client.get("/api/v1/papers/counts")
     assert response.status_code == 200
     counts = LibraryCounts.model_validate(response.json())
-    assert counts == LibraryCounts(all=0, seeds=0, explored=0, needs_pdf=0, labels={})
+    assert counts == LibraryCounts(all=0, needs_pdf=0, labels={})
 
 
 # ------------------------------------------------------- timing on a few hundred papers
@@ -196,31 +185,25 @@ async def test_counts_empty_library(
 async def test_counts_fast_on_a_few_hundred_papers(
     client: httpx.AsyncClient, authed: None, db: AsyncSession, select_counter: dict[str, int]
 ) -> None:
-    """A seeded dataset of 300 papers (30 of them unexplored stubs), 20 labels on the library
+    """A seeded dataset of 300 papers (60 of them references), 20 labels on the library
     papers: the endpoint answers in well under a second and with a handful of queries — the
-    live size (10k papers, 450 in the library, 111 labels) stays cheap because nothing loops
+    live size (10k papers, 17 in the library, 111 labels) stays cheap because nothing loops
     per label or per paper."""
     papers = [
         Paper(
             title=f"paper {i}",
             status=(
-                PaperStatus.QUEUED
-                if i % 10 == 0
+                PaperStatus.UNPROCESSED
+                if i % 5 != 0
                 else (PaperStatus.NEEDS_PDF if i % 7 == 0 else PaperStatus.READY)
             ),
             pdf_status=PdfStatus.FOUND,
-            is_seed=(i % 5 == 0),
-            min_depth=0,
+            in_library=(i % 5 == 0),
         )
         for i in range(300)
     ]
     db.add_all(papers)
     await db.flush()
-    db.add_all(
-        StepTiming(paper_id=p.id, step=StepName.RESOLVE, duration_ms=1)
-        for p in papers
-        if p.status != PaperStatus.QUEUED
-    )
     pool = LabelPool(name="bulk", description="bulk pool")
     db.add(pool)
     await db.flush()
@@ -233,12 +216,12 @@ async def test_counts_fast_on_a_few_hundred_papers(
     db.add_all(
         PaperLabel(paper_id=papers[i].id, label_id=labels[i % 20].id, source=PaperLabelSource.LLM)
         for i in range(300)
-        if papers[i].status != PaperStatus.QUEUED
+        if papers[i].in_library
     )
     await db.flush()
 
-    in_library = [p for p in papers if p.status != PaperStatus.QUEUED]
-    expected_labels = {labels[k].id: 15 for k in range(20) if k % 10 != 0}
+    library_papers = [p for p in papers if p.in_library]
+    expected_labels = {labels[k].id: 15 for k in range(20) if k % 5 == 0}
 
     select_counter["selects"] = 0
     start = time.perf_counter()
@@ -247,10 +230,8 @@ async def test_counts_fast_on_a_few_hundred_papers(
 
     assert response.status_code == 200
     counts = LibraryCounts.model_validate(response.json())
-    assert counts.all == len(in_library) == 270
-    assert counts.seeds == sum(1 for p in in_library if p.is_seed)
-    assert counts.explored == sum(1 for p in in_library if not p.is_seed)
-    assert counts.needs_pdf == sum(1 for p in in_library if p.status is PaperStatus.NEEDS_PDF)
+    assert counts.all == len(library_papers) == 60
+    assert counts.needs_pdf == sum(1 for p in library_papers if p.status is PaperStatus.NEEDS_PDF)
     assert counts.labels == expected_labels
     assert select_counter["selects"] <= 3
     assert elapsed < 1.0, f"GET /papers/counts took {elapsed:.3f}s on 300 seeded papers"

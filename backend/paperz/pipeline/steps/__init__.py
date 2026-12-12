@@ -1,12 +1,14 @@
 """Pipeline steps (design §5, §6.7).
 
-``resolve``, ``pdf_search`` and ``explore`` are the initial steps; ``parse`` is the real
+``resolve``, ``pdf_search`` and ``references`` are the initial steps; ``parse`` is the real
 :class:`~paperz.pipeline.steps.parse.ParseStep` whenever a GROBID client is available, and
 ``analyze`` is the :class:`~paperz.pipeline.steps.analyze.AnalyzeStep` orchestrator
 whenever an LLM client is available (both built in production, injected in tests). When an LLM
 client is available, ``pdf_search`` also gets the ``on_needs_pdf`` hook
-(:func:`_needs_pdf_classifier`): the abstract-basis type classification, **labelling and paper
-embedding** it runs right before parking a paper as ``needs_pdf``.
+(:func:`_needs_pdf_hooks`): the abstract-basis type classification, **labelling and paper
+embedding** it runs right before parking a paper as ``needs_pdf``, plus the reference-metadata
+fetch (a parked library paper never reaches the ``references`` step, so its references' metadata
+is fetched here, best-effort).
 
 :func:`build_steps` exposes the steps for the worker (``paperz.queue.registry`` loads it with no
 arguments). With no arguments it builds its collaborators from :func:`get_settings`: a
@@ -30,6 +32,7 @@ worker calls it on shutdown, so no connection pool, HTTP connection or client is
 dangling. Injected collaborators are never closed — the caller owns them.
 """
 
+import logging
 from collections.abc import Mapping
 
 import httpx
@@ -44,7 +47,7 @@ from paperz.contracts.llm import LlmClient, PromptRepo
 from paperz.contracts.parsing import GrobidClient
 from paperz.contracts.pipeline import Step, StepContext, StepName
 from paperz.contracts.repos import CacheRepo
-from paperz.contracts.sources import PdfCandidateProvider, SourceClient
+from paperz.contracts.sources import PdfCandidateProvider, SourceClient, SourceError
 from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
@@ -59,17 +62,19 @@ from paperz.pipeline.steps.analyze import AnalyzeStep
 from paperz.pipeline.steps.analyze.classify_type import ClassifyTypeSubstep
 from paperz.pipeline.steps.analyze.embed import EmbedSubstep
 from paperz.pipeline.steps.analyze.label import LabelSubstep
-from paperz.pipeline.steps.explore import ExploreStep
 from paperz.pipeline.steps.parse import ParseStep
 from paperz.pipeline.steps.pdf_search import NeedsPdfHook, PdfSearchStep
+from paperz.pipeline.steps.reference_metadata import ReferenceMetadataStep, fetch_reference_metadata
 from paperz.pipeline.steps.resolve import ResolveStep
 from paperz.sources import build_sources
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "AnalyzeStep",
-    "ExploreStep",
     "ParseStep",
     "PdfSearchStep",
+    "ReferenceMetadataStep",
     "ResolveStep",
     "StepRegistry",
     "build_steps",
@@ -136,6 +141,44 @@ def _needs_pdf_classifier(
     return hook
 
 
+def _needs_pdf_reference_metadata(
+    clients: Mapping[SourceName, SourceClient],
+) -> NeedsPdfHook:
+    """The second half of the ``pdf_search`` park hook: fetch the parked library paper's
+    references' metadata (the ``references`` step never runs for a parked paper). Best-effort:
+    any failure — including :class:`~paperz.contracts.sources.SourceUnavailable` — is logged and
+    swallowed, so parking is never blocked (the references step re-runs the fetch when the paper
+    is later processed or added to the library)."""
+
+    async def hook(ctx: StepContext) -> None:
+        try:
+            await fetch_reference_metadata(ctx.session, ctx.paper_id, clients=clients)
+        except SourceError as exc:
+            logger.warning(
+                "pdf_search: reference-metadata fetch skipped for paper %s: %s", ctx.paper_id, exc
+            )
+        except Exception:
+            logger.exception(
+                "pdf_search: reference-metadata fetch failed for paper %s", ctx.paper_id
+            )
+
+    return hook
+
+
+def _compose_needs_pdf_hooks(*hooks: NeedsPdfHook) -> NeedsPdfHook:
+    """Run several park hooks in order, each guarded so one failing hook never blocks the park
+    or the next hook."""
+
+    async def composed(ctx: StepContext) -> None:
+        for hook in hooks:
+            try:
+                await hook(ctx)
+            except Exception:
+                logger.exception("pdf_search: needs_pdf hook failed for paper %s", ctx.paper_id)
+
+    return composed
+
+
 class StepRegistry(dict[StepName, Step]):
     """The step mapping returned by :func:`build_steps`, carrying the resources it created.
 
@@ -193,8 +236,8 @@ def build_steps(
     prompts: PromptRepo | None = None,
     settings_reader: SettingsReader | None = None,
 ) -> StepRegistry:
-    """Build the step registry: ``resolve``, ``pdf_search``, ``parse``, ``analyze``, ``explore``
-    (the last three real when their collaborator is available, no-op otherwise).
+    """Build the step registry: ``resolve``, ``pdf_search``, ``parse``, ``analyze``,
+    ``references`` (the last three real when their collaborator is available, no-op otherwise).
 
     No required arguments: production collaborators come from ``get_settings()`` — a
     sessionmaker over the Postgres repos, ``build_sources(...)`` with those repos, the GROBID
@@ -243,10 +286,18 @@ def build_steps(
     # When an LLM client is available, pdf_search classifies the type, labels and
     # embeds the paper from the title + abstract right before parking it as needs_pdf (the hook;
     # pdf_search itself never imports the analyze package). With no LLM client there is no
-    # hook and parking behaves as before.
+    # classifier hook and parking behaves as before. Either way the park hook also fetches the
+    # paper's references' metadata (a parked paper never reaches the ``references`` step).
     prompts_repo = prompts if prompts is not None else PgPromptRepo(sessionmaker)
     reader = settings_reader if settings_reader is not None else DbSettingsReader(sessionmaker)
-    on_needs_pdf = _needs_pdf_classifier(llm, prompts_repo, reader) if llm is not None else None
+    ref_hook = _needs_pdf_reference_metadata(clients)
+    on_needs_pdf: NeedsPdfHook | None
+    if llm is not None:
+        on_needs_pdf = _compose_needs_pdf_hooks(
+            _needs_pdf_classifier(llm, prompts_repo, reader), ref_hook
+        )
+    else:
+        on_needs_pdf = ref_hook
     # The parse step runs only when a GROBID client is configured: the full build above always
     # builds one; a build with injected source collaborators and no ``grobid`` argument keeps the
     # NoopStep placeholder for ``parse`` (tests that do not exercise parsing). The
@@ -274,7 +325,7 @@ def build_steps(
             ),
             StepName.PARSE: parse_step,
             StepName.ANALYZE: analyze_step,
-            StepName.EXPLORE: ExploreStep(clients=clients),
+            StepName.REFERENCES: ReferenceMetadataStep(clients=clients),
         },
         engine=engine,
         http_client=http_client,

@@ -74,7 +74,7 @@ TIMESERIES_CHUNK = "Attention mechanisms let the model focus on relevant time st
 
 async def seed(db: AsyncSession, *, with_chunk_embeddings: bool = True) -> SimpleNamespace:
     """A small library: three ready papers (p1 attention, p2 graph, p3 time series) plus one
-    unexplored stub, chunks on each paper, one annotation on p1, and citations p2->p1, p3->p1."""
+    out-of-library stub, chunks on each paper, one annotation on p1, citations p2->p1, p3->p1."""
     user = await make_user(db)
     p1 = await make_paper(
         db,
@@ -100,11 +100,11 @@ async def seed(db: AsyncSession, *, with_chunk_embeddings: bool = True) -> Simpl
     )
     stub = await make_paper(
         db,
-        title="An unexplored stub reference",
-        abstract="A paper about an unexplored topic.",
+        title="A reference",
+        abstract="A paper about an out-of-library topic.",
         year=2018,
-        status=PaperStatus.QUEUED,
-        min_depth=5,
+        status=PaperStatus.UNPROCESSED,
+        in_library=False,
     )
 
     def chunk_emb(axis: int) -> list[float] | None:
@@ -367,11 +367,11 @@ async def test_pagination_total_limit_offset(db_session: AsyncSession) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_scope_library_hides_unexplored_stubs_all_includes_them(
+async def test_scope_library_hides_references_all_includes_them(
     db_session: AsyncSession,
 ) -> None:
     s = await seed(db_session)
-    # "paper" appears in every abstract, the stub's included.
+    # "paper" appears in every abstract, the reference's included.
     library = await search(db_session, "paper", mode=SearchMode.FULLTEXT, scope=SearchScope.LIBRARY)
     assert set(result_ids(library)) == {s.p1.id, s.p2.id, s.p3.id}
     everything = await search(db_session, "paper", mode=SearchMode.FULLTEXT, scope=SearchScope.ALL)
@@ -459,7 +459,7 @@ async def test_year_range_and_status_filters(db_session: AsyncSession) -> None:
         db_session,
         "paper",
         mode=SearchMode.FULLTEXT,
-        status=PaperStatus.QUEUED,
+        status=PaperStatus.UNPROCESSED,
         scope=SearchScope.ALL,
     )
     assert result_ids(response) == [s.stub.id]

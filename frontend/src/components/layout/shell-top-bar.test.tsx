@@ -43,7 +43,7 @@ beforeEach(() => {
   resetShellState();
   vi.mocked(authApi.fetchMe).mockResolvedValue(SHELL_ADMIN);
   vi.mocked(authApi.fetchSetupRequired).mockResolvedValue({ setup_required: false });
-  installShellBackend({ counts: { all: 3, seeds: 1, explored: 2, needs_pdf: 0, labels: {} } });
+  installShellBackend({ counts: { all: 3, needs_pdf: 0, labels: {} } });
   width = stubWindowWidth(760);
 });
 

@@ -1,6 +1,6 @@
 """Process configuration, read from ``PAPERZ_*`` environment variables (and ``.env``).
 
-Runtime-tunable settings (exploration depth, queue concurrency, ...) live in the ``settings``
+Runtime-tunable settings (queue concurrency, LLM models, ...) live in the ``settings``
 database table instead; see ``paperz.contracts.domain.SettingKey``.
 """
 

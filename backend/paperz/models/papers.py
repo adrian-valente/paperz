@@ -50,6 +50,10 @@ class Paper(Base):
 
     ``field_sources`` records the provenance of each filled field (design §13.1), e.g.
     ``{"abstract": "s2", "venue": "crossref"}``.
+
+    Sprint 6 (library model): ``in_library`` marks the papers the user added (was ``is_seed``);
+    every other paper is a reference, created ``unprocessed`` from a reference list, and
+    ``metadata_fetched_at`` records when the ``references`` step fetched its metadata.
     """
 
     __tablename__ = "papers"
@@ -107,14 +111,20 @@ class Paper(Base):
     pmid: Mapped[str | None] = mapped_column(String(16))
     pmcid: Mapped[str | None] = mapped_column(String(16))
     citation_key: Mapped[str | None] = mapped_column(String(255))
-    is_seed: Mapped[bool] = mapped_column(Boolean, server_default="false")
-    min_depth: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Sprint 6 (library model, migration 0020): was ``is_seed``. True only for papers a user
+    # added to the library; every other paper is a reference (created from a reference list).
+    in_library: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    # Sprint 6 (migration 0020): when the ``references`` step last fetched this paper's metadata
+    # (NULL = never attempted). Set on every paper the step attempted, found or not.
+    metadata_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     discovered_from: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("papers.id", ondelete="SET NULL")
     )
+    # A paper created from a reference list starts ``unprocessed``; only adding it to the
+    # library (a queue item) moves it to ``queued``.
     status: Mapped[PaperStatus] = mapped_column(
-        paper_status, server_default=PaperStatus.QUEUED.value
+        paper_status, server_default=PaperStatus.UNPROCESSED.value
     )
     pdf_status: Mapped[PdfStatus] = mapped_column(
         pdf_status, server_default=PdfStatus.UNKNOWN.value

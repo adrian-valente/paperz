@@ -43,7 +43,7 @@ async def _add(
     *,
     year: int | None = None,
     authors: tuple[str, ...] = (),
-    is_seed: bool = True,
+    in_library: bool = True,
     minutes: int = 0,
     resolved: bool = True,
 ) -> Paper:
@@ -54,8 +54,7 @@ async def _add(
         year=year,
         status=PaperStatus.READY if resolved else PaperStatus.QUEUED,
         pdf_status=PdfStatus.FOUND,
-        is_seed=is_seed,
-        min_depth=0 if is_seed else 1,
+        in_library=in_library,
         created_at=T0 + timedelta(minutes=minutes),
     )
     db.add(paper)
@@ -235,14 +234,13 @@ async def test_sort_composes_with_filters_and_pagination(
     await _add(db, "Graph attention", year=2018, authors=("Petar Velickovic",))
     await _add(db, "Graph convolution", year=2017, authors=("Thomas Kipf",))
     await _add(db, "Graph sampling", year=2017, authors=("Will Hamilton",))
-    await _add(db, "Graph explored", year=2017, authors=("Aaron Explorer",), is_seed=False)
+    await _add(db, "Graph explored", year=2017, authors=("Aaron Explorer",), in_library=False)
     await _add(db, "Graph too old", year=2010, authors=("Bob Old",))
     await _add(db, "Not about it", year=2017, authors=("Ann Other",))
-    await _add(db, "Graph unresolved", year=2017, authors=("Una Resolved",), resolved=False)
+    await _add(db, "Graph unresolved", year=2017, authors=("Una Resolved",), in_library=False)
     params: dict[str, str | int | bool] = {
         "sort": "author",
         "q": "graph",
-        "is_seed": True,
         "year_from": 2015,
     }
     ids = await _all_pages(client, 1, **params)
@@ -253,13 +251,13 @@ async def test_sort_composes_with_filters_and_pagination(
         "Graph attention",  # velickovic
     ]
     assert ids == [item.id for item in page.items]
-    assert await _titles(client, sort="year_asc", q="graph", is_seed=True, year_to=2017) == [
+    assert await _titles(client, sort="year_asc", q="graph", year_to=2017) == [
         "Graph too old",
         "Graph convolution",
         "Graph sampling",
     ]
-    # show_unexplored lifts the library restriction under any sort.
-    assert "Graph unresolved" in await _titles(client, sort="title", show_unexplored=True)
+    # The reference is not in the library, so it is not listed under any sort.
+    assert "Graph unresolved" not in await _titles(client, sort="title")
 
 
 async def test_a_paper_arriving_between_pages_shifts_nothing(

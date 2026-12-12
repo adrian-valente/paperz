@@ -24,7 +24,6 @@ export const queryKeys = {
     counts: () => ["papers", "counts"] as const,
   },
   queue: () => ["queue"] as const,
-  explorationRuns: () => ["exploration-runs"] as const,
   /** Source circuit-breaker state (events of type `source.paused`). */
   sources: () => ["sources"] as const,
   /** Label pools, labels and the recently-created feed (design §4.5, §9.5). */

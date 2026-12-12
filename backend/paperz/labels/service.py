@@ -1115,7 +1115,6 @@ async def enqueue_label_backfill(
         await enqueue_reprocess(
             session,
             paper_id=paper.id,
-            depth=paper.min_depth,
             steps=[StepName.ANALYZE],
             substeps=[AnalysisSubstepName.LABEL],
             enqueued_by=enqueued_by,

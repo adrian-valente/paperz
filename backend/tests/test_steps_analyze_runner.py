@@ -138,7 +138,7 @@ async def test_full_analyze_run_through_the_real_runner(
         assert fresh_item.state is QueueItemState.DONE
         paper_row = await get_paper(session, paper.id)
         assert paper_row.status is PaperStatus.READY
-        assert paper_row.last_completed_step is StepName.EXPLORE
+        assert paper_row.last_completed_step is StepName.REFERENCES
         # The step wrote its outputs through the runner's transaction (never committed itself):
         # T21a's classification + summary + embedding ...
         assert await llm_classification(session, paper.id) is not None

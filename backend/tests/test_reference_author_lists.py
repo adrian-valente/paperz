@@ -258,7 +258,7 @@ async def test_apply_grobid_references_stores_author_list_reference_as_authors(
             ),
         ]
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=doc, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=doc)
     assert stats.raw_edges_created == 2
     rows = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))

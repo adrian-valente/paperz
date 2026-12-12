@@ -46,6 +46,7 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
         year=2017,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
+        in_library=True,
     )
     await add_author(db, vaswani, "Ashish Vaswani")
     sutton = await make_paper(
@@ -55,6 +56,7 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
         year=2019,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
+        in_library=True,
     )
     await add_author(db, sutton, "Rich Sutton")
     paywalled = await make_paper(
@@ -64,6 +66,7 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
         year=2001,
         status=PaperStatus.NEEDS_PDF,
         pdf_status=PdfStatus.NOT_FOUND,
+        in_library=True,
     )
     merged = await make_paper(
         db,
@@ -72,6 +75,7 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
         year=2020,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
+        in_library=True,
     )
     stub = await make_paper(
         db,
@@ -80,8 +84,7 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
         year=2015,
         status=PaperStatus.QUEUED,
         pdf_status=PdfStatus.UNKNOWN,
-        min_depth=3,
-        is_seed=False,
+        in_library=False,
     )
     for paper in (vaswani, sutton, paywalled, merged):
         await _mark_resolved(db, paper)
@@ -286,51 +289,47 @@ async def test_q_unaccent_when_the_extension_is_installed(
 # ---------------------------------------------------------------------------
 
 
-async def test_default_lists_resolved_papers_only(
+async def test_default_lists_library_papers_only(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     seeded = await _seed(db)
     ids = await _get(client, limit=200)
     for key in ("vaswani", "sutton", "paywalled", "merged"):
-        assert str(seeded[key].id) in ids, f"{key} is resolved and must be listed"
-    # The never-processed stub is not listed by default …
+        assert str(seeded[key].id) in ids, f"{key} is in the library and must be listed"
+    # The reference stub is not in the library, so it is not listed.
     assert str(seeded["stub"].id) not in ids
-    # … and show_unexplored=true lifts the restriction.
-    ids_all = await _get(client, limit=200, show_unexplored="true")
-    assert str(seeded["stub"].id) in ids_all
 
 
-async def test_a_paper_being_re_resolved_stays_listed(
+async def test_a_library_paper_being_reprocessed_stays_listed(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     """A reprocess resets ``last_completed_step`` to NULL and the runner sets the status back
-    to ``resolving`` — the paper already completed resolve once (a ``step_timings`` row), so
-    it must not disappear from the Library."""
+    to ``resolving`` — a library paper must not disappear from the Library while that runs."""
     paper = await make_paper(
         db,
         title="Re-resolved Zzqxy paper",
         abstract="Being reprocessed.",
         year=2018,
         status=PaperStatus.RESOLVING,
+        in_library=True,
     )
     paper.last_completed_step = None  # the enqueuer's RESET_PROGRESS_SQL did this
-    await _mark_resolved(db, paper)
     await db.flush()
 
     ids = await _get(client, limit=200)
     assert str(paper.id) in ids
-    # A paper still waiting for its first resolve is hidden, though.
+    # A reference (not in the library) is not listed, whatever its status.
     waiting = await make_paper(
         db,
         title="Waiting Zzqxy paper",
-        abstract="Queued for the first time.",
+        abstract="A reference.",
         year=2018,
         status=PaperStatus.QUEUED,
+        in_library=False,
     )
     await db.flush()
     ids = await _get(client, limit=200)
     assert str(waiting.id) not in ids
-    assert str(waiting.id) in await _get(client, limit=200, show_unexplored="true")
 
 
 async def test_status_and_q_filters_compose_with_the_scope(
@@ -341,9 +340,9 @@ async def test_status_and_q_filters_compose_with_the_scope(
     ids = await _get(client, status="needs_pdf", limit=200)
     assert str(seeded["paywalled"].id) in ids
     assert str(seeded["vaswani"].id) not in ids
-    # q composes with the scope: the stub matches the query but is not resolved …
+    # q composes with the library scope: the stub matches the query but is not in the library …
     assert str(seeded["stub"].id) not in await _get(client, q="zzqxy", limit=200)
-    # … and with show_unexplored it comes back together with the search.
-    ids = await _get(client, q="zzqxy", limit=200, show_unexplored="true")
-    assert str(seeded["stub"].id) in ids
+    # … while the paywalled library paper matches and is listed.
+    ids = await _get(client, q="zzqxy", limit=200)
+    assert str(seeded["stub"].id) not in ids
     assert str(seeded["paywalled"].id) in ids  # its title contains Zzqxy too

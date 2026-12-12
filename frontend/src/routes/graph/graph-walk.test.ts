@@ -9,7 +9,7 @@ import { centerRelation } from "@/routes/graph/use-center-relation";
 import { nodeDescription, walkOrder } from "@/routes/graph/graph-walk";
 
 function node(id: string, citations: number, overrides: Partial<GraphNode> = {}): GraphNode {
-  return { id, title: id.toUpperCase(), year: 2020, status: "ready", primary_type: null, in_library_citations: citations, ...overrides };
+  return { id, title: id.toUpperCase(), year: 2020, status: "ready", in_library: true, primary_type: null, in_library_citations: citations, ...overrides };
 }
 
 describe("walkOrder", () => {

@@ -246,8 +246,6 @@ async def test_resolve_step_drops_implausible_idless_s2_refs(
         paper_id=paper.id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),
@@ -356,7 +354,7 @@ async def test_s2_search_match_resolves_raw_ref_to_library_paper(
 # --- 4. Crossref fallback creates a stub ------------------------------------------------
 
 
-async def test_crossref_fallback_creates_stub_with_depth(db_session: AsyncSession) -> None:
+async def test_crossref_fallback_creates_stub(db_session: AsyncSession) -> None:
     citing = await make_citing(db_session)
     edge = await add_raw_edge(
         db_session, citing, f"Jacob Devlin, Ming-Wei Chang. {GPT_TITLE}. (2018)."
@@ -370,7 +368,7 @@ async def test_crossref_fallback_creates_stub_with_depth(db_session: AsyncSessio
     }
     with mocked_sources([SourceName.S2, SourceName.CROSSREF], extra=extra):
         stats = await resolve_raw_references(
-            db_session, citing=citing, clients=make_harness_clients(h), cache=h.cache, depth=1
+            db_session, citing=citing, clients=make_harness_clients(h), cache=h.cache
         )
     await h.aclose()
     # S2 404 (no fixture) -> Crossref hit: two searches.
@@ -380,7 +378,7 @@ async def test_crossref_fallback_creates_stub_with_depth(db_session: AsyncSessio
     assert "crossref" in edge.sources
     stub = await db_session.get(Paper, edge.cited_id)
     assert stub is not None and stub.doi == "10.5555/gpt"
-    assert stub.discovered_from == citing.id and stub.min_depth == 2  # depth + 1
+    assert stub.discovered_from == citing.id and stub.status == PaperStatus.UNPROCESSED
 
 
 # --- 5. rejections: wrong year / different first author / similar but different title ---
@@ -635,7 +633,7 @@ async def test_reparse_and_reresolve_are_idempotent(db_session: AsyncSession) ->
             )
         ],
     )
-    stats1 = await apply_grobid_references(db_session, citing=citing, doc=doc, depth=0)
+    stats1 = await apply_grobid_references(db_session, citing=citing, doc=doc)
     assert stats1.raw_edges_created == 1
 
     h = Harness()
@@ -655,7 +653,7 @@ async def test_reparse_and_reresolve_are_idempotent(db_session: AsyncSession) ->
     cited_id = edges[0].cited_id
 
     # re-parse: the GROBID reference now matches the resolved edge by title — no new raw edge
-    stats2 = await apply_grobid_references(db_session, citing=citing, doc=doc, depth=0)
+    stats2 = await apply_grobid_references(db_session, citing=citing, doc=doc)
     assert stats2.raw_edges_created == 0 and stats2.edges_created == 0
     assert stats2.matched_edges == 1
     # re-resolve: nothing raw left, no searches
@@ -700,7 +698,7 @@ async def test_parse_step_runs_resolution_at_the_end(
     assert len(calls) == 1
     assert calls[0]["citing"].id == paper.id
     assert isinstance(calls[0]["doc"], ParsedDocument) and len(calls[0]["doc"].references) == 2
-    assert calls[0]["depth"] == 0 and calls[0]["cache"] is h.cache
+    assert calls[0]["cache"] is h.cache
 
     # without clients the pass is skipped
     calls.clear()

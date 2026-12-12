@@ -4,8 +4,8 @@
 The setting maps each :class:`~paperz.contracts.domain.LlmTask` to a LiteLLM model id
 (default: ``DEFAULT_LLM_MODEL`` for every chat task, ``DEFAULT_EMBED_MODEL`` for ``embed``,
 seeded by migration 0007). Reads merge the stored value over
-:data:`DEFAULT_MODELS` so a missing row or a missing task falls back to the default (same
-pattern as ``paperz.pipeline.max_depth.exploration_max_depth``). Writes upsert the settings
+:data:`DEFAULT_MODELS` so a missing row or a missing task falls back to the default (the same
+merge-over-defaults pattern as the other ``settings`` readers). Writes upsert the settings
 row; the routes commit.
 """
 

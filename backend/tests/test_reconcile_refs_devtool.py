@@ -74,7 +74,7 @@ async def _seed_paper(
         title="A real paper about graphs",
         year=2021,
         doi="10.1038/real",
-        status="queued",
+        status="unprocessed",
         discovered_from=paper.id,
     )
     db_session.add(stub)
@@ -102,7 +102,7 @@ async def _seed_paper(
     bad = Paper(
         title="Table junk",
         doi="<0.0010.01028/35/7",
-        status="queued",
+        status="unprocessed",
         discovered_from=paper.id,
     )
     db_session.add(bad)

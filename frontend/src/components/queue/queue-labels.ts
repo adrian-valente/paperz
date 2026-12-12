@@ -1,6 +1,6 @@
 /** Display words for the Activity page: item kinds, sources, the enqueued-by audit trail. */
 
-import type { ExplorationRunView, QueueItemView } from "@/components/queue/api";
+import type { QueueItemView } from "@/components/queue/api";
 
 export function kindLabel(kind: QueueItemView["kind"]): string {
   switch (kind) {
@@ -36,32 +36,24 @@ export function shortTitle(title: string | null | undefined): string {
 }
 
 /**
- * Who put the item in the queue (design §6.7 audit trail): the exploration run's seed (by its
- * short title), you, another user, or the system.
+ * Who put the item in the queue (design §6.7 audit trail): you, another user, or the system.
  */
 export function enqueuedByLabel(
-  item: Pick<QueueItemView, "exploration_run_id" | "enqueued_by">,
-  runs: readonly ExplorationRunView[] | undefined,
+  item: Pick<QueueItemView, "enqueued_by">,
   currentUserId: string | null | undefined,
 ): string {
-  if (item.exploration_run_id != null) {
-    const run = runs?.find((candidate) => candidate.id === item.exploration_run_id);
-    return run !== undefined ? shortTitle(run.seed_paper.title) : "exploration";
-  }
   if (item.enqueued_by != null) {
     return item.enqueued_by === currentUserId ? "you" : `user ${item.enqueued_by.slice(0, 8)}`;
   }
   return "system";
 }
 
-/** The origin of the running item, as a phrase: "Explored from Freehand", "Added by you". */
+/** The origin of the running item, as a phrase: "Added by you", "Queued by the system". */
 export function originPhrase(
-  item: Pick<QueueItemView, "exploration_run_id" | "enqueued_by">,
-  runs: readonly ExplorationRunView[] | undefined,
+  item: Pick<QueueItemView, "enqueued_by">,
   currentUserId: string | null | undefined,
 ): string {
-  const by = enqueuedByLabel(item, runs, currentUserId);
-  if (item.exploration_run_id != null) return by === "exploration" ? "From an exploration" : `Explored from ${by}`;
+  const by = enqueuedByLabel(item, currentUserId);
   if (by === "system") return "Queued by the system";
   return `Added by ${by}`;
 }

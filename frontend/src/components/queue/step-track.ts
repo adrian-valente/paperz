@@ -9,7 +9,7 @@ export const PIPELINE_STEPS = [
   { key: "pdf_search", label: "Find PDF" },
   { key: "parse", label: "Parse" },
   { key: "analyze", label: "Analyze" },
-  { key: "explore", label: "Explore" },
+  { key: "references", label: "References" },
 ] as const;
 
 const ANALYSIS_SUBSTEP_ORDER = [

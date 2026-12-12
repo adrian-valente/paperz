@@ -51,7 +51,6 @@ function etaLabel(overview: QueueOverview, waiting: number, eta: string | null):
 
 export function QueueStats({ overview }: { overview: QueueOverview }) {
   const byState = overview.counts?.by_state ?? {};
-  const byDepth = overview.counts?.by_depth ?? {};
 
   const known = STATE_ORDER.filter((state) => byState[state] !== undefined);
   const extra = Object.keys(byState)
@@ -61,16 +60,7 @@ export function QueueStats({ overview }: { overview: QueueOverview }) {
     state,
     byState[state as QueueItemState] ?? 0,
   ]);
-  const depthEntries = Object.entries(byDepth)
-    .map(([depth, count]): [number, number] => [Number(depth), count])
-    .sort(([a], [b]) => a - b);
-  const depthRows = depthEntries.map(([depth, count]): [string, number] => [`depth ${depth}`, count]);
-
   const waiting = (byState.queued ?? 0) + (byState.parked ?? 0);
-  const busiest = depthEntries.reduce<[number, number] | null>(
-    (best, entry) => (best === null || entry[1] > best[1] ? entry : best),
-    null,
-  );
   const eta = formatApproxDuration(overview.eta_seconds);
   const cost = formatCost(overview.estimated_cost_usd);
 
@@ -79,22 +69,18 @@ export function QueueStats({ overview }: { overview: QueueOverview }) {
       <Popover>
         <PopoverTrigger
           className="-m-1.5 rounded-sm p-1.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-ink/[0.045] focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-ink/[0.045]"
-          aria-label={`${waiting} up next: counts by state and depth`}
+          aria-label={`${waiting} up next: counts by state`}
         >
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="text-lg leading-6 font-semibold text-ink tabular-nums">{waiting}</span>
             <span className="flex min-w-0 items-center gap-1 text-xs text-ink-2">
-              <span className="truncate">
-                up next
-                {busiest !== null && busiest[1] > 0 ? ` · ${busiest[1]} at depth ${busiest[0]}` : ""}
-              </span>
+              <span className="truncate">up next</span>
               <ChevronDown aria-hidden className="size-3 shrink-0" />
             </span>
           </span>
         </PopoverTrigger>
         <PopoverContent align="start" className="flex w-64 gap-6 rounded-lg p-4">
           <CountRows title="By state" rows={stateRows} />
-          <CountRows title="By depth" rows={depthRows} />
         </PopoverContent>
       </Popover>
       <Stat value={eta ?? "—"} label={etaLabel(overview, waiting, eta)} />

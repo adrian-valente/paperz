@@ -43,21 +43,21 @@ const METHOD = makeDetail({
   id: "method-1",
   title: "Attention Is All You Need",
   status: "ready",
-  is_seed: true,
+  in_library: true,
   primary_type: { key: "method", name: "Method / tool / algorithm" },
 });
 const REVIEW = makeDetail({
   id: "review-1",
   title: "A Survey of Graph Neural Networks",
   status: "ready",
-  is_seed: true,
+  in_library: true,
   primary_type: { key: "review", name: "Review / survey" },
 });
 const UNCLASSIFIED = makeDetail({
   id: "plain-1",
   title: "Some Unprocessed Stub",
   status: "queued",
-  is_seed: true,
+  in_library: true,
   primary_type: null,
 });
 
@@ -71,7 +71,7 @@ beforeEach(() => {
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({ papers: [METHOD, REVIEW, UNCLASSIFIED] });
   // Seeds, so the library's default view lists them.
-  serveCounts({ all: 3, seeds: 3, explored: 0, needs_pdf: 0, labels: {} });
+  serveCounts({ all: 3, needs_pdf: 0, labels: {} });
 });
 
 async function pickType(name: string) {

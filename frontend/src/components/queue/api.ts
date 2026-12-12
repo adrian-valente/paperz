@@ -9,8 +9,7 @@
  *   else, so the item is claimed next;
  * - drop an item        → `PATCH` with `{state: "cancelled"}`;
  * - retry a failed item → `PATCH` with an empty body (re-enqueue at the original priority);
- * - pause/resume        → `POST /queue/pause` (optional reason) / `POST /queue/resume`;
- * - exploration runs    → `POST /exploration-runs/{id}/pause|resume|cancel`.
+ * - pause/resume        → `POST /queue/pause` (optional reason) / `POST /queue/resume`.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,8 +22,6 @@ export type QueueOverview = components["schemas"]["QueueOverview"];
 export type QueueItemView = components["schemas"]["QueueItemView"];
 export type QueueItemPatch = components["schemas"]["QueueItemPatch"];
 export type QueueItemState = components["schemas"]["QueueItemState"];
-export type ExplorationRunView = components["schemas"]["ExplorationRunView"];
-export type ExplorationRunCounts = components["schemas"]["ExplorationRunCounts"];
 
 /** Turn an openapi-fetch error body into a displayable message. */
 function errorMessage(error: unknown, fallback: string): string {
@@ -82,22 +79,6 @@ export function usePausedSources() {
   return useQuery({
     queryKey: [...queryKeys.sources(), "paused-from-queue"],
     queryFn: async () => (await fetchQueueOverview()).paused_sources ?? [],
-  });
-}
-
-/** `GET /exploration-runs` (first page, max limit) — keyed `queryKeys.explorationRuns()`. */
-export function useExplorationRuns() {
-  return useQuery({
-    queryKey: queryKeys.explorationRuns(),
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/exploration-runs", {
-        params: { query: { limit: 200 } },
-      });
-      if (error !== undefined || data === undefined) {
-        throw new Error(errorMessage(error, "Could not load exploration runs."));
-      }
-      return data.items;
-    },
   });
 }
 
@@ -166,9 +147,9 @@ export function usePatchQueueItem() {
 
 /**
  * Priority for "run next" (the bump): strictly above every visible item's priority and above the
- * 100 user-added-seed priority (design §6.7), so the item is claimed next. Accepts a missing
+ * 100 user-added priority (design §6.7), so the item is claimed next. Accepts a missing
  * overview (e.g. the paper page while `GET /queue` is still loading): the server recomputes the
- * priority over all open items anyway, so the fallback just has to clear the 100 seed priority.
+ * priority over all open items anyway, so the fallback just has to clear the 100 priority.
  */
 export function bumpPriority(overview: QueueOverview | null | undefined): number {
   const priorities = [
@@ -176,31 +157,4 @@ export function bumpPriority(overview: QueueOverview | null | undefined): number
     ...(overview?.next_items ?? []).map((item) => item.priority),
   ];
   return Math.max(100, ...priorities) + 1;
-}
-
-type ExplorationRunAction = "pause" | "resume" | "cancel";
-
-/** `POST /exploration-runs/{id}/pause|resume|cancel`. */
-export function useExplorationRunAction() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ runId, action }: { runId: string; action: ExplorationRunAction }) => {
-      const options = { params: { path: { run_id: runId } } } as const;
-      const result =
-        action === "pause"
-          ? await api.POST("/api/v1/exploration-runs/{run_id}/pause", options)
-          : action === "resume"
-            ? await api.POST("/api/v1/exploration-runs/{run_id}/resume", options)
-            : await api.POST("/api/v1/exploration-runs/{run_id}/cancel", options);
-      const { data, error } = result;
-      if (error !== undefined || data === undefined) {
-        throw new Error(errorMessage(error, "Could not update the exploration run."));
-      }
-      return data;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.explorationRuns() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
-    },
-  });
 }

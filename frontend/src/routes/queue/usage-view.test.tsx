@@ -48,7 +48,7 @@ const IDLE_QUEUE: QueueOverview = {
   paused_reason: null,
   concurrency: 1,
   running: null,
-  counts: { by_state: {}, by_depth: {} },
+  counts: { by_state: {} },
   next_items: [],
   eta_seconds: null,
   paused_sources: [],
@@ -147,7 +147,6 @@ function installApi({
       return Promise.resolve(ok(sources));
     }
     if (path === "/api/v1/queue") return Promise.resolve(ok(IDLE_QUEUE));
-    if (path === "/api/v1/exploration-runs") return Promise.resolve(ok({ items: [], next_cursor: null }));
     return Promise.resolve(fail(404, `no fake for GET ${path}`));
   });
 }

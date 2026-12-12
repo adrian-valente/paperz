@@ -1,7 +1,7 @@
 /**
  * Reprocess (design §11): re-runs pipeline steps for one paper through
  * `POST /api/v1/papers/{id}/reprocess`. `steps: null` re-runs everything; one step re-runs only
- * that step (resolve, PDF search, parse, analyze, explore). The response carries the new
+ * that step (resolve, PDF search, parse, analyze, references). The response carries the new
  * `reprocess` queue item, so the status line and the Processing row take it from there. A 409 (an
  * open queue item already exists for the paper) is surfaced by the caller.
  *

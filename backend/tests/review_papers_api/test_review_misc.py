@@ -1,7 +1,7 @@
 """Edge cases of the papers, queue and events API: SSE hub hygiene (a disconnecting client
-unsubscribes), ILIKE escaping in the library search, ``PATCH /queue/items`` error mapping,
-in-direction citations from a queued citer, and resuming a cancelled exploration run. API-level
-tests reuse the ``test_api_support`` fixtures."""
+unsubscribes), ILIKE escaping in the library search, ``PATCH /queue/items`` error mapping, and
+in-direction citations from an unprocessed reference citer. API-level tests reuse the
+``test_api_support`` fixtures."""
 
 import asyncio
 
@@ -13,9 +13,8 @@ from starlette.types import Message
 
 from paperz.api.events import EventHub
 from paperz.contracts.domain import PaperStatus, QueueItemKind, QueueItemState
-from paperz.contracts.pipeline import StepName
 from paperz.models.papers import Paper
-from paperz.models.queue import QueueItem, StepTiming
+from paperz.models.queue import QueueItem
 from paperz.queue.enqueue import PgEnqueuer
 from paperz.schemas.papers import PaperListResponse
 from tests.test_api_events import _sse_scope
@@ -83,8 +82,6 @@ async def test_sse_client_disconnect_unsubscribes_from_hub(
                     paper_id=paper.id,
                     kind=QueueItemKind.PROCESS,
                     priority=10,
-                    depth=0,
-                    exploration_run_id=None,
                     enqueued_by=None,
                 )
             await asyncio.sleep(0.05)
@@ -105,12 +102,9 @@ async def test_sse_client_disconnect_unsubscribes_from_hub(
 async def test_search_underscore_and_backslash_are_literal(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    underscore = await _paper(db, title="a_b special")
-    plain = await _paper(db, title="axb ordinary")
-    backslash = await _paper(db, title="back\\slash title")
-    # The Library lists resolved papers only: mark the three as resolved.
-    for paper in (underscore, plain, backslash):
-        db.add(StepTiming(paper_id=paper.id, step=StepName.RESOLVE, duration_ms=5))
+    underscore = await _paper(db, title="a_b special", in_library=True)
+    plain = await _paper(db, title="axb ordinary", in_library=True)
+    backslash = await _paper(db, title="back\\slash title", in_library=True)
     await db.flush()
 
     body = PaperListResponse.model_validate(
@@ -137,11 +131,9 @@ async def test_patch_retry_conflict_when_paper_has_open_item_is_409(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     paper = await _paper(db, title="conflicted", status=PaperStatus.FAILED)
-    failed = QueueItem(
-        paper_id=paper.id, state=QueueItemState.FAILED, priority=40, depth=1, attempts=3
-    )
+    failed = QueueItem(paper_id=paper.id, state=QueueItemState.FAILED, priority=40, attempts=3)
     db.add(failed)
-    db.add(QueueItem(paper_id=paper.id, state=QueueItemState.QUEUED, priority=10, depth=1))
+    db.add(QueueItem(paper_id=paper.id, state=QueueItemState.QUEUED, priority=10))
     await db.flush()
     response = await client.patch(f"/api/v1/queue/items/{failed.id}", json={})
     assert response.status_code == 409, response.text
@@ -151,7 +143,7 @@ async def test_patch_both_fields_prefers_drop(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     paper = await _paper(db, title="both")
-    item = QueueItem(paper_id=paper.id, state=QueueItemState.QUEUED, priority=10, depth=0)
+    item = QueueItem(paper_id=paper.id, state=QueueItemState.QUEUED, priority=10)
     db.add(item)
     await db.flush()
     response = await client.patch(
@@ -173,8 +165,8 @@ async def test_citations_in_from_queued_citer_is_stub(
     *cited* side (library); the citing side is rendered as the (stub) library row."""
     from paperz.models.papers import Citation
 
-    ready = await _paper(db, title="ready", status=PaperStatus.READY)
-    stub = await _paper(db, title="stub citer", status=PaperStatus.QUEUED)
+    ready = await _paper(db, title="ready", status=PaperStatus.READY, in_library=True)
+    stub = await _paper(db, title="stub citer", status=PaperStatus.UNPROCESSED)
     db.add(Citation(citing_id=stub.id, cited_id=ready.id, sources=["s2"]))
     await db.flush()
     response = await client.get(f"/api/v1/papers/{ready.id}/citations", params={"direction": "in"})
@@ -185,20 +177,3 @@ async def test_citations_in_from_queued_citer_is_stub(
     assert edge["citing"]["id"] == str(stub.id)
     assert edge["cited"]["id"] == str(ready.id)
     assert edge["kind"] == "library"
-
-
-async def test_exploration_run_resume_after_cancel_is_rejected_or_documented(
-    client: httpx.AsyncClient, authed: None, db: AsyncSession
-) -> None:
-    """What happens when a cancelled run is resumed? The route must not 500."""
-    seed = await _paper(db, title="seed", is_seed=True)
-    from paperz.models.queue import ExplorationRun
-
-    run = ExplorationRun(seed_paper_id=seed.id, max_depth=2, state="cancelled")
-    db.add(run)
-    await db.flush()
-    response = await client.post(f"/api/v1/exploration-runs/{run.id}/resume")
-    assert response.status_code in (200, 409), response.text
-    if response.status_code == 200:
-        # if resurrecting is allowed, it must at least be a sane state
-        assert response.json()["state"] in ("active", "paused", "cancelled", "done")

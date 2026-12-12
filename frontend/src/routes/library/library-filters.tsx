@@ -1,13 +1,10 @@
 /**
  * The library's filter bar (design deck slides 02, 03): the free-form filter (placeholder
  * "Filter this list", accessible name "Library search": title, author, year, label, sent as
- * `q`), then the pills Type, Label, Origin and Year, and the sort menu at the right. An active
- * filter is a green removable pill; every value lives in the URL (`type`, `label_id`, `seed`,
+ * `q`), then the pills Type, Label and Year, and the sort menu at the right. An active
+ * filter is a green removable pill; every value lives in the URL (`type`, `label_id`,
  * `year_from`, `year_to`, `q`, `sort`). On a narrow window the bar stays one line and scrolls
  * sideways.
- *
- * Origin always shows its value: "Origin: Seeds" is the default (green, no ×); Explored or
- * All papers show a × that returns to the seeds.
  */
 
 import { ArrowDownUp, Search } from "lucide-react";
@@ -28,17 +25,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LabelFilterPicker } from "@/routes/library/library-label-combobox";
 import {
-  DEFAULT_SEED,
   LABEL_FILTER_ALL,
   LIBRARY_SORTS,
-  ORIGIN_LABELS,
   parseYear,
   TYPE_FILTER_ALL,
   TYPE_FILTER_UNANALYZED,
   yearRangeLabel,
   type LibraryFilterState,
   type LibrarySort,
-  type SeedFilter,
 } from "@/routes/library/library-filter-state";
 import { PillListbox, type PillOption } from "@/routes/library/pill-listbox";
 import { cn } from "@/lib/utils";
@@ -52,12 +46,6 @@ const TYPE_OPTIONS: PillOption[] = [
     value: TYPE_FILTER_UNANALYZED,
     label: <TypeTag type={null} className="text-[13.5px] text-inherit" />,
   },
-];
-
-const ORIGIN_OPTIONS: PillOption[] = [
-  { value: "seed", label: ORIGIN_LABELS.seed, hint: "added by you" },
-  { value: "explored", label: ORIGIN_LABELS.explored, hint: "found in references" },
-  { value: "all", label: ORIGIN_LABELS.all, hint: "seeds and explored" },
 ];
 
 /** The Type pill's value: the short type word, or "Not classified". */
@@ -80,7 +68,7 @@ export interface LibraryFilterBarProps {
 }
 
 export function LibraryFilterBar({ value, onChange, query, onQueryChange, labelName }: LibraryFilterBarProps) {
-  const [open, setOpen] = useState<"type" | "label" | "origin" | "year" | null>(null);
+  const [open, setOpen] = useState<"type" | "label" | "year" | null>(null);
   const openChange = (pill: NonNullable<typeof open>) => (next: boolean) => setOpen(next ? pill : null);
   const apply = (next: LibraryFilterState) => {
     setOpen(null);
@@ -90,7 +78,6 @@ export function LibraryFilterBar({ value, onChange, query, onQueryChange, labelN
   const typeLabel = typeValueLabel(value.type);
   const labelActive = value.labelId !== LABEL_FILTER_ALL;
   const years = yearRangeLabel(value.yearFrom, value.yearTo);
-  const originDefault = value.seed === DEFAULT_SEED;
 
   return (
     <div
@@ -141,27 +128,10 @@ export function LibraryFilterBar({ value, onChange, query, onQueryChange, labelN
       >
         <LabelFilterPicker
           value={labelActive ? value.labelId : null}
-          origin={value.seed}
           onSelect={(labelId) => apply({ ...value, labelId })}
         />
       </FilterPill>
 
-      {/* Always valued; the default (Seeds) has no × — the pill's own right padding stands in. */}
-      <FilterPill
-        label="Origin"
-        value={ORIGIN_LABELS[value.seed]}
-        onClear={originDefault ? undefined : () => onChange({ ...value, seed: DEFAULT_SEED })}
-        open={open === "origin"}
-        onOpenChange={openChange("origin")}
-        className={originDefault ? "pr-2" : undefined}
-      >
-        <PillListbox
-          label="Origin"
-          options={ORIGIN_OPTIONS}
-          value={value.seed}
-          onSelect={(seed) => apply({ ...value, seed: seed as SeedFilter })}
-        />
-      </FilterPill>
 
       <FilterPill
         label="Year"

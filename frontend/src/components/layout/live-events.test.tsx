@@ -67,7 +67,6 @@ const ANALYZING = makeDetail({
     state: "running",
     current_step: "analyze",
     priority: 40,
-    depth: 0,
     position: null,
     attempts: 1,
     last_error: null,

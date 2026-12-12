@@ -1,23 +1,18 @@
 /**
  * Library page (`/library`, design deck slides 02 and 03): the view's serif title with its
- * count and "Add paper", the filter bar (free-form filter, Type / Label / Origin / Year pills,
+ * count and "Add paper", the filter bar (free-form filter, Type / Label / Year pills,
  * sort), and the A5 reading list, virtualized over every loaded page.
  *
- * The URL is the state (`/library?seed=all&label_id=…&type=…&year_from=…&year_to=…&q=…&sort=…`),
+ * The URL is the state (`/library?label_id=…&type=…&year_from=…&year_to=…&q=…&sort=…`),
  * so a filtered or sorted view is linkable and the sidebar's entries (Library, a label) are plain
  * links to it.
  * The free-form field is debounced: its text is written to the URL (replacing the history
  * entry) after a pause; pills and sort push an entry. The library route has no
  * `validateSearch` in the route table (`router.tsx`), so the search is read loosely.
  *
- * The list shows the resolved papers only (the API's default scope). The sort menu orders it by
+ * The list is library-only (the API lists `papers.in_library`). The sort menu orders it by
  * the day added, the year, the title or the first author (server-side), and the reading list's
  * headings follow the order of the rows it shows.
- *
- * The seeds are the default view everywhere (no `seed` param); the Origin pill widens to
- * Explored or All papers (`seed=explored`, `seed=all`), and the legacy `seed=seed` is rewritten
- * to no param. A seeds view that comes up empty under a label or another filter offers to show
- * all the papers that match instead.
  */
 
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -30,10 +25,8 @@ import { Button } from "@/components/ui/button";
 import { useLibraryCounts } from "@/lib/use-library-counts";
 import {
   clearFilters,
-  DEFAULT_SEED,
   filtersToSearch,
   hasActiveFilters,
-  isLegacySeedSearch,
   LABEL_FILTER_ALL,
   libraryView,
   matchesTypeFilter,
@@ -42,7 +35,6 @@ import {
   sortGrouping,
   toLibraryFilters,
   type LibraryFilterState,
-  type SeedFilter,
 } from "@/routes/library/library-filter-state";
 import { LibraryFilterBar } from "@/routes/library/library-filters";
 import { PaperRow, PaperRowException, PaperTypeCell } from "@/routes/library/paper-row";
@@ -54,13 +46,10 @@ import { LiveSubstepFeed } from "@/routes/library/use-live-substeps";
 /** Debounce for the free-form filter, in ms. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-const VIEW_TITLES = { all: "All papers", seeds: "Seeds", explored: "Explored" } as const;
-const VIEW_NOTES = { seeds: "added by you", explored: "found in references" } as const;
+const VIEW_TITLES = { all: "All papers" } as const;
 
-/** A label view's count names its origin: "3 seeds", "9 explored papers", "12 papers". */
-function labelCountLabel(count: number, origin: SeedFilter): string {
-  if (origin === "seed") return `${count} ${count === 1 ? "seed" : "seeds"}`;
-  if (origin === "explored") return `${count} explored ${count === 1 ? "paper" : "papers"}`;
+/** A label view's count: "12 papers". */
+function labelCountLabel(count: number): string {
   return papersCountLabel(count);
 }
 
@@ -69,11 +58,6 @@ export function LibraryPage() {
   const navigate = useNavigate();
   const state = useMemo(() => searchToFilters(search), [search]);
 
-  // The legacy `seed=seed` is the default: drop it from the URL (same view).
-  const legacySeed = isLegacySeedSearch(search);
-  useEffect(() => {
-    if (legacySeed) void navigate({ to: "/library", search: filtersToSearch(state), replace: true });
-  }, [legacySeed, state, navigate]);
 
   // The free-form field: typed text stays local until the pause, then goes to the URL. A change
   // of `q` that this page did not write (Clear filters, a link, Back) replaces the typed text.
@@ -105,8 +89,6 @@ export function LibraryPage() {
     setWrittenQ("");
     void navigate({ to: "/library", search: filtersToSearch(clearFilters(state)) });
   };
-  const showAllOrigins = () => setFilters({ ...state, seed: "all" });
-
   const filters = useMemo(() => toLibraryFilters(state), [state]);
   const query = usePaperList(filters, { keepPreviousData: true });
   const counts = useLibraryCounts();
@@ -136,8 +118,8 @@ export function LibraryPage() {
       null)
     : null;
 
-  // The view's title and count: a preset count when the view is a preset (All, Seeds, Explored,
-  // one label), else the filtered total once every page is loaded, else no count.
+  // The view's title and count: a preset count when the view is a preset (All papers, one
+  // label), else the filtered total once every page is loaded, else no count.
   const view = libraryView(state);
   const title =
     view.kind === "label"
@@ -152,18 +134,14 @@ export function LibraryPage() {
   } else {
     count = query.data !== undefined && !query.hasNextPage ? items.length : null;
   }
-  const note = view.kind === "seeds" || view.kind === "explored" ? VIEW_NOTES[view.kind] : null;
+  const note = null;
 
   // One "Add paper" button on the page (the header's); the empty state's call to action opens it.
   const addPaperRef = useRef<HTMLDivElement>(null);
   const openAddPaper = () => addPaperRef.current?.querySelector("button")?.click();
 
   const filtered = hasActiveFilters(state);
-  // A seeds view narrowed by a label or another filter (its empty state offers all papers).
-  const seedsNarrowed = filtered && state.seed === DEFAULT_SEED;
-  const labelOnly = labelFiltered && view.presetCount !== null;
   // All the label's library papers (`labels` omits a label no library paper carries: 0).
-  const labelTotal = labelFiltered && counts.data !== undefined ? (counts.data.labels?.[state.labelId] ?? 0) : undefined;
   // An empty library has nothing to filter: the filter row stays out until the first paper.
   const emptyLibrary =
     !filtered && !query.isPending && !query.isError && items.length === 0 && !hasNextPage && !placeholder;
@@ -187,35 +165,8 @@ export function LibraryPage() {
       </ListMessage>
     );
   } else if (items.length === 0 && !hasNextPage && !placeholder) {
-    content = seedsNarrowed && labelOnly ? (
-      <ListMessage title="No seed carries this label.">
-        <p>
-          {labelTotal === undefined
-            ? "Papers found in references may carry it."
-            : labelTotal === 0
-              ? "No paper in the library carries it yet."
-              : `${papersCountLabel(labelTotal)} found in references ${labelTotal === 1 ? "carries" : "carry"} it.`}
-        </p>
-        {labelTotal !== 0 && (
-          <Button variant="outline" size="sm" onClick={showAllOrigins}>
-            Show all papers with this label
-          </Button>
-        )}
-      </ListMessage>
-    ) : seedsNarrowed ? (
-      <ListMessage title="No seeds match these filters.">
-        <p>Papers found in references may match: widen the origin, or try fewer filters.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={showAllOrigins}>
-            Show all papers that match
-          </Button>
-          <Button variant="ghost" size="sm" onClick={resetFilters}>
-            Clear filters
-          </Button>
-        </div>
-      </ListMessage>
-    ) : filtered ? (
-      <ListMessage title="No papers match these filters.">
+    content = filtered ? (
+      <ListMessage title="No library paper matches these filters.">
         <p>Try fewer filters, or another word in the filter field.</p>
         <Button variant="outline" size="sm" onClick={resetFilters}>
           Clear filters
@@ -224,8 +175,8 @@ export function LibraryPage() {
     ) : (
       <ListMessage title="No papers yet.">
         <p>
-          Add a paper by its DOI, arXiv ID, or a bioRxiv or PubMed link. Its references are explored
-          for you, and each paper appears here once it is resolved.
+          Add a paper by its DOI, arXiv ID, or a bioRxiv or PubMed link. Its references get their
+          metadata on their own reference pages, and each paper you add appears here once resolved.
         </p>
         <Button variant="outline" size="sm" onClick={openAddPaper}>
           Add your first paper
@@ -250,7 +201,6 @@ export function LibraryPage() {
             item={item}
             tabbable={tabbable}
             hoverActions
-            showSeedMark={state.seed !== DEFAULT_SEED}
             priorityLabelId={labelFiltered ? state.labelId : undefined}
             trailing={
               <>
@@ -277,7 +227,7 @@ export function LibraryPage() {
           {count === undefined ? (
             <InlineSkeleton className="h-3 w-16" />
           ) : count === null ? null : view.kind === "label" ? (
-            labelCountLabel(count, state.seed)
+            labelCountLabel(count)
           ) : (
             <>
               {papersCountLabel(count)}

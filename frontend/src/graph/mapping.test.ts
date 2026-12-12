@@ -43,6 +43,7 @@ function makeNode(overrides: Partial<GraphNode> = {}): GraphNode {
     year: 2020,
     primary_type: { key: "method", name: "Method / tool / algorithm" } satisfies TypeRef,
     status: "ready",
+    in_library: true,
     in_library_citations: 0,
     ...overrides,
   };

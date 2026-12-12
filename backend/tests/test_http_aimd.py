@@ -191,8 +191,7 @@ async def test_s2_default_threshold_20_survives_429_streaks_but_trips_on_an_outa
 
 
 async def test_explicit_breaker_threshold_still_wins_for_s2() -> None:
-    """An explicitly passed threshold is honoured
-    (``review_s2_batching/test_explore_prefetch.py`` passes 2)."""
+    """An explicitly passed threshold is honoured (the ``references`` step passes its own)."""
     h = Harness()
     limiter = AdaptiveFakeLimiter(h.clock)
     http = SourceHttpClient(

@@ -28,7 +28,7 @@ Behaviour:
 - A paper with a PDF but without parsed text (no ``paper_texts`` row — the parse step has not
   run for it), or with a ``paper_texts`` row but **zero body sections** (GROBID returned no body;
   analysis needs text) is **not analyzed**: the step returns ``StepResult.proceed()`` and the
-  pipeline continues (explore still expands its references).
+  pipeline continues (the ``references`` step still fetches its references' metadata).
 - Per sub-step that will run, an :class:`~paperz.contracts.events.AnalysisProgress` event is
   published (the queue view's ``current_step`` shows it via SSE).
 - Sub-steps write through ``ctx.session`` and **never commit**: the runner owns the transaction of

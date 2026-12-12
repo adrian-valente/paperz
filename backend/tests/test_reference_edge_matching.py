@@ -105,7 +105,7 @@ async def test_grobid_ref_with_truncated_title_attaches_to_s2_edge(
         ],
         [mention("b7", "We use their word embeddings.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 1
     assert stats.raw_edges_created == 0 and stats.edges_created == 0 and stats.stubs_created == 0
     edges = await edges_of(db_session, citing.id)
@@ -140,7 +140,7 @@ async def test_grobid_ref_with_ampersand_and_punctuation_attaches_to_s2_edge(
         ],
         [mention("b3", "Embeddings help.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 1 and stats.raw_edges_created == 0
     edges = await edges_of(db_session, citing.id)
     assert len(edges) == 1 and edges[0].cited_id == cited.id
@@ -169,7 +169,7 @@ async def test_close_title_with_different_first_author_does_not_attach(
         ],
         [mention("b9", "Mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 0
     assert stats.raw_edges_created == 1  # own raw citation, not the wrong edge
     edges = await edges_of(db_session, citing.id)
@@ -195,7 +195,7 @@ async def test_superset_title_without_ref_authors_does_not_attach(
 
     # No authors on the reference: even the truncated (contained) title does not attach.
     d = doc([ref("b2", title="Distributed representations of words and phrases", year=2013)], [])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 0
     assert stats.raw_edges_created == 1
     edges = await edges_of(db_session, citing.id)
@@ -228,7 +228,7 @@ async def test_superset_title_longer_than_stored_does_not_attach_even_with_autho
         ],
         [mention("b1", "See the French variant.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 0
     assert stats.raw_edges_created == 1
     edges = await edges_of(db_session, citing.id)
@@ -253,7 +253,7 @@ async def test_two_grobid_refs_to_the_same_paper_create_one_edge(
         ],
         [mention("b1", "First mention."), mention("b2", "Second mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     edges = await edges_of(db_session, citing.id)
     assert len(edges) == 1
     assert edges[0].cited_id == cited.id

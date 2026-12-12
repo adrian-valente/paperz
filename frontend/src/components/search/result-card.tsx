@@ -186,7 +186,7 @@ export function SearchResultCard({
       </div>
       <MetaLine>
         {[
-          paper.is_seed && (
+          paper.in_library && (
             <span key="seed" className="text-accent-text [&_svg]:mr-1 [&_svg]:inline [&_svg]:size-3 [&_svg]:align-[-1px]">
               <Sprout aria-hidden />
               Seed

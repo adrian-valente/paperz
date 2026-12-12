@@ -5,8 +5,8 @@
  * pool); the busiest labels come first, the rest one click away. Open groups are remembered per
  * browser; the first pool starts open.
  *
- * A label's count follows its view: the seeds carrying it (`label_seeds`), what a click on it
- * lists by default; a label no seed carries shows 0 (never hidden). The busiest are still ranked
+ * A label's count is its library papers (`labels`); a label no library paper carries shows 0
+ * (never hidden). The busiest are still ranked
  * by all the library papers carrying them (`labels`).
  */
 
@@ -57,9 +57,9 @@ interface CountsState {
   pending: boolean;
 }
 
-/** The label's seeds (its library view's default count). */
-function labelSeedCount({ counts, pending }: CountsState, labelId: string): NavCount {
-  if (counts !== undefined) return counts.label_seeds?.[labelId] ?? 0;
+/** The label's library-paper count. */
+function labelPaperCount({ counts, pending }: CountsState, labelId: string): NavCount {
+  if (counts !== undefined) return counts.labels?.[labelId] ?? 0;
   return pending ? "loading" : null;
 }
 
@@ -154,7 +154,7 @@ function PoolGroup({
             <>
               {shown.map((label) => {
                 const active = label.id === activeLabelId;
-                const count = labelSeedCount(counts, label.id);
+                const count = labelPaperCount(counts, label.id);
                 return (
                   <li key={label.id}>
                     <Link
@@ -177,7 +177,7 @@ function PoolGroup({
                       <NavCountText count={count} />
                       {typeof count === "number" && (
                         <span className="sr-only">
-                          , {count} {count === 1 ? "seed" : "seeds"}
+                          , {count} {count === 1 ? "paper" : "papers"}
                         </span>
                       )}
                     </Link>

@@ -35,7 +35,7 @@ async def _citing(db_session: AsyncSession) -> Paper:
 
 
 async def _stub(db_session: AsyncSession, citing: Paper, **kwargs: Any) -> Paper:
-    kwargs.setdefault("status", "queued")
+    kwargs.setdefault("status", "unprocessed")
     stub = Paper(
         title="Stub",
         doi=f"10.1038/{uuid.uuid4().hex[:8]}",
@@ -79,7 +79,7 @@ async def _different_work(session: AsyncSession, check: Any) -> Any:
 @pytest.mark.db
 async def test_seed_stub_is_never_deleted(db_session: AsyncSession) -> None:
     citing = await _citing(db_session)
-    stub = await _stub(db_session, citing, is_seed=True)
+    stub = await _stub(db_session, citing, in_library=True)
     assert await maybe_delete_stub(db_session, stub.id, citing_id=citing.id) is False
     assert await db_session.get(Paper, stub.id) is not None
 

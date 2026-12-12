@@ -164,7 +164,7 @@ async def test_matches_existing_edge_by_doi_and_merges_contexts(db_session: Asyn
             mention("b0", "We follow their approach."),
         ],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 1 and stats.edges_created == 0
 
     await db_session.refresh(edge)
@@ -196,7 +196,7 @@ async def test_matches_by_arxiv_and_pmid(db_session: AsyncSession) -> None:
         [ref("b1", arxiv_id="1808.04444"), ref("b2", pmid="12345678")],
         [mention("b1", "arXiv mention."), mention("b2", "pmid mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 2
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
@@ -224,7 +224,7 @@ async def test_matches_by_fuzzy_title_and_year(db_session: AsyncSession) -> None
         [ref("b9", title="Graph neural networks for molecular property prediction!", year=2022)],
         [mention("b9", "Fuzzy mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 1
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
@@ -240,7 +240,7 @@ async def test_fuzzy_title_rejects_wrong_year(db_session: AsyncSession) -> None:
     db_session.add(cited)
     await db_session.flush()
     d = doc([ref("b1", title="Some very similar title here", year=2024)], [])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     # year differs by 9 > tolerance and there is no id: no match, and no id -> raw reference
     assert stats.matched_edges == 0
     assert stats.raw_edges_created == 1
@@ -260,14 +260,13 @@ async def test_unmatched_ref_with_doi_creates_stub_via_upsert(db_session: AsyncS
         ],
         [mention("b5", "We compare with the new study.", page=9)],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=1)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.stubs_created == 1 and stats.edges_created == 1
 
     stub = (
         await db_session.execute(select(Paper).where(Paper.doi == "10.9999/new.study"))
     ).scalar_one()
     assert stub.discovered_from == citing.id
-    assert stub.min_depth == 2  # depth + 1, mirroring the resolve step
     assert stub.title == "A brand new study"
     edge = (
         await db_session.execute(select(Citation).where(Citation.citing_id == citing.id))
@@ -298,7 +297,7 @@ async def test_unmatched_ref_without_ids_becomes_raw_citation(db_session: AsyncS
         ],
         [mention("b7", "As shown before.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.raw_edges_created == 1
     edge = (
         await db_session.execute(select(Citation).where(Citation.citing_id == citing.id))
@@ -319,7 +318,7 @@ async def test_raw_string_from_grobid_is_kept_and_deduped(db_session: AsyncSessi
     )
     await db_session.flush()
     d = doc([ref("b3", raw=raw)], [mention("b3", "Cited raw.")])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 1 and stats.raw_edges_created == 0
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
@@ -343,7 +342,7 @@ async def test_existing_raw_edge_is_upgraded_by_title_containment(db_session: As
         [ref("b4", title="On the origin of things", year=2018)],
         [mention("b4", "Origin mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.matched_edges == 1 and stats.edges_created == 0 and stats.stubs_created == 0
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
@@ -364,7 +363,7 @@ async def test_resolves_to_existing_library_paper_without_creating_a_stub(
         [ref("b2", doi="10.7777/known", title="Known paper", year=2020)],
         [mention("b2", "Known mention.")],
     )
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.edges_created == 1 and stats.stubs_created == 0
     papers = (
         (await db_session.execute(select(Paper).where(Paper.doi == "10.7777/known")))
@@ -381,7 +380,7 @@ async def test_resolves_to_existing_library_paper_without_creating_a_stub(
 async def test_self_citation_is_skipped(db_session: AsyncSession) -> None:
     citing = await make_citing(db_session)
     d = doc([ref("b1", doi=CITING_DOI, title="The citing paper", year=2024)], [])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     assert stats.self_citations_skipped == 1
     assert (
         await db_session.execute(select(Citation).where(Citation.citing_id == citing.id))
@@ -420,8 +419,8 @@ async def test_rerun_is_idempotent(db_session: AsyncSession) -> None:
             mention("b7", "Mention seven."),
         ],
     )
-    await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
-    stats2 = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    await apply_grobid_references(db_session, citing=citing, doc=d)
+    stats2 = await apply_grobid_references(db_session, citing=citing, doc=d)
 
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
@@ -465,7 +464,7 @@ async def test_edge_found_via_alias_is_merged_not_duplicated(db_session: AsyncSe
     await db_session.flush()
 
     d = doc([ref("b1", arxiv_id="2001.00001")], [mention("b1", "Alias mention.")])
-    stats = await apply_grobid_references(db_session, citing=citing, doc=d, depth=0)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=d)
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
         .scalars()
@@ -530,8 +529,6 @@ async def test_resolve_rerun_after_parse_merges_into_list_contexts(
         paper_id=citing.id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db_session,
         enqueue=RecordingEnqueuer(),
         publish=RecordingPublisher(),

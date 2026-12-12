@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import (
     ArtifactKind,
-    ExplorationRunState,
     PaperStatus,
     QueueItemKind,
     QueueItemState,
@@ -24,7 +23,7 @@ from paperz.contracts.pipeline import StepName
 from paperz.contracts.sources import IdKind
 from paperz.models import Base
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAlias, PaperAuthor
-from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
+from paperz.models.queue import QueueItem, StepTiming
 from paperz.models.users import User, UserPaperState
 from paperz.pipeline.upsert import merge_papers, paper_foreign_keys
 
@@ -52,7 +51,6 @@ async def test_paper_foreign_keys_covers_expected_tables() -> None:
     assert fks["artifacts"] == ["paper_id"]
     assert fks["paper_aliases"] == ["paper_id"]
     assert fks["user_paper_state"] == ["paper_id"]
-    assert fks["exploration_runs"] == ["seed_paper_id"]
     assert fks["queue_items"] == ["paper_id"]
     assert fks["step_timings"] == ["paper_id"]
 
@@ -67,8 +65,7 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
         pmid="111",
         year=2020,
         citation_key="keep2020keep",
-        min_depth=2,
-        is_seed=False,
+        in_library=False,
         field_sources={"title": SourceName.S2},
         status=PaperStatus.READY,
     )
@@ -81,8 +78,7 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
         pmcid="PMC1234567",
         year=2021,
         venue="Drop venue",
-        min_depth=0,
-        is_seed=True,
+        in_library=True,
         field_sources={"abstract": SourceName.CROSSREF, "venue": SourceName.ARXIV},
     )
     db_session.add_all([other, keep, drop])
@@ -127,21 +123,15 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
     # aliases: drop has one already; drop's own id columns must become aliases of keep where
     # keep does not carry the same id itself (keep.pmid="111" != drop.pmid="222").
     db_session.add(PaperAlias(paper_id=drop.id, kind=IdKind.DOI, value="10.1/drop-old"))
-    # exploration run + queue items + step timings on both papers
-    run = ExplorationRun(seed_paper_id=drop.id, max_depth=2, state=ExplorationRunState.ACTIVE)
-    db_session.add(run)
-    await db_session.flush()  # run.id is a server default: only populated after flush
-    keep_open = QueueItem(paper_id=keep.id, priority=10, depth=2, state=QueueItemState.QUEUED)
+    keep_open = QueueItem(paper_id=keep.id, priority=10, state=QueueItemState.QUEUED)
     drop_open = QueueItem(
         paper_id=drop.id,
         priority=50,
-        depth=1,
         state=QueueItemState.RUNNING,
         current_step=StepName.PDF_SEARCH,
         started_at=datetime.now(UTC),
-        exploration_run_id=run.id,
     )
-    drop_done = QueueItem(paper_id=drop.id, priority=1, depth=0, state=QueueItemState.DONE)
+    drop_done = QueueItem(paper_id=drop.id, priority=1, state=QueueItemState.DONE)
     db_session.add_all([keep_open, drop_open, drop_done])
     db_session.add(
         StepTiming(
@@ -150,7 +140,7 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
     )
     await db_session.flush()
 
-    keep_id, drop_id, other_id, run_id = keep.id, drop.id, other.id, run.id
+    keep_id, drop_id, other_id = keep.id, drop.id, other.id
     merged = await merge_papers(db_session, keep=keep_id, drop=drop_id)
     assert merged.id == keep_id
 
@@ -162,8 +152,7 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
     assert merged.s2_id == "a" * 40
     assert merged.pmid == "111"  # keep's own pmid is not overwritten
     assert merged.pmcid == "PMC1234567"
-    assert merged.is_seed is True
-    assert merged.min_depth == 0
+    assert merged.in_library is True
     assert merged.citation_key == "keep2020keep"
     fs = merged.field_sources or {}
     assert fs["title"] == SourceName.S2
@@ -234,7 +223,7 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
     ).scalar_one()
     assert other_state.paper_id == keep_id
 
-    # --- queue items: the two open items merged into one (max priority, min depth)
+    # --- queue items: the two open items merged into one (max priority)
     items = (
         (await db_session.execute(select(QueueItem).where(QueueItem.paper_id == keep_id)))
         .scalars()
@@ -244,25 +233,17 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
     assert len(open_items) == 1
     survivor = open_items[0]
     assert survivor.priority == 50
-    assert survivor.depth == 1
-    assert survivor.exploration_run_id == run.id
     assert survivor.state == QueueItemState.RUNNING  # progress of the dropped item kept
     assert survivor.current_step == StepName.PDF_SEARCH
     # the terminal item was repointed, not deleted
     assert any(i.state == QueueItemState.DONE for i in items)
 
-    # --- exploration run, step timings, discovered_from
+    # --- step timings, discovered_from
     # (populate_existing: the repoint is a Core UPDATE, which does not refresh the identity map)
-    reloaded_run = (
-        await db_session.execute(
-            select(ExplorationRun)
-            .where(ExplorationRun.id == run_id)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-    assert reloaded_run.seed_paper_id == keep_id
     timings = (await db_session.execute(select(StepTiming))).scalars().all()
-    assert {t.paper_id for t in timings} == {keep_id}
+    assert {t.paper_id for t in timings if t.paper_id is not None} == {
+        keep_id
+    }  # SET NULL on delete
     discovered = (
         (await db_session.execute(select(Paper.discovered_from).where(Paper.id != keep_id)))
         .scalars()
@@ -293,14 +274,13 @@ async def test_merge_repoints_everything(db_session: AsyncSession) -> None:
 
 @pytest.mark.db
 async def test_merge_with_only_drop_having_open_queue_item(db_session: AsyncSession) -> None:
-    keep = Paper(title="Keep", min_depth=3)
+    keep = Paper(title="Keep")
     drop = Paper(title="Drop", arxiv_id="2201.00001")
     db_session.add_all([keep, drop])
     await db_session.flush()
     item = QueueItem(
         paper_id=drop.id,
         priority=40,
-        depth=1,
         state=QueueItemState.PARKED,
         kind=QueueItemKind.PROCESS,
     )

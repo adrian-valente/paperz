@@ -270,8 +270,8 @@ async def _run_reconciliation(
     doc = parsed_doc(fixture)
     refs = s2_refs(fixture)
     plan = plan_reconciliation(doc.references, refs)
-    await apply_grobid_references(session, citing=citing, doc=doc, depth=0, plan=plan)
-    await reconcile_s2_edges(session, citing=citing, doc=doc, s2_refs=refs, plan=plan, depth=0)
+    await apply_grobid_references(session, citing=citing, doc=doc, plan=plan)
+    await reconcile_s2_edges(session, citing=citing, doc=doc, s2_refs=refs, plan=plan)
     return doc, plan
 
 

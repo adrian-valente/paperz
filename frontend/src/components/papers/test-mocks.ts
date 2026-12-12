@@ -29,7 +29,7 @@ export const EMPTY_QUEUE_OVERVIEW: QueueOverview = {
   paused_reason: null,
   concurrency: 1,
   running: null,
-  counts: { by_state: {}, by_depth: {} },
+  counts: { by_state: {} },
   next_items: [],
   eta_seconds: null,
   paused_sources: [],
@@ -70,8 +70,7 @@ export function makeListItem(overrides: Partial<PaperListItem> = {}): PaperListI
     venue: "ExampleConf",
     status: "ready",
     pdf_status: "found",
-    is_seed: false,
-    min_depth: 1,
+    in_library: false,
     citation_key: null,
     created_at: "2026-11-20T09:30:00Z",
     ...overrides,
@@ -246,8 +245,8 @@ export function installFakeBackend({
         items = items.filter((paper) => paper.status === query.status);
       if (typeof query.pdf_status === "string")
         items = items.filter((paper) => paper.pdf_status === query.pdf_status);
-      if (typeof query.is_seed === "boolean")
-        items = items.filter((paper) => paper.is_seed === query.is_seed);
+      if (typeof query.in_library === "boolean")
+        items = items.filter((paper) => paper.in_library === query.in_library);
       const yearFrom = query.year_from;
       const yearTo = query.year_to;
       if (typeof yearFrom === "number")

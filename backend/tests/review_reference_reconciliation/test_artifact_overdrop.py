@@ -112,7 +112,7 @@ async def test_artifact_cleanup_keeps_genuine_raw_edge_containing_the_tag(
 
     doc: ParsedDocument = parse_tei(_TEI_WITH_MODEL_TAG_ARTIFACT)
     assert any(r.title == "et al. 2023" for r in doc.references)
-    await apply_grobid_references(db_session, citing=citing, doc=doc, depth=0)
+    await apply_grobid_references(db_session, citing=citing, doc=doc)
 
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))

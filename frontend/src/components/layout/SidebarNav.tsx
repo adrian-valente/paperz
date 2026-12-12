@@ -37,8 +37,8 @@ import { SIDEBAR_KEYSHORTCUTS } from "@/components/layout/shortcuts";
 import { preloadCytoscapeAdapter } from "@/graph/load-adapter";
 import { cn } from "@/lib/utils";
 
-/** Library's count is its default view's: the seeds. */
-const SEEDS = ["seed", "seeds"] as const;
+/** Library's count unit: "papers". */
+const PAPERS = ["paper", "papers"] as const;
 
 function NavSection({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
@@ -133,8 +133,8 @@ export function SidebarNav({ variant = "sidebar", onToggle, onNavigate, searchIn
             icon={Library}
             label="Library"
             active={place === "library"}
-            count={count((data) => data.seeds ?? 0)}
-            countUnit={SEEDS}
+            count={count((data) => data.all ?? 0)}
+            countUnit={PAPERS}
             onNavigate={onNavigate}
           />
           <NavItem

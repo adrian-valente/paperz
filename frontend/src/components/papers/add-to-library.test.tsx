@@ -1,9 +1,8 @@
 /**
- * "Make seed" on the paper page: the action-row button only on a paper that is not
- * a seed; its confirm states the server's count of unprocessed references; confirming posts
- * `POST /papers/{id}/seed`, then the Seed mark appears, the button goes, a toast links to
- * Activity, and the library's lists and counts are refreshed. Cancel sends nothing; a failure
- * stays in the dialog. API mocked via `@/lib/api`.
+ * "Add to library" on the paper page: the action-row button only on a paper that is not in the
+ * library; confirming posts `POST /papers/{id}/library`, then the library mark appears, the
+ * button goes, a toast links to Activity, and the library's lists and counts are refreshed.
+ * Cancel sends nothing; a failure stays in the dialog. API mocked via `@/lib/api`.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -11,7 +10,6 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as authApi from "@/api/auth-api";
-import { makeSeedConsequence } from "@/components/papers/make-seed-copy";
 import {
   fail,
   installDomStubs,
@@ -44,12 +42,11 @@ const EXPLORED = makeDetail({
   title: "Deep Residual Learning",
   status: "ready",
   pdf_status: "found",
-  is_seed: false,
-  min_depth: 1,
+  in_library: false,
   reference_counts: REFERENCE_COUNTS,
 });
-const SEEDED = { ...EXPLORED, is_seed: true, min_depth: 0 };
-const SEED = makeDetail({ id: "seed-1", title: "Attention Is All You Need", is_seed: true, min_depth: 0 });
+const IN_LIBRARY = { ...EXPLORED, in_library: true };
+const SEED = makeDetail({ id: "seed-1", title: "Attention Is All You Need", in_library: true });
 
 function renderAt(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -80,59 +77,47 @@ beforeEach(() => {
   installFakeBackend({ papers: [EXPLORED, SEED] });
 });
 
-describe("makeSeedConsequence", () => {
-  it("says how many references will be processed", () => {
-    expect(makeSeedConsequence(12)).toBe(
-      "Its 12 unprocessed references will be processed at depth 1, like a paper you add; outputs already up to date are not recomputed.",
-    );
-    expect(makeSeedConsequence(1)).toContain("Its 1 unprocessed reference will be processed at depth 1");
-    expect(makeSeedConsequence(0)).toContain("Its references are already processed");
-  });
-});
-
-describe("Make seed", () => {
-  it("is not offered on a seed", async () => {
+describe("Add to library", () => {
+  it("is not offered on a paper already in the library", async () => {
     renderAt("/papers/seed-1");
     const actions = await screen.findByTestId("paper-actions");
     expect(within(actions).getByRole("button", { name: "Note" })).toBeInTheDocument();
-    expect(within(actions).queryByRole("button", { name: "Make seed" })).not.toBeInTheDocument();
+    expect(within(actions).queryByRole("button", { name: "Add to library" })).not.toBeInTheDocument();
   });
 
-  it("confirms with the server's count, then the paper is a seed and a toast links to Activity", async () => {
+  it("confirms, then the paper is in the library and a toast links to Activity", async () => {
     const user = userEvent.setup();
     mockApi.POST.mockImplementation((path: string) => {
-      if (path !== "/api/v1/papers/{paper_id}/seed") return Promise.resolve(fail(404, "unexpected"));
-      // The server now answers the paper as a seed (refetches after the invalidation agree).
-      installFakeBackend({ papers: [SEEDED, SEED] });
-      return Promise.resolve(ok({ paper: SEEDED, references_queued: 12 }));
+      if (path !== "/api/v1/papers/{paper_id}/library") return Promise.resolve(fail(404, "unexpected"));
+      // The server now answers the paper as in the library (refetches after the invalidation agree).
+      installFakeBackend({ papers: [IN_LIBRARY, SEED] });
+      return Promise.resolve(ok({ paper: IN_LIBRARY }));
     });
     renderAt("/papers/ref-1");
     const actions = await screen.findByTestId("paper-actions");
-    expect(screen.queryByTitle("A seed: added to the library by hand")).not.toBeInTheDocument();
-    // Read, Graph, Note, Make seed, More — in that order.
+    expect(screen.queryByTitle("In your library: added by hand")).not.toBeInTheDocument();
+    // Read, Graph, Note, Add to library, More — in that order.
     const names = Array.from(actions.querySelectorAll("a, button"), (element) =>
       element.getAttribute("aria-label") ?? element.textContent?.trim(),
     );
-    expect(names.indexOf("Make seed")).toBe(names.indexOf("Note") + 1);
-    expect(names.indexOf("More actions")).toBe(names.indexOf("Make seed") + 1);
+    expect(names.indexOf("Add to library")).toBe(names.indexOf("Note") + 1);
+    expect(names.indexOf("More actions")).toBe(names.indexOf("Add to library") + 1);
     const before = countsRequests();
 
-    await user.click(within(actions).getByRole("button", { name: "Make seed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Make this paper a seed?" });
-    expect(dialog).toHaveAccessibleDescription(
-      "Its 12 unprocessed references will be processed at depth 1, like a paper you add; outputs already up to date are not recomputed.",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "Make seed" }));
+    await user.click(within(actions).getByRole("button", { name: "Add to library" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add this paper to your library?" });
+    expect(dialog).toHaveAccessibleDescription("It is processed like a paper you add.");
+    await user.click(within(dialog).getByRole("button", { name: "Add to library" }));
 
-    expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/seed", {
+    expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/library", {
       params: { path: { paper_id: "ref-1" } },
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByTitle("A seed: added to the library by hand")).toHaveTextContent("Seed");
-    expect(within(actions).queryByRole("button", { name: "Make seed" })).not.toBeInTheDocument();
-    const toast = screen.getAllByRole("status").find((element) => element.textContent?.startsWith("Now a seed"));
+    expect(await screen.findByTitle("In your library: added by hand")).toHaveTextContent("Seed");
+    expect(within(actions).queryByRole("button", { name: "Add to library" })).not.toBeInTheDocument();
+    const toast = screen.getAllByRole("status").find((element) => element.textContent?.startsWith("Now in your library"));
     if (toast === undefined) throw new Error("no toast");
-    expect(toast).toHaveTextContent("Now a seed · 12 references queued · Follow on Activity");
+    expect(toast).toHaveTextContent("Now in your library · Follow on Activity");
     expect(within(toast).getByRole("link", { name: "Follow on Activity" })).toHaveAttribute("href", "/queue");
     // The library's lists and the sidebar's counts refresh.
     await waitFor(() => expect(countsRequests()).toBeGreaterThan(before));
@@ -144,17 +129,17 @@ describe("Make seed", () => {
     renderAt("/papers/ref-1");
     const actions = await screen.findByTestId("paper-actions");
 
-    await user.click(within(actions).getByRole("button", { name: "Make seed" }));
+    await user.click(within(actions).getByRole("button", { name: "Add to library" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mockApi.POST).not.toHaveBeenCalled();
 
-    await user.click(within(actions).getByRole("button", { name: "Make seed" }));
+    await user.click(within(actions).getByRole("button", { name: "Add to library" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Make seed" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add to library" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("database unavailable");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(actions).getByRole("button", { name: "Make seed" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "Add to library" })).toBeInTheDocument();
   });
 });

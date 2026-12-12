@@ -1,7 +1,7 @@
 /**
  * The Label filter's picker (slide 03, note 2): one combobox over the labels of every active
  * pool, grouped under the pool's name (manual pools marked "manual"), each label with its
- * count in the current origin (its seeds by default, as the list it opens). Typing matches
+ * count of library papers. Typing matches
  * names **and aliases** (design §9.5, the shared `labelMatches`); a match found through an
  * alias shows it. ↑/↓ move, Enter filters the list by the label, ⌘/Ctrl+Enter opens the
  * label's page. The chosen label is sent as `label_id`.
@@ -14,7 +14,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { labelMatches } from "@/components/papers/label-utils";
 import { SkeletonBlock } from "@/components/primitives/skeletons";
 import { useLibraryCounts } from "@/lib/use-library-counts";
-import { presetCountValue, type SeedFilter } from "@/routes/library/library-filter-state";
+import { presetCountValue } from "@/routes/library/library-filter-state";
 import { useAllPoolLabels, type PoolLabelEntry } from "@/routes/library/use-all-pool-labels";
 import { cn } from "@/lib/utils";
 
@@ -33,13 +33,10 @@ function aliasMatch(entry: PoolLabelEntry, query: string): string | null {
 
 export function LabelFilterPicker({
   value,
-  origin,
   onSelect,
 }: {
   /** The filtered label id, or null. */
   value: string | null;
-  /** The list's origin: each label's count is the one picking it would show. */
-  origin: SeedFilter;
   onSelect: (labelId: string) => void;
 }) {
   const id = useId();
@@ -164,7 +161,7 @@ export function LabelFilterPicker({
                 const count =
                   counts === undefined
                     ? null
-                    : presetCountValue(counts, { kind: "label", labelId: entry.label.id, origin });
+                    : presetCountValue(counts, { kind: "label", labelId: entry.label.id });
                 return (
                   <div
                     key={entry.label.id}

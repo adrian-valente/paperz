@@ -2,7 +2,7 @@
 
 Synthetic mode answers otherwise-unknown lookups (S2 paper/batch/references, Crossref, arXiv,
 bioRxiv, PubMed/Europe PMC, Unpaywall, publisher landing pages) with deterministic small papers
-derived from a hash of the identifier, so a depth-2 exploration over the 6 recorded fixture
+derived from a hash of the identifier, so the synthetic world over the 6 recorded fixture
 papers stays bounded. Recorded fixtures always win. The mode is off by default: without
 ``--synthetic`` unknown requests still 404 (covered by ``test_mock_sources.py``).
 """
@@ -197,7 +197,7 @@ async def test_synthetic_references_endpoint_is_bounded_and_paginates() -> None:
         page2 = await client.get(f"{path}?fields=title&limit=2&offset=2")
     assert full.status_code == 200
     data = full.json()["data"]
-    assert 3 <= len(data) <= 5  # bounded: a depth-2 exploration stays small
+    assert 3 <= len(data) <= 5  # bounded: the synthetic reference list stays small
     assert data == synthetic_reference_items(PARENT)
     for item in data:
         assert item["citedPaper"]["externalIds"]  # every reference is resolvable

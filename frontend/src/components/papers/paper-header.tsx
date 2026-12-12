@@ -24,7 +24,7 @@ import { PaperActions } from "@/components/papers/paper-actions";
 import { PaperStatusLine, type PaperLocalActivity } from "@/components/papers/paper-status-line";
 import { LINK } from "@/components/papers/paper-ui";
 import type { ReprocessSteps } from "@/components/papers/reprocess-menu";
-import { useMakeSeed, useReprocessPaper, useUploadPdf, type PaperDetail } from "@/components/papers/use-papers";
+import { useAddToLibrary, useReprocessPaper, useUploadPdf, type PaperDetail } from "@/components/papers/use-papers";
 import { TypeTag } from "@/components/primitives/type-tag";
 import { cn } from "@/lib/utils";
 
@@ -39,14 +39,11 @@ interface ToastState {
   ms: number;
 }
 
-/** The toast after "Make seed": "Now a seed · N references queued · Follow on Activity". */
-function seededToast(referencesQueued: number): ReactNode {
-  const queued =
-    referencesQueued > 0 ? `${referencesQueued} ${referencesQueued === 1 ? "reference" : "references"} queued` : null;
+/** The toast after "Add to library": "Now in your library · Follow on Activity". */
+function addedToLibraryToast(): ReactNode {
   return (
     <>
-      Now a seed
-      {queued !== null && <> · {queued}</>}
+      Now in your library
       {" · "}
       <Link to="/queue" className={LINK}>
         Follow on Activity
@@ -121,7 +118,7 @@ export function PaperHeader({
 }) {
   const reprocess = useReprocessPaper(paper.id);
   const upload = useUploadPdf(paper.id);
-  const makeSeed = useMakeSeed(paper.id);
+  const addToLibrary = useAddToLibrary(paper.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -162,10 +159,10 @@ export function PaperHeader({
     <header className="flex flex-col">
       <div className="flex h-[18px] items-center gap-2 text-[0.8125rem] leading-[18px] text-ink-2">
         <TypeTag type={paper.classification?.primary ?? null} className="text-[0.8125rem] font-[540] text-ink" />
-        {paper.is_seed && (
+        {paper.in_library && (
           <>
             <Sep />
-            <span className="inline-flex items-center gap-1 text-accent-text" title="A seed: added to the library by hand">
+            <span className="inline-flex items-center gap-1 text-accent-text" title="In your library: added by hand">
               <SproutIcon aria-hidden className="size-3.5" />
               Seed
             </span>
@@ -196,12 +193,12 @@ export function PaperHeader({
         }}
         seed={{
           onConfirm: () =>
-            makeSeed.mutateAsync().then(({ references_queued }) => {
-              showToast(seededToast(references_queued), LINK_TOAST_MS);
+            addToLibrary.mutateAsync().then(() => {
+              showToast(addedToLibraryToast(), LINK_TOAST_MS);
             }),
-          pending: makeSeed.isPending,
-          error: makeSeed.isError ? makeSeed.error.message : null,
-          reset: () => makeSeed.reset(),
+          pending: addToLibrary.isPending,
+          error: addToLibrary.isError ? addToLibrary.error.message : null,
+          reset: () => addToLibrary.reset(),
         }}
       />
       <PaperStatusLine paper={paper} substep={substep} local={local} onPickPdf={pickPdf} />

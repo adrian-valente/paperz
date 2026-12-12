@@ -90,8 +90,7 @@ def test_pipeline_tables_cover_every_step() -> None:
 
 def test_priorities_match_design() -> None:
     assert Priority.USER_ADDED > Priority.RESUME_AFTER_PDF > Priority.MANUAL_REPROCESS
-    assert Priority.MANUAL_REPROCESS > Priority.IMPORT > Priority.exploration(1)
-    assert (Priority.exploration(1), Priority.exploration(2)) == (40, 30)
+    assert Priority.MANUAL_REPROCESS > Priority.IMPORT
 
 
 def test_step_result_constructors() -> None:
@@ -194,18 +193,14 @@ async def test_recording_enqueuer_deduplicates_per_paper() -> None:
     first = await enqueue(
         paper_id=paper_id,
         kind=QueueItemKind.PROCESS,
-        priority=Priority.exploration(2),
-        depth=2,
-        exploration_run_id=None,
+        priority=Priority.IMPORT,
         enqueued_by=None,
     )
     second = await enqueue(
         paper_id=paper_id,
         kind=QueueItemKind.PROCESS,
         priority=Priority.USER_ADDED,
-        depth=0,
-        exploration_run_id=None,
         enqueued_by=None,
     )
     assert first == second
-    assert (enqueue.items[paper_id].priority, enqueue.items[paper_id].depth) == (100, 0)
+    assert enqueue.items[paper_id].priority == 100  # max priority wins

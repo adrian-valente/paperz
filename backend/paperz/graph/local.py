@@ -30,11 +30,8 @@ from paperz.schemas.graph import (
 
 
 def _in_library(alias: str) -> str:
-    """The in-library predicate (see :mod:`paperz.graph`) for a ``papers`` alias."""
-    return (
-        f"{alias}.status <> 'queued' "
-        f"OR EXISTS (SELECT 1 FROM queue_items qi WHERE qi.paper_id = {alias}.id)"
-    )
+    """The in-library predicate (``papers.in_library``) for a ``papers`` alias."""
+    return f"{alias}.in_library"
 
 
 #: The recursive ego query: ``(paper_id, hop)`` pairs reachable from the center within ``hops``
@@ -62,11 +59,11 @@ ORDER BY hop, paper_id
 LIMIT :limit
 """
 
-#: The library scope: all papers with status ``ready`` / ``needs_pdf``, newest first, capped.
+#: The library scope: all library papers, newest first, capped.
 _LIBRARY_NODES_SQL = """
 SELECT p.id
 FROM papers p
-WHERE p.status IN ('ready', 'needs_pdf')
+WHERE p.in_library
 ORDER BY p.created_at DESC, p.id
 LIMIT :limit
 """
@@ -141,6 +138,7 @@ async def local_graph(
             year=paper.year,
             primary_type=refs.get(paper.id),
             status=paper.status,
+            in_library=paper.in_library,
             in_library_citations=counts.get(paper.id, 0),
             label_ids=label_ids.get(paper.id, []),
         )

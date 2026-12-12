@@ -8,8 +8,9 @@ limiting and the circuit breaker is injected (``CacheRepo`` / ``RateLimitRepo`` 
 :mod:`paperz.core.source_repos` (``build_pg_repos(sessionmaker)`` returns the trio), the
 in-memory fakes from ``paperz.contracts.fakes`` are for tests. The S2 client additionally uses
 the ``CacheRepo`` as a per-identifier ``SourcePaper`` cache (batch results with embedded
-references are stored under every id of the paper and of its references, so resolve/explore/pdf
-candidates rarely re-ask S2). When the circuit breaker trips, a ``source.paused`` event is
+references are stored under every id of the paper and of its references, so resolve/the
+references step/pdf candidates rarely re-ask S2). When the circuit breaker trips, a
+``source.paused`` event is
 published through the optional ``publish`` callback so the queue view can show the pause
 (design §6.2). With a ``usage`` recorder (``PgSourceUsageRecorder`` in production),
 every client counts its requests, cache hits and breaker rejections per day and outcome.

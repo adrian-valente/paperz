@@ -148,8 +148,6 @@ def make_step_ctx(
         paper_id=paper_id,
         queue_item_id=uuid.uuid4(),
         kind=QueueItemKind.PROCESS,
-        depth=0,
-        exploration_run_id=None,
         session=db,
         enqueue=RecordingEnqueuer(),
         publish=publisher or RecordingPublisher(),
@@ -181,6 +179,7 @@ async def make_needs_pdf_paper(
         abstract=abstract,
         status=kwargs.pop("status", PaperStatus.NEEDS_PDF),
         pdf_status=kwargs.pop("pdf_status", PdfStatus.NOT_FOUND),
+        in_library=kwargs.pop("in_library", True),
         **kwargs,
     )
     db.add(paper)

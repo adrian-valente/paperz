@@ -12,7 +12,7 @@ Scope: backend + frontend web application for a small team, self-hosted.
 
 paperz is a self-hosted research-paper database for a small team, similar to Zotero or Paperpile. Beyond storing papers, it understands them:
 
-- **Auto-exploration.** Adding a paper pulls in the papers it cites, up to a fixed depth.
+- **Auto-exploration.** Adding a paper pulls in the papers it cites, up to a fixed depth. **Superseded by sprint 6**: adding a paper processes only that paper; its references get metadata/abstract only, on their own reference pages.
 - **Typed citation graph.** Each citation edge is classified by *why* B cites A (uses A's data, builds on A's framework, compares against A, ...). The graph can be visualized.
 - **Paper-type classification.** Each paper gets a primary type (new observation/data, method, theoretical framework, proof, review, opinion) plus optional secondary types.
 - **Type-directed summarization.** The summary template depends on the paper type: a method paper is summarized differently from a proof.
@@ -36,7 +36,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | File storage | Local volume (`blobs`) — **superseded**: the S3/MinIO backend (`S3BlobStore`) is still a placeholder that raises `NotImplementedError`; no MinIO service in compose |
 | Metadata sources | Semantic Scholar (primary graph), Crossref (DOI metadata/references), arXiv, bioRxiv/medRxiv, PubMed/PMC |
 | PDF acquisition | **Open access only**: arXiv, bioRxiv, PMC OA, S2 `openAccessPdf`, Unpaywall (see §13 assumption). Otherwise the paper waits for an upload |
-| Exploration | **Backward only** (references), **fixed depth, default 1** (changed from 2 at the sprint-1 close — see §6.6), counted from user-added seeds; bulk imports count as seeds |
+| Exploration | **Backward only** (references), **fixed depth, default 1** (changed from 2 at the sprint-1 close — see §6.6), counted from user-added seeds; bulk imports count as seeds — **superseded by sprint 6**: no exploration; the library is the added papers, references are never processed |
 | No PDF found | **Paused**: no further exploration and no full analysis until a PDF is uploaded. Only the paper type (since the post-sprint-2 follow-up round) and labels (sprint 3) are produced from title + abstract, and redone from the full text once a PDF is parsed |
 | LLM | Provider-agnostic via LiteLLM; model configurable per task; structured (JSON-schema) outputs |
 | LLM input | Full text when a PDF is available (processing requires it, see above) |
@@ -94,7 +94,7 @@ papers
   id, title, abstract, year, venue, publication_date
   doi, arxiv_id, s2_id, pmid, pmcid, biorxiv_doi        -- each unique, nullable
   citation_key                                           -- stable, e.g. smith2021graph
-  is_seed bool, min_depth int                            -- 0 for seeds
+  is_seed bool, min_depth int                            -- 0 for seeds [superseded by sprint 6: in_library bool, metadata_fetched_at timestamptz; min_depth dropped — migration 0020]
   added_by -> users, discovered_from -> papers (nullable)
   status        enum (see §5)
   pdf_status    enum: unknown | searching | found | not_found | uploaded
@@ -180,12 +180,12 @@ annotations(id, paper_id, artifact_id, user_id, page, rects jsonb, quote, note_m
 chat_sessions(id, user_id, scope jsonb, created_at)    -- scope: whole library | label | selection
 chat_messages(id, session_id, role, content, citations jsonb, created_at)
 
-exploration_runs(id, seed_paper_id, max_depth, state: active|paused|cancelled|done, started_at, counts jsonb)
+exploration_runs(id, seed_paper_id, max_depth, state: active|paused|cancelled|done, started_at, counts jsonb)  [dropped by sprint 6, migration 0020]
 
 queue_items                                             -- the paper queue, see §6.7
   id, paper_id, kind: process|reprocess|resume_after_pdf
   steps text[]                                          -- for reprocess: subset of pipeline steps
-  priority int, depth int, exploration_run_id (nullable)
+  priority int, depth int, exploration_run_id (nullable)  [depth and exploration_run_id dropped by sprint 6, migration 0020]
   state: queued|running|done|failed|cancelled|parked
   enqueued_at, started_at, finished_at, attempts, last_error
   current_step text                                     -- live progress while running
@@ -194,10 +194,16 @@ queue_state(singleton): paused bool, concurrency int, paused_reason, updated_by
 step_timings(step, model, duration_ms, created_at)      -- feeds ETA estimates
 llm_usage(id, task, model, input_tokens, output_tokens, cost_usd, paper_id, label_id, created_at)
 prompt_templates(id, task, version, body, active)       -- built-in prompts, admin-editable
-settings(key, value jsonb)                              -- depth default, schedules, model per task, ...
+settings(key, value jsonb)                              -- depth default, schedules, model per task, ... [the exploration.max_depth row is deleted by sprint 6, migration 0020]
 ```
 
 ## 5. Paper lifecycle
+
+> **Superseded by sprint 6 (the library model, L1)**: seeds and auto-exploration are gone. The
+> library is the set of papers the user added (`papers.in_library`); only those are processed.
+> Every other paper is a *reference* — created `unprocessed` from a reference list, never
+> queued — and gets its metadata and abstract through the pipeline's last step, `references`
+> (was `explore`). The diagram below is the pre-sprint-6 lifecycle.
 
 ```
             add / discover
@@ -225,7 +231,7 @@ settings(key, value jsonb)                              -- depth default, schedu
           └──────┬──────┘
                  ▼
           ┌─────────────┐
-          │  exploring   │  if min_depth < max_depth: enqueue references at depth+1
+          │  exploring   │  if min_depth < max_depth: enqueue references at depth+1  [superseded]
           └──────┬──────┘
                  ▼
                ready
@@ -234,9 +240,9 @@ settings(key, value jsonb)                              -- depth default, schedu
 
 Notes:
 - `needs_pdf` papers still appear as nodes with metadata, and edges *into* them are still classified, because classification uses the **citing** paper's text (§6.5).
-- Because no-PDF papers are fully paused, their own references are not fetched. The graph will have gaps behind paywalled papers. See §14.
-- Uploading a PDF to a `needs_pdf` paper enqueues a `resume_after_pdf` item. When it is picked, the paper resumes from `parsing` and explores normally if its `min_depth` allows.
-- All states from `resolving` to `exploring` run inside **one queue item**. The dispatcher works on a single paper end-to-end before picking the next one.
+- Because no-PDF papers are fully paused, their own references are not fetched. The graph will have gaps behind paywalled papers. See §14. [superseded: a parked library paper's references *do* get their metadata, through the `references` fetch wired into the park path]
+- Uploading a PDF to a `needs_pdf` paper enqueues a `resume_after_pdf` item. When it is picked, the paper resumes from `parsing` and explores normally if its `min_depth` allows. [the exploration clause is superseded]
+- All states from `resolving` to `exploring` run inside **one queue item**. The dispatcher works on a single paper end-to-end before picking the next one. [the lifecycle now ends at `fetching_references`]
 
 ## 6. Pipelines
 
@@ -244,7 +250,7 @@ Notes:
 
 | Entry point | Behaviour |
 |---|---|
-| Paste DOI / arXiv ID / URL | Normalize the identifier (URL parsers for doi.org, arxiv.org, biorxiv.org, pubmed, publisher pages via DOI meta tags) → `resolving`. Seed, depth 0. |
+| Paste DOI / arXiv ID / URL | Normalize the identifier (URL parsers for doi.org, arxiv.org, biorxiv.org, pubmed, publisher pages via DOI meta tags) → `resolving`. Seed, depth 0. [superseded wording: the paper is added to the library and processed] |
 | Upload PDF | Store blob → GROBID header extraction → resolve by DOI/title → merge with an existing row or create one. Seed. |
 | Zotero / BibTeX import | **Not built yet.** (Planned: parse BibTeX, RIS, or Zotero RDF/CSL-JSON export, plus attached PDFs; each entry becomes a seed with an import report.) |
 | Browser extension (MV3) | **Not built yet.** (Planned: send the page URL and DOI from meta tags, optionally upload the PDF bytes via a personal API token — the main legitimate way to fill `needs_pdf` papers. The `api_tokens` table and the token-auth path already exist.) |
@@ -254,7 +260,7 @@ Every ingested paper records `added_by`, so the UI can show who added what.
 ### 6.2 Metadata resolution and rate limiting
 
 - **Semantic Scholar** is the primary source for metadata and the reference list (with resolved S2 IDs). **Batching (B1):** every multi-id lookup goes to `POST /graph/v1/paper/batch` with the `references.*` sub-fields requested (`references.paperId,references.externalIds,references.title,references.year,references.authors`), so one batch call returns each paper *with its reference list embedded* — no per-paper `GET /paper/{id}/references`. Requests are chunked to 100 ids (configurable, hard max 500 = S2's limit per request). `references: null` (elided) is treated as an empty list; unknown ids come back as `null` entries and map to "not found". The `GET /paper/{id}/references` endpoint is only a fallback for records whose embedded list was absent. Citation `contexts`/`intents` only exist on that endpoint, so sprint 1 stores what the embedded list carries (the `citations.contexts` column stays; sprint 2 gets contexts from GROBID). **All-unknown batches (F1):** when *none* of a batch's ids is known, S2 answers `400 {"error": "No valid paper ids given"}` instead of a list — that 400 is treated as "not found" for the whole batch (all-`null` results, NOT negative-cached so a later request for one of the ids can still succeed); any other 400 stays a permanent error. A *permanent* S2 failure for a seed paper does not fail its `resolve` step: it is logged and the fill-in sources provide the metadata (transient unavailability still defers).
-- Every S2 `SourcePaper` (batch or single) is additionally cached **per identifier** — under all of the paper's ids (DOI, arXiv, S2, PMID, PMCID) and, for its embedded references, under each reference's ids — in the `external_cache` (S2 TTL). `get_paper`/`get_papers`/`get_references` serve from it before any HTTP, and `explore` batch-prefetches the cited papers it is about to enqueue so their `resolve` steps hit the cache: adding a seed at depth 1 costs ~2 S2 calls (seed batch + one prefetch batch), and each exploration level costs about `ceil(papers/chunk)` batch calls. The PDF-candidate provider reads S2's `openAccessPdf` from this cache and never issues a `GET /paper/{id}` itself.
+- Every S2 `SourcePaper` (batch or single) is additionally cached **per identifier** — under all of the paper's ids (DOI, arXiv, S2, PMID, PMCID) and, for its embedded references, under each reference's ids — in the `external_cache` (S2 TTL). `get_paper`/`get_papers`/`get_references` serve from it before any HTTP, and `explore` batch-prefetched the cited papers it was about to enqueue so their `resolve` steps hit the cache [superseded by sprint 6: the `references` step batch-fetches the linked references' metadata the same way]. The PDF-candidate provider reads S2's `openAccessPdf` from this cache and never issues a `GET /paper/{id}` itself.
 - **Crossref** fills in DOI metadata (venue, dates, licence) and supplies reference lists when S2 has none. Fill-in sources are only queried for fields still missing after S2 (e.g. the abstract), per the §17 Q6 identifier order.
 - **Crossref** also offers a bibliographic *search* (`GET /works?query.bibliographic=...&rows=5`, through the same rate-limited, polite-pool HTTP layer). It is the fallback for **publisher landing pages that block automated access (F1)**: when fetching a pasted URL is refused (401/403/429 or a bot-challenge page) or its `citation_*` meta tags yield no identifier, the title words of the URL slug (last path segment, numeric article id stripped, hyphens → spaces, fragment/query dropped) are searched, and a candidate is accepted only on a confident match — BOTH the slug-side token coverage (`|A∩B|/|slug tokens|`) and the token-set ratio (`|A∩B|/min(|A|,|B|)`) must be ≥ 0.9 against the slug's normalized tokens, DOI required (this rejects short generic titles that are a mere subset of the slug, while publisher-truncated slugs still match); a candidate whose landing URL is on the same registrable host as the pasted page is preferred (a bonus, never mandatory). Resolution then continues with the found DOI. If the page was refused and no confident match exists, the resolve step fails *permanently* with a user-facing message ("… refused automated access (HTTP 403) and no confident match was found by title; add this paper by DOI instead") — retrying a 403 cannot help.
 - **arXiv / bioRxiv / PubMed** provide preprint and biomedical metadata and direct PDF links.
@@ -321,6 +327,12 @@ Default citation types:
 
 ### 6.6 Auto-exploration
 
+> **Superseded by sprint 6 (the library model, L1)**: there is no auto-exploration, no
+> `min_depth`/`max_depth`, no `exploration_runs`, and no depth in the queue. References are never
+> enqueued; the pipeline's last step `references` (renamed from `explore`) fetches only their
+> metadata and abstract, and a reference is processed only when the user adds it to the library
+> (`POST /papers/{id}/library`). The text below is the pre-sprint-6 design.
+
 - When a paper reaches `exploring` with `min_depth < max_depth` (default **1** — the sprint-1 close decision, migration 0006; it used to be 2), the worker creates each referenced paper as a lightweight `queued` row (title/IDs from the reference list only) and adds a `queue_items` entry with depth `min_depth + 1`. Referenced papers that already exist only have their `min_depth` lowered, if the new path is shorter, and their queued item is re-prioritized. Nothing else happens to them until the dispatcher picks them.
 - If a paper's `min_depth` decreases (for example, a user adds it explicitly, making it depth 0) and it is already `ready`, exploration re-runs for it.
 - Exploration is backward only. A "show papers citing this" button fetches forward citations from S2 for display, without ingesting them unless the user clicks "add".
@@ -334,7 +346,7 @@ Default citation types:
 The queue is a first-class domain object, not just an internal job table. The system always knows what it is going to do, in what order, roughly how long it will take, and roughly what it will cost.
 
 **Dispatcher**
-- A single dispatcher loop claims the next `queued` item with `SELECT … FOR UPDATE SKIP LOCKED`, ordered by `(priority DESC, depth ASC, enqueued_at ASC)`. It runs the whole pipeline for that paper, then claims the next item.
+- A single dispatcher loop claims the next `queued` item with `SELECT … FOR UPDATE SKIP LOCKED`, ordered by `(priority DESC, depth ASC, enqueued_at ASC)`. It runs the whole pipeline for that paper, then claims the next item. [superseded: the claim order is now `priority DESC, enqueued_at ASC` — no depth]
 - `queue_state.concurrency` defaults to **1**. It can be raised later without code changes, because claiming uses row locks.
 - Within one paper, independent calls may still run in parallel (e.g. citation-classification batches, chunk embeddings). The cap applies to *papers*, not to HTTP calls.
 - `queue_state.paused` stops claiming new items. The running item finishes its current step and then stops cleanly. Each step is idempotent, so a crashed or killed worker resumes from the paper's last completed step.
@@ -347,18 +359,18 @@ The queue is a first-class domain object, not just an internal job table. The sy
 | 90 | `resume_after_pdf` (a human just provided a PDF) |
 | 80 | Manual reprocess requested from the UI |
 | 50 | Bulk import entries |
-| 50 − 10×depth | Exploration (depth 1 = 40, depth 2 = 30) |
+| 50 − 10×depth | Exploration (depth 1 = 40, depth 2 = 30) | [superseded: removed with exploration]
 
-Within equal priority, the order is breadth-first by depth and then FIFO, so depth-1 papers of all seeds finish before depth-2 papers start. Users can move an item to the top — the UI calls this action **"Run next"** (bump) — or **drop** it; both the queue page and the paper page offer it.
+Within equal priority, the order is breadth-first by depth and then FIFO, so depth-1 papers of all seeds finish before depth-2 papers start. [superseded: FIFO within equal priority] Users can move an item to the top — the UI calls this action **"Run next"** (bump) — or **drop** it; both the queue page and the paper page offer it.
 
 **Parking.** A paper that ends in `needs_pdf` leaves the queue as `parked`. It is not retried automatically, and it re-enters only via `resume_after_pdf`. Failed items retry up to 3 times with backoff and then stay `failed` in the queue view with their error. A step may instead raise a **permanent** error (`PermanentStepError`, e.g. a publisher page that refuses automated access and has no confident title match): the item fails immediately — no attempt consumed, no backoff — because retrying cannot change the answer.
 
 **Awareness and estimates.** The API and UI expose:
 - the running item with `current_step` and elapsed time;
-- counts by state, by exploration run, and by depth;
+- counts by state, by exploration run, and by depth; [superseded: by state only — no exploration runs, no depth]
 - **ETA**, computed as pending items × median duration per paper from `step_timings`, adjusted by the observed OA rate (papers that end in `needs_pdf` are cheap);
 - **estimated remaining LLM cost**, computed as pending items × observed OA rate × median cost per processed paper from `llm_usage`. This is shown only; it never blocks;
-- an ordered list of the next N items, with an audit trail of who enqueued what (user or which seed's exploration).
+- an ordered list of the next N items, with an audit trail of who enqueued what (user or which seed's exploration). [the audit trail is now user/system only]
 
 **Other work.** Review page builds and bulk reprocessing of stale outputs run as Procrastinate jobs in a separate `maintenance` lane, also with concurrency 1; bulk reprocessing goes through `queue_items` (kind `reprocess`), so it obeys the same one-at-a-time rule. **Superseded**: there is no periodic global-graph-layout or re-embedding job — re-embedding is the admin backfill endpoint (`POST /admin/search/embeddings`) plus reprocessing; the worker's maintenance lane runs daily cache eviction, on-demand `review-build` jobs, and the optional periodic PDF re-search (T48, off by default). Chat is interactive and does not use the queue — **chat is not built yet**.
 
@@ -405,7 +417,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 ├── Labels           pools → labels → live review page (view/edit/history)
 ├── Search           hybrid search
 ├── Queue            running item + current step, upcoming items, pause/resume,   (chat: not built yet)
-│                    bump/drop, per-exploration-run progress, ETA, est. cost
+│                    bump/drop, per-exploration-run progress, ETA, est. cost  [exploration-run progress superseded by sprint 6]
 ├── Inbox            Needs-PDF queue, failed jobs, recently created labels
 └── Admin            users/invites, taxonomies (paper types, citation types),
                      prompt templates, model-per-task config, schedules, usage dashboard
@@ -432,7 +444,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 
 ### 9.4 Real-time updates
 
-The API exposes an SSE stream of job and status events (paper status changes, exploration progress, review page rebuilt). TanStack Query invalidates caches from these events.
+The API exposes an SSE stream of job and status events (paper status changes, exploration progress, review page rebuilt). [the exploration_run event is removed by sprint 6] TanStack Query invalidates caches from these events.
 
 ### 9.5 Label management
 
@@ -459,7 +471,7 @@ library; stable citation keys; token-protected live .bib URLs.)
 REST under `/api/v1`. The OpenAPI schema is generated by FastAPI, and the TS client is generated with `openapi-typescript`.
 
 ```
-POST   /papers                      {identifier | url}       → seed
+POST   /papers                      {identifier | url}       → seed [superseded by sprint 6: adds the paper to the library; POST /papers/{id}/library replaces POST /papers/{id}/seed]
 POST   /papers/upload               multipart PDF
 POST   /imports                     BibTeX/RIS/Zotero file   → import job   (not built yet)
 GET    /papers?filters…             list/search
@@ -481,7 +493,7 @@ GET    /export?format=bibtex&label=…   (not built yet)
 GET    /queue                       state, running item, counts, ETA, est. cost, next N items
 POST   /queue/pause, /queue/resume
 PATCH  /queue/items/{id}            {priority} (bump) | {state: cancelled} (drop)
-POST   /exploration-runs/{id}/pause | /resume | /cancel
+POST   /exploration-runs/{id}/pause | /resume | /cancel  [removed by sprint 6]
 GET    /events                      SSE
 /admin/…                            users, invites, taxonomies, prompts, settings, usage
 ```

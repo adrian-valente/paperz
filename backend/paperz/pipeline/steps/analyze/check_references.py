@@ -28,9 +28,9 @@ no other citing edge and was not added by a user (otherwise only unlinked, and r
 without a parse produce no checks, so they are vacuously current). The rule lives in
 :mod:`paperz.pipeline.steps.analyze.currency` like the other sub-steps'.
 
-The sub-step runs **before** ``classify_citations`` and before ``explore``
+The sub-step runs **before** ``classify_citations`` and before ``references``
 (:data:`~paperz.contracts.analysis.ANALYSIS_ORDER`), so citation types are classified on the
-cleaned list and a wrong link is never explored. ``LlmUnavailable`` propagates (the runner
+cleaned list and a wrong link is never fetched. ``LlmUnavailable`` propagates (the runner
 defers the item - the pending checks stay pending); ``LlmError`` fails the item. Items the
 model did not answer stay pending (never decided wrongly). The sub-step writes only in
 ``ctx.session`` and never commits.

@@ -228,7 +228,7 @@ export function PaperRow({
         <div id={rowMetaId(item.id)} className="mt-0.5 truncate text-[12.5px] leading-[17px] text-ink-2">
           {metaOverride ?? (
             <>
-              {item.is_seed && showSeedMark && (
+              {item.in_library && showSeedMark && (
                 <>
                   <span className="inline-flex items-center gap-1 align-[-1px] text-accent-text">
                     <Sprout aria-hidden className="size-3" />

@@ -10,7 +10,7 @@ import { useState } from "react";
 
 import { useLiveEvent } from "@/components/layout/live-events";
 import { LiveRing } from "@/components/layout/live-ring";
-import type { ExplorationRunView, QueueOverview } from "@/components/queue/api";
+import type { QueueOverview } from "@/components/queue/api";
 import { formatClock } from "@/components/queue/format";
 import { formatFullTime, formatQueueTime, kindLabel, originPhrase } from "@/components/queue/queue-labels";
 import { describeStep } from "@/components/queue/step-track";
@@ -18,13 +18,7 @@ import { StepTrack } from "@/components/queue/StepTrack";
 import { useNow } from "@/components/queue/use-now";
 import { useCurrentUser } from "@/lib/auth";
 
-export function RunningItemCard({
-  overview,
-  runs,
-}: {
-  overview: QueueOverview;
-  runs: readonly ExplorationRunView[] | undefined;
-}) {
+export function RunningItemCard({ overview }: { overview: QueueOverview }) {
   const now = useNow(1000);
   const currentUser = useCurrentUser();
   const running = overview.running ?? null;
@@ -53,8 +47,7 @@ export function RunningItemCard({
   const elapsed = running.started_at != null ? (now - new Date(running.started_at).getTime()) / 1000 : null;
   const meta = [
     running.kind === "process" ? null : kindLabel(running.kind),
-    originPhrase(running, runs, currentUser?.id),
-    `depth ${running.depth}`,
+    originPhrase(running, currentUser?.id),
     `priority ${running.priority}`,
     running.attempts > 1 ? `attempt ${running.attempts}` : null,
     running.started_at != null ? `started ${formatQueueTime(running.started_at, now)}` : null,

@@ -28,7 +28,7 @@ from paperz.contracts.domain import PaperStatus, QueueItemKind, QueueItemState
 from paperz.contracts.pipeline import StepName
 from paperz.core.settings import Settings
 from paperz.models.papers import Paper
-from paperz.models.queue import ExplorationRun, QueueItem, StepTiming
+from paperz.models.queue import QueueItem, StepTiming
 from paperz.queue.dispatcher import DispatcherConfig
 
 # Dispatcher config for in-process tests: heartbeat effectively disabled (the db_sm fixture
@@ -62,7 +62,7 @@ async def committed_db(settings: Settings) -> AsyncIterator["CommittedDB"]:
     """Real engine with real commits, for multi-process and LISTEN/NOTIFY tests.
 
     Every paper created through :meth:`CommittedDB.new_paper` is registered and deleted again
-    (with its queue items and exploration runs) after the test, so committed tests never leave
+    (with its queue items) after the test, so committed tests never leave
     data behind.
     """
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
@@ -76,9 +76,6 @@ async def committed_db(settings: Settings) -> AsyncIterator["CommittedDB"]:
             # NULL-paper timings leak into later tests that scan the table.
             await session.execute(delete(StepTiming).where(StepTiming.paper_id.in_(db.paper_ids)))
             await session.execute(delete(QueueItem).where(QueueItem.paper_id.in_(db.paper_ids)))
-            await session.execute(
-                delete(ExplorationRun).where(ExplorationRun.seed_paper_id.in_(db.paper_ids))
-            )
             await session.execute(delete(Paper).where(Paper.id.in_(db.paper_ids)))
             # restore the singleton so committed tests cannot leak state into others
             await session.execute(
@@ -121,14 +118,12 @@ async def make_item(
     state: QueueItemState = QueueItemState.QUEUED,
     kind: QueueItemKind = QueueItemKind.PROCESS,
     priority: int = 10,
-    depth: int = 0,
     start_step: StepName | None = None,
     attempts: int = 0,
     last_error: str | None = None,
     not_before: datetime | None = None,
     heartbeat_at: datetime | None = None,
     current_step: StepName | None = None,
-    exploration_run_id: UUID | None = None,
     enqueued_by: UUID | None = None,
     steps: list[StepName] | None = None,
     enqueued_at: datetime | None = None,
@@ -138,14 +133,12 @@ async def make_item(
         kind=kind,
         state=state,
         priority=priority,
-        depth=depth,
         start_step=start_step,
         attempts=attempts,
         last_error=last_error,
         not_before=not_before,
         heartbeat_at=heartbeat_at,
         current_step=current_step,
-        exploration_run_id=exploration_run_id,
         enqueued_by=enqueued_by,
         steps=steps,
         enqueued_at=enqueued_at,

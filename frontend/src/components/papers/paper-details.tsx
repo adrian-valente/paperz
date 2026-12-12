@@ -1,7 +1,7 @@
 /**
  * The Details row of the paper page (A3 Record group): the bookkeeping kept out of the
- * header — citation key (with Copy), year and publication date, venue, identifiers, origin (seed,
- * or explored at depth N from the citing paper), the paper and PDF status, added and updated
+ * header — citation key (with Copy), year and publication date, venue, identifiers, origin (in
+ * the library, or a reference of the citing paper), the paper and PDF status, added and updated
  * times — each with the source that supplied it (design §13.1: `field_sources`), and the sources
  * of the fields shown elsewhere (title, authors, abstract).
  */
@@ -103,11 +103,11 @@ export function PaperDetailsPanel({ paper }: { paper: PaperDetail }) {
         <ExternalIdLinks ids={paper.ids} />
       </Kv>
       <Kv label="Origin">
-        {paper.is_seed ? (
-          "Seed (added by hand)"
+        {paper.in_library ? (
+          "In your library (added by hand)"
         ) : (
           <>
-            Explored · depth {paper.min_depth}
+            Reference
             {paper.discovered_from != null && (
               <>
                 {" · "}
