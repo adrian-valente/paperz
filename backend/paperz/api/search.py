@@ -85,8 +85,9 @@ async def search(
         SearchScope,
         Query(
             description=(
-                "`library` (default): the Library list's papers (``papers.in_library``); "
-                "`all`: every paper, references included."
+                "Search is library-only: every scope searches the Library list's papers "
+                "(``papers.in_library``); references never appear. `library` is the default; "
+                "`all` is accepted for compatibility and searches the same set."
             )
         ),
     ] = SearchScope.LIBRARY,
@@ -122,6 +123,9 @@ async def search(
     """Hybrid search (design §7): full text over `papers.search_tsv`, chunks and annotations plus
     semantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3
     passages each. Offset pagination. Built on :mod:`paperz.search`.
+
+    Library-only: every mode and filter searches the library papers (``papers.in_library``);
+    references never match, in the paper lists or in the passage/annotation results.
 
     The query embedding is one synchronous ``embed`` call bounded by
     ``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with

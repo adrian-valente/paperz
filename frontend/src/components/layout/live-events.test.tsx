@@ -61,6 +61,7 @@ const ANALYZING = makeDetail({
   title: "Deep Residual Learning",
   status: "analyzing",
   pdf_status: "found",
+  in_library: true,
   queue: {
     item_id: "item-1",
     kind: "process",
@@ -133,8 +134,8 @@ describe("useLiveEvent", () => {
 
 describe("one live-event stream per tab", () => {
   it("feeds the library's live sub-step and the paper page's status line from the root's stream", async () => {
-    // Every origin: the default view lists the seeds only, and this paper is not a seed.
-    renderAt("/library?seed=all");
+    // The default view lists every library paper.
+    renderAt("/library");
     const row = await findRow("Deep Residual Learning");
     await waitFor(() => expect(openStreams()).toHaveLength(1));
     const [source] = openStreams();

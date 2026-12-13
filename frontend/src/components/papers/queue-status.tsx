@@ -1,7 +1,7 @@
 /**
  * The Processing row of the paper page (A3 Record group; design §6.7): the paper's lifecycle
  * status and PDF status, its open `queue_items` row — state, current step (with the live analyze
- * sub-step track), position among the pending items, priority, depth, kind, attempts, enqueued and
+ * sub-step track), position among the pending items, priority, kind, attempts, enqueued and
  * started times, last error — or its most recent `failed` row, and the actions: Run next for a
  * queued or parked item (the queue page's `PATCH /queue/items/{id}` with a top priority, the same
  * `bumpPriority` rule), Retry for a failed one, and Reprocess (all steps or one).

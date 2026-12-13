@@ -81,3 +81,22 @@ export function artifactLabel(artifact: ArtifactOut): string {
       return "Other artifact";
   }
 }
+
+/**
+ * The reference page's external links, in a stable order: DOI, arXiv, Semantic Scholar, and
+ * the open-access PDF URL when one is known (a `pdf` artifact with an external URL).
+ */
+export function referenceLinks(paper: {
+  ids: ExternalIds;
+  artifacts?: ArtifactOut[] | null;
+}): ExternalIdLink[] {
+  const links: ExternalIdLink[] = [];
+  const { doi, arxiv_id, s2_id } = paper.ids;
+  if (doi != null && doi !== "") links.push({ label: "DOI", url: `https://doi.org/${doi}` });
+  if (arxiv_id != null && arxiv_id !== "")
+    links.push({ label: "arXiv", url: `https://arxiv.org/abs/${arxiv_id}` });
+  if (s2_id != null && s2_id !== "") links.push({ label: "Semantic Scholar", url: s2PaperUrl(s2_id) });
+  const pdf = (paper.artifacts ?? []).find((artifact) => artifact.kind === "pdf" && artifact.url != null && artifact.url !== "");
+  if (pdf !== undefined && pdf.url != null) links.push({ label: "Open PDF", url: pdf.url });
+  return links;
+}

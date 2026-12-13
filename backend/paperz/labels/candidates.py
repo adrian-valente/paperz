@@ -154,13 +154,14 @@ async def select_candidates(
         )
     selected: list[Label] = list(ranked[:top_k])
     selected_ids = {label.id for label in selected}
-    # Most used labels (non-rejected paper_labels count), best first; appended when not already
-    # selected by similarity.
+    # Most used labels (non-rejected paper_labels count on **library** papers), best first;
+    # appended when not already selected by similarity.
     usage = (
         await session.execute(
             select(PaperLabel.label_id, func.count().label("uses"))
+            .join(Paper, Paper.id == PaperLabel.paper_id)
             .where(PaperLabel.label_id.in_([label.id for label in labels]))
-            .where(PaperLabel.rejected.is_(False))
+            .where(PaperLabel.rejected.is_(False), Paper.in_library.is_(True))
             .group_by(PaperLabel.label_id)
             .order_by(func.count().desc())
         )

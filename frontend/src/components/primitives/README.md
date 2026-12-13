@@ -116,8 +116,8 @@ panel renders on first open, then stays mounted (hidden while closed).
 
 ```tsx
 <FilterPill label="Type">{/* picker in a popover */}<TypePicker /></FilterPill>
-<FilterPill label="Origin" value="Seeds" onClear={() => setOrigin(null)}><OriginPicker /></FilterPill>
-<FilterPill label="Seeds" onClick={toggleSeeds} />   // no popover: a plain button
+<FilterPill label="Label" value={labelName} onClear={() => setLabel(null)}><LabelPicker /></FilterPill>
+<FilterPill label="Type" onClick={toggleType} />   // no popover: a plain button
 ```
 
 Inactive: surface pill with a chevron. Active: green "Label: value ×" pill (a `group` named

@@ -13,7 +13,7 @@ import { AdminPageFrame } from "@/components/admin/AdminPage";
 import { CitationTypeEditor } from "@/components/admin/CitationTypeEditor";
 import { EditorLayout, EditorList } from "@/components/admin/editor-ui";
 import { PaperTypeEditor } from "@/components/admin/PaperTypeEditor";
-import { useCitationTypes, usePaperTypes, useSeedTaxonomyVersions } from "@/components/admin/use-admin";
+import { useCitationTypes, usePaperTypes, usePrefillTaxonomyVersions } from "@/components/admin/use-admin";
 import { paperTypeTokenColor } from "@/components/primitives/paper-type-tokens";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { citationTypeCssColor } from "@/graph/graph-palette";
@@ -63,7 +63,7 @@ export function AdminTaxonomyPage() {
 
 function PaperTypesAdmin() {
   const query = usePaperTypes();
-  useSeedTaxonomyVersions("paper-types", query.data);
+  usePrefillTaxonomyVersions("paper-types", query.data);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   if (query.isError) return <AdminQueryError error={query.error} />;
@@ -92,7 +92,7 @@ function PaperTypesAdmin() {
 
 function CitationTypesAdmin() {
   const query = useCitationTypes();
-  useSeedTaxonomyVersions("citation-types", query.data);
+  usePrefillTaxonomyVersions("citation-types", query.data);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   if (query.isError) return <AdminQueryError error={query.error} />;

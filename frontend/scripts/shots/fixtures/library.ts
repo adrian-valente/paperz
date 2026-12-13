@@ -1,16 +1,13 @@
 /**
- * The library list (`GET /papers`): the 30 real sample rows, newest first, with the list filters
- * of the library page applied (seed, status, PDF, type, label, year, text) and its `sort`
+ * The library list (`GET /papers`): the sample's library rows, newest first, with the list
+ * filters of the library page applied (status, PDF, type, label, year, text) and its `sort`
  * (recently added, year either way, title, first author) ordered by the API's rules through the
- * app's own sort keys. `largeLibrary` repeats the rows for scale (virtualization).
+ * app's own sort keys. The API lists library papers only, so the fixture filters `in_library`
+ * the same way. `largeLibrary` repeats the rows for scale (virtualization).
  *
  * Also `GET /papers/counts` (the header and sidebar counts of slide 02), the two live rows of
  * slide 02 added today (`LIVE_ITEMS`, illustrative, as on the slide) with the stream event that
  * names the running sub-step, an empty library, and "last searched" on the needs-PDF rows.
- *
- * The library lists the seeds by default, so today's two live rows are seeds you just added
- * (still processing); the counts carry `label_seeds` (the sample's seeds per label), and
- * `NO_SEED_LABEL_ID` is a label only explored papers carry (its seeds view is empty).
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
@@ -35,7 +32,7 @@ function addedAt(day: string, index: number): string {
 }
 
 function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): PaperListItem {
-  const [title, year, venue, authors, authorCount, type, seed, status, pdf, labels, added, citedBy] = row;
+  const [title, year, venue, authors, authorCount, type, inLibrary, status, pdf, labels, added, citedBy] = row;
   // The API lists every author; the sample kept the first three names, the rest get placeholders
   // (only the count shows: "+366").
   const allAuthors = Array.from({ length: Math.max(authorCount, authors.length) }, (_, position) => ({
@@ -50,7 +47,7 @@ function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): Pa
     authors: allAuthors,
     citation_key: `${(authors[0] ?? "anon").split(" ").pop()?.toLowerCase() ?? "anon"}${year ?? ""}`,
     created_at: addedAt(added, index),
-    in_library: seed,
+    in_library: inLibrary,
     status: status as PaperStatus,
     pdf_status: pdf as PdfStatus,
     primary_type: type === null ? null : { key: type, name: typeName(type) },
@@ -65,19 +62,18 @@ function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): Pa
 
 export const LIBRARY_ITEMS: PaperListItem[] = LIBRARY_ROWS.map((row, index) => listItem(row, index));
 
-/** `count` rows (the sample repeated with distinct ids), for scale and scrolling shots. */
+/** `count` rows (the sample repeated with distinct ids, all in the library), for scale and
+ * scrolling shots. */
 function libraryItems(count: number): PaperListItem[] {
   return Array.from({ length: count }, (_, index) => {
     const row = LIBRARY_ROWS[index % LIBRARY_ROWS.length]!;
-    return listItem(row, index, uuid(0xb1, index + 1));
+    return { ...listItem(row, index, uuid(0xb1, index + 1)), in_library: true };
   });
 }
 
 function matches(item: PaperListItem, query: URLSearchParams): boolean {
   const text = query.get("q")?.toLowerCase();
   if (text && !(item.title ?? "").toLowerCase().includes(text)) return false;
-  const seed = query.get("in_library");
-  if (seed !== null && String(item.in_library) !== seed) return false;
   const statuses = query.getAll("status");
   if (statuses.length > 0 && !statuses.includes(item.status)) return false;
   const pdf = query.getAll("pdf_status");
@@ -120,10 +116,14 @@ function compareItems(sort: string | null): (a: PaperListItem, b: PaperListItem)
   return (a, b) => byKeys(a, b) || a.id.localeCompare(b.id);
 }
 
-/** `GET /papers` over `items` with the page's filters, its sort and cursor paging. */
+/** `GET /papers` over `items` (library papers only, as the API) with the page's filters, its
+ * sort and cursor paging. */
 function listRoute(items: readonly PaperListItem[]): FixtureRoute {
   return get("/api/v1/papers", ({ query }) => {
-    const filtered = items.filter((item) => matches(item, query)).sort(compareItems(query.get("sort")));
+    const filtered = items
+      .filter((item) => item.in_library)
+      .filter((item) => matches(item, query))
+      .sort(compareItems(query.get("sort")));
     const offset = Number(query.get("cursor") ?? 0);
     const limit = Number(query.get("limit") ?? 50);
     const page = filtered.slice(offset, offset + limit);
@@ -192,33 +192,11 @@ function labelCounts(items: readonly PaperListItem[]): Record<string, number> {
   return counts;
 }
 
-/** The sample's labels with their seed counts (0 for a label only explored papers carry). */
-function labelSeedCounts(items: readonly PaperListItem[]): Record<string, number> {
-  const all = labelCounts(items);
-  const seeds = labelCounts(items.filter((item) => item.in_library));
-  return Object.fromEntries(Object.keys(all).map((labelId) => [labelId, seeds[labelId] ?? 0]));
-}
-
-/** A label of the sample that no seed carries (the seeds view of it is empty). */
-export const NO_SEED_LABEL_ID: string = (() => {
-  const seeds = labelSeedCounts(LIBRARY_ITEMS);
-  const all = labelCounts(LIBRARY_ITEMS);
-  const candidates = Object.keys(seeds).filter((labelId) => seeds[labelId] === 0);
-  candidates.sort((a, b) => (all[b] ?? 0) - (all[a] ?? 0));
-  const busiest = candidates[0];
-  if (busiest === undefined) throw new Error("every sample label is on a seed");
-  return busiest;
-})();
-
-/** `GET /papers/counts`: the live library's preset counts (slide 02), the sample's label counts
- * (all papers, and the seeds among them). */
+/** `GET /papers/counts`: the live library's preset counts (slide 02), with the per-label counts. */
 const countsRoute: FixtureRoute = get("/api/v1/papers/counts", () => ({
   all: 452,
-  seeds: 41,
-  explored: 411,
   needs_pdf: 37,
   labels: labelCounts(LIBRARY_ITEMS),
-  label_seeds: labelSeedCounts(LIBRARY_ITEMS),
 }));
 
 /** The library of slide 02: today's two live rows, then the sample. */
@@ -227,7 +205,7 @@ export const libraryWithLive: FixtureRoute[] = [listRoute([...LIVE_ITEMS, ...LIB
 /** A library with no paper yet (first run). */
 export const emptyLibrary: FixtureRoute[] = [
   listRoute([]),
-  get("/api/v1/papers/counts", () => ({ all: 0, seeds: 0, explored: 0, needs_pdf: 0, labels: {}, label_seeds: {} })),
+  get("/api/v1/papers/counts", () => ({ all: 0, needs_pdf: 0, labels: {} })),
 ];
 
 export const routes: FixtureRoute[] = [listRoute(LIBRARY_ITEMS), countsRoute];

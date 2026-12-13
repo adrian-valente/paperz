@@ -7,14 +7,14 @@
  * two worker replicas). The scenario:
  *
  *   1. the admin creates a pool "Topics" (with guidance) in `/admin/labels`;
- *   2. a seed paper is added; it reaches `ready` and its paper page shows LLM label chips from
+ *   2. a paper is added; it reaches `ready` and its paper page shows LLM label chips from
  *      the pool (the mock `label_paper` answer proposes Title-Case labels from the title words);
  *   3. a human adds a label and removes an LLM label on the paper page; reprocessing the paper's
  *      analyze step (which re-runs the labelling sub-step) keeps both choices;
  *   4. the pool's description is edited (version bump → its labellings go stale), then "Label
  *      existing papers" on the pool: the estimate dialog shows the counts, confirming enqueues
  *      the reprocess items (priority 80, label sub-step only), which appear in the queue and
- *      finish — and the human choices on the seed still survive the backfill relabel;
+ *      finish — and the human choices on the paper still survive the backfill relabel;
  *   5. `/labels`: the recently-created feed lists the LLM-created labels; one label is merged
  *      into another (the merged label's papers now carry the target) and the target is renamed
  *      (the old name stays as an alias);
@@ -29,7 +29,7 @@
  *   8. the graph: highlighting the label dims every node that does not carry it (canvas state
  *      cross-checked with the API's `label_ids`);
  *   9. throughout, the invariant watcher asserts never more than one `running` queue item (2
- *      workers) and no queue item deeper than `exploration.max_depth` = 2.
+ *      workers) and no queue item for a paper that is not in the library.
  *
  * All waits are condition-based (waitFor / expect polling / SSE events) with generous timeouts;
  * the only timeouts are upper bounds.
@@ -57,11 +57,11 @@ import {
 } from "../helpers";
 
 /**
- * A synthetic seed the mock sources deterministically treat as open access
+ * A synthetic DOI the mock sources deterministically treat as open access
  * (`synthetic_is_oa` in `paperz.devtools.mock_sources`), so it gets a PDF and goes through
  * parse + analyze (incl. the labelling sub-step) with the mocks.
  */
-const SEED_DOI = "10.9999/paperz-sprint3-seed";
+const PAPER_DOI = "10.9999/paperz-sprint3-paper-1";
 
 const POOL_NAME = "Topics";
 const HUMAN_LABEL = "E2E Human Label";
@@ -104,29 +104,29 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(pool.version).toBe(1);
   await expect(page.locator("table tbody tr", { hasText: POOL_NAME }).first()).toBeVisible();
 
-  // 2. Add a seed paper; it reaches `ready` and carries LLM labels from the pool.
+  // 2. Add a paper; it reaches `ready` and carries LLM labels from the pool.
   await page.goto("/library");
-  const seedId = await addPaperViaUi(page, SEED_DOI);
-  await waitForAnalyzed(page, seedId, {
-    description: "the sprint-3 seed reaches ready with analysis done (incl. labelling)",
+  const paperId = await addPaperViaUi(page, PAPER_DOI);
+  await waitForAnalyzed(page, paperId, {
+    description: "the sprint-3 paper reaches ready with analysis done (incl. labelling)",
     timeoutMs: 300_000,
   });
-  let detail = await getPaperDetail(page, seedId);
+  let detail = await getPaperDetail(page, paperId);
   await waitFor(
     async () => {
-      detail = await getPaperDetail(page, seedId);
+      detail = await getPaperDetail(page, paperId);
       const group = detail.labels.find((g) => g.pool_id === pool.id);
       return group != null && group.labels.some((l) => l.source === "llm" && !l.rejected);
     },
-    { description: "the seed carries LLM labels from the Topics pool", timeoutMs: 60_000 },
+    { description: "the paper carries LLM labels from the Topics pool", timeoutMs: 60_000 },
   );
-  const seedGroup = detail.labels.find((g) => g.pool_id === pool.id)!;
-  const llmLabels = seedGroup.labels.filter((l) => l.source === "llm" && !l.rejected);
+  const paperGroup = detail.labels.find((g) => g.pool_id === pool.id)!;
+  const llmLabels = paperGroup.labels.filter((l) => l.source === "llm" && !l.rejected);
   expect(llmLabels.length, "the mock LLM proposed at least one label").toBeGreaterThan(0);
   const removedLabel = llmLabels[0];
 
   // The paper page shows the LLM chips of the pool.
-  await page.goto(`/papers/${seedId}`);
+  await page.goto(`/papers/${paperId}`);
   await expect(page.locator(`[data-label-id="${removedLabel.label_id}"][data-source="llm"]`)).toBeVisible();
 
   // 3. Human adds a label (created new) and removes an LLM label on the paper page.
@@ -138,13 +138,13 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await addPop.getByRole("button", { name: `Create “${HUMAN_LABEL}”` }).click();
   await waitFor(
     async () => {
-      const d = await getPaperDetail(page, seedId);
+      const d = await getPaperDetail(page, paperId);
       const group = d.labels.find((g) => g.pool_id === pool.id);
       return (
         group?.labels.some((l) => l.name === HUMAN_LABEL && l.source === "human" && !l.rejected) ?? false
       );
     },
-    { description: "the human-created label is on the seed (source=human)", timeoutMs: 30_000 },
+    { description: "the human-created label is on the paper (source=human)", timeoutMs: 30_000 },
   );
   const humanLabel = (await getPoolLabels(page, pool.id)).find((l) => l.name === HUMAN_LABEL);
   expect(humanLabel, "the human label exists in the pool").toBeDefined();
@@ -153,11 +153,11 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await poolRow.getByRole("button", { name: `Remove label ${removedLabel.name}`, exact: true }).click();
   await waitFor(
     async () => {
-      const d = await getPaperDetail(page, seedId);
+      const d = await getPaperDetail(page, paperId);
       const group = d.labels.find((g) => g.pool_id === pool.id);
       return group?.labels.some((l) => l.label_id === removedLabel.label_id && l.rejected) ?? false;
     },
-    { description: "the LLM label is marked removed (rejected) on the seed", timeoutMs: 30_000 },
+    { description: "the LLM label is marked removed (rejected) on the paper", timeoutMs: 30_000 },
   );
   await expect(page.locator("[data-testid='removed-labels']")).toContainText(removedLabel.name);
 
@@ -168,7 +168,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await page.getByRole("menuitem", { name: "Reprocess one step" }).click();
   const [reprocessResponse] = await Promise.all([
     page.waitForResponse(
-      (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${seedId}/reprocess`),
+      (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${paperId}/reprocess`),
     ),
     page.getByRole("menuitem", { name: "Analyze (LLM)" }).click(),
   ]);
@@ -185,7 +185,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   );
   await waitFor(
     async () => {
-      const d = await getPaperDetail(page, seedId);
+      const d = await getPaperDetail(page, paperId);
       const group = d.labels.find((g) => g.pool_id === pool.id);
       if (group == null) return false;
       const human = group.labels.find((l) => l.name === HUMAN_LABEL);
@@ -254,10 +254,10 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
       intervalMs: 1_000,
     },
   );
-  // The backfill relabelled the seed as well: both human choices still survive.
+  // The backfill relabelled the paper as well: both human choices still survive.
   await waitFor(
     async () => {
-      const d = await getPaperDetail(page, seedId);
+      const d = await getPaperDetail(page, paperId);
       const group = d.labels.find((g) => g.pool_id === pool.id);
       if (group == null) return false;
       const human = group.labels.find((l) => l.name === HUMAN_LABEL);
@@ -438,11 +438,11 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // by name.
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
-  // The library has no pool, status, needs-PDF or unexplored-references controls.
+  // The library has no pool, status, needs-PDF or origin controls.
   await expect(page.getByLabel("Pool")).toHaveCount(0);
   await expect(page.getByLabel("Status")).toHaveCount(0);
   await expect(page.getByLabel("Needs PDF only")).toHaveCount(0);
-  await expect(page.getByLabel("Show unexplored references")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Origin/ })).toHaveCount(0);
   const labelFilterButton = page.getByRole("button", { name: /^Label(:|$)/ });
   await labelFilterButton.click();
   const labelPop = page.getByRole("listbox", { name: "Labels" });
@@ -483,7 +483,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(new URL(page.url()).searchParams.get("q")).toBe(RENAMED_LABEL);
   const byLabelName = await listPapers(page, `&q=${encodeURIComponent(RENAMED_LABEL)}`);
   expect(byLabelName.length, "the label name is searchable").toBeGreaterThan(0);
-  expect(byLabelName.map((item) => item.id)).toContain(seedId);
+  expect(byLabelName.map((item) => item.id)).toContain(paperId);
   for (const item of byLabelName) {
     expect(
       (item.labels ?? []).some((c) => c.name === RENAMED_LABEL) ||
@@ -495,16 +495,16 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect((await listPapers(page, "&q=zzqxwvut")).length).toBe(0);
 
   // 8. Graph: highlight the label; nodes carrying it stay undimmed, the others are dimmed.
-  await page.goto(`/graph?center=${seedId}&hops=1`);
+  await page.goto(`/graph?center=${paperId}&hops=1`);
   await expect(page.getByRole("heading", { name: "Graph" })).toBeVisible();
   const canvas = page.locator("[data-testid='graph-canvas']");
   await expect(canvas).toBeVisible();
-  const graph = await getLocalGraph(page, `scope=ego&center=${seedId}&hops=1`);
+  const graph = await getLocalGraph(page, `scope=ego&center=${paperId}&hops=1`);
   const highlightedIds = graph.nodes
     .filter((n) => (n.label_ids ?? []).includes(labelId))
     .map((n) => n.id);
   expect(highlightedIds.length, "the ego graph has nodes carrying the label").toBeGreaterThan(0);
-  expect(highlightedIds).toContain(seedId);
+  expect(highlightedIds).toContain(paperId);
 
   await page.getByRole("button", { name: "Highlight", exact: true }).click();
   await page.getByLabel("Highlight pool").click();
@@ -530,11 +530,10 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     expect(state.dimmed).toBe(!state.highlighted);
   }
 
-  // 9. Invariants held for the whole run: at most one `running` item (2 workers), no depth-3
-  //    queue items.
+  // 9. Invariants held for the whole run: at most one `running` item (2 workers), and no queue
+  //    item for a paper that is not in the library.
   expect(watch.violations).toEqual([]);
   expect(watch.maxRunning).toBeLessThanOrEqual(1);
-  expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
 }
 
 /** `text` with the RegExp metacharacters escaped. */

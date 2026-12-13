@@ -1,17 +1,25 @@
 /**
  * The selected paper's sheet (A9, slide 06; inventory GR7): a floating card at the top right of
  * the canvas (a bottom sheet under 900 px), not modal, so the canvas stays interactive and
- * tapping another node just changes the paper. It shows the type tag, the serif title, the
- * authors (first 3, then "et al. (N)", from `GET /papers/{id}`), year · venue and the in-library
- * citation count, the TL;DR, Open paper / Read / Center here, and — next to the ego centre — how
- * the centre and the paper cite each other (types from the graph edge, the first context from
- * the centre's citations, "Read at p. N").
+ * tapping another node just changes the paper.
+ *
+ * A library paper shows the type tag, the serif title, the authors (first 3, then "et al. (N)",
+ * from `GET /papers/{id}`), year · venue and the in-library citation count, the TL;DR, Open
+ * paper / Read / Center here, and — next to the ego centre — how the centre and the paper cite
+ * each other (types from the graph edge, the first context from the centre's citations,
+ * "Read at p. N").
+ *
+ * A reference node (a paper not in the library) gets the quiet sheet: the "Reference" eyebrow,
+ * the serif title, three authors + "et al.", the year, "Not in your library", and **Open** (its
+ * reference page) with **Add to library** — no TL;DR, no type, no citation relation. Adding it
+ * flips the sheet to the library form in place (the detail cache is updated from the
+ * response).
  *
  * Built on the `SideSheet` primitive (floating; docked to the bottom under 900 px), with outside
  * interactions left to the canvas and the focus left where it is.
  *
- * Opening the paper (its title, Open paper, Read, Enter) records the graph's papers for the paper
- * page's J / K and back link (`onOpenPaper`).
+ * Opening the paper (its title, Open, Enter) records the graph's papers for the paper page's
+ * J / K and back link (`onOpenPaper`).
  *
  * Keys while it is open: Esc closes; Enter opens the paper and C centres the graph on it, unless
  * the focus is in a control.
@@ -21,11 +29,12 @@ import { useCallback, useEffect } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BookOpenText, Crosshair, ExternalLink } from "lucide-react";
 
+import { AddToLibraryButton } from "@/components/papers/add-to-library";
 import { SideSheet } from "@/components/primitives/side-sheet";
 import { TypeTag } from "@/components/primitives/type-tag";
 import { SkeletonBlock } from "@/components/primitives/skeletons";
 import { isPaperLinkTarget } from "@/components/papers/paper-list-context";
-import { usePaper } from "@/components/papers/use-papers";
+import { useCachedPaperDetail, usePaper } from "@/components/papers/use-papers";
 import { hasStoredPdf } from "@/components/reader/pdf-source";
 import { Button } from "@/components/ui/button";
 import { formatAuthorsShort } from "@/graph/authors";
@@ -97,6 +106,25 @@ function RelationBlock({
   );
 }
 
+/** The quiet sheet of a reference node: title, authors, year, "Not in your library", Open and
+ * Add to library — no TL;DR, no type, no citation relation. */
+function ReferenceSheetBody({ node }: { node: GraphNode }) {
+  return (
+    <>
+      <div className="flex flex-wrap gap-2 px-[22px] pt-4 pb-4">
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/papers/$paperId" params={{ paperId: node.id }}>
+            <ExternalLink aria-hidden />
+            Open
+          </Link>
+        </Button>
+        <AddToLibraryButton paperId={node.id} size="sm" />
+      </div>
+      <p className="mx-[22px] mt-3 border-t border-line pt-3 text-xs text-ink-2">Esc closes · ↵ opens</p>
+    </>
+  );
+}
+
 export function GraphSidePanel({
   node,
   centerId,
@@ -119,6 +147,10 @@ export function GraphSidePanel({
   onSheetElement?: (element: HTMLElement | null) => void;
 }) {
   const paper = usePaper(node.id);
+  // After "Add to library" the detail cache says the paper is in the library: the sheet flips to
+  // the library form in place.
+  const cachedInLibrary = useCachedPaperDetail(node.id).data?.in_library;
+  const inLibrary = cachedInLibrary ?? node.in_library;
   const navigate = useNavigate();
   const bottom = useMediaQuery(BOTTOM_SHEET_QUERY);
   const tldr = paper.data?.summary?.tldr ?? null;
@@ -139,7 +171,7 @@ export function GraphSidePanel({
         event.preventDefault();
         onOpenPaper();
         void navigate({ to: "/papers/$paperId", params: { paperId: node.id } });
-      } else if (event.key === "c" || event.key === "C") {
+      } else if ((event.key === "c" || event.key === "C") && inLibrary) {
         if (node.id === centerId) return;
         event.preventDefault();
         void navigate({ to: "/graph", search: { center: node.id, hops: 1 } });
@@ -147,7 +179,7 @@ export function GraphSidePanel({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [navigate, node.id, centerId, onOpenPaper]);
+  }, [navigate, node.id, centerId, onOpenPaper, inLibrary]);
 
   return (
     <SideSheet
@@ -165,10 +197,14 @@ export function GraphSidePanel({
       testId="graph-sheet"
       className="pb-4"
       eyebrow={
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <TypeTag type={node.primary_type} full />
-          {node.status === "needs_pdf" && <span className="text-xs text-amber-ink">Needs PDF</span>}
-        </div>
+        inLibrary ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <TypeTag type={node.primary_type} full />
+            {node.status === "needs_pdf" && <span className="text-xs text-amber-ink">Needs PDF</span>}
+          </div>
+        ) : (
+          <span className="caps">Reference</span>
+        )
       }
       title={
         <Link
@@ -187,61 +223,76 @@ export function GraphSidePanel({
           ) : (
             <p className="line-clamp-2">{authorsText ?? "No authors listed."}</p>
           )}
-          <p>
-            {metaParts.join(" · ")}
-            {metaParts.length > 0 && " · "}
-            cited by {node.in_library_citations} in library
-          </p>
+          {inLibrary ? (
+            <p>
+              {metaParts.join(" · ")}
+              {metaParts.length > 0 && " · "}
+              cited by {node.in_library_citations} in library
+            </p>
+          ) : (
+            <>
+              {node.year != null && <p>{node.year}</p>}
+              <p className="text-ink-2">Not in your library</p>
+            </>
+          )}
         </div>
       }
     >
-      <div ref={bodyRef} className="px-[22px] pt-4">
-        <span className="sr-only">TL;DR</span>
-        {paper.isPending ? (
-          <div className="flex flex-col gap-2" role="status" aria-label="Loading the summary">
-            <SkeletonBlock className="h-4 w-full" />
-            <SkeletonBlock className="h-4 w-full" />
-            <SkeletonBlock className="h-4 w-2/3" />
+      {inLibrary ? (
+        <>
+          <div ref={bodyRef} className="px-[22px] pt-4">
+            <span className="sr-only">TL;DR</span>
+            {paper.isPending ? (
+              <div className="flex flex-col gap-2" role="status" aria-label="Loading the summary">
+                <SkeletonBlock className="h-4 w-full" />
+                <SkeletonBlock className="h-4 w-full" />
+                <SkeletonBlock className="h-4 w-2/3" />
+              </div>
+            ) : tldr != null ? (
+              <p className="font-serif text-reading text-ink">{tldr}</p>
+            ) : (
+              <p className="text-sm text-ink-2">No summary yet.</p>
+            )}
           </div>
-        ) : tldr != null ? (
-          <p className="font-serif text-reading text-ink">{tldr}</p>
-        ) : (
-          <p className="text-sm text-ink-2">No summary yet.</p>
-        )}
-      </div>
 
-      <div className="flex flex-wrap gap-2 px-[22px] pt-4 pb-4">
-        <Button size="sm" asChild>
-          <Link to="/papers/$paperId" params={{ paperId: node.id }}>
-            <ExternalLink aria-hidden />
-            Open paper
-          </Link>
-        </Button>
-        {canRead && (
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/papers/$paperId/read" params={{ paperId: node.id }}>
-              <BookOpenText aria-hidden />
-              Read
-            </Link>
-          </Button>
-        )}
-        {node.id !== centerId && (
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/graph" search={{ center: node.id, hops: 1 }}>
-              <Crosshair aria-hidden />
-              Center here
-            </Link>
-          </Button>
-        )}
-      </div>
+          <div className="flex flex-wrap gap-2 px-[22px] pt-4 pb-4">
+            <Button size="sm" asChild>
+              <Link to="/papers/$paperId" params={{ paperId: node.id }}>
+                <ExternalLink aria-hidden />
+                Open paper
+              </Link>
+            </Button>
+            {canRead && (
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/papers/$paperId/read" params={{ paperId: node.id }}>
+                  <BookOpenText aria-hidden />
+                  Read
+                </Link>
+              </Button>
+            )}
+            {node.id !== centerId && (
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/graph" search={{ center: node.id, hops: 1 }}>
+                  <Crosshair aria-hidden />
+                  Center here
+                </Link>
+              </Button>
+            )}
+          </div>
 
-      {relation != null && centerId != null && (
-        <RelationBlock centerId={centerId} centerTitle={centerTitle} node={node} relation={relation} />
+          {relation != null && centerId != null && (
+            <RelationBlock centerId={centerId} centerTitle={centerTitle} node={node} relation={relation} />
+          )}
+
+          <p className="mx-[22px] mt-3 border-t border-line pt-3 text-xs text-ink-2">
+            Esc closes · ↵ opens{node.id !== centerId ? " · C centers here" : ""}
+          </p>
+        </>
+      ) : (
+        <div ref={bodyRef}>
+          <ReferenceSheetBody node={node} />
+        </div>
       )}
-
-      <p className="mx-[22px] mt-3 border-t border-line pt-3 text-xs text-ink-2">
-        Esc closes · ↵ opens{node.id !== centerId ? " · C centers here" : ""}
-      </p>
     </SideSheet>
   );
 }

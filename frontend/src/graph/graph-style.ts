@@ -99,9 +99,20 @@ export function buildGraphStylesheet(palette: GraphPalette, options: GraphStyleO
     { selector: "node[?needsPdf][!typeKey]", style: { "border-color": palette.typeNone } },
     { selector: "node[?prominent]", style: { label: "data(shortLabel)" } },
     {
+      // Reference nodes (papers not in the library): faded, and drawn smaller by the mapping's
+      // diameter — in both themes and every layout, since it is element data, not layout state.
+      selector: "node[?reference]",
+      style: { opacity: 0.45 },
+    },
+    {
       // Label highlight: nodes outside the highlighted label are dimmed.
       selector: "node[?dimmed]",
       style: { opacity: 0.2 },
+    },
+    {
+      // A reference node outside the highlighted label: dimmed on top of being faded.
+      selector: "node[?dimmed][?reference]",
+      style: { opacity: 0.12 },
     },
     {
       // The ego centre: a gap, an accent ring and a soft accent halo, and the only serif label.

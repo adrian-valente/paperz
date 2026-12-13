@@ -48,7 +48,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from paperz.admin.outputs import attach_primary_types
+from paperz.admin.outputs import attach_primary_types, library_citing_counts
 from paperz.admin.reprocess import enqueue_reprocess
 from paperz.admin.staleness import parse_prompt_version
 from paperz.contracts.analysis import AnalysisSubstepName
@@ -74,7 +74,7 @@ from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
 from paperz.models.reviews import ReviewPage, ReviewPageRevision
-from paperz.queue.service import authors_by_paper, citing_counts, list_item
+from paperz.queue.service import authors_by_paper, list_item
 from paperz.schemas.analysis import ClassificationBasis
 from paperz.schemas.labels import (
     LabelCreate,
@@ -283,13 +283,20 @@ async def _label_name_taken(
 
 
 async def _label_counts(session: AsyncSession, label_ids: list[UUID]) -> dict[UUID, int]:
-    """``{label_id: papers currently carrying it}`` — effective (non-rejected) rows, one query."""
+    """``{label_id: library papers currently carrying it}`` — effective (non-rejected) rows on
+    library papers only, one query. Rows on references (from before the paper left the library)
+    stay in the database but never count."""
     if not label_ids:
         return {}
     rows = (
         await session.execute(
             select(PaperLabel.label_id, func.count(func.distinct(PaperLabel.paper_id)))
-            .where(PaperLabel.label_id.in_(label_ids), effective.effective_row())
+            .join(Paper, Paper.id == PaperLabel.paper_id)
+            .where(
+                PaperLabel.label_id.in_(label_ids),
+                Paper.in_library.is_(True),
+                effective.effective_row(),
+            )
             .group_by(PaperLabel.label_id)
         )
     ).all()
@@ -532,14 +539,15 @@ async def create_label(
 async def get_label(
     session: AsyncSession, label_id: UUID, *, offset: int, limit: int
 ) -> LabelDetail:
-    """One label with its papers (all rows, rejected included, newest assignment first),
-    offset-paginated on the papers. 404 for an unknown label."""
+    """One label with its **library** papers (all rows, rejected included, newest assignment
+    first), offset-paginated on the papers. Rows on references stay in the database but are not
+    listed. 404 for an unknown label."""
     label = await _get_label(session, label_id)
     rows = (
         await session.execute(
             select(PaperLabel, Paper)
             .join(Paper, Paper.id == PaperLabel.paper_id)
-            .where(PaperLabel.label_id == label.id)
+            .where(PaperLabel.label_id == label.id, Paper.in_library.is_(True))
             .order_by(PaperLabel.created_at.desc(), PaperLabel.id.desc())
             .offset(offset)
             .limit(limit + 1)
@@ -549,7 +557,7 @@ async def get_label(
     page = rows[:limit]
     papers = [row.Paper for row in page]
     authors = await authors_by_paper(session, [p.id for p in papers])
-    counts = await citing_counts(session, [p.id for p in papers])
+    counts = await library_citing_counts(session, [p.id for p in papers])
     items = await attach_primary_types(
         session,
         [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in papers],
@@ -642,11 +650,18 @@ async def merge_label(
     if x.pool_id != y.pool_id:
         raise _conflict("labels belong to different pools")
 
-    # 1. Repoint X's paper_labels to Y, per (paper, source). On a conflict Y's row is kept, but
-    #    the higher confidence wins for LLM rows and a human non-rejected row wins over a
+    # 1. Repoint X's paper_labels to Y, per (paper, source) — on **library papers only**: rows
+    #    on references stay untouched (hidden, not rewritten). On a conflict Y's row is kept,
+    #    but the higher confidence wins for LLM rows and a human non-rejected row wins over a
     #    rejected one; X's conflicting row is deleted.
     x_rows = (
-        (await session.execute(select(PaperLabel).where(PaperLabel.label_id == x.id)))
+        (
+            await session.execute(
+                select(PaperLabel)
+                .join(Paper, Paper.id == PaperLabel.paper_id)
+                .where(PaperLabel.label_id == x.id, Paper.in_library.is_(True))
+            )
+        )
         .scalars()
         .all()
     )
@@ -975,11 +990,12 @@ async def attach_label_chips(
 
 
 async def backfill_pool_papers(session: AsyncSession, pool: LabelPool) -> list[Paper]:
-    """The papers the labelling backfill of ``pool`` covers: parsed papers (they carry a PDF)
-    plus parked ``needs_pdf`` papers with a usable abstract (the ``ABSTRACT_MIN_CHARS``
-    threshold), whose labelling for this pool is not current (missing, stale, or an older pool
-    version / prompt version / basis), and that do not have a queued/running item (parked items
-    are reused by the enqueuer)."""
+    """The **library** papers the labelling backfill of ``pool`` covers: parsed papers (they
+    carry a PDF) plus parked ``needs_pdf`` papers with a usable abstract (the
+    ``ABSTRACT_MIN_CHARS`` threshold), whose labelling for this pool is not current (missing,
+    stale, or an older pool version / prompt version / basis), and that do not have a
+    queued/running item (parked items are reused by the enqueuer). References are never
+    labelled."""
     # Lazy imports: the analyze package pulls in litellm (see _basis_of_prompt_version).
     from paperz.pipeline.steps.analyze.classify_type import ABSTRACT_MIN_CHARS
     from paperz.pipeline.steps.analyze.currency import (
@@ -991,9 +1007,12 @@ async def backfill_pool_papers(session: AsyncSession, pool: LabelPool) -> list[P
         Paper.abstract.is_not(None),
         func.length(func.btrim(Paper.abstract)) >= ABSTRACT_MIN_CHARS,
     )
-    eligible = or_(
-        Paper.pdf_status.in_([PdfStatus.FOUND, PdfStatus.UPLOADED]),
-        and_(Paper.status == PaperStatus.NEEDS_PDF, usable_abstract),
+    eligible = and_(
+        Paper.in_library.is_(True),
+        or_(
+            Paper.pdf_status.in_([PdfStatus.FOUND, PdfStatus.UPLOADED]),
+            and_(Paper.status == PaperStatus.NEEDS_PDF, usable_abstract),
+        ),
     )
     papers = (
         (await session.execute(select(Paper).where(eligible).order_by(Paper.created_at, Paper.id)))

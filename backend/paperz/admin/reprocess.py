@@ -24,7 +24,10 @@ abstract-basis backfill), and the runner keeps them parked. So a bulk reprocess 
 - ``stale``: papers with at least one stale analysis output (``paper_classifications.stale`` or
   ``summaries.stale``);
 - ``never_analyzed``: papers with no ``llm`` classification row and no summary;
-- ``all``: every paper (with or without a PDF, when ``steps = ["analyze"]``).
+- ``all``: every **library** paper (with or without a PDF, when ``steps = ["analyze"]``).
+
+All filters cover **library papers only** (``papers.in_library``, sprint 6 library model):
+references are never bulk-reprocessed — nothing is ever enqueued for one.
 
 The estimate is ``papers x median cost per analyzed paper`` from ``llm_usage`` (per-paper total
 cost over all tasks that carry a ``paper_id``, embed included; cache hits count as their recorded
@@ -41,6 +44,7 @@ from paperz.admin.staleness import stale_paper_ids
 from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import ClassificationSource, PdfStatus, QueueItemKind
 from paperz.contracts.pipeline import PIPELINE_ORDER, Priority, StepName
+from paperz.library import library_predicate
 from paperz.models.analysis import PaperClassification, Summary
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
@@ -84,11 +88,13 @@ def start_step_of(steps: list[StepName] | None) -> StepName | None:
 async def papers_for_filter(
     session: AsyncSession, filter_: ReprocessFilter, *, steps: list[StepName] | None = None
 ) -> list[Paper]:
-    """The papers a bulk reprocess covers (see the module docstring for the filters).
+    """The **library** papers a bulk reprocess covers (see the module docstring for the
+    filters).
 
     With ``steps`` exactly ``[analyze]`` the HAS_PDF restriction is dropped, so parked
-    ``needs_pdf`` papers are included and get their abstract-basis type classification."""
-    stmt = select(Paper)
+    ``needs_pdf`` library papers are included and get their abstract-basis type
+    classification."""
+    stmt = select(Paper).where(await library_predicate(session))
     if not _includes_needs_pdf(steps):
         stmt = stmt.where(HAS_PDF)
     if filter_ is ReprocessFilter.ALL:

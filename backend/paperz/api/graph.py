@@ -31,12 +31,15 @@ async def get_local_graph(
     ] = 1,
 ) -> LocalGraphResponse:
     """The compact local graph (design §9.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)
-    returns the paper's ego graph (recursive CTE over ``citations`` in both directions, only
-    in-library papers, see :mod:`paperz.graph`);
-    ``scope=library`` returns all library papers (``center``/``hops`` ignored).
-    Nodes carry the effective primary type (color), in-library citation count (size) and status
-    (``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The
-    response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.
+    returns the paper's ego graph (recursive CTE over ``citations``; the center may be a
+    reference, which then yields exactly its library citers — see :mod:`paperz.graph`);
+    ``scope=library`` returns all library papers plus the references they cite
+    (``center``/``hops`` ignored).
+    Nodes are library papers plus references (``in_library`` marks them); nodes carry the
+    effective primary type (color), in-library citation count (size) and status (``needs_pdf``
+    renders dashed) — reference nodes carry no type or labels; edges come only from library
+    citers and carry their effective citation-type keys (color). The response is capped at
+    ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.
 
     422 when ``scope=ego`` without ``center``; 404 for an unknown center paper."""
     if scope is GraphScope.EGO and center is None:

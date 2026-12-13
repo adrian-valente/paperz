@@ -1,27 +1,25 @@
 /**
- * End-to-end scenario of the core loop (seed, exploration, queue controls, needs_pdf resume) in one
+ * End-to-end scenario of the core loop (add a paper, queue controls, needs_pdf resume) in one
  * Playwright test, against mocked external sources.
  *
  * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
  * two worker replicas). The scenario:
  *
  *   1. bootstrap the admin through /setup;
- *   2. add a seed paper through the UI (a recorded-fixture paper, DOI 10.1038/nature12373);
- *   3. watch it reach `ready` in the library UI — live via SSE, no page reloads;
- *   4. check depth-1 items appear in the queue view;
- *   5. pause the queue and verify nothing new starts while items remain queued;
- *   6. resume;
- *   7. bump a queued item ("Run next") and verify it runs next (via the `queue.item` SSE events, so the
- *      check is robust to the bumped item running and parking again within one poll cycle);
- *   8. upload a PDF for a `needs_pdf` paper from the Needs-PDF page and verify it resumes to
+ *   2. add a paper through the UI (a recorded-fixture paper, DOI 10.1038/nature12373);
+ *   3. watch it reach `ready` in the library UI — live via SSE, no page reloads — and check
+ *      that only that paper was ever queued, and that its references got their metadata
+ *      (linked, with abstracts) while staying out of the library;
+ *   4. add two more papers so the queue holds several items, then pause the queue and verify
+ *      nothing new starts while items remain queued;
+ *   5. resume;
+ *   6. bump a queued item ("Run next") and verify it runs next (via the `queue.item` SSE events,
+ *      so the check is robust to the bumped item running and parking again within one poll cycle);
+ *   7. upload a PDF for the `needs_pdf` paper from the Needs-PDF page and verify it resumes to
  *      `ready`;
- *   9. throughout, poll `GET /api/v1/queue` and assert there is never more than one `running`
- *      item although 2 workers run, and never any depth-3 item.
- *
- * The stack runs with `exploration.max_depth = 2` pinned explicitly by `make e2e` (SQL on the
- * e2e postgres after migrations; the seeded default is 1, migration 0006), so the
- * suite keeps enough queued items to exercise pause/bump and keeps testing "no queue item
- * deeper than max depth".
+ *   8. throughout, poll `GET /api/v1/queue` and assert there is never more than one `running`
+ *      item although 2 workers run, and never a queue item for a paper that is not in the
+ *      library (references are never processed).
  *
  * All waits are condition-based (waitFor / expect polling) with generous timeouts.
  */
@@ -31,7 +29,9 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   InvariantWatch,
   addPaperViaUi,
+  getCitations,
   getPaper,
+  getPaperDetail,
   getQueue,
   listPapers,
   makePdfBuffer,
@@ -40,13 +40,19 @@ import {
   type QueueItemView,
 } from "../helpers";
 
-/** A recorded-fixture seed paper (DOI + arXiv + PubMed/PMC): fixtures win over synthetic. */
-const SEED_IDENTIFIER = "10.1038/nature12373";
-const SEED_TITLE = "Nanometer scale thermometry in a living cell";
+/** A recorded-fixture paper (DOI + arXiv + PubMed/PMC): fixtures win over synthetic. */
+const PAPER_IDENTIFIER = "10.1038/nature12373";
+const PAPER_TITLE = "Nanometer scale thermometry in a living cell";
+/** A synthetic DOI the mock sources treat as open access (deterministic). */
+const EXTRA_DOI_A = "10.9999/paperz-e2e-a";
+/** A synthetic DOI the mock sources deterministically treat as paywalled (no OA candidate). */
+const PAYWALLED_DOI = "10.9999/paperz-e2e-paywalled-1";
 
-test("sprint 1 end-to-end: seed to ready, exploration, queue controls, needs_pdf resume", async ({
+test("sprint 1 end-to-end: add to ready, library-only queue, queue controls, needs_pdf resume", async ({
   page,
 }) => {
+  // Three papers are added and processed one at a time through the mocks.
+  test.setTimeout(16 * 60 * 1000);
   const watch = new InvariantWatch(page);
   const polling = watch.run();
   try {
@@ -67,48 +73,77 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     (window as unknown as { __e2eMarker?: string }).__e2eMarker = "alive";
   });
 
-  // 2. Add the seed through the add-paper dialog.
-  const seedId = await addPaperViaUi(page, SEED_IDENTIFIER);
+  // 2. Add the paper through the add-paper dialog.
+  const paperId = await addPaperViaUi(page, PAPER_IDENTIFIER);
 
-  // 3. Watch the seed reach `ready` in the library UI (live updates, no reloads).
-  // The Library lists resolved papers only, so the row appears once the seed's resolve
-  // step has completed (hence the generous timeout), then flips to Ready via SSE.
-  // The reading list only shows unusual statuses; every row carries its status in data-status.
-  const seedRow = page.getByRole("listitem", { name: SEED_TITLE });
-  await expect(seedRow).toBeVisible({ timeout: 180_000 });
-  await expect(seedRow).toHaveAttribute("data-status", "ready", { timeout: 180_000 });
-  // The OA seed got its PDF downloaded and stored.
+  // 3. While it processes, only its own queue item exists: sample the queue together with the
+  //    detail until the paper is ready, recording every paper id ever seen in the queue.
+  //    The invariant watcher (polling every 400 ms for the whole run) additionally asserts no
+  //    queue item is ever for a paper outside the library.
+  const seenInLibrary = new Map<string, boolean>();
+  await waitFor(
+    async () => {
+      const queue = await getQueue(page);
+      for (const item of [queue.running, ...queue.next_items]) {
+        if (item !== null) seenInLibrary.set(item.paper.id, item.paper.in_library);
+      }
+      const detail = await getPaperDetail(page, paperId);
+      return detail.status === "ready";
+    },
+    { description: "the added paper reaches ready (queue sampled meanwhile)", timeoutMs: 300_000 },
+  );
+  expect(seenInLibrary.get(paperId), "the added paper was queued").toBe(true);
+  expect(
+    [...seenInLibrary.values()].every((inLibrary) => inLibrary),
+    "every queued paper is in the library (references are never queued)",
+  ).toBe(true);
+
+  // The library row reached `ready` too, live via SSE (no reloads): the reading list only shows
+  // unusual statuses, and every row carries its status in data-status.
+  const paperRow = page.getByRole("listitem", { name: PAPER_TITLE });
+  await expect(paperRow).toBeVisible({ timeout: 60_000 });
+  await expect(paperRow).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
+  // The OA paper got its PDF downloaded and stored.
   await expect
-    .poll(async () => (await getPaper(page, seedId)).pdf_status, { timeout: 30_000 })
+    .poll(async () => (await getPaper(page, paperId)).pdf_status, { timeout: 30_000 })
     .toBe("found");
-  // The seed's references were discovered as an exploration run.
-  await expect
-    .poll(
-      async () => {
-        const response = await page.request.get("/api/v1/exploration-runs?limit=50");
-        if (!response.ok()) return -1;
-        const body = (await response.json()) as {
-          items: Array<{ counts: { discovered: number } }>;
-        };
-        return body.items.length === 1 ? body.items[0].counts.discovered : -1;
-      },
-      { timeout: 60_000 },
-    )
-    .toBeGreaterThanOrEqual(3);
 
-  // 4. Depth-1 items appear in the queue view (Activity, the Up next list's depth cells).
+  // The paper's references got their metadata (linked, with abstracts) but stayed out of the
+  // library: the library list is library-only, and the reference rows are not in it.
+  const outEdges = await getCitations(page, paperId, "out");
+  const linked = outEdges.filter((edge) => edge.cited != null);
+  expect(linked.length, "the paper's references are linked").toBeGreaterThanOrEqual(3);
+  const libraryIds = new Set((await listPapers(page)).map((item) => item.id));
+  for (const edge of linked.slice(0, 3)) {
+    const citedId = edge.cited!.id;
+    expect(libraryIds.has(citedId), "a reference is not in the library list").toBe(false);
+    const citedDetail = await getPaperDetail(page, citedId);
+    expect(citedDetail.in_library).toBe(false);
+    expect(citedDetail.abstract, "the references step fetched the reference's abstract").toBeTruthy();
+  }
+
+  // 4. Add an open-access paper and a paywalled one, so the queue holds several items (one
+  //    runs, one waits), then pause: the running item finishes its step, then nothing new
+  //    starts while items remain.
+  const extraIdA = await addPaperViaUi(page, EXTRA_DOI_A);
+  const paywalledId = await addPaperViaUi(page, PAYWALLED_DOI);
+  await waitFor(
+    async () => {
+      const queue = await getQueue(page);
+      const open = [queue.running, ...queue.next_items].filter((item) => item !== null);
+      // Both added papers have an open item (one may already run), and at least one waits in
+      // the Up next list for the pause/bump steps below.
+      return (
+        open.some((item) => item.paper.id === extraIdA) &&
+        open.some((item) => item.paper.id === paywalledId) &&
+        open.filter((item) => item.state === "queued").length >= 1
+      );
+    },
+    { description: "the two added papers hold open queue items", timeoutMs: 60_000 },
+  );
   await page.getByRole("link", { name: "Activity", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
-  await waitFor(
-    async () => (await getQueue(page)).next_items.some((i) => i.depth === 1 && i.state === "queued"),
-    { description: "depth-1 items queued after the seed", timeoutMs: 120_000 },
-  );
-  await expect(async () => {
-    const depthCells = await page.getByTestId("queue-item-depth").allTextContents();
-    expect(depthCells).toContain("depth 1");
-  }).toPass({ timeout: 60_000 });
 
-  // 5. Pause: the running item finishes its step, then nothing new starts while items remain.
   await pauseQueueViaUi(page);
   await waitFor(async () => (await getQueue(page)).running === null, {
     description: "the running item drains after pausing",
@@ -132,14 +167,14 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   );
   expect(pausedViolations, "no new item may start while paused").toEqual([]);
 
-  // 6. Resume: claiming continues.
+  // 5. Resume: claiming continues.
   await resumeQueueViaUi(page);
   await waitFor(async () => (await getQueue(page)).running !== null, {
     description: "an item starts running after resume",
     timeoutMs: 60_000,
   });
 
-  // 7. Bump a queued item: it must run next. Races handled explicitly:
+  // 6. Bump a queued item: it must run next. Races handled explicitly:
   //    - the bumped item can run and park again within one poll cycle, so the assertion uses
   //      the live `queue.item` SSE events (which cannot be missed) instead of polling `running`;
   //    - the target is taken from the UI table itself (first row's paper link), so the row
@@ -179,12 +214,12 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
       .waitForSelector("[data-queue-item] a[href*='/papers/']", { timeout: 5_000 })
       .catch(() => null);
     const href = await firstRow.locator("a[href*='/papers/']").first().getAttribute("href").catch(() => null);
-    const paperId = href?.split("/papers/")[1];
-    if (paperId === undefined) {
+    const rowPaperId = href?.split("/papers/")[1];
+    if (rowPaperId === undefined) {
       continue;
     }
     const overview = await getQueue(page);
-    targetItem = overview.next_items.find((i) => i.paper.id === paperId && i.state === "queued");
+    targetItem = overview.next_items.find((i) => i.paper.id === rowPaperId && i.state === "queued");
     if (targetItem === undefined) {
       continue;
     }
@@ -228,16 +263,15 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     `the bumped item (${targetItem!.paper.title}) must be the first to run after the bump`,
   ).toBe(targetItem!.id);
 
-  // 8. A paywalled reference ends up `needs_pdf`; upload a PDF from the Needs-PDF page and
-  //    check the paper resumes to `ready`.
-  await waitFor(async () => (await listPapers(page, "&status=needs_pdf")).length > 0, {
-    description: "a needs_pdf paper appears",
+  // 7. The paywalled paper the user added ends up `needs_pdf`; upload a PDF from the Needs-PDF
+  //    page and check the paper resumes processing.
+  await waitFor(async () => (await getPaper(page, paywalledId)).status === "needs_pdf", {
+    description: "the paywalled paper parks at needs_pdf",
     timeoutMs: 240_000,
   });
-  const needsPdf = (await listPapers(page, "&status=needs_pdf"))[0];
   await page.getByRole("link", { name: "Needs PDF", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Needs PDF" })).toBeVisible();
-  const needsRow = page.locator(`[role="listitem"]:has(a[href*="${needsPdf.id}"])`);
+  const needsRow = page.locator(`[role="listitem"]:has(a[href*="${paywalledId}"])`);
   await expect(needsRow).toBeVisible({ timeout: 60_000 });
   await needsRow.locator('input[type="file"]').setInputFiles({
     name: "uploaded.pdf",
@@ -247,20 +281,19 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await expect(needsRow.getByText("uploaded — the paper resumes processing")).toBeVisible({
     timeout: 60_000,
   });
-  await waitFor(async () => (await getPaper(page, needsPdf.id)).status !== "needs_pdf", {
+  await waitFor(async () => (await getPaper(page, paywalledId)).status !== "needs_pdf", {
     description: "the uploaded paper leaves needs_pdf",
     timeoutMs: 60_000,
   });
-  await waitFor(async () => (await getPaper(page, needsPdf.id)).status === "ready", {
+  await waitFor(async () => (await getPaper(page, paywalledId)).status === "ready", {
     description: "the uploaded paper reaches ready",
-    timeoutMs: 240_000,
+    timeoutMs: 300_000,
   });
 
-  // 9. Invariants held for the whole run: at most one `running` item (2 workers), no depth-3
-  //    queue items.
+  // 8. Invariants held for the whole run: at most one `running` item (2 workers), and no queue
+  //    item for a reference (a paper not in the library).
   expect(watch.violations).toEqual([]);
   expect(watch.maxRunning).toBeLessThanOrEqual(1);
-  expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
   // The UI updated live the whole time: no full page reload wiped the marker.
   expect(await page.evaluate(() => (window as unknown as { __e2eMarker?: string }).__e2eMarker)).toBe(
     "alive",

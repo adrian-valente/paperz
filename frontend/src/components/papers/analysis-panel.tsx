@@ -25,7 +25,7 @@ export function AnalysisPanel({ paper }: { paper: PaperDetail }) {
   const outputs = paper.analysis_outputs ?? [];
   const stale = staleOutputs(outputs).length;
   const analyzedAt = classification?.updated_at ?? paper.summary?.created_at ?? null;
-  const note = STATUS_NOTES[paper.analysis_status];
+  const note = paper.analysis_status != null ? STATUS_NOTES[paper.analysis_status] : undefined;
 
   return (
     <div className="flex flex-col gap-2 text-[0.84375rem] leading-5" data-testid="analysis-panel">

@@ -29,7 +29,6 @@ import {
   LIVE_EVENTS,
   libraryWithLive,
   measureLibraryScroll,
-  NO_SEED_LABEL_ID,
 } from "./fixtures/library.ts";
 import {
   collapseIfOpen,
@@ -38,11 +37,11 @@ import {
   labelByName,
   NO_REVIEW_LABEL,
   openIfClosed,
+  scheduleReviewBuild,
   scrollIntoView,
-  seedReviewBuild,
 } from "./fixtures/labels.ts";
-import { analyzingBert, ANALYZING_BERT_EVENTS, BERT_ID, EXPLORED_ID, FREEHAND_ID, NO_PDF_ID } from "./fixtures/papers.ts";
-import { ATTENTION_ID, GRAPH_SELECTED_FIXTURES, selectGraphNode } from "./fixtures/graph.ts";
+import { analyzingBert, ANALYZING_BERT_EVENTS, BERT_ID, FREEHAND_ID, NO_PDF_ID, REFERENCE_ID } from "./fixtures/papers.ts";
+import { ATTENTION_ID, GRAPH_REFERENCE_SELECTED_FIXTURES, GRAPH_SELECTED_FIXTURES, REFERENCE_NODE_ID, selectGraphNode } from "./fixtures/graph.ts";
 import { busyQueue, emptySourceUsage, pausedQueue } from "./fixtures/queue.ts";
 import {
   brokenFreehand,
@@ -154,7 +153,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library",
     path: "/library",
-    description: "The library's default view, the seeds: today's two live seeds, then the sample's seeds",
+    description: "The library's default view: today's two live papers, then the sample's library papers",
     ready: 'role=listitem >> text="Analyzing · summary"',
     fixtures: libraryWithLive,
     events: LIVE_EVENTS,
@@ -217,7 +216,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-keyboard",
     path: "/library",
-    description: "Seeds, a row selected with the keyboard (slide 03, note 4)",
+    description: "The library, a row selected with the keyboard (slide 03, note 4)",
     ready: "role=list[name=\"Papers\"]",
     actions: [
       async (page) => {
@@ -230,7 +229,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-label-picker",
     path: "/library",
-    description: "Seeds with the Label filter open: one combobox over every pool (slide 03, note 2)",
+    description: "The library with the Label filter open: one combobox over every pool (slide 03, note 2)",
     ready: "role=list[name=\"Papers\"]",
     actions: [click('role=button[name="Label"]'), waitFor('role=listbox[name="Labels"] >> role=option')],
   },
@@ -250,8 +249,8 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-no-match",
     path: "/library?q=zeppelin",
-    description: "No seed matches the free-form filter: Show all papers that match, Clear filters",
-    ready: 'text="No seeds match these filters."',
+    description: "No library paper matches the free-form filter: Clear filters",
+    ready: 'text="No library paper matches these filters."',
   },
   {
     name: "library-empty",
@@ -262,62 +261,41 @@ export const ROUTES: ShotRoute[] = [
   },
   {
     name: "library-perf",
-    path: "/library?seed=all",
+    path: "/library",
     description: "452 rows: wheels through the whole reading list and prints frame times and long tasks",
     fixtures: largeLibrary,
     actions: [measureLibraryScroll],
     optIn: true,
   },
   {
-    name: "library-all",
-    path: "/library?seed=all",
-    description: "Origin: All papers: seeds (with their Seed mark) and explored papers; the pill's × returns to Seeds",
-    ready: 'role=listitem >> text="Analyzing · summary"',
-    fixtures: libraryWithLive,
-    events: LIVE_EVENTS,
-  },
-  {
-    name: "library-origin-picker",
-    path: "/library",
-    description: "The Origin pill open on the default (Seeds): Seeds / Explored / All papers",
-    ready: 'role=list[name="Papers"]',
-    actions: [click('role=button[name="Origin: Seeds"]'), waitFor('role=listbox[name="Origin"]')],
-  },
-  {
-    name: "library-label-no-seed",
-    path: `/library?label_id=${NO_SEED_LABEL_ID}`,
-    description: "A label only explored papers carry: its seeds view is empty and offers all its papers",
-    ready: 'text="No seed carries this label."',
-  },
-  {
     name: "library-sort-menu",
-    path: "/library?seed=all",
+    path: "/library",
     description: "The sort menu open: Recently added, Year (newest / oldest first), Title, First author",
     ready: 'role=list[name="Papers"]',
     actions: [click('role=button[name="Sort: Recently added"]'), waitFor('role=menuitemradio[name=/First author/]')],
   },
   {
     name: "library-sort-year",
-    path: "/library?seed=all&sort=year_desc",
-    description: "All papers by year, newest first, under year headings",
+    path: "/library?sort=year_desc",
+    description: "The library by year, newest first, under year headings",
     ready: 'role=list[name="Papers"]',
   },
   {
     name: "library-sort-year-asc",
-    path: "/library?seed=all&sort=year_asc",
-    description: "All papers by year, oldest first",
+    path: "/library?sort=year_asc",
+    description: "The library by year, oldest first",
     ready: 'role=list[name="Papers"]',
   },
   {
     name: "library-sort-title",
-    path: "/library?seed=all&sort=title",
-    description: "All papers by title, A to Z, under letter headings",
+    path: "/library?sort=title",
+    description: "The library by title, A to Z, under letter headings",
     ready: 'role=list[name="Papers"]',
   },
   {
     name: "library-sort-author",
-    path: "/library?seed=all&sort=author",
-    description: "All papers by the first author's family name, under letter headings",
+    path: "/library?sort=author",
+    description: "The library by the first author's family name, under letter headings",
     ready: 'role=list[name="Papers"]',
   },
   {
@@ -331,7 +309,7 @@ export const ROUTES: ShotRoute[] = [
     name: "paper-freehand",
     path: `/papers/${FREEHAND_ID}`,
     ready: PAPER_READY,
-    description: "Freehand: seed, two labels, a note, two annotations, unresolved references",
+    description: "Freehand: in the library, two labels, a note, two annotations, unresolved references",
     actions: [closedRows],
   },
   {
@@ -425,18 +403,21 @@ export const ROUTES: ShotRoute[] = [
     ],
   },
   {
-    name: "paper-explored",
-    path: `/papers/${EXPLORED_ID}`,
-    ready: PAPER_READY,
-    description: "An explored paper: Make seed in the action row, between Note and More",
-    actions: [closedRows],
+    name: "reference-page",
+    path: `/papers/${REFERENCE_ID}`,
+    ready: 'role=heading[name=/GeoTransolver/]',
+    description: "A reference page: the Reference eyebrow, Add to library, external links, the abstract, Cited by in your library",
   },
   {
-    name: "paper-make-seed",
-    path: `/papers/${EXPLORED_ID}`,
-    ready: PAPER_READY,
-    description: "Make seed's confirm: what happens, with the server's count of unprocessed references",
-    actions: [closedRows, click('role=button[name="Make seed"]'), waitFor('role=dialog[name="Make this paper a seed?"]')],
+    name: "reference-page-cited-by",
+    path: `/papers/${REFERENCE_ID}`,
+    ready: 'role=heading[name=/GeoTransolver/]',
+    description: "A reference page scrolled to Cited by in your library, a context card open",
+    actions: [
+      scrollIntoView('role=heading[name="Cited by in your library"]'),
+      click('[data-testid="cited-by-panel"] li >> nth=0 >> role=button[name=/citation context/]'),
+      waitFor('[data-testid="citation-context-card"]'),
+    ],
   },
   { name: "settings", path: "/settings", description: "Settings as the admin (account, tokens, invites, users)" },
   {
@@ -504,7 +485,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "queue",
     path: "/queue",
-    description: "Activity at work: the running item's step track, the numbers, up next, runs",
+    description: "Activity at work: the running item's step track, the numbers, up next",
     fixtures: busyQueue,
     ready: 'role=heading[name="Activity"]',
     events: [
@@ -524,7 +505,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "queue-full",
     path: "/queue",
-    description: "Activity at work, the whole page (failed row, runs, paused source)",
+    description: "Activity at work, the whole page (failed row, paused source)",
     fixtures: busyQueue,
     ready: 'role=heading[name="Activity"]',
     actions: [hover('role=listitem[name=/Mid-Harness/]')],
@@ -533,10 +514,10 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "queue-counts",
     path: "/queue",
-    description: "Activity: the counts by state and depth behind the first number",
+    description: "Activity: the counts by state behind the first number",
     fixtures: busyQueue,
     ready: 'role=heading[name="Activity"]',
-    actions: [click('role=button[name=/up next: counts/]'), waitFor("text=By depth")],
+    actions: [click('role=button[name=/up next: counts/]'), waitFor("text=By state")],
   },
   {
     name: "queue-paused",
@@ -705,14 +686,14 @@ export const ROUTES: ShotRoute[] = [
     path: `/labels/${NO_REVIEW_LABEL.id}`,
     description: "The first review being written (queued)",
     ready: 'role=heading[name="Structural Crashworthiness"]',
-    actions: [seedReviewBuild(NO_REVIEW_LABEL.id, { kind: "write", phase: "queued" })],
+    actions: [scheduleReviewBuild(NO_REVIEW_LABEL.id, { kind: "write", phase: "queued" })],
   },
   {
     name: "label-rebuilding",
     path: `/labels/${ED_ID}`,
     description: "An update in progress: the quiet status line under the action row",
     ready: 'role=heading[name="Explicit Dynamics"]',
-    actions: [seedReviewBuild(ED_ID, { kind: "update", phase: "running" })],
+    actions: [scheduleReviewBuild(ED_ID, { kind: "update", phase: "running" })],
   },
   {
     name: "label-build-failed",
@@ -720,7 +701,7 @@ export const ROUTES: ShotRoute[] = [
     description: "The build failed: the error and Retry",
     ready: 'role=heading[name="Explicit Dynamics"]',
     fixtures: failedRun,
-    actions: [seedReviewBuild(ED_ID, { kind: "update", phase: "failed" })],
+    actions: [scheduleReviewBuild(ED_ID, { kind: "update", phase: "failed" })],
   },
   {
     name: "labels-new-label",
@@ -772,6 +753,14 @@ export const ROUTES: ShotRoute[] = [
     path: `/graph?center=${BERT_ID}&hops=1`,
     description: "BERT's ego graph (68 nodes), force layout",
     ready: "css=canvas",
+  },
+  {
+    name: "graph-bert-reference-selected",
+    path: `/graph?center=${BERT_ID}&hops=1`,
+    description: "BERT's ego graph with a reference node selected: the quiet sheet (Open, Add to library)",
+    ready: "css=canvas",
+    fixtures: GRAPH_REFERENCE_SELECTED_FIXTURES,
+    actions: [selectGraphNode(REFERENCE_NODE_ID), waitFor("text=Not in your library")],
   },
   {
     name: "graph-bert-year-selected",

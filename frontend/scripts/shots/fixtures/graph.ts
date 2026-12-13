@@ -3,8 +3,9 @@
  * references, 49 papers citing it): the ten references of the sample keep their real titles,
  * citation types and the ids `papers.ts` gives them (so their contexts resolve); the other
  * references are real BERT references with illustrative types; the citing papers are the
- * library rows (BERT aside) plus 20 well-known follow-ups (illustrative). Node types, sizes, labels and the
- * cross edges are illustrative, as on the slide.
+ * library rows (BERT aside) plus 20 well-known follow-ups (illustrative, in the library). Node
+ * types, sizes, labels and the cross edges are illustrative, as on the slide. The reference
+ * nodes (`in_library` false) are the faded, smaller ones.
  *
  * `/graph` (library scope) answers the same nodes; `?center=<library row>` answers that row's
  * neighbourhood. `GRAPH_SELECTED_FIXTURES` adds the detail and the citation context of
@@ -51,6 +52,8 @@ interface Reference {
   types: CitationTypeKey[];
   cited: number;
   labels?: string[];
+  /** A reference that is also in the library (then its node is a full library node). */
+  inLibrary?: boolean;
 }
 
 /** The sample's references keep the ids of `papers.ts` (`uuid(0xe0, n)`) and their real types. */
@@ -68,7 +71,7 @@ const REFERENCES: Reference[] = [
     types: reference.types,
     cited: SAMPLE_REFERENCE_CITED[index] ?? 1,
   })),
-  { id: ATTENTION_ID, title: "Attention Is All You Need", year: 2017, type: "method", types: ["builds_on", "uses_method"], cited: 31, labels: ["Transformer Architecture"] },
+  { id: ATTENTION_ID, title: "Attention Is All You Need", year: 2017, type: "method", types: ["builds_on", "uses_method"], cited: 31, labels: ["Transformer Architecture"], inLibrary: true },
   { id: uuid(0x90, 2), title: "Deep contextualized word representations", year: 2018, type: "method", types: ["compares_against"], cited: 22 },
   { id: uuid(0x90, 3), title: "Improving Language Understanding by Generative Pre-Training", year: 2018, type: "method", types: ["compares_against"], cited: 15, labels: ["Transformer Architecture"] },
   { id: uuid(0x90, 4), title: "GLUE: A Multi-Task Benchmark and Analysis Platform for Natural Language Understanding", year: 2018, type: "observation", types: ["uses_data"], cited: 18, labels: ["AI Benchmark"] },
@@ -118,8 +121,8 @@ const referenceNodes: GraphNode[] = REFERENCES.map((reference) => ({
   id: reference.id,
   title: reference.title,
   year: reference.year,
-  status: "unprocessed",
-  in_library: false,
+  status: reference.inLibrary === true ? "ready" : "unprocessed",
+  in_library: reference.inLibrary === true,
   primary_type: typeRef(reference.type),
   in_library_citations: reference.cited,
   label_ids: labelIds(...(reference.labels ?? [])),
@@ -201,7 +204,7 @@ const GRAPH_DETAILS = new Map<string, PaperDetail>(
       title: node.title,
       year: node.year,
       venue: null,
-      in_library: false,
+      in_library: node.in_library,
       status: node.status,
       authors: [],
       citation_key: null,
@@ -278,6 +281,31 @@ export const GRAPH_SELECTED_FIXTURES: FixtureRoute[] = [
   get("/api/v1/papers/{paper_id}", ({ params }) => (params.paper_id === ATTENTION_ID ? ATTENTION_DETAIL : undefined)),
   get("/api/v1/papers/{paper_id}/citations", ({ params, query }) =>
     params.paper_id === BERT_ID && query.get("direction") === "out" ? ATTENTION_CITATIONS : undefined,
+  ),
+];
+
+/** A reference node ("Deep contextualized word representations", cited by BERT). */
+export const REFERENCE_NODE_ID = uuid(0x90, 2);
+
+/** For the shot with a reference node selected: its detail (a reference page's content). */
+export const GRAPH_REFERENCE_SELECTED_FIXTURES: FixtureRoute[] = [
+  get("/api/v1/papers/{paper_id}", ({ params }) =>
+    params.paper_id === REFERENCE_NODE_ID
+      ? {
+          ...GRAPH_DETAILS.get(REFERENCE_NODE_ID)!,
+          in_library: false,
+          status: "unprocessed",
+          authors: [
+            { id: uuid(0x95, 1), name: "E. Peters" },
+            { id: uuid(0x95, 2), name: "C. L. Manning" },
+            { id: uuid(0x95, 3), name: "L. M. S.Uy" },
+            { id: uuid(0x95, 4), name: "A. N. Researcher" },
+          ],
+          abstract:
+            "Contextual word representations derived from language models outperform static word vectors on many tasks; we show that deep bidirectional LMs can be used as word representations with state-of-the-art results on a range of tasks.",
+          ids: { doi: "10.18653/v1/N18-1108", arxiv_id: null, s2_id: null },
+        }
+      : undefined,
   ),
 ];
 

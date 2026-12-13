@@ -45,8 +45,8 @@ vi.mock("@/lib/pdfjs", async () => await import("@/components/reader/pdfjs-fake"
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const SEED = makeDetail({
-  id: "seed-1",
+const LIB = makeDetail({
+  id: "lib-1",
   title: "Attention Is All You Need",
   status: "ready",
   pdf_status: "found",
@@ -103,13 +103,13 @@ beforeEach(() => {
   pdfjsFake.reset();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
-  installFakeBackend({ papers: [SEED] });
+  installFakeBackend({ papers: [LIB] });
   installAnnotationsApi({ annotations: [A_PAGE1, A_OTHER_PDF], currentArtifactId: ARTIFACT_CURRENT });
 });
 
 describe("reader annotations: popover vs scroll/zoom, deep-link edges", () => {
   it("closes the selection popover when the reader scrolls while it is open", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     // The annotations are drawn (the list itself is one click away below 1100 px).
     await waitFor(() => expect(screen.getByTestId("annotation-rect-ann-p1-0")).toBeInTheDocument(), { timeout: 5000 });
@@ -119,7 +119,7 @@ describe("reader annotations: popover vs scroll/zoom, deep-link edges", () => {
   });
 
   it("closes the selection popover when zooming while it is open", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     // The annotations are drawn (the list itself is one click away below 1100 px).
     await waitFor(() => expect(screen.getByTestId("annotation-rect-ann-p1-0")).toBeInTheDocument(), { timeout: 5000 });
@@ -129,7 +129,7 @@ describe("reader annotations: popover vs scroll/zoom, deep-link edges", () => {
   });
 
   it("treats an unknown ?annotation=<id> as a harmless one-shot (no selection, no scroll, no crash)", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read?annotation=does-not-exist");
+    renderAt("/papers/lib-1/read?annotation=does-not-exist");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     fireEvent.click(await screen.findByTestId("annotations-toggle", undefined, { timeout: 5000 }));
     const sidebar = await screen.findByTestId("annotation-sidebar", undefined, { timeout: 5000 });
@@ -140,7 +140,7 @@ describe("reader annotations: popover vs scroll/zoom, deep-link edges", () => {
   });
 
   it("selects an ?annotation=<id> on another PDF in the list (opened on it) without scrolling", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read?annotation=ann-old");
+    renderAt("/papers/lib-1/read?annotation=ann-old");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     const item = await screen.findByTestId("sidebar-annotation-ann-old", undefined, { timeout: 5000 });
     await waitFor(() => expect(item).toHaveAttribute("data-selected", "true"), { timeout: 5000 });

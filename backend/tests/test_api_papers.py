@@ -55,6 +55,7 @@ PDF_BYTES = (
 
 
 async def _paper(db: AsyncSession, **kwargs: object) -> Paper:
+    kwargs.setdefault("in_library", True)  # the paper-page routes are library-paper routes (L2)
     paper = Paper(**kwargs)
     db.add(paper)
     await db.flush()
@@ -272,7 +273,13 @@ async def _library(db: AsyncSession) -> dict[str, Paper]:
         pdf_status=PdfStatus.NOT_FOUND,
         in_library=True,
     )
-    stub = await _paper(db, title="Stubborn Graph Paper", year=2020, status=PaperStatus.UNPROCESSED)
+    stub = await _paper(
+        db,
+        title="Stubborn Graph Paper",
+        year=2020,
+        status=PaperStatus.UNPROCESSED,
+        in_library=False,
+    )
     # The three library papers are listed; the unprocessed reference stub is not.
     for processed in (seed, ref, paywalled):
         await _mark_resolved(db, processed)

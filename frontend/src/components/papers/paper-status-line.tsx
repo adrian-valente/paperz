@@ -1,5 +1,6 @@
 /**
- * The quiet status line of the paper header (A4, slides 04 and 13): one line under the action row,
+ * The quiet status line of the paper header (A4, slides 04 and 13): one line at the right of the
+ * header's fixed-height eyebrow row (so it appears and disappears without shifting the page),
  * shown only while something runs or waits ("Analyzing · summary, step 2 of 7", "Queued ·
  * position 3", "Waiting for a PDF", an upload in flight) or failed (the error and Retry). When the
  * paper is ready and nothing is queued there is no line at all. It truncates rather than wraps,
@@ -209,11 +210,14 @@ export function PaperStatusLine({
   substep,
   local,
   onPickPdf,
+  className,
 }: {
   paper: PaperDetail;
   substep: string | null;
   local: PaperLocalActivity;
   onPickPdf: () => void;
+  /** Placement in the caller's row (the header's eyebrow row, so it never shifts the page). */
+  className?: string;
 }) {
   const line = computeLine(paper, substep, local, onPickPdf);
   if (line === null) return null;
@@ -222,7 +226,10 @@ export function PaperStatusLine({
       role="status"
       data-testid="paper-status-line"
       data-tone={line.tone}
-      className="mt-3.5 flex h-5 min-w-0 items-center gap-2.5 text-[0.8125rem] whitespace-nowrap text-ink-2"
+      className={cn(
+        "flex h-[18px] min-w-0 items-center gap-2.5 text-[0.8125rem] whitespace-nowrap text-ink-2",
+        className,
+      )}
     >
       {line.icon}
       <span className={cn("shrink-0 font-[560]", line.tone === "failed" ? "text-danger" : "text-ink")}>

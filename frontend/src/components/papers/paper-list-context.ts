@@ -4,7 +4,7 @@
  * A list that links to paper pages (the library, search results, a paper's references) records
  * its paper ids in order, a short label and its own URL when the user opens one of them:
  *
- *   rememberPaperList({ ids: rows.map((row) => row.id), label: "Seeds", href: "/library" });
+ *   rememberPaperList({ ids: rows.map((row) => row.id), label: "All papers", href: "/library" });
  *
  * The paper page then steps through that list with J (next) and K (previous), and its back link
  * reads "‹ <label>" and returns to `href`. Stored per tab in `sessionStorage`, so a reload keeps
@@ -23,9 +23,9 @@ export const MAX_PAPER_LIST_IDS = 5000;
 export interface PaperListContext {
   /** Paper ids in the order the list shows them. */
   ids: string[];
-  /** What the back link says ("Seeds", "All papers", a label, "Search"). */
+  /** What the back link says ("All papers", a label, "Search"). */
   label: string;
-  /** Where the back link goes (path + query, e.g. "/library?seed=all"). */
+  /** Where the back link goes (path + query, e.g. "/library?type=method"). */
   href: string;
 }
 

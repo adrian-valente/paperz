@@ -206,6 +206,7 @@ async def make_paper(
         year=year,
         status=status,
         embedding=embedding,
+        in_library=True,  # review builds read library papers only (L2)
     )
     session.add(paper)
     await session.flush()

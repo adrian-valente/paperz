@@ -330,7 +330,7 @@ async def test_scope_library_matches_get_papers_default(
         ready = await make_paper(
             db, title="Ready attention", abstract="About attention.", status=PaperStatus.READY
         )
-        reference = await make_paper(
+        await make_paper(
             db,
             title="Reference stub attention",
             abstract="About attention.",
@@ -388,6 +388,7 @@ async def test_scope_library_matches_get_papers_default(
             SEARCH_PATH, params={"q": "attention", "mode": "fulltext", "scope": "all"}
         )
         all_ids = {r["paper"]["id"] for r in all_resp.json()["results"]}
-        assert all_ids == listed | {str(reference.id)}
+        # scope=all is library-only too (L2): the reference never matches, in any scope
+        assert all_ids == listed
     finally:
         api_app.dependency_overrides.pop(get_llm_client, None)

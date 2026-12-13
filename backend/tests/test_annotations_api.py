@@ -96,6 +96,7 @@ def as_user(api_app: FastAPI) -> Iterator[Callable[[AuthenticatedUser], None]]:
 
 
 async def _paper(db: AsyncSession, **kwargs: object) -> Paper:
+    kwargs.setdefault("in_library", True)  # annotations are a library-paper write (L2 guard)
     paper = Paper(title="A Paper", status=PaperStatus.READY, **kwargs)
     db.add(paper)
     await db.flush()

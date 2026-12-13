@@ -56,12 +56,12 @@ describe("Reading previews", () => {
     expect(summaryPreview(null)).toEqual({ preview: null, meta: null });
   });
 
-  it("References: in library, not in library, unresolved", () => {
+  it("References: in library, references, unresolved", () => {
     expect(referencesPreview({ total: 63, linked: 59, in_library: 59, unresolved: 4, by_type: {} })).toBe(
       "59 in library · 4 unresolved",
     );
     expect(referencesPreview({ total: 30, linked: 21, in_library: 14, unresolved: 9, by_type: {} })).toBe(
-      "14 in library · 7 not in library · 9 unresolved",
+      "14 in library · 7 references · 9 unresolved",
     );
     expect(referencesPreview({ total: 0 })).toBe("No references recorded yet");
     expect(referencesPreview(undefined)).toBe("No references recorded yet");
@@ -98,8 +98,8 @@ describe("Record previews", () => {
   });
 
   it("Details: identifiers, then the origin", () => {
-    const seed = makeDetail({ ids: { arxiv_id: "2612.02442" }, in_library: true, created_at: "2026-12-05T09:41:00Z" });
-    expect(detailsPreview(seed)).toMatch(/^arXiv 2612\.02442 · In your library, added /);
+    const paper = makeDetail({ ids: { arxiv_id: "2612.02442" }, in_library: true, created_at: "2026-12-05T09:41:00Z" });
+    expect(detailsPreview(paper)).toMatch(/^arXiv 2612\.02442 · In your library, added /);
     expect(detailsPreview(makeDetail({ ids: {}, in_library: false }))).toBe("Reference");
   });
 

@@ -77,6 +77,7 @@ async def make_user(db_session: AsyncSession, email: str = "alice@example.com") 
 async def make_paper(db_session: AsyncSession, title: str = "A paper", **kwargs: Any) -> Paper:
     kwargs.setdefault("status", PaperStatus.READY)
     kwargs.setdefault("pdf_status", PdfStatus.FOUND)
+    kwargs.setdefault("in_library", True)  # label views cover library papers only (L2)
     paper = Paper(title=title, **kwargs)
     db_session.add(paper)
     await db_session.flush()

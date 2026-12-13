@@ -1,9 +1,9 @@
 /**
- * The source list (A1, slide 02): Library and Needs PDF with counts (skeletons while they load,
+ * The source list (A1, slide 02): All and Needs PDF with counts (skeletons while they load,
  * never zeros), links following the URL contract, the active entry from the URL, label pools as
  * remembered disclosure groups with per-label counts, All labels, Graph, Activity with the live
  * ring, Settings, the user menu and the attribution; no admin pages (they are in Settings).
- * Library is the one library entry (its count: all library papers); a label's count is
+ * All is the one library entry (its count: all library papers); a label's count is
  * its library papers, the busiest labels still ranked by their papers.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -85,18 +85,16 @@ function hrefOf(link: HTMLElement): string {
 }
 
 describe("Sidebar: library", () => {
-  it("links Library and Needs PDF, Library counting the library papers", async () => {
+  it("links All and Needs PDF, All counting the library papers", async () => {
     renderApp("/settings");
     const nav = within(await mainNav());
     const library = within(nav.getByRole("group", { name: "Library" }));
 
-    const entry = library.getByRole("link", { name: "Library" });
+    const entry = library.getByRole("link", { name: "All" });
     expect(hrefOf(entry)).toBe("/library");
     expect(hrefOf(library.getByRole("link", { name: "Needs PDF" }))).toBe("/needs-pdf");
+    // Exactly the two presets: the library's papers and Needs PDF.
     expect(library.getAllByRole("link")).toHaveLength(2);
-    for (const absent of ["All papers", "Seeds", "Explored"]) {
-      expect(nav.queryByRole("link", { name: absent })).not.toBeInTheDocument();
-    }
 
     await waitFor(() => expect(entry).toHaveAccessibleDescription("452 papers"));
     expect(library.getByRole("link", { name: "Needs PDF" })).toHaveAccessibleDescription("37 papers");
@@ -107,17 +105,17 @@ describe("Sidebar: library", () => {
     installShellBackend({ counts: new Promise<never>(() => {}), pools: [] });
     renderApp("/settings");
     const nav = within(await mainNav());
-    const entry = nav.getByRole("link", { name: "Library" });
+    const entry = nav.getByRole("link", { name: "All" });
     expect(entry).not.toHaveAccessibleDescription();
-    expect(entry.textContent).toBe("Library");
+    expect(entry.textContent).toBe("All");
     expect(nav.getByRole("link", { name: "Needs PDF" }).textContent).not.toMatch(/\d/);
   });
 
   it.each([
-    ["/library", "Library"],
-    ["/library?seed=seed", "Library"],
-    ["/library?seed=explored", "Library"],
-    ["/library?seed=all&q=bert", "Library"],
+    ["/library", "All"],
+    ["/library?q=bert", "All"],
+    // A URL from before the library model still lands on the library place (params ignored).
+    ["/library?seed=all&q=bert", "All"],
     ["/needs-pdf", "Needs PDF"],
     ["/queue", "Activity"],
     ["/labels", "All labels"],
@@ -198,7 +196,7 @@ describe("Sidebar: labels", () => {
     const vit = await nav.findByRole("link", { name: /Vision Transformer/ });
     expect(vit).toHaveAttribute("aria-current", "page");
     expect(nav.getByRole("button", { name: "Methods" })).toHaveAttribute("aria-expanded", "true");
-    expect(nav.getByRole("link", { name: "Library" })).not.toHaveAttribute("aria-current");
+    expect(nav.getByRole("link", { name: "All" })).not.toHaveAttribute("aria-current");
   });
 
   it("links All labels to /labels with the number of labels in the active pools", async () => {
@@ -210,12 +208,13 @@ describe("Sidebar: labels", () => {
   });
 });
 
-describe("Sidebar: explore, foot and admin", () => {
+describe("Sidebar: views, foot and admin", () => {
   it("shows Graph and Activity, Settings, the user menu and the attribution; no admin links", async () => {
     renderApp("/settings");
     const sidebar = within(await screen.findByRole("complementary", { name: "Sidebar" }));
-    expect(hrefOf(sidebar.getByRole("link", { name: "Graph" }))).toBe("/graph");
-    expect(hrefOf(sidebar.getByRole("link", { name: "Activity" }))).toBe("/queue");
+    const views = within(sidebar.getByRole("group", { name: "Views" }));
+    expect(hrefOf(views.getByRole("link", { name: "Graph" }))).toBe("/graph");
+    expect(hrefOf(views.getByRole("link", { name: "Activity" }))).toBe("/queue");
     expect(hrefOf(sidebar.getByRole("link", { name: "Settings" }))).toBe("/settings");
     expect(await sidebar.findByRole("button", { name: /Ada Lovelace, Admin/ })).toBeInTheDocument();
     expect(sidebar.getByText(/Paper data from/)).toHaveTextContent(

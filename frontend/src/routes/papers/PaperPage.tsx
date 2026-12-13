@@ -2,10 +2,15 @@
  * Paper page (`/papers/$paperId`; "Reading Room", slides 04, 05, 13): one column that
  * unfolds only where you ask.
  *
- * - The essentials header (A2, `PaperHeader`): type, title, authors, year · venue, the action row
- *   (Read, Graph, Note, More), the quiet status line (A4), the TL;DR and the labels.
- * - The disclosure stack (A3, `PaperStack`): Reading, Yours and Record rows with live previews,
- *   remembered open per paper.
+ * - A paper in the library renders the essentials header (A2, `PaperHeader`): type, title,
+ *   authors, year · venue, the action row (Read, Graph, Note, More), the quiet status line
+ *   (A4), the TL;DR and the labels — and the disclosure stack (A3, `PaperStack`) below.
+ * - A paper that is not in the library (a reference) renders the strict reference page
+ *   (`ReferencePageContent`): eyebrow "Reference", title, authors, year · venue, the action row
+ *   with Add to library and the external links, the abstract, and Cited by in your library.
+ *   Adding it switches to the library paper view in place (the detail cache is updated from
+ *   the response), with a short cross-fade and no layout jump; the toast lives here so it
+ *   survives the switch.
  * - J / K step through the list the user came from (`paper-list-context.ts`); there is no
  *   on-screen previous / next control. The back link returns to that list (default: the library).
  * - Live: one SSE subscription (`usePaperLive`) refreshes the detail on queue events and gives the
@@ -26,9 +31,24 @@ import { PaperHeader } from "@/components/papers/paper-header";
 import { readPaperListContext, usePaperListKeys } from "@/components/papers/paper-list-context";
 import { LINK, setDisclosureRowOpen } from "@/components/papers/paper-ui";
 import { PaperStack } from "@/components/papers/paper-stack";
+import { LINK_TOAST_MS, useToast, type PaperToast } from "@/components/papers/use-paper-toast";
+import { ReferencePageContent } from "@/components/papers/reference-page";
 import { usePaperLive } from "@/components/papers/use-paper-live";
 import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
 import { SkeletonDisclosureGroup, SkeletonPaperHeader } from "@/components/primitives/skeletons";
+
+/** The toast after "Add to library": "Now in your library · Follow on Activity". */
+function addedToLibraryToast(): ReactNode {
+  return (
+    <>
+      Now in your library
+      {" · "}
+      <Link to="/queue" className={LINK}>
+        Follow on Activity
+      </Link>
+    </>
+  );
+}
 
 /** "‹ Library": back to the list the paper was opened from (the library without one). */
 function BackLink({ paperId }: { paperId: string }) {
@@ -59,7 +79,7 @@ function BackLink({ paperId }: { paperId: string }) {
   );
 }
 
-function PaperContent({ paper }: { paper: PaperDetail }) {
+function PaperContent({ paper, toast }: { paper: PaperDetail; toast: PaperToast }) {
   const live = usePaperLive(paper.id, paper.queue ?? null);
   const [noteRequest, setNoteRequest] = useState(0);
   return (
@@ -67,6 +87,7 @@ function PaperContent({ paper }: { paper: PaperDetail }) {
       <PaperHeader
         paper={paper}
         substep={live.substep}
+        toast={toast}
         onNote={() => {
           setDisclosureRowOpen("notes", true, { scroll: true });
           setNoteRequest((value) => value + 1);
@@ -94,6 +115,9 @@ export function PaperPage() {
   const { paperId } = useParams({ from: "/papers/$paperId" });
   const query = usePaper(paperId);
   usePaperListKeys(paperId);
+  // The toast lives here, above the library/reference switch, so "Now in your library" survives
+  // the reference page becoming the paper page in place.
+  const toast = useToast();
 
   if (query.isPending) {
     return (
@@ -129,9 +153,22 @@ export function PaperPage() {
     );
   }
 
+  const paper = query.data;
   return (
     <Column paperId={paperId}>
-      <PaperContent key={query.data.id} paper={query.data} />
+      {paper.in_library ? (
+        <div key="library" className="fade-in-once">
+          <PaperContent key={paper.id} paper={paper} toast={toast} />
+        </div>
+      ) : (
+        <div key="reference" className="fade-in-once">
+          <ReferencePageContent
+            paper={paper}
+            onAdded={() => toast.show(addedToLibraryToast(), LINK_TOAST_MS)}
+          />
+        </div>
+      )}
+      {toast.element}
     </Column>
   );
 }

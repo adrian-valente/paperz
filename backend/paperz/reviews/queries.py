@@ -2,12 +2,12 @@
 
 Selection and input loading for review builds:
 
-- **pending labels** — non-merged labels with at least one effective ``paper_labels`` row
-  (the shared rule of :mod:`paperz.labels.effective`: non-rejected, no rejected sibling)
-  created/updated after the page's ``built_through``, or flagged ``needs_full_rebuild``
-  (set by a merge);
-- **the label's papers** — the effective ``paper_labels`` rows joined to their papers, with the
-  "labelled at" watermark timestamp (``greatest(created_at, updated_at)``);
+- **pending labels** — non-merged labels with at least one effective ``paper_labels`` row on a
+  **library** paper (the shared rule of :mod:`paperz.labels.effective`: non-rejected, no
+  rejected sibling) created/updated after the page's ``built_through``, or flagged
+  ``needs_full_rebuild`` (set by a merge);
+- **the label's papers** — the effective ``paper_labels`` rows joined to their **library**
+  papers, with the "labelled at" watermark timestamp (``greatest(created_at, updated_at)``);
 - **review eligibility** — a paper feeds a review build when it was analyzed (it has a
   ``summaries`` row: tldr + contributions) or when it is abstract-only (parked at ``needs_pdf``
   with an abstract);
@@ -81,13 +81,16 @@ def _labelled_at(row: PaperLabel) -> datetime:
 
 
 def _pending_rows_count() -> ScalarSelect[int]:
-    """Correlated count of a label's effective ``paper_labels`` rows newer than its page's
-    ``built_through`` (the query must outer-join ``review_pages`` on ``labels``)."""
+    """Correlated count of a label's effective ``paper_labels`` rows **on library papers** newer
+    than its page's ``built_through`` (the query must outer-join ``review_pages`` on
+    ``labels``)."""
     return (
         select(func.count())
         .select_from(PaperLabel)
+        .join(Paper, Paper.id == PaperLabel.paper_id)
         .where(
             PaperLabel.label_id == Label.id,
+            Paper.in_library.is_(True),
             PaperLabel.rejected.is_(False),
             effective.effective_row(),
             func.greatest(PaperLabel.created_at, PaperLabel.updated_at)
@@ -125,12 +128,14 @@ async def pending_label_count(session: AsyncSession) -> int:
 
 
 async def label_paper_rows(session: AsyncSession, label_id: UUID) -> list[LabelledPaper]:
-    """All effective (non-rejected) ``paper_labels`` rows of the label, with their papers."""
+    """All effective (non-rejected) ``paper_labels`` rows of the label **on library papers**,
+    with their papers. Rows on references stay in the database but never feed a build."""
     stmt = (
         select(PaperLabel, Paper)
         .join(Paper, Paper.id == PaperLabel.paper_id)
         .where(
             PaperLabel.label_id == label_id,
+            Paper.in_library.is_(True),
             PaperLabel.rejected.is_(False),
             effective.effective_row(),
         )
@@ -149,8 +154,10 @@ async def pending_paper_count(session: AsyncSession, label_id: UUID) -> int:
     stmt = (
         select(func.count())
         .select_from(PaperLabel)
+        .join(Paper, Paper.id == PaperLabel.paper_id)
         .where(
             PaperLabel.label_id == label_id,
+            Paper.in_library.is_(True),
             PaperLabel.rejected.is_(False),
             effective.effective_row(),
             func.greatest(PaperLabel.created_at, PaperLabel.updated_at)
@@ -166,8 +173,13 @@ async def pending_paper_count(session: AsyncSession, label_id: UUID) -> int:
 
 
 async def library_citation_keys(session: AsyncSession) -> set[str]:
-    """The citation keys of every paper in the library — the keys a review page may cite."""
-    rows = await session.execute(select(Paper.citation_key).where(Paper.citation_key.is_not(None)))
+    """The citation keys of every **library** paper (``papers.in_library``) — the keys a review
+    page may cite. Reference keys are never citable."""
+    rows = await session.execute(
+        select(Paper.citation_key).where(
+            Paper.citation_key.is_not(None), Paper.in_library.is_(True)
+        )
+    )
     return {key for key in rows.scalars().all() if key is not None}
 
 

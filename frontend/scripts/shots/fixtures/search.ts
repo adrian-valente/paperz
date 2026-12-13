@@ -1,5 +1,5 @@
 /**
- * Search. `q=harness` answers slide 07: Freehand first (seed, two labels) with three passages —
+ * Search. `q=harness` answers slide 07: Freehand first (in the library, two labels) with three passages —
  * two PDF chunks with the citation sentences of the sample and the admin's highlight — then, when
  * the scope includes references, Freehand's references that are not in the library (title-only
  * stubs). Any other query answers the library sample with one passage each echoing the query;

@@ -92,6 +92,10 @@ def _invalid(detail: str) -> AnnotationsError:
     return AnnotationsError(422, detail)
 
 
+def _not_in_library() -> AnnotationsError:
+    return AnnotationsError(409, "not_in_library")
+
+
 async def current_pdf_artifact(session: AsyncSession, paper_id: UUID) -> Artifact | None:
     """The paper's current PDF (the one the reader opens), or ``None`` when it has no stored
     PDF. The same rule the parse step uses to pick the PDF it parses — do not re-implement it
@@ -164,6 +168,17 @@ def _sort_key(out: AnnotationOut) -> tuple[int, float, datetime, UUID]:
     return (out.page, first_y0, out.created_at, out.id)
 
 
+async def _require_library_paper(session: AsyncSession, paper_id: UUID) -> Paper:
+    """Load the paper and enforce the library guard: 404 when unknown, 409 ``not_in_library``
+    when it is a reference."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise _not_found("paper not found")
+    if not paper.in_library:
+        raise _not_in_library()
+    return paper
+
+
 async def _load_with_author(
     session: AsyncSession, annotation_id: UUID
 ) -> tuple[Annotation, User] | None:
@@ -214,12 +229,10 @@ async def create_annotation(
     publish: EventPublisher,
 ) -> AnnotationOut:
     """Create a highlight (optionally with note and color) on one page of one of the paper's
-    stored PDFs; the caller becomes its author. 404 for an unknown paper, 422 when
-    ``artifact_id`` is not a stored PDF of this paper or ``page`` is beyond the known page count.
-    Publishes ``AnnotationChanged(action=created)``."""
-    paper = await session.get(Paper, paper_id)
-    if paper is None:
-        raise _not_found("paper not found")
+    stored PDFs; the caller becomes its author. 404 for an unknown paper, 409 ``not_in_library``
+    for a reference, 422 when ``artifact_id`` is not a stored PDF of this paper or ``page`` is
+    beyond the known page count. Publishes ``AnnotationChanged(action=created)``."""
+    await _require_library_paper(session, paper_id)
     artifact = await session.get(Artifact, body.artifact_id)
     if (
         artifact is None
@@ -262,12 +275,14 @@ async def update_annotation(
 ) -> AnnotationOut:
     """Edit an annotation's ``note_md``/``color`` — only its author may (403 otherwise). An
     explicit ``null`` for ``note_md`` clears the note; absent fields stay unchanged
-    (``model_fields_set``); rects/quote/page are immutable. 404 for an unknown annotation.
-    Publishes ``AnnotationChanged(action=updated)``."""
+    (``model_fields_set``); rects/quote/page are immutable. 404 for an unknown annotation, 409
+    ``not_in_library`` when its paper is a reference. Publishes
+    ``AnnotationChanged(action=updated)``."""
     loaded = await _load_with_author(session, annotation_id)
     if loaded is None:
         raise _not_found("annotation not found")
     row, author = loaded
+    await _require_library_paper(session, row.paper_id)
     if row.user_id != caller.id:
         raise _forbidden("only the annotation's author may edit it")
     fields = body.model_fields_set
@@ -293,11 +308,13 @@ async def delete_annotation(
     publish: EventPublisher,
 ) -> None:
     """Delete an annotation — its author or an admin may (403 otherwise). 404 for an unknown
-    annotation. Publishes ``AnnotationChanged(action=deleted)``."""
+    annotation, 409 ``not_in_library`` when its paper is a reference. Publishes
+    ``AnnotationChanged(action=deleted)``."""
     loaded = await _load_with_author(session, annotation_id)
     if loaded is None:
         raise _not_found("annotation not found")
     row, _author = loaded
+    await _require_library_paper(session, row.paper_id)
     if row.user_id != caller.id and not caller.is_admin:
         raise _forbidden("only the annotation's author or an admin may delete it")
     paper_id = row.paper_id

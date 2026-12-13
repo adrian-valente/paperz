@@ -68,9 +68,9 @@ async def create_annotation(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AnnotationOut:
     """Create a highlight (optionally with note and color) on one page of the paper's PDF; the
-    caller becomes its author. 404 for an unknown paper, 422 when ``artifact_id`` is not a stored
-    PDF of this paper or ``page`` is beyond the known page count. Publishes ``annotation.changed``
-    (``created``) on commit."""
+    caller becomes its author. 404 for an unknown paper, 409 ``not_in_library`` for a reference,
+    422 when ``artifact_id`` is not a stored PDF of this paper or ``page`` is beyond the known
+    page count. Publishes ``annotation.changed`` (``created``) on commit."""
     out = await service.create_annotation(
         session, paper_id, body, user, publish=PgEventPublisher(session)
     )
@@ -88,8 +88,8 @@ async def update_annotation(
 ) -> AnnotationOut:
     """Edit an annotation's note/color; only its author may (403 otherwise). An explicit
     ``null`` for ``note_md`` clears the note; rects/quote/page are immutable (delete and
-    recreate). 404 for an unknown annotation. Publishes ``annotation.changed`` (``updated``) on
-    commit."""
+    recreate). 404 for an unknown annotation, 409 ``not_in_library`` when its paper is a
+    reference. Publishes ``annotation.changed`` (``updated``) on commit."""
     out = await service.update_annotation(
         session, annotation_id, body, user, publish=PgEventPublisher(session)
     )
@@ -105,6 +105,7 @@ async def delete_annotation(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> None:
     """Delete an annotation; its author or an admin may (403 otherwise). 404 for an unknown
-    annotation. Publishes ``annotation.changed`` (``deleted``) on commit."""
+    annotation, 409 ``not_in_library`` when its paper is a reference. Publishes
+    ``annotation.changed`` (``deleted``) on commit."""
     await service.delete_annotation(session, annotation_id, user, publish=PgEventPublisher(session))
     await session.commit()

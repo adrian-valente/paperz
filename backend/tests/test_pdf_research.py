@@ -93,6 +93,20 @@ async def test_t48_needs_pdf_papers_skips_queued_and_running(db_session: AsyncSe
     assert queued.id not in found and running.id not in found and ready.id not in found
 
 
+async def test_needs_pdf_papers_leaves_references_out(db_session: AsyncSession) -> None:
+    library = await _needs_pdf_paper(db_session, "library", item_state=None)
+    reference = await make_paper(
+        db_session,
+        "reference",
+        status=PaperStatus.NEEDS_PDF,
+        pdf_status=PdfStatus.NOT_FOUND,
+        in_library=False,
+    )
+    found = {p.id for p in await pdf_research.needs_pdf_papers(db_session)}
+    assert library.id in found
+    assert reference.id not in found
+
+
 async def test_t48_needs_pdf_papers_staleness_and_limit(db_session: AsyncSession) -> None:
     await _needs_pdf_paper(db_session, "old", searched_at=NOW - timedelta(days=40))
     await _needs_pdf_paper(db_session, "recent", searched_at=NOW - timedelta(days=10))

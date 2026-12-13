@@ -16,8 +16,8 @@ beforeEach(() => {
 
 describe("paper list context", () => {
   it("round-trips through sessionStorage", () => {
-    rememberPaperList({ ids: ["a", "b", "c"], label: "Seeds", href: "/library?seed=seed" });
-    expect(readPaperListContext()).toEqual({ ids: ["a", "b", "c"], label: "Seeds", href: "/library?seed=seed" });
+    rememberPaperList({ ids: ["a", "b", "c"], label: "All papers", href: "/library" });
+    expect(readPaperListContext()).toEqual({ ids: ["a", "b", "c"], label: "All papers", href: "/library" });
   });
 
   it("keeps at most MAX_PAPER_LIST_IDS ids", () => {

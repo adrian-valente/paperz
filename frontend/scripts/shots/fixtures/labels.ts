@@ -8,7 +8,7 @@
  * papers pending, four revisions with a change summary and diffable contents; "Agent Harness"
  * and "AI Benchmark" have short, up-to-date reviews; "Neural Operator" needs a full rebuild; every
  * other label has no review yet. The recent feed names the papers that created two labels.
- * `seedReviewBuild` puts a review build in flight (or failed) for the live-status shots.
+ * `scheduleReviewBuild` puts a review build in flight (or failed) for the live-status shots.
  *
  * This module stays a leaf (sample data only): `library.ts`, `papers.ts` and others import it.
  */
@@ -97,7 +97,7 @@ function citationKey(authors: string[], year: number | null, title: string): str
 
 /** The list item of a library sample row, as `GET /labels/{id}` lists it. */
 function rowItem(index: number): PaperListItem {
-  const [title, year, venue, authors, authorCount, type, seed, status, pdf, labels, added, citedBy] = LIBRARY_ROWS[index]!;
+  const [title, year, venue, authors, authorCount, type, inLibrary, status, pdf, labels, added, citedBy] = LIBRARY_ROWS[index]!;
   return {
     id: rowPaperId(index),
     title,
@@ -109,7 +109,7 @@ function rowItem(index: number): PaperListItem {
     })),
     citation_key: citationKey(authors, year, title),
     created_at: `${added}T12:00:00Z`,
-    in_library: seed,
+    in_library: inLibrary,
     status: status as PaperStatus,
     pdf_status: pdf as PdfStatus,
     primary_type: type === null ? null : { key: type, name: typeName(type) },
@@ -418,7 +418,7 @@ export const failedRun: FixtureRoute[] = [
  * Puts a review build of `labelId` in flight (as if this browser had started it) and reloads, so
  * the label page shows its status line: `review-build-store.ts`'s `sessionStorage` entry.
  */
-export function seedReviewBuild(
+export function scheduleReviewBuild(
   labelId: string,
   build: { kind: "write" | "update" | "rebuild"; phase: "queued" | "running" | "saving" | "failed" },
 ): Action {

@@ -1,7 +1,7 @@
 /**
  * Which sidebar entry is "here" (A1: the active entry is highlighted from the current URL).
- * The LIBRARY section has two entries, Library and Needs PDF. Library is here on any `/library`
- * URL without a label (whatever its origin); a
+ * The LIBRARY section has two entries, All and Needs PDF. All is here on any `/library`
+ * URL without a label (unknown params are ignored); a
  * label view (`/library?label_id=<id>`) highlights its label, and `/needs-pdf` Needs PDF. A
  * label's page highlights that label in its pool (slide 09), All labels the overview. On a paper
  * (and in its reader) the entry is the list the paper was opened from (slide 04 keeps the library

@@ -10,16 +10,15 @@ import { expect, type Page } from "@playwright/test";
 export interface QueueItemView {
   id: string;
   state: string;
-  depth: number;
   priority: number;
   current_step: string | null;
-  paper: { id: string; title: string | null };
+  paper: { id: string; title: string | null; in_library: boolean };
 }
 
 export interface QueueOverview {
   paused: boolean;
   running: QueueItemView | null;
-  counts: { by_state: Record<string, number>; by_depth: Record<string, number> };
+  counts: { by_state: Record<string, number> };
   next_items: QueueItemView[];
 }
 
@@ -34,8 +33,7 @@ export interface PaperListItem {
   title: string | null;
   status: string;
   pdf_status: string;
-  min_depth: number;
-  is_seed: boolean;
+  in_library: boolean;
   citation_key: string | null;
   /** The row's compact label chips. */
   labels: PaperLabelChipView[];
@@ -111,10 +109,10 @@ export async function addPaperViaUi(page: Page, identifier: string): Promise<str
   const resultLink = addDialog.getByRole("link", { name: /^Open / });
   await expect(resultLink).toBeVisible({ timeout: 30_000 });
   await expect(addDialog.getByText("Added to your library")).toBeVisible();
-  const seedHref = await resultLink.getAttribute("href");
-  expect(seedHref).toMatch(/^\/papers\//);
+  const paperHref = await resultLink.getAttribute("href");
+  expect(paperHref).toMatch(/^\/papers\//);
   await page.keyboard.press("Escape");
-  return seedHref!.split("/").pop()!;
+  return paperHref!.split("/").pop()!;
 }
 
 // --- Paper analysis outputs, citations, graph, admin ----------------------------------------
@@ -172,6 +170,7 @@ export interface PaperLabelPoolGroupView {
 }
 
 export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
+  abstract: string | null;
   classification: ClassificationView | null;
   summary: SummaryView | null;
   artifacts: ArtifactView[];
@@ -396,7 +395,7 @@ export async function getReviewRevisions(page: Page, labelId: string): Promise<R
 /**
  * Poll the paper detail until the paper is `ready` with its analysis `done` (parse + analyze
  * completed), and return the final detail. Pass a generous timeout: the queue runs one paper at a
- * time and exploration items may run first.
+ * time, so previously added papers may still be processing.
  */
 export async function waitForAnalyzed(
   page: Page,
@@ -563,17 +562,12 @@ export async function fetchPdfTextLines(page: Page, artifactId: string): Promise
 
 /**
  * Polls `GET /api/v1/queue` for the whole test and records the queue invariants: never more
- * than one `running` queue item (although 2 worker replicas run), and never any queue item
- * deeper than `exploration.max_depth` — which `make e2e` pins to 2 on the e2e stack (the seeded
- * default is 1, migration 0006), so depth-2 items exist and depth 3 is the violation.
- *
- * Depth is tracked on queue *items* (`counts.by_depth` + `next_items`), not on papers:
- * depth-2 papers legitimately leave un-enqueued reference stubs at `min_depth = 3`, but no
- * depth-3 item may ever be claimed or created.
+ * than one `running` queue item (although 2 worker replicas run), and never a queue item for a
+ * paper that is not in the library — only papers the user added are ever processed, so a
+ * reference never gets a queue item.
  */
 export class InvariantWatch {
   maxRunning = 0;
-  maxItemDepth = -1;
   readonly violations: string[] = [];
   private stopped = false;
 
@@ -588,15 +582,13 @@ export class InvariantWatch {
         if (running > 1) {
           this.violations.push(`${new Date().toISOString()}: ${running} items running at once`);
         }
-        const depths = [
-          ...Object.keys(queue.counts.by_depth).map(Number),
-          ...queue.next_items.map((item) => item.depth),
-        ];
-        if (depths.length > 0) this.maxItemDepth = Math.max(this.maxItemDepth, ...depths);
-        if (this.maxItemDepth > 2) {
-          this.violations.push(
-            `${new Date().toISOString()}: queue item at depth ${this.maxItemDepth} (> 2)`,
-          );
+        const items = [queue.running, ...queue.next_items].filter((item) => item !== null);
+        for (const item of items) {
+          if (!item.paper.in_library) {
+            this.violations.push(
+              `${new Date().toISOString()}: queue item for a paper not in the library (${item.paper.id})`,
+            );
+          }
         }
       } catch {
         // Transient (e.g. mid-navigation): the next poll retries.

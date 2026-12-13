@@ -1,9 +1,10 @@
 /**
- * Paper pages: BERT (ready, no labels, one stale output) and Freehand (seed, labelled, a note
- * and two annotations), plus a generic detail for every library row. References and cited-by
- * come from the real sample; a few unresolved references are added as written.
+ * Paper pages: BERT (ready, no labels, one stale output) and Freehand (in the library, labelled,
+ * a note and two annotations), plus a generic detail for every library row — and the reference
+ * page of a paper that is not in the library (`REFERENCE_ID`, GeoTransolver). References and
+ * cited-by come from the real sample; a few unresolved references are added as written.
  *
- *   /papers/${BERT_ID}       /papers/${FREEHAND_ID}       /papers/<any library row id>
+ *   /papers/${BERT_ID}       /papers/${FREEHAND_ID}       /papers/${REFERENCE_ID}       /papers/<any library row id>
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
@@ -96,7 +97,7 @@ function detail(paper: SamplePaper, options: {
     abstract: paper.abstract,
     citation_key: paper.citationKey,
     ids: { doi: paper.doi, arxiv_id: paper.arxivId, s2_id: "df2b0e26d0599ce3e70df8a9da02e51594e0e992" },
-    in_library: paper.isSeed,
+    in_library: paper.inLibrary,
     status: "ready",
     pdf_status: "found",
     analysis_status: options.staleCitationTypes ? "stale" : "done",
@@ -235,7 +236,8 @@ function asListItem(paper: PaperDetail): PaperListItem {
   };
 }
 
-function stubItem(title: string, year: number | null, index: number, group: number): PaperListItem {
+/** A linked reference: a paper row that is not in the library (status `unprocessed`). */
+function stubItem(title: string, year: number | null, index: number, group: number, inLibrary = false): PaperListItem {
   return {
     id: uuid(group, index + 1),
     title,
@@ -244,9 +246,9 @@ function stubItem(title: string, year: number | null, index: number, group: numb
     authors: [],
     citation_key: null,
     created_at: daysAgo(3),
-    in_library: false,
-    status: "queued",
-    pdf_status: "unknown",
+    in_library: inLibrary,
+    status: inLibrary ? "ready" : "unprocessed",
+    pdf_status: inLibrary ? "found" : "unknown",
     primary_type: null,
   };
 }
@@ -312,9 +314,9 @@ const UNRESOLVED: Record<string, Array<{ title: string; authors: string; year: n
 
 function references(paper: SamplePaper, citing: PaperDetail, group: number): CitationEdge[] {
   const resolved = paper.referenceSample.map((reference, index): CitationEdge => {
+    // Every third reference is already in the library; the others are reference pages.
     const inLibrary = index % 3 !== 2;
-    const cited = stubItem(reference.title, reference.year, index, group);
-    if (inLibrary) cited.status = "ready";
+    const cited = stubItem(reference.title, reference.year, index, group, inLibrary);
     return {
       id: uuid(group + 1, index + 1),
       kind: inLibrary ? "library" : "stub",
@@ -350,7 +352,26 @@ const REFERENCES = new Map<string, CitationEdge[]>([
   [FREEHAND_ID, references(FREEHAND, FREEHAND_DETAIL, 0xe4)],
 ]);
 
-/** Library papers that cite BERT (the sample's later rows), none cite Freehand yet. */
+/** A reference of the sample (GeoTransolver): a paper that is not in the library, so its page is
+ * the strict reference page with Add to library. Its abstract and citation counts are illustrative. */
+export const REFERENCE_ID = (
+  LIBRARY_ITEMS.find((item) => !item.in_library && item.status === "ready" && item.title?.startsWith("GeoTransolver")) ??
+  LIBRARY_ITEMS.find((item) => !item.in_library && item.status === "ready")!
+).id;
+Object.assign(DETAILS.get(REFERENCE_ID)!, {
+  abstract:
+    "We present GeoTransolver, a multiscale geometry-aware physics attention transformer for CAE that replaces standard attention with geometry-aware cross-attention to multiscale ball queries, so it learns physics on irregular domains.",
+  reference_counts: { total: 58, linked: 52, in_library: 9, unresolved: 6, unprocessed: 43, by_type: {} },
+  cited_by_count: 1,
+  ids: { doi: "10.48550/arxiv.2505.23903", arxiv_id: "2505.23903", s2_id: "df2b0e26d0599ce3e70df8a9da02e51594e0e992" },
+  artifacts: [
+    { id: uuid(0xd9, 1), kind: "landing_url", url: "https://arxiv.org/abs/2505.23903", source: "arxiv" },
+    { id: uuid(0xd9, 2), kind: "pdf", url: "https://arxiv.org/pdf/2505.23903", source: "arxiv", label: null },
+  ],
+} satisfies Partial<PaperDetail>);
+
+/** Library papers that cite BERT (the sample's later rows), and one that cites the GeoTransolver
+ * reference (the reference page's "Cited by in your library"). */
 const CITED_BY = new Map<string, CitationEdge[]>([
   [
     BERT_ID,
@@ -360,28 +381,47 @@ const CITED_BY = new Map<string, CitationEdge[]>([
       citing: item,
       cited: asListItem(BERT_DETAIL),
       contexts: ["We build on BERT (Devlin et al., 2019) for the text encoder."],
+      context_details: [{ sentence: "We build on BERT (Devlin et al., 2019) for the text encoder.", page: 2, section_kind: "methods" }],
       types: [{ key: index % 2 === 0 ? "uses_method" : "background", confidence: 0.8, source: "llm", rationale: null }],
       sources: ["s2"],
     })),
+  ],
+  [
+    REFERENCE_ID,
+    [
+      {
+        id: uuid(0xe9, 1),
+        kind: "library",
+        citing: LIBRARY_ITEMS[0]!,
+        cited: asListItem(DETAILS.get(REFERENCE_ID)!),
+        contexts: ["GeoTransolver's geometry-aware attention transfers directly to our crash meshes."],
+        context_details: [
+          {
+            sentence: "GeoTransolver's geometry-aware attention transfers directly to our crash meshes.",
+            page: 4,
+            section_kind: "results",
+          },
+        ],
+        types: [{ key: "builds_on", confidence: 0.9, source: "llm", rationale: null }],
+        sources: ["s2"],
+      },
+    ],
   ],
 ]);
 
 const NOTES = new Map<string, string>([[FREEHAND_ID, "Revisit the ablations before citing the average gain."]]);
 
-/** Statuses the explore step never enqueues as a full process (what `unprocessed` leaves out). */
-const PROCESSED_OR_PARKED = new Set(["ready", "needs_pdf", "failed"]);
-
 /** `reference_counts` of a detail, computed from its fixture references as the API counts them
- * (`unprocessed`: the linked references not processed yet). */
+ * (`unprocessed`: the linked references that are not in the library). */
 function referenceCounts(edges: readonly CitationEdge[]): NonNullable<PaperDetail["reference_counts"]> {
   const byType: Record<string, number> = {};
   for (const edge of edges) for (const type of edge.types ?? []) byType[type.key] = (byType[type.key] ?? 0) + 1;
   return {
     total: edges.length,
     linked: edges.filter((edge) => edge.cited != null).length,
-    in_library: edges.filter((edge) => edge.kind === "library").length,
+    in_library: edges.filter((edge) => edge.cited?.in_library === true).length,
     unresolved: edges.filter((edge) => edge.cited == null).length,
-    unprocessed: edges.filter((edge) => edge.cited != null && !PROCESSED_OR_PARKED.has(edge.cited.status)).length,
+    unprocessed: edges.filter((edge) => edge.cited != null && edge.cited.in_library !== true).length,
     by_type: byType,
   };
 }
@@ -391,19 +431,6 @@ for (const [id, paper] of DETAILS) {
   paper.cited_by_count = CITED_BY.get(id)?.length ?? 0;
   paper.note_preview = NOTES.get(id) ?? null;
 }
-
-/** An explored, processed library paper of the sample (GeoTransolver): the paper page offers
- * Make seed. Its abstract and reference counts are illustrative. */
-export const EXPLORED_ID = (
-  LIBRARY_ITEMS.find((item) => !item.in_library && item.status === "ready" && item.title?.startsWith("GeoTransolver")) ??
-  LIBRARY_ITEMS.find((item) => !item.in_library && item.status === "ready")!
-).id;
-Object.assign(DETAILS.get(EXPLORED_ID)!, {
-  abstract:
-    "We present GeoTransolver, a multiscale geometry-aware physics attention transformer for CAE that replaces standard attention with geometry-aware cross-attention to multiscale ball queries, so it learns physics on irregular domains.",
-  reference_counts: { total: 58, linked: 52, in_library: 9, unresolved: 6, unprocessed: 23, by_type: {} },
-  cited_by_count: 1,
-} satisfies Partial<PaperDetail>);
 
 function annotation(paperId: string, pdfId: string, index: number, page: number, quote: string, note: string | null): AnnotationOut {
   return {
@@ -495,10 +522,10 @@ export const routes: FixtureRoute[] = [
   }),
   patch("/api/v1/papers/{paper_id}", ({ params }) => DETAILS.get(params.paper_id) ?? reply.status(404)),
   post("/api/v1/papers/{paper_id}/reprocess", () => reply.json(202, { queued: true })),
-  // Make seed answers the paper as a seed (the fixtures stay as they are: shots are stateless).
+  // Add to library answers the paper as in the library (the fixtures stay as they are: shots are stateless).
   post("/api/v1/papers/{paper_id}/library", ({ params }) => {
     const paper = DETAILS.get(params.paper_id);
     if (paper === undefined) return reply.status(404);
-    return { paper: { ...paper, in_library: true}, references_queued: paper.reference_counts?.unprocessed ?? 0 };
+    return { paper: { ...paper, in_library: true } };
   }),
 ];

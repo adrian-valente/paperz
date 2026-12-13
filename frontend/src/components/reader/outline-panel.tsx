@@ -20,13 +20,13 @@ interface FlatItem {
   title: string;
   dest: Dest;
   url: string | null;
-  depth: number;
+  level: number;
 }
 
-function flatten(items: PdfOutlineItem[], depth: number, out: FlatItem[]): void {
+function flatten(items: PdfOutlineItem[], level: number, out: FlatItem[]): void {
   for (const item of items) {
-    out.push({ title: item.title, dest: item.dest, url: item.url ?? null, depth });
-    if (item.items != null && item.items.length > 0) flatten(item.items, depth + 1, out);
+    out.push({ title: item.title, dest: item.dest, url: item.url ?? null, level });
+    if (item.items != null && item.items.length > 0) flatten(item.items, level + 1, out);
   }
 }
 
@@ -80,11 +80,11 @@ function OutlinePanel({
       <div className="caps px-2 pt-1 pb-1.5">Contents</div>
       <ul className="flex flex-col">
         {flat.map((item, index) => {
-          const indent = { paddingLeft: `${0.5 + item.depth * 0.875}rem` };
+          const indent = { paddingLeft: `${0.5 + item.level * 0.875}rem` };
           const page = pages?.[index];
           const isCurrent = index === current;
           return (
-            <li key={`${item.depth}:${index}:${item.title}`}>
+            <li key={`${item.level}:${index}:${item.title}`}>
               {item.url != null ? (
                 <a href={item.url} target="_blank" rel="noopener noreferrer" className={ENTRY} style={indent} title={item.title}>
                   <span className="min-w-0 flex-1 truncate">{item.title}</span>
@@ -93,7 +93,7 @@ function OutlinePanel({
                 <button
                   type="button"
                   onClick={() => onNavigate(item.dest)}
-                  className={cn(ENTRY, item.depth === 0 && "font-[560]", isCurrent && "text-accent-text")}
+                  className={cn(ENTRY, item.level === 0 && "font-[560]", isCurrent && "text-accent-text")}
                   style={indent}
                   title={item.title}
                   aria-current={isCurrent ? "location" : undefined}

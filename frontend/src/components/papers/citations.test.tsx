@@ -37,12 +37,13 @@ const CITED = makeDetail({
   id: "cited-1",
   title: "Deep Residual Learning",
   year: 2016,
+  in_library: true,
   authors: [
     { id: "h1", name: "Kaiming He" },
     { id: "h2", name: "Xiangyu Zhang" },
   ],
 });
-const STUB = makeDetail({ id: "stub-1", title: "A Stub Paper", year: 2020, status: "queued" });
+const STUB = makeDetail({ id: "stub-1", title: "A Reference Paper", year: 2020, status: "unprocessed", in_library: false });
 
 const CLIP_RAW =
   "Alec Radford, Jong Wook Kim, Ilya Sutskever. " +
@@ -138,7 +139,7 @@ describe("CitationsPanel — unresolved references as written", () => {
 });
 
 describe("CitationsPanel — linked references", () => {
-  it("links papers to their page, with In library or Not in library", async () => {
+  it("links papers to their page, marking the ones already in the library", async () => {
     installFakeBackend({
       papers: [CITING, CITED, STUB],
       citations: [
@@ -152,8 +153,8 @@ describe("CitationsPanel — linked references", () => {
     expect(within(first!).getByRole("link", { name: "Deep Residual Learning" })).toHaveAttribute("href", "/papers/cited-1");
     expect(first).toHaveTextContent("Kaiming He et al.·2016·In library");
     expect(within(first!).getByRole("button", { name: /Citation type: Background/ })).toBeInTheDocument();
-    expect(within(second!).getByRole("link", { name: "A Stub Paper" })).toHaveAttribute("href", "/papers/stub-1");
-    expect(second).toHaveTextContent("Not in library");
+    expect(within(second!).getByRole("link", { name: "A Reference Paper" })).toHaveAttribute("href", "/papers/stub-1");
+    expect(second).toHaveTextContent("Reference");
   });
 
   it("records the list for J / K when a paper is opened from it", async () => {
@@ -280,7 +281,7 @@ describe("CitationsPanel — sort by first author", () => {
       expect(titles()).toEqual([
         "BERT", // Devlin
         "Deep Residual Learning", // He
-        "A Stub Paper", // Lovelace
+        "A Reference Paper", // Lovelace
         "CLIP", // Radford, then by title
         "Whisper", // Radford
         "Attention", // Vaswani

@@ -257,7 +257,9 @@ function CitationRow({
     );
   }
 
-  const inLibrary = edge.kind === "library";
+  // In the references list (direction "out"), a quiet mark tells the references already in the
+  // library from the others; cited-by rows are all library papers and carry no mark.
+  const showLibraryMark = direction === "out";
   const firstAuthor = other.authors[0]?.name ?? null;
   const author = firstAuthor === null ? null : other.authors.length > 1 ? `${firstAuthor} et al.` : firstAuthor;
   const sources = (edge.sources ?? []).map((source) => sourceLabel(source)).filter((label) => label !== null);
@@ -293,13 +295,17 @@ function CitationRow({
               <Sep />
             </>
           )}
-          {inLibrary ? (
-            <span className="shrink-0 font-[540] text-accent-text">In library</span>
-          ) : (
-            <span className="shrink-0" title={`Not in the library (${other.status.replace("_", " ")})`}>
-              Not in library
-            </span>
-          )}
+          {showLibraryMark &&
+            (other.in_library ? (
+              <span className="inline-flex shrink-0 items-center gap-1 text-ink-2" title="In your library">
+                <span aria-hidden className="size-1.5 rounded-full bg-accent-text" />
+                In library
+              </span>
+            ) : (
+              <span className="shrink-0 text-ink-3" title={`Not in the library (${other.status.replaceAll("_", " ")})`}>
+                Reference
+              </span>
+            ))}
           {contextCount(edge) > 0 && (
             <>
               <Sep />

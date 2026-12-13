@@ -1,6 +1,6 @@
 /**
  * The Processing row's panel (design §6.7): the paper and PDF status, the queue item (state,
- * step, position, priority, depth, kind, attempts, times, last error), the live analyze sub-step
+ * step, position, priority, kind, attempts, times, last error), the live analyze sub-step
  * track, and the actions: Run next for a queued item, Retry for a failed one, Reprocess.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

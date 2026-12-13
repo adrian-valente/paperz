@@ -1,14 +1,24 @@
 """The local graph query: ego graph by recursive CTE, library scope (design §9.2).
 
-The ego query walks ``citations`` in **both directions** (a node's outgoing references and the
-in-library papers citing it) up to ``hops`` hops, restricted to in-library papers (see
-:mod:`paperz.graph`), starting from the center. Node cap and ``truncated`` are applied on the
-node set (ordered by hop distance, then id); edges are all ``citations`` rows between the
-included nodes.
+Nodes are the **library papers plus the references they cite** (papers with
+``in_library = false``, faded and smaller in the view — see :mod:`paperz.graph`):
 
-Each node also carries its effective label ids (``GraphNode.label_ids``, one query per graph
-request, merged labels resolved, rejected rows excluded) so the graph view can highlight one
-label's papers.
+- the ego query walks ``citations`` from the center: from a **library** node it follows its
+  outgoing edges to any cited paper (library or reference) and its incoming edges to its
+  **library** citers; from a **reference** node only its library citers (centring on a
+  reference yields exactly them). Up to ``hops`` hops; the center itself is always included.
+- the library scope is all library papers plus every paper they cite.
+
+**Edges only come from library citers**: an edge is kept only when the citing paper is in the
+library, so reference nodes have no outgoing edges. Reference nodes never carry analysis
+outputs: ``primary_type`` and ``label_ids`` stay empty for them (their stored rows are hidden,
+not deleted). Node cap and ``truncated`` are applied on the node set (ego: ordered by hop
+distance, then id; library: library papers first, then newest); edges are the kept ``citations``
+rows between the included nodes.
+
+Each library node also carries its effective label ids (``GraphNode.label_ids``, one query per
+graph request, merged labels resolved, rejected rows excluded) so the graph view can highlight
+one label's papers.
 """
 
 from uuid import UUID
@@ -16,10 +26,9 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.admin.outputs import effective_type_keys, primary_type_refs
+from paperz.admin.outputs import effective_type_keys, library_citing_counts, primary_type_refs
 from paperz.labels import effective
 from paperz.models.papers import Citation, Paper
-from paperz.queue.service import citing_counts
 from paperz.schemas.graph import (
     GRAPH_NODE_CAP,
     GraphEdge,
@@ -28,28 +37,29 @@ from paperz.schemas.graph import (
     LocalGraphResponse,
 )
 
-
-def _in_library(alias: str) -> str:
-    """The in-library predicate (``papers.in_library``) for a ``papers`` alias."""
-    return f"{alias}.in_library"
-
-
 #: The recursive ego query: ``(paper_id, hop)`` pairs reachable from the center within ``hops``
-#: hops over ``citations`` in both directions. The center itself is always included (hop 0);
-#: every traversed neighbor must be an in-library paper with a resolvable id. ``LIMIT :limit``
-#: bounds the node set (the caller passes ``cap + 1`` to detect truncation).
-_EGO_CTE_SQL = f"""
+#: hops over ``citations``. The center itself is always included (hop 0). From a library node
+#: (``cur.in_library``) both directions are followed — any cited paper on an outgoing edge, and
+#: only in-library citers on an incoming edge; from a reference node only its in-library citers
+#: are followed. ``LIMIT :limit`` bounds the node set (the caller passes ``cap + 1`` to detect
+#: truncation).
+_EGO_CTE_SQL = """
 WITH RECURSIVE reachable(paper_id, hop) AS (
     SELECT CAST(:center AS uuid), 0
     UNION
     SELECT neighbor.id, r.hop + 1
     FROM reachable r
+    JOIN papers cur
+      ON cur.id = r.paper_id
     JOIN citations c
       ON c.citing_id = r.paper_id OR c.cited_id = r.paper_id
     JOIN papers neighbor
       ON neighbor.id = CASE WHEN c.citing_id = r.paper_id THEN c.cited_id ELSE c.citing_id END
      AND neighbor.id IS NOT NULL
-     AND ({_in_library("neighbor")})
+     AND (
+           (c.citing_id = r.paper_id AND cur.in_library)
+           OR (c.cited_id = r.paper_id AND neighbor.in_library)
+         )
     WHERE r.hop < :hops
 )
 SELECT paper_id, MIN(hop) AS hop
@@ -59,12 +69,19 @@ ORDER BY hop, paper_id
 LIMIT :limit
 """
 
-#: The library scope: all library papers, newest first, capped.
+#: The library scope: all library papers plus every paper they cite (the references), library
+#: papers first, then newest, capped.
 _LIBRARY_NODES_SQL = """
 SELECT p.id
 FROM papers p
 WHERE p.in_library
-ORDER BY p.created_at DESC, p.id
+   OR p.id IN (
+        SELECT c.cited_id
+        FROM citations c
+        JOIN papers citer ON citer.id = c.citing_id
+        WHERE citer.in_library AND c.cited_id IS NOT NULL
+   )
+ORDER BY p.in_library DESC, p.created_at DESC, p.id
 LIMIT :limit
 """
 
@@ -127,30 +144,38 @@ async def local_graph(
         return LocalGraphResponse(nodes=[], edges=[], truncated=truncated, node_cap=cap)
 
     papers = (await session.execute(select(Paper).where(Paper.id.in_(node_ids)))).scalars().all()
-    refs = await primary_type_refs(session, node_ids)
-    counts = await citing_counts(session, node_ids)
-    label_ids = await _effective_label_ids(session, node_ids)
+    library_ids = [p.id for p in papers if p.in_library]
+    # Reference nodes never carry analysis outputs: no primary type, no label ids.
+    refs = await primary_type_refs(session, library_ids)
+    counts = await library_citing_counts(session, node_ids)
+    label_ids = await _effective_label_ids(session, library_ids)
     order = {paper_id: index for index, paper_id in enumerate(node_ids)}
     nodes = [
         GraphNode(
             id=paper.id,
             title=paper.title,
             year=paper.year,
-            primary_type=refs.get(paper.id),
+            primary_type=refs.get(paper.id) if paper.in_library else None,
             status=paper.status,
             in_library=paper.in_library,
             in_library_citations=counts.get(paper.id, 0),
-            label_ids=label_ids.get(paper.id, []),
+            label_ids=label_ids.get(paper.id, []) if paper.in_library else [],
         )
         for paper in sorted(papers, key=lambda p: order[p.id])
     ]
 
     node_set = set(node_ids)
+    # Edges only from library citers: the citing paper must be in the library and both
+    # endpoints must be in the node set.
     edge_rows = (
         (
             await session.execute(
-                select(Citation).where(
-                    Citation.citing_id.in_(node_ids), Citation.cited_id.in_(node_ids)
+                select(Citation)
+                .join(Paper, Paper.id == Citation.citing_id)
+                .where(
+                    Citation.citing_id.in_(node_ids),
+                    Citation.cited_id.in_(node_ids),
+                    Paper.in_library.is_(True),
                 )
             )
         )

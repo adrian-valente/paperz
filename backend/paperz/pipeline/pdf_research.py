@@ -108,10 +108,15 @@ async def needs_pdf_papers(
     stale_before: datetime | None = None,
     limit: int | None = None,
 ) -> list[Paper]:
-    """The ``needs_pdf`` papers eligible for a re-search: no queued/running item, and — when
-    ``stale_before`` is given — last searched before it (``pdf_searched_at`` NULL counts as
-    stale). Oldest search first (never-searched first), then creation order."""
-    stmt = select(Paper).where(Paper.status == PaperStatus.NEEDS_PDF, ~_queued_or_running_exists())
+    """The library's ``needs_pdf`` papers eligible for a re-search: in the library (references
+    are never processed), no queued/running item, and — when ``stale_before`` is given — last
+    searched before it (``pdf_searched_at`` NULL counts as stale). Oldest search first
+    (never-searched first), then creation order."""
+    stmt = select(Paper).where(
+        Paper.in_library.is_(True),
+        Paper.status == PaperStatus.NEEDS_PDF,
+        ~_queued_or_running_exists(),
+    )
     if stale_before is not None:
         stmt = stmt.where(
             or_(Paper.pdf_searched_at.is_(None), Paper.pdf_searched_at < stale_before)

@@ -3,7 +3,8 @@
 ``PATCH /citations/{id}`` replaces the ``citation_classifications`` rows with ``source = human``
 for the edge (reprocessing never overwrites them; the LLM rows stay visible as
 ``llm_suggestion``) and returns the updated edge. 404 for an unknown citation id or an unknown
-citation-type key.
+citation-type key; 409 ``not_in_library`` when the edge's citing paper is a reference (the
+library model's write guard: only library citers get human citation-type overrides).
 """
 
 from typing import Annotated
@@ -19,7 +20,7 @@ from paperz.auth.deps import CurrentUser
 from paperz.contracts.domain import ClassificationSource
 from paperz.core.db import get_session
 from paperz.models.analysis import CitationClassification, CitationType
-from paperz.models.papers import Citation
+from paperz.models.papers import Citation, Paper
 from paperz.references.display import display_title
 from paperz.schemas.citations import CitationPatchRequest
 from paperz.schemas.papers import CitationEdge
@@ -37,10 +38,17 @@ async def patch_citation(
     """Human citation-type override (design §11, §6.5(d)). Replaces the edge's
     ``citation_classifications`` rows with ``source = human`` for ``body.types`` (resolved
     against the active ``citation_types`` rows; 404 on an unknown key) and returns the updated
-    edge. The ``llm`` rows are never touched, so they stay visible as ``llm_suggestion``."""
+    edge. The ``llm`` rows are never touched, so they stay visible as ``llm_suggestion``.
+    409 ``not_in_library`` when the edge's *citing* paper is a reference — citation-type
+    overrides are a library-citer write."""
     row = await session.get(Citation, citation_id)
     if row is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="citation not found")
+    citing = await session.get(Paper, row.citing_id)
+    if citing is None or not citing.in_library:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT, detail="not_in_library"
+        ) from None
     type_rows = (
         (
             await session.execute(

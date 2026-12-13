@@ -4,7 +4,7 @@
  * grouped by pool, each with its library count — searching matches names and aliases — and the
  * choice is sent as `label_id` to `GET /api/v1/papers` (no pool), written to the URL, and shown
  * as a green removable pill; filtered by a label, the page is titled after it. Other params
- * (`status`, `pool_id`, …) are ignored. The API client is mocked. The papers are seeds (the
+ * (`status`, `pool_id`, …) are ignored. The API client is mocked. The papers are in the library (the
  * default view); label counts follow the origin.
  */
 import { screen, waitFor, within } from "@testing-library/react";

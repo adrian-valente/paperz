@@ -25,22 +25,22 @@ describe("FilterPill", () => {
   it("shows an active filter with its value and a remove button", async () => {
     const onClear = vi.fn();
     render(
-      <FilterPill label="Origin" value="Seeds" onClear={onClear}>
-        <button type="button">Explored</button>
+      <FilterPill label="Label" value="Transformers" onClear={onClear}>
+        <button type="button">GNNs</button>
       </FilterPill>,
     );
-    const group = screen.getByRole("group", { name: "Origin filter" });
-    expect(group).toHaveTextContent("Origin: Seeds");
-    await userEvent.click(screen.getByRole("button", { name: "Origin: Seeds" }));
-    expect(await screen.findByRole("button", { name: "Explored" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Remove Origin filter" }));
+    const group = screen.getByRole("group", { name: "Label filter" });
+    expect(group).toHaveTextContent("Label: Transformers");
+    await userEvent.click(screen.getByRole("button", { name: "Label: Transformers" }));
+    expect(await screen.findByRole("button", { name: "GNNs" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Label filter" }));
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 
   it("is a plain button without a picker", async () => {
     const onClick = vi.fn();
-    render(<FilterPill label="Seeds" onClick={onClick} />);
-    const pill = screen.getByRole("button", { name: "Seeds" });
+    render(<FilterPill label="Type" onClick={onClick} />);
+    const pill = screen.getByRole("button", { name: "Type" });
     expect(pill).not.toHaveAttribute("aria-expanded");
     await userEvent.click(pill);
     expect(onClick).toHaveBeenCalledTimes(1);

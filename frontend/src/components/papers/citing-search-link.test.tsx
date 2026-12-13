@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
-  installFakeBackend({ papers: [makeDetail({ id: "paper-1", title: "Attention Is All You Need" })] });
+  installFakeBackend({ papers: [makeDetail({ id: "paper-1", title: "Attention Is All You Need", in_library: true })] });
 });
 
 it("the paper page links to the citing-papers search with cites=<paper id>", async () => {

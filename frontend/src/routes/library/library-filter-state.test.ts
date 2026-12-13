@@ -124,6 +124,8 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
   });
 
   it("ignores unknown or malformed search params", () => {
+    // Params from before the library model (the old origin/seed filters) are ignored too.
+    expect(searchToFilters({ seed: "all", origin: "explored" })).toEqual(INITIAL_FILTERS);
     const parsed = searchToFilters({ label_id: 42, q: "", type: "", sort: "chaos" });
     expect(parsed.labelId).toBe("all");
     expect(parsed.q).toBe("");

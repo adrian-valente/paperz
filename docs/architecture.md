@@ -59,11 +59,11 @@ All under `backend/paperz/`.
 | `labels` | Pool-aware labelling application, top-K candidate selection for large pools, new-label dedup (embedding + LLM), merge/rename/aliases, effective labels | `labels/service.py`, `labels/apply.py`, `labels/candidates.py`, `labels/dedup.py`, `labels/effective.py` |
 | `reviews` | On-demand review-page builds (incremental update / full rebuild), greedy embedding clustering for rebuilds, `[@citation_key]` validation, revisions, the Procrastinate task | `reviews/engine.py`, `reviews/jobs.py`, `reviews/cluster.py`, `reviews/citations.py`, `reviews/store.py` |
 | `search` | Hybrid engine: five ranked lists fused with RRF, scopes and filters, snippets/passages, admin embedding backfill | `search/engine.py`, `search/query.py`, `search/scope.py`, `search/snippets.py`, `search/backfill.py` |
-| `graph` | Local (ego) graph queries for the Cytoscape view | `graph/local.py` |
+| `graph` | Local graph queries for the Cytoscape view: nodes are library papers plus the references they cite, edges only from library citers, reference nodes carry no analysis outputs | `graph/local.py` |
 | `annotations`, `notes` | Shared PDF annotations (page + rects + quote + note + color, permissions per author) and private per-user paper notes | `annotations/service.py`, `notes/service.py` |
 | `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
 | `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, display helpers | `references/*.py` |
-| `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
+| `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue, library papers only), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
 | `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
 | `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
 
@@ -219,12 +219,16 @@ the User-Agent. See `docs/design.md` §13 for the full obligations table.
 `search/engine.py` (`GET /api/v1/search`, modes `fulltext` | `semantic` | `hybrid`): five ranked
 lists — paper FTS (`papers.search_tsv`, `ts_rank_cd`), chunk FTS (`chunks.tsv`), annotation FTS
 (`annotations.tsv`), paper vectors and chunk vectors (pgvector HNSW, enlarged `hnsw.ef_search`) —
-each capped at 200 and filtered by scope/filters *before* ranking; fused at paper level with
+each capped at 200 and filtered by the scope/filters *before* ranking; fused at paper level with
 reciprocal rank fusion (K=60); results grouped by paper with the best passages (page numbers,
 highlighted snippets) so a click opens the reader at that page. The query embedding is one
 synchronous `embed()` call bounded by a timeout; on failure `hybrid` degrades to full text
 (`degraded` flag) and `semantic` answers 503. Filters: paper type, labels, citation type, year,
-status, origin; scopes: whole library or one label.
+status, `cites`. **Search is library-only** (`search/scope.py`): every ranked list — including the
+passage/annotation lists — applies the library predicate (`papers.in_library`,
+`library/predicate.py`) whatever the `scope` parameter says, so references never match; the
+embedding backfill (`search/backfill.py`, `POST /admin/search/embeddings`) likewise schedules only
+library papers.
 
 ## Labels and review pages
 
@@ -232,9 +236,13 @@ status, origin; scopes: whole library or one label.
   them, and may propose new labels) or `manual` (humans only). Large pools (> `labels.top_k`) send
   only the top-K labels by embedding similarity plus the most frequent. New-label dedup
   (`labels/dedup.py`, thresholds in `labels.dedup` settings): cosine ≥ 0.92 auto-merges, 0.80–0.92
-  asks the LLM, below creates. Merges re-point `paper_labels`, keep aliases, and preserve the
-  review page in revision history. Human choices (`source = 'human'`) always win; a label a human
-  removed is never re-added by the LLM.
+  asks the LLM, below creates. Merges re-point `paper_labels` on **library papers only** (rows on
+  references stay untouched), keep aliases, and preserve the review page in revision history.
+  Human choices (`source = 'human'`) always win; a label a human removed is never re-added by the
+  LLM. **Label views are library-only**: label paper counts, the label page's paper list, the
+  labelling backfill (`POST /label-pools/{id}/label-papers`), the top-K "most used" ranking and the
+  dedup example titles all count/list library papers only — rows on references stay in the
+  database but are hidden.
 - **Review pages** (`reviews/`, `api/reviews.py`): one Markdown page per label, **built only on
   explicit request** ("Create review page" / "Update now" integrates papers labelled since
   `built_through` / "Full rebuild"); there is no scheduled build. Builds run as Procrastinate
@@ -243,13 +251,26 @@ status, origin; scopes: whole library or one label.
   a `review_page_revisions` row (history + diff). `[@citation_key]` citations in the Markdown are
   validated against the label's papers; invented keys are stripped. Last write wins by design.
 
+## The local graph
+
+`graph/local.py` (`GET /api/v1/graph/local`, scopes `ego` with `center`+`hops` 1-2 and
+`library`): **nodes are the library papers plus the references they cite** (the latter rendered
+faded and smaller); **edges only come from library citers**, so reference nodes have no outgoing
+edges. Centring the ego graph on a reference is allowed and yields exactly the reference plus its
+library citers. Reference nodes never carry analysis outputs (`primary_type`, `label_ids` stay
+empty; the stored rows are hidden, not deleted). Node size is the in-library citation count
+(`admin/outputs.py: library_citing_counts` — references never count as citers), node color the
+effective primary type; the response is capped at 2000 nodes with `truncated`.
+
 ## Annotations and notes
 
 - **Annotations** (`annotations/`, `api/annotations.py`): team-shared highlights on a paper's
   current PDF artifact — page, rects in PDF coordinates, quote, note, color, author; authors edit
   their own, admins any. Indexed in `annotations.tsv` so highlights are searchable. Events
-  (`annotation.changed`) keep open readers in sync.
-- **Notes** (`notes/`, `PUT /papers/{id}/notes`): one private Markdown note per user per paper.
+  (`annotation.changed`) keep open readers in sync. Create/update/delete answer **409
+  `not_in_library`** on a reference (annotations are a library-paper write).
+- **Notes** (`notes/`, `PUT /papers/{id}/notes`): one private Markdown note per user per paper;
+  `PUT` answers **409 `not_in_library`** on a reference.
 
 ## Auth and users
 
@@ -296,7 +317,7 @@ REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all r
 |---|---|
 | `health` | `GET /health` |
 | `auth`, `users` | setup/login/logout/signup, invites, tokens, `GET/PATCH /users` |
-| `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}`, `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` |
+| `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}` (strict detail for references: no analysis outputs; writes answer 409 `not_in_library`), `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` (`direction=in` lists library citers only) |
 | `queue` | `GET /queue` (state, running item, counts by state, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop/retry) |
 | `citations`, `graph` | `PATCH /citations/{id}`, `GET /graph/local` |
 | `labels`, `reviews` | pools, labels, merge, per-paper labels, review page get/put/revisions/rebuild/status |
@@ -347,12 +368,23 @@ v4 + shadcn/ui, pnpm.
 - **Reader**: pdf.js imported **only** through `src/lib/pdfjs.ts`; margin notes above 1100 px of
   viewer width, a list sheet below; PDF search, outline, zoom in `src/components/reader/` and
   `src/components/annotations/`.
+- **The library model** (sprint 6): the library is the set of papers the user added
+  (`papers.in_library`); only those are processed. `GET /papers` lists them only, and the
+  sidebar's presets are All and Needs PDF. Every other paper is a *reference*: it appears only
+  through a library paper's references, Cited by, and the graph, and `/papers/$paperId` renders
+  the strict **reference page** for it (`src/components/papers/reference-page.tsx`: the
+  "Reference" eyebrow, Add to library, external links, the abstract, Cited by in your library —
+  nothing else). **Add to library** (`src/components/papers/add-to-library.tsx`,
+  `POST /papers/{id}/library`) switches the page to the library paper view in place, through the
+  detail cache. In the graph, reference nodes (`in_library: false`) are mapped smaller and faded
+  (`src/graph/mapping.ts`, `graph-style.ts`), and the selected reference opens a quiet sheet with
+  Open and Add to library.
 - **Screens**: Library (reading-list rows, URL-driven filters/sort, live in-place updates),
   Paper (header + TL;DR + disclosure rows: Summary, Abstract, References/Cited by, Notes,
-  Annotations, Links & files, Details, Analysis, Processing), Reader, Graph, Labels + label
-  review page (essay with hover-card citations, revisions), Search, Needs PDF, Activity (queue,
-  step track, paused sources, usage), Settings (you / people / administration),
-  admin pages.
+  Annotations, Links & files, Details, Analysis, Processing) — or the reference page when the
+  paper is not in the library — Reader, Graph, Labels + label review page (essay with hover-card
+  citations, revisions), Search, Needs PDF, Activity (queue, step track, paused sources, usage),
+  Settings (you / people / administration), admin pages.
 
 ## Testing
 
@@ -368,7 +400,7 @@ v4 + shadcn/ui, pnpm.
 - **E2E** (`e2e/`): `make e2e` builds the isolated stack `docker-compose.e2e.yml` (own compose
   project `paperz-e2e`, web on 127.0.0.1:18080, mock sources in synthetic mode at `mock:8099`
   answering every outbound request via `PAPERZ_HTTP_MOCK_URL`, GROBID and LLM mocked the same way,
-  2 worker replicas to prove the one-paper-at-a-time invariant) and runs the Playwright specs in `e2e/specs/sprint1…5.spec.ts`.
+  2 worker replicas to prove the one-paper-at-a-time invariant) and runs the Playwright specs in `e2e/specs/sprint1…6.spec.ts`.
 - **Screenshot harness** (`frontend/scripts/shots/`): serves the real frontend with Vite and
   answers every `/api/v1/*` from typed fixtures (validated against `schema.d.ts`), in light and
   dark at any width, with the clock frozen — `node frontend/scripts/shots/shoot.mjs --port <free>

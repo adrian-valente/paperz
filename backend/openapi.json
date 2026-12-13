@@ -2580,8 +2580,14 @@
             "type": "array"
           },
           "analysis_status": {
-            "$ref": "#/components/schemas/AnalysisStatus",
-            "default": "not_started"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "annotation_count": {
             "default": 0,
@@ -2693,7 +2699,7 @@
                 "type": "null"
               }
             ],
-            "description": "The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.",
+            "description": "The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note (and always ``None`` for a reference). Another user's note never appears.",
             "title": "Note Preview"
           },
           "pdf_status": {
@@ -2732,8 +2738,15 @@
             ]
           },
           "reference_counts": {
-            "$ref": "#/components/schemas/ReferenceCounts",
-            "description": "Aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenceCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list. ``None`` for a reference (``in_library = false``): the reference page has no References section."
           },
           "sections": {
             "items": {
@@ -6939,7 +6952,7 @@
     },
     "/api/v1/annotations/{annotation_id}": {
       "delete": {
-        "description": "Delete an annotation; its author or an admin may (403 otherwise). 404 for an unknown\nannotation. Publishes ``annotation.changed`` (``deleted``) on commit.",
+        "description": "Delete an annotation; its author or an admin may (403 otherwise). 404 for an unknown\nannotation, 409 ``not_in_library`` when its paper is a reference. Publishes\n``annotation.changed`` (``deleted``) on commit.",
         "operationId": "delete_annotation_api_v1_annotations__annotation_id__delete",
         "parameters": [
           {
@@ -6974,7 +6987,7 @@
         ]
       },
       "patch": {
-        "description": "Edit an annotation's note/color; only its author may (403 otherwise). An explicit\n``null`` for ``note_md`` clears the note; rects/quote/page are immutable (delete and\nrecreate). 404 for an unknown annotation. Publishes ``annotation.changed`` (``updated``) on\ncommit.",
+        "description": "Edit an annotation's note/color; only its author may (403 otherwise). An explicit\n``null`` for ``note_md`` clears the note; rects/quote/page are immutable (delete and\nrecreate). 404 for an unknown annotation, 409 ``not_in_library`` when its paper is a\nreference. Publishes ``annotation.changed`` (``updated``) on commit.",
         "operationId": "update_annotation_api_v1_annotations__annotation_id__patch",
         "parameters": [
           {
@@ -7461,7 +7474,7 @@
     },
     "/api/v1/citations/{citation_id}": {
       "patch": {
-        "description": "Human citation-type override (design \u00a711, \u00a76.5(d)). Replaces the edge's\n``citation_classifications`` rows with ``source = human`` for ``body.types`` (resolved\nagainst the active ``citation_types`` rows; 404 on an unknown key) and returns the updated\nedge. The ``llm`` rows are never touched, so they stay visible as ``llm_suggestion``.",
+        "description": "Human citation-type override (design \u00a711, \u00a76.5(d)). Replaces the edge's\n``citation_classifications`` rows with ``source = human`` for ``body.types`` (resolved\nagainst the active ``citation_types`` rows; 404 on an unknown key) and returns the updated\nedge. The ``llm`` rows are never touched, so they stay visible as ``llm_suggestion``.\n409 ``not_in_library`` when the edge's *citing* paper is a reference \u2014 citation-type\noverrides are a library-citer write.",
         "operationId": "patch_citation_api_v1_citations__citation_id__patch",
         "parameters": [
           {
@@ -7537,7 +7550,7 @@
     },
     "/api/v1/files/{artifact_id}": {
       "get": {
-        "description": "Stream the artifact's blob. 404 for unknown artifacts, artifacts without a stored blob,\nor a blob missing from the store.",
+        "description": "Stream the artifact's blob. 404 for unknown artifacts, artifacts without a stored blob,\nor a blob missing from the store; 409 ``not_in_library`` for a stored blob of a reference\n(a reference's file is never served \u2014 its page links the external PDF URL instead).",
         "operationId": "download_file_api_v1_files__artifact_id__get",
         "parameters": [
           {
@@ -7574,7 +7587,7 @@
     },
     "/api/v1/graph/local": {
       "get": {
-        "description": "The compact local graph (design \u00a79.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)\nreturns the paper's ego graph (recursive CTE over ``citations`` in both directions, only\nin-library papers, see :mod:`paperz.graph`);\n``scope=library`` returns all library papers (``center``/``hops`` ignored).\nNodes carry the effective primary type (color), in-library citation count (size) and status\n(``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The\nresponse is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.\n\n422 when ``scope=ego`` without ``center``; 404 for an unknown center paper.",
+        "description": "The compact local graph (design \u00a79.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)\nreturns the paper's ego graph (recursive CTE over ``citations``; the center may be a\nreference, which then yields exactly its library citers \u2014 see :mod:`paperz.graph`);\n``scope=library`` returns all library papers plus the references they cite\n(``center``/``hops`` ignored).\nNodes are library papers plus references (``in_library`` marks them); nodes carry the\neffective primary type (color), in-library citation count (size) and status (``needs_pdf``\nrenders dashed) \u2014 reference nodes carry no type or labels; edges come only from library\nciters and carry their effective citation-type keys (color). The response is capped at\n``node_cap`` nodes, with ``truncated`` set when nodes were dropped.\n\n422 when ``scope=ego`` without ``center``; 404 for an unknown center paper.",
         "operationId": "get_local_graph_api_v1_graph_local_get",
         "parameters": [
           {
@@ -8864,7 +8877,7 @@
     },
     "/api/v1/papers/pdf-research": {
       "post": {
-        "description": "Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin).\n\n``estimate_only=true`` (the default) only returns how many papers a re-search would cover \u2014\nthe ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``\nadditionally enqueues each of them through the normal paper queue at the **lowest** priority\n(behind every user item, one paper at a time in the worker \u2014 never in this request), starting\nat ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze\nlike any found PDF (that paid analysis is the cost the user accepts).",
+        "description": "Re-search open-access PDFs for **all library** ``needs_pdf`` papers (admin).\n\nLibrary-only (sprint 6, library model): references with ``needs_pdf`` status are never\nre-searched \u2014 nothing is ever enqueued for a reference. ``estimate_only=true`` (the default)\nonly returns how many library ``needs_pdf`` papers a re-search would cover \u2014 those that do\nnot already have a queued/running item. ``estimate_only=false`` additionally enqueues each\nof them through the normal paper queue at the **lowest** priority (behind every user item,\none paper at a time in the worker \u2014 never in this request), starting at ``pdf_search``: if\nthe search finds a PDF, the paper continues through parse and analyze like any found PDF\n(that paid analysis is the cost the user accepts).",
         "operationId": "pdf_research_all_api_v1_papers_pdf_research_post",
         "requestBody": {
           "content": {
@@ -8948,7 +8961,7 @@
         ]
       },
       "patch": {
-        "description": "Human overrides on a paper (design \u00a711). The paper-type override upserts the\n``paper_classifications`` row with ``source = human`` \u2014 reprocessing never touches it, and\nthe LLM's answer stays visible as ``llm_suggestion`` in the detail response. Setting\n``primary_type = null`` (with no other field set) clears the human override, making the LLM\nclassification effective again. 404 for an unknown paper or an unknown type key; the ``llm``\nrow is never modified.",
+        "description": "Human overrides on a paper (design \u00a711). The paper-type override upserts the\n``paper_classifications`` row with ``source = human`` \u2014 reprocessing never touches it, and\nthe LLM's answer stays visible as ``llm_suggestion`` in the detail response. Setting\n``primary_type = null`` (with no other field set) clears the human override, making the LLM\nclassification effective again. 404 for an unknown paper or an unknown type key; the ``llm``\nrow is never modified. 409 ``not_in_library`` on a reference (human overrides are a\nlibrary-paper write).",
         "operationId": "patch_paper_api_v1_papers__paper_id__patch",
         "parameters": [
           {
@@ -9044,7 +9057,7 @@
         ]
       },
       "post": {
-        "description": "Create a highlight (optionally with note and color) on one page of the paper's PDF; the\ncaller becomes its author. 404 for an unknown paper, 422 when ``artifact_id`` is not a stored\nPDF of this paper or ``page`` is beyond the known page count. Publishes ``annotation.changed``\n(``created``) on commit.",
+        "description": "Create a highlight (optionally with note and color) on one page of the paper's PDF; the\ncaller becomes its author. 404 for an unknown paper, 409 ``not_in_library`` for a reference,\n422 when ``artifact_id`` is not a stored PDF of this paper or ``page`` is beyond the known\npage count. Publishes ``annotation.changed`` (``created``) on commit.",
         "operationId": "create_annotation_api_v1_papers__paper_id__annotations_post",
         "parameters": [
           {
@@ -9098,7 +9111,7 @@
     },
     "/api/v1/papers/{paper_id}/citations": {
       "get": {
-        "description": "``direction=out``: the paper's references; ``direction=in``: the in-library papers that\ncite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,\nreference-only metadata); unresolvable references carry only ``raw_reference`` plus their\nstructured ``raw_*`` fields (stored on the row, or parsed from ``raw_reference`` at read\ntime when the columns are NULL) so the page can show a title and a link for them. Edges carry\ntheir effective citation types (human override wins), the LLM suggestion when overridden,\nand the structured citation contexts.",
+        "description": "``direction=out``: the paper's references (all of them, each with its ``in_library``);\n``direction=in``: the **library** papers that cite it \u2014 on library and reference pages\nalike, reference citers are never listed. Resolved targets come back as ``library``\n(in the library) or ``stub`` (a reference); unresolvable references carry only\n``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed\nfrom ``raw_reference`` at read time when the columns are NULL) so the page can show a title\nand a link for them. Edges carry their effective citation types (human override wins), the\nLLM suggestion when overridden, and the structured citation contexts.",
         "operationId": "list_citations_api_v1_papers__paper_id__citations_get",
         "parameters": [
           {
@@ -9387,7 +9400,7 @@
         ]
       },
       "put": {
-        "description": "Save the caller's note on the paper: upserts their ``user_paper_state`` row,\nleaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A\nwhitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above\n``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in\nthe route.",
+        "description": "Save the caller's note on the paper: upserts their ``user_paper_state`` row,\nleaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A\nwhitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 409\n``not_in_library`` on a reference, 422 above ``MAX_NOTE_MD_CHARS`` characters (rejected by\nthe schema); 401 without a session. Commits in the route.",
         "operationId": "put_notes_api_v1_papers__paper_id__notes_put",
         "parameters": [
           {
@@ -9441,7 +9454,7 @@
     },
     "/api/v1/papers/{paper_id}/pdf": {
       "post": {
-        "description": "Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue\n``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` \u2014 the enqueuer reuses the parked item\nof a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it\nexceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.",
+        "description": "Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue\n``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` \u2014 the enqueuer reuses the parked item\nof a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it\nexceeds the PDF size cap. 404 for an unknown paper, 409 ``not_in_library`` for a reference\n(nothing is ever processed for one), 422 for bytes that are not a PDF.",
         "operationId": "upload_pdf_api_v1_papers__paper_id__pdf_post",
         "parameters": [
           {
@@ -9495,7 +9508,7 @@
     },
     "/api/v1/papers/{paper_id}/pdf-research": {
       "post": {
-        "description": "Re-search the open-access PDF of one ``needs_pdf`` paper (any user): re-queues\nits ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then\ncontinues through parse and analyze). Idempotent \u2014 a paper that already has a queued/running\nitem is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is\nnot waiting for a PDF.",
+        "description": "Re-search the open-access PDF of one ``needs_pdf`` paper (any user): re-queues\nits ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then\ncontinues through parse and analyze). Idempotent \u2014 a paper that already has a queued/running\nitem is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is\nnot waiting for a PDF, 409 ``not_in_library`` for a reference.",
         "operationId": "pdf_research_one_api_v1_papers__paper_id__pdf_research_post",
         "parameters": [
           {
@@ -9539,7 +9552,7 @@
     },
     "/api/v1/papers/{paper_id}/reprocess": {
       "post": {
-        "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`). ``substeps`` is passed through\nthe same way to ``queue_items.analysis_substeps`` (e.g. ``[\"label\"]`` for a labelling-only\nreprocess). Returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps). Human overrides are never\noverwritten by the reprocess itself (that is the analyze step's rule).",
+        "description": "Re-run pipeline steps for one paper (design \u00a711): enqueues a ``reprocess``\n``queue_items`` row at priority 80 with ``start_step`` = the first requested step and\n``queue_items.steps`` = the requested subset (set on the returned item id in the same\ntransaction \u2014 the frozen ``Enqueuer`` protocol has no ``steps`` argument; see\n:func:`paperz.admin.reprocess.enqueue_reprocess`). ``substeps`` is passed through\nthe same way to ``queue_items.analysis_substeps`` (e.g. ``[\"label\"]`` for a labelling-only\nreprocess). Returns the updated detail.\n\n404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer\nwould otherwise overwrite the running item's kind/steps), 409 ``not_in_library`` on a\nreference (nothing is ever enqueued for one). Human overrides are never overwritten by the\nreprocess itself (that is the analyze step's rule).",
         "operationId": "reprocess_paper_api_v1_papers__paper_id__reprocess_post",
         "parameters": [
           {
@@ -9755,7 +9768,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Built on :mod:`paperz.search`.\n\nThe query embedding is one synchronous ``embed`` call bounded by\n``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with\n``degraded`` set, and ``semantic`` answers 503.",
+        "description": "Hybrid search (design \u00a77): full text over `papers.search_tsv`, chunks and annotations plus\nsemantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3\npassages each. Offset pagination. Built on :mod:`paperz.search`.\n\nLibrary-only: every mode and filter searches the library papers (``papers.in_library``);\nreferences never match, in the paper lists or in the passage/annotation results.\n\nThe query embedding is one synchronous ``embed`` call bounded by\n``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with\n``degraded`` set, and ``semantic`` answers 503.",
         "operationId": "search_api_v1_search_get",
         "parameters": [
           {
@@ -9783,14 +9796,14 @@
             }
           },
           {
-            "description": "`library` (default): the Library list's papers (``papers.in_library``); `all`: every paper, references included.",
+            "description": "Search is library-only: every scope searches the Library list's papers (``papers.in_library``); references never appear. `library` is the default; `all` is accepted for compatibility and searches the same set.",
             "in": "query",
             "name": "scope",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SearchScope",
               "default": "library",
-              "description": "`library` (default): the Library list's papers (``papers.in_library``); `all`: every paper, references included."
+              "description": "Search is library-only: every scope searches the Library list's papers (``papers.in_library``); references never appear. `library` is the default; `all` is accepted for compatibility and searches the same set."
             }
           },
           {

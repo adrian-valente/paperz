@@ -76,7 +76,7 @@ describe("app shell", () => {
 
     const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
     const nav = within(within(sidebar).getByRole("navigation", { name: "Main" }));
-    for (const label of ["Library", "Needs PDF", "All labels", "Graph", "Activity"]) {
+    for (const label of ["All", "Needs PDF", "All labels", "Graph", "Activity"]) {
       expect(nav.getByRole("link", { name: label })).toBeInTheDocument();
     }
     expect(within(sidebar).getByRole("link", { name: "Settings" })).toBeInTheDocument();

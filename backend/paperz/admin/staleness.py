@@ -46,7 +46,7 @@ from paperz.models.analysis import (
 )
 from paperz.models.labels import PaperPoolLabeling
 from paperz.models.llm import PromptTemplate
-from paperz.models.papers import Citation
+from paperz.models.papers import Citation, Paper
 
 if TYPE_CHECKING:
     from paperz.pipeline.steps.analyze.currency import OutputStaleness
@@ -165,18 +165,29 @@ async def remark_stale(session: AsyncSession) -> None:
 
 
 async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
-    """Papers that have at least one stale analysis output (any table) — the ``stale``
-    reprocess filter's core predicate. Citation classifications hang off ``citations``, so the
-    paper is the edge's ``citing_id``. A labelling marked stale (its pool's description or
-    guidance changed) counts too."""
+    """**Library** papers that have at least one stale analysis output (any table) — the
+    ``stale`` reprocess filter's core predicate. Citation classifications hang off
+    ``citations``, so the paper is the edge's ``citing_id``. A labelling marked stale (its
+    pool's description or guidance changed) counts too. Stale rows on references stay in the
+    database but never count (admin staleness is library-only, sprint 6 library model)."""
+    library_ids = select(Paper.id).where(Paper.in_library.is_(True))
     ids: set[UUID] = set()
     for stmt in (
-        select(PaperClassification.paper_id).where(PaperClassification.stale.is_(True)),
-        select(Summary.paper_id).where(Summary.stale.is_(True)),
+        select(PaperClassification.paper_id).where(
+            PaperClassification.stale.is_(True),
+            PaperClassification.paper_id.in_(library_ids),
+        ),
+        select(Summary.paper_id).where(Summary.stale.is_(True), Summary.paper_id.in_(library_ids)),
         select(Citation.citing_id)
         .join(CitationClassification, CitationClassification.citation_id == Citation.id)
-        .where(CitationClassification.stale.is_(True)),
-        select(PaperPoolLabeling.paper_id).where(PaperPoolLabeling.stale.is_(True)),
+        .where(
+            CitationClassification.stale.is_(True),
+            Citation.citing_id.in_(library_ids),
+        ),
+        select(PaperPoolLabeling.paper_id).where(
+            PaperPoolLabeling.stale.is_(True),
+            PaperPoolLabeling.paper_id.in_(library_ids),
+        ),
     ):
         ids.update((await session.execute(stmt)).scalars().all())
     return ids

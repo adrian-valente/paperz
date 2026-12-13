@@ -145,30 +145,33 @@ async def test_detail_counts_match_the_citations_endpoints(
     assert out.status_code == 200
     out_items = CitationsResponse.model_validate(out.json()).items
     assert len(out_items) == 4
-    assert detail.reference_counts.total == len(out_items)
-    assert detail.reference_counts.linked == sum(
+    reference_counts = detail.reference_counts
+    assert reference_counts is not None  # a library paper always carries the counts
+    assert reference_counts.total == len(out_items)
+    assert reference_counts.linked == sum(
         1 for item in out_items if item.kind is not CitationTargetKind.UNRESOLVED
     )
-    assert detail.reference_counts.unresolved == sum(
+    assert reference_counts.unresolved == sum(
         1 for item in out_items if item.kind is CitationTargetKind.UNRESOLVED
     )
-    assert detail.reference_counts.in_library == sum(
+    assert reference_counts.in_library == sum(
         1 for item in out_items if item.kind is CitationTargetKind.LIBRARY
     )
     by_type: Counter[str] = Counter()
     for item in out_items:
         for assignment in item.types:  # the edge's effective types (human wins)
             by_type[assignment.key] += 1
-    assert detail.reference_counts.by_type == dict(by_type)
+    assert reference_counts.by_type == dict(by_type)
 
     in_response = await client.get(
         f"/api/v1/papers/{target.id}/citations", params={"direction": "in"}
     )
     assert in_response.status_code == 200
     in_items = CitationsResponse.model_validate(in_response.json()).items
-    assert len(in_items) == 2  # both citers are listed ...
-    # ... but only the in-library citing paper counts (the reference is not in the library).
-    assert detail.cited_by_count == sum(1 for item in in_items if item.citing.in_library) == 1
+    # Cited by lists library citers only: the reference citer is not listed at all (L2).
+    assert len(in_items) == 1
+    assert in_items[0].citing.in_library is True
+    assert detail.cited_by_count == len(in_items) == 1
 
 
 async def test_by_type_counts_active_types_only(db: AsyncSession) -> None:
@@ -217,8 +220,8 @@ async def test_detail_query_count_does_not_grow_with_edges(
     second = await _detail(client, busy.id)
     selects_busy = select_counter["selects"]
 
-    assert first.reference_counts.total == 1
-    assert second.reference_counts.total == 5
+    assert first.reference_counts is not None and first.reference_counts.total == 1
+    assert second.reference_counts is not None and second.reference_counts.total == 5
     assert selects_plain == selects_busy
 
 
@@ -294,18 +297,25 @@ def test_preview_of_note(note_md: str | None, expected: str | None) -> None:
 
 def test_paper_detail_new_fields_default() -> None:
     now = datetime.now(UTC)
+    # The schema defaults: reference_counts / analysis_status are nullable (None until the
+    # API fills them — the API sends an empty ReferenceCounts for a library paper, None for a
+    # reference; see test_reference_counts_empty and the L2 scoping tests).
     detail = PaperDetail(
         id=uuid.uuid4(),
         title=None,
         authors=[],
         year=None,
         ids=ExternalIds(),
-        in_library=False,
+        in_library=True,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.UNKNOWN,
         created_at=now,
         updated_at=now,
     )
-    assert detail.reference_counts == ReferenceCounts()
+    assert detail.reference_counts is None
+    assert detail.analysis_status is None
     assert detail.cited_by_count == 0
+    ref_detail = detail.model_copy(update={"in_library": False})
+    assert ref_detail.reference_counts is None
+    assert ref_detail.analysis_status is None
     assert detail.note_preview is None

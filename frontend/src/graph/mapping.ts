@@ -1,10 +1,11 @@
 /**
  * Pure mapping from the `GET /api/v1/graph/local` response to Cytoscape elements and back:
- * node color = primary paper type, node size = in-library citations, dashed border = `needs_pdf`,
- * edge color = first citation type (design §9.2), and label highlighting: nodes
- * whose `label_ids` do not contain the highlighted label are `dimmed`. Everything here is
- * canvas-free so vitest can test it directly; the Cytoscape instance lives behind `adapter.ts`
- * and only consumes the element definitions produced here.
+ * node color = primary paper type, node size = in-library citations (references — papers not
+ * in the library — are mapped to a smaller diameter and flagged `reference`, so the stylesheet
+ * fades them), dashed border = `needs_pdf`, edge color = first citation type (design §9.2), and
+ * label highlighting: nodes whose `label_ids` do not contain the highlighted label are `dimmed`.
+ * Everything here is canvas-free so vitest can test it directly; the Cytoscape instance lives
+ * behind `adapter.ts` and only consumes the element definitions produced here.
  */
 
 import type { components } from "@/api/schema";
@@ -92,6 +93,14 @@ export function nodeDiameter(inLibraryCitations: number): number {
   return Math.min(MAX_NODE_DIAMETER, Math.max(MIN_NODE_DIAMETER, size));
 }
 
+/** Diameter of a reference node (`in_library` false): the library diameter scaled down, so a
+ * reference reads as a smaller, quieter satellite of the library node with the same citations
+ * (the stylesheet also fades it). */
+export function referenceDiameter(inLibraryCitations: number): number {
+  const size = nodeDiameter(inLibraryCitations) * 0.6;
+  return Math.min(MAX_NODE_DIAMETER - 22, Math.max(MIN_NODE_DIAMETER - 6, size));
+}
+
 /** Deterministic edge id (`source->target`); the API returns one edge per citing/cited pair. */
 export function edgeId(edge: Pick<GraphEdge, "source" | "target">): string {
   return `${edge.source}->${edge.target}`;
@@ -114,10 +123,11 @@ export function shortTitle(title: string | null | undefined): string {
 }
 
 /** Ids of the nodes whose label stays visible: the `count` most cited in the library (at least
- * one citation), ties broken by title for a stable choice. */
+ * one citation), ties broken by title for a stable choice. References never get a prominent
+ * label: they are faded on the canvas. */
 export function prominentNodeIds(nodes: readonly GraphNode[], count = PROMINENT_LABEL_COUNT): Set<string> {
   const ranked = nodes
-    .filter((node) => node.in_library_citations > 0)
+    .filter((node) => node.in_library && node.in_library_citations > 0)
     .sort(
       (a, b) =>
         b.in_library_citations - a.in_library_citations || (a.title ?? "").localeCompare(b.title ?? ""),
@@ -155,6 +165,7 @@ export function toElements(
   const nodeElements: GraphElement[] = nodes.map((node) => {
     const isCenter = node.id === centerId;
     const highlighted = isNodeHighlighted(node, highlightLabelId);
+    const inLibrary = node.in_library;
     return {
       data: {
         id: node.id,
@@ -170,7 +181,13 @@ export function toElements(
         // The token key the stylesheet colours by (`null`: not classified).
         typeKey: node.primary_type?.key ?? null,
         typeLabel: node.primary_type?.name ?? node.primary_type?.key ?? null,
-        diameter: isCenter ? Math.max(nodeDiameter(node.in_library_citations), CENTER_NODE_DIAMETER) : nodeDiameter(node.in_library_citations),
+        // Reference nodes (not in the library) are drawn smaller and faded by the stylesheet.
+        diameter: isCenter
+          ? Math.max(nodeDiameter(node.in_library_citations), CENTER_NODE_DIAMETER)
+          : inLibrary
+            ? nodeDiameter(node.in_library_citations)
+            : referenceDiameter(node.in_library_citations),
+        reference: !inLibrary,
         borderStyle: node.status === "needs_pdf" ? "dashed" : "solid",
         needsPdf: node.status === "needs_pdf",
         citations: node.in_library_citations,

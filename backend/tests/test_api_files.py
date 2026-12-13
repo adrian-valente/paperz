@@ -83,6 +83,7 @@ async def make_pdf_artifact(
         citation_key=citation_key,
         status=PaperStatus.READY,
         pdf_status=PdfStatus.FOUND,
+        in_library=True,  # stored blobs are served for library papers only (L2 guard)
     )
     db.add(paper)
     await db.flush()
@@ -144,7 +145,12 @@ async def test_unknown_artifact_is_404(
 async def test_artifact_without_stored_blob_is_404(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    paper = Paper(title="Landing only", citation_key="landing2024paper", status=PaperStatus.READY)
+    paper = Paper(
+        title="Landing only",
+        citation_key="landing2024paper",
+        status=PaperStatus.READY,
+        in_library=True,
+    )
     db.add(paper)
     await db.flush()
     artifact = Artifact(
@@ -163,7 +169,12 @@ async def test_artifact_without_stored_blob_is_404(
 async def test_blob_missing_from_store_is_404(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    paper = Paper(title="Ghost blob", citation_key="ghost2024paper", status=PaperStatus.READY)
+    paper = Paper(
+        title="Ghost blob",
+        citation_key="ghost2024paper",
+        status=PaperStatus.READY,
+        in_library=True,
+    )
     db.add(paper)
     await db.flush()
     artifact = Artifact(

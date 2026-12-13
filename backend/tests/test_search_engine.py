@@ -367,15 +367,15 @@ async def test_pagination_total_limit_offset(db_session: AsyncSession) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_scope_library_hides_references_all_includes_them(
-    db_session: AsyncSession,
-) -> None:
+async def test_search_is_library_only_in_every_scope(db_session: AsyncSession) -> None:
     s = await seed(db_session)
-    # "paper" appears in every abstract, the reference's included.
+    # "paper" appears in every abstract, the reference's included — but references never match,
+    # whatever the scope parameter says (sprint 6, library model).
     library = await search(db_session, "paper", mode=SearchMode.FULLTEXT, scope=SearchScope.LIBRARY)
     assert set(result_ids(library)) == {s.p1.id, s.p2.id, s.p3.id}
     everything = await search(db_session, "paper", mode=SearchMode.FULLTEXT, scope=SearchScope.ALL)
-    assert set(result_ids(everything)) == {s.p1.id, s.p2.id, s.p3.id, s.stub.id}
+    assert set(result_ids(everything)) == {s.p1.id, s.p2.id, s.p3.id}
+    assert s.stub.id not in set(result_ids(everything))
 
 
 async def test_type_filter_uses_the_effective_primary_type(db_session: AsyncSession) -> None:
@@ -443,14 +443,15 @@ async def test_year_range_and_status_filters(db_session: AsyncSession) -> None:
     response = await search(
         db_session, "paper", mode=SearchMode.FULLTEXT, year_to=2019, scope=SearchScope.ALL
     )
-    assert set(result_ids(response)) == {s.p1.id, s.p2.id, s.stub.id}
+    # scope=all is library-only too: the reference (2018) never matches
+    assert set(result_ids(response)) == {s.p1.id, s.p2.id}
     response = await search(
         db_session, "paper", mode=SearchMode.FULLTEXT, year_from=2019, year_to=2019
     )
     assert result_ids(response) == [s.p2.id]
     response = await search(db_session, "paper", mode=SearchMode.FULLTEXT, status=PaperStatus.READY)
     assert set(result_ids(response)) == {s.p1.id, s.p2.id, s.p3.id}
-    # The stub is queued — but hidden in the library scope; scope=all shows it.
+    # The reference is unprocessed — but hidden in every scope now (search is library-only).
     response = await search(
         db_session, "paper", mode=SearchMode.FULLTEXT, status=PaperStatus.QUEUED
     )
@@ -462,7 +463,7 @@ async def test_year_range_and_status_filters(db_session: AsyncSession) -> None:
         status=PaperStatus.UNPROCESSED,
         scope=SearchScope.ALL,
     )
-    assert result_ids(response) == [s.stub.id]
+    assert result_ids(response) == []
 
 
 async def test_cites_and_citation_type_filters(db_session: AsyncSession) -> None:

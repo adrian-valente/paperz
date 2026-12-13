@@ -1,6 +1,6 @@
 /**
  * One row of the A5 reading list (slides 02, 03, 13): a serif title on one line and one meta
- * line (seed sprout, three authors + "+N", venue, year, labels), with only the exceptions on the
+ * line (three authors + "+N", venue, year, labels), with only the exceptions on the
  * right — a live step with a small ring, "Needs PDF", "Failed" — then the type tag with its
  * amber stale dot. A ready paper with a PDF shows nothing but its type. Read and Graph appear on
  * hover or keyboard focus, over the right of the row (nothing moves). The title is a stretched
@@ -11,7 +11,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { BookOpen, Sprout, Waypoints } from "lucide-react";
+import { BookOpen, Waypoints } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 
 import { poolColor } from "@/components/papers/label-colors";
@@ -170,8 +170,6 @@ export interface PaperRowProps {
   metaOverride?: ReactNode;
   showVenue?: boolean;
   showLabels?: boolean;
-  /** The sprout "Seed" mark on seeds; off in a seeds-only list, where it is not an exception. */
-  showSeedMark?: boolean;
   priorityLabelId?: string;
   /** The right cluster: the exception and the type tag, or a view's own actions. */
   trailing: ReactNode;
@@ -190,7 +188,6 @@ export function PaperRow({
   metaOverride,
   showVenue = true,
   showLabels = true,
-  showSeedMark = true,
   priorityLabelId,
   trailing,
   hoverActions = false,
@@ -228,15 +225,6 @@ export function PaperRow({
         <div id={rowMetaId(item.id)} className="mt-0.5 truncate text-[12.5px] leading-[17px] text-ink-2">
           {metaOverride ?? (
             <>
-              {item.in_library && showSeedMark && (
-                <>
-                  <span className="inline-flex items-center gap-1 align-[-1px] text-accent-text">
-                    <Sprout aria-hidden className="size-3" />
-                    Seed
-                  </span>
-                  <Sep />
-                </>
-              )}
               {segments.map((segment, index) => (
                 <Fragment key={index}>
                   {index > 0 && <Sep />}

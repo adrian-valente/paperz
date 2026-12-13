@@ -257,35 +257,42 @@ class PaperDetail(BaseModel):
     list."""
     classification: PaperClassificationOut | None = None
     """Effective paper type (human override wins, with the LLM answer in
-    ``llm_suggestion``); ``None`` until the paper is classified."""
+    ``llm_suggestion``); ``None`` until the paper is classified, and always ``None`` for a
+    reference (``in_library = false``)."""
     summary: SummaryOut | None = None
-    """The type-directed summary; ``None`` until analyzed."""
+    """The type-directed summary; ``None`` until analyzed, and always ``None`` for a
+    reference."""
     sections: list[SectionOut] = Field(default_factory=list)
-    """The parsed section outline (ordinal, kind, heading, pages)."""
-    analysis_status: AnalysisStatus = AnalysisStatus.NOT_STARTED
-    """``not_started | running | done | stale | failed``."""
+    """The parsed section outline (ordinal, kind, heading, pages); empty for a reference."""
+    analysis_status: AnalysisStatus | None = None
+    """``not_started | running | done | stale | failed``; ``None`` for a reference
+    (``in_library = false``), whose stored analysis is hidden, not shown."""
     analysis_outputs: list[AnalysisOutputOut] = Field(default_factory=list)
-    """Per-output staleness of the analysis (one entry per ``analyze``
+    """Per-output staleness of the analysis (empty for a reference) (one entry per ``analyze``
     sub-step: type, summary, citation types, artifacts, embeddings), each with the input that
     changed (prompt version / taxonomy version / model / inputs) — computed with the same rules
     the analyze sub-steps use for ``is_current``. The paper page marks each output individually
     instead of one global stale banner."""
     labels: list[PaperLabelPoolOut] = Field(default_factory=list)
-    """The paper's labels grouped by pool, each with
+    """The paper's labels grouped by pool (empty for a reference), each with
     source (llm/human), confidence, rationale, basis and the removed marker for labels a human
     removed (shown with the LLM suggestion, so the UI can offer "re-add")."""
     queue: PaperQueueStatus | None = None
+    """The paper's live queue status; always ``None`` for a reference (nothing is ever
+    enqueued for one)."""
     reader: ReaderInfo | None = None
     """The stored PDF the reader opens, or ``None`` when
-    the paper has no stored PDF (the paper page then shows why and links to the upload)."""
+    the paper has no stored PDF (the paper page then shows why and links to the upload);
+    always ``None`` for a reference."""
     annotation_count: int = 0
-    """How many annotations the paper has (all PDFs)."""
-    reference_counts: ReferenceCounts = Field(
-        default_factory=ReferenceCounts,
+    """How many annotations the paper has (all PDFs); always 0 for a reference."""
+    reference_counts: ReferenceCounts | None = Field(
+        default=None,
         description=(
             "Aggregate counts of the paper's references (total / linked / "
             "in-library / unresolved / per effective citation type), so the collapsed "
-            "References row shows a preview without loading the edge list."
+            "References row shows a preview without loading the edge list. ``None`` for a "
+            "reference (``in_library = false``): the reference page has no References section."
         ),
     )
     cited_by_count: int = Field(
@@ -300,7 +307,8 @@ class PaperDetail(BaseModel):
         description=(
             "The CURRENT user's note on the paper "
             "(``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 "
-            "characters; ``None`` when the user has no note. Another user's note never appears."
+            "characters; ``None`` when the user has no note (and always ``None`` for a reference). "
+            "Another user's note never appears."
         ),
     )
     discovered_from: UUID | None = None

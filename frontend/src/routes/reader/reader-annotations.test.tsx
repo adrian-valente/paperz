@@ -49,8 +49,8 @@ vi.mock("@/lib/pdfjs", async () => await import("@/components/reader/pdfjs-fake"
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const SEED = makeDetail({
-  id: "seed-1",
+const LIB = makeDetail({
+  id: "lib-1",
   title: "Attention Is All You Need",
   status: "ready",
   pdf_status: "found",
@@ -130,13 +130,13 @@ beforeEach(() => {
   pdfjsFake.reset();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
-  installFakeBackend({ papers: [SEED] });
+  installFakeBackend({ papers: [LIB] });
   installAnnotationsApi({ annotations: [A_PAGE1, A_PAGE2], currentArtifactId: ARTIFACT_CURRENT });
 });
 
 describe("ReaderPage annotations", () => {
   it("draws the annotations of each page in the overlay and lists them one click away", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     // Below 1100 px there is no margin: the list is in a sheet opened from the toolbar.
     expect(screen.getByTestId("pdf-viewer")).toHaveAttribute("data-layout", "list");
@@ -161,7 +161,7 @@ describe("ReaderPage annotations", () => {
   });
 
   it("applies the ?annotation=<id> deep link once: scrolls to the page + y0 and selects it", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read?annotation=ann-p2");
+    renderAt("/papers/lib-1/read?annotation=ann-p2");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     // Below 1100 px the selected annotation's note opens under its highlight.
     const peek = await screen.findByTestId("annotation-peek-ann-p2", undefined, { timeout: 5000 });
@@ -189,7 +189,7 @@ describe("ReaderPage annotations", () => {
   });
 
   it("shows the popover on a text selection and creates the annotation on highlight", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     await waitForHighlights();
     selectAcrossPages(1, 1);
@@ -222,7 +222,7 @@ describe("ReaderPage annotations", () => {
   });
 
   it("reports a multi-page selection for its start page only, and says so in the popover", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     await waitForHighlights();
     selectAcrossPages(1, 2);
@@ -233,7 +233,7 @@ describe("ReaderPage annotations", () => {
   });
 
   it("refetches the annotations when an `annotation.changed` event invalidates the query", { timeout: 20000 }, async () => {
-    const { queryClient } = renderAt("/papers/seed-1/read");
+    const { queryClient } = renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     await openList();
     await waitFor(() => expect(screen.getByTestId("sidebar-annotation-ann-p2")).toBeInTheDocument(), {
@@ -242,14 +242,14 @@ describe("ReaderPage annotations", () => {
     const before = annotationGetCalls();
     for (const key of queryKeysForEvent({
       type: "annotation.changed",
-      paper_id: "seed-1",
+      paper_id: "lib-1",
       annotation_id: "ann-p2",
       action: "updated",
     })) {
       void queryClient.invalidateQueries({ queryKey: key });
     }
     await waitFor(() => expect(annotationGetCalls()).toBeGreaterThan(before), { timeout: 5000 });
-    expect(queryKeys.annotations.paper("seed-1")).toEqual(["annotations", "paper", "seed-1"]);
+    expect(queryKeys.annotations.paper("lib-1")).toEqual(["annotations", "paper", "lib-1"]);
   });
 });
 
@@ -259,7 +259,7 @@ describe("ReaderPage margin notes (A6)", () => {
   });
 
   it("puts each note in the margin beside its page and selects it with its highlight", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-2")).toBeInTheDocument(), { timeout: 5000 });
     expect(screen.getByTestId("pdf-viewer")).toHaveAttribute("data-layout", "margin");
     // A note gets a card in page 2's margin; a bare highlight only its colour tick.
@@ -284,7 +284,7 @@ describe("ReaderPage margin notes (A6)", () => {
   });
 
   it("selects the highlight under a click on the page, and clears it on a click elsewhere", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-2")).toBeInTheDocument(), { timeout: 5000 });
     await screen.findByTestId("margin-note-ann-p2", undefined, { timeout: 5000 });
     const page2 = document.querySelector('[data-reader-page="2"]') as HTMLElement;
@@ -298,7 +298,7 @@ describe("ReaderPage margin notes (A6)", () => {
   });
 
   it("the list replaces the margin while it is open, and the switch hides the notes", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-2")).toBeInTheDocument(), { timeout: 5000 });
     await screen.findByTestId("margin-note-ann-p2", undefined, { timeout: 5000 });
     await openList();

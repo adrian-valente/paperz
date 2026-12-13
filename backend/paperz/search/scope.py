@@ -1,8 +1,11 @@
 """Search scope and filters (design §7).
 
-``scope=library`` uses the **Library predicate** — the library papers the user added
-(``papers.in_library``; :func:`paperz.library.library_predicate`). The Library list applies the
-same predicate, so the library list and the default search scope can never drift apart.
+Search is **library-only** (sprint 6, library model): every ranked list applies the **Library
+predicate** — the library papers the user added (``papers.in_library``;
+:func:`paperz.library.library_predicate`) — whatever the requested ``scope``, so references
+(papers created from a reference list) never appear in search results, in any mode or filter.
+The Library list applies the same predicate, so the library list and search can never drift
+apart.
 
 :class:`SearchParams` carries the whole ``GET /search`` parameter set;
 :func:`paper_predicate` builds the SQL predicate on ``papers`` that **every ranked list applies
@@ -98,10 +101,10 @@ def _cites_predicate(params: SearchParams) -> ColumnElement[bool]:
 
 async def paper_predicate(session: AsyncSession, params: SearchParams) -> ColumnElement[bool]:
     """The combined scope + filter predicate on ``papers``, applied by every ranked list before
-    ranking. With no scope/filter at all it is ``TRUE``."""
-    clauses: list[ColumnElement[bool]] = []
-    if params.scope is SearchScope.LIBRARY:
-        clauses.append(await library_predicate(session))
+    ranking. The **library predicate always applies** (search is library-only, whatever the
+    ``scope`` parameter says); with no further filter the predicate is exactly that. The other
+    clauses compose on top."""
+    clauses: list[ColumnElement[bool]] = [await library_predicate(session)]
     if params.type is not None:
         clauses.append(label_service.papers_type_filter(params.type))
     if params.label_id is not None:

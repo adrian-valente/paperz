@@ -1,6 +1,6 @@
 /**
  * A filter pill of the library bar (slides 02, 03). Inactive: "Type ⌄", opening its picker in a
- * popover (`children`). Active (`value` set): a green pill "Origin: Seeds ×" whose label reopens
+ * popover (`children`). Active (`value` set): a green pill "Label: name ×" whose label reopens
  * the picker and whose × (`onClear`) removes the filter. Without `children` the pill is a plain
  * button (`onClick`).
  */
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 export interface FilterPillProps {
   /** The filter's name: "Type", "Label", "Origin", "Year". */
   label: string;
-  /** The active value ("Seeds"); the pill is active when set. */
+  /** The active value (e.g. a label name); the pill is active when set. */
   value?: ReactNode;
   /** Removes the filter (the × of an active pill). */
   onClear?: () => void;

@@ -22,6 +22,7 @@ import {
   edgeId,
   edgeRole,
   prominentNodeIds,
+  referenceDiameter,
   shortTitle,
   filterGraph,
   hasUnclassifiedEdges,
@@ -63,6 +64,17 @@ describe("nodeDiameter", () => {
   });
 });
 
+describe("referenceDiameter", () => {
+  it("is smaller than the library node with the same citations, and still scales with them", () => {
+    for (const citations of [0, 1, 9, 100, 100_000]) {
+      expect(referenceDiameter(citations)).toBeLessThan(nodeDiameter(citations));
+    }
+    expect(referenceDiameter(100)).toBeGreaterThan(referenceDiameter(0));
+    expect(referenceDiameter(100_000)).toBeLessThanOrEqual(MAX_NODE_DIAMETER - 22);
+    expect(referenceDiameter(-5)).toBeGreaterThanOrEqual(MIN_NODE_DIAMETER - 6);
+  });
+});
+
 describe("toElements", () => {
   const nodes = [
     makeNode({ id: "n1", primary_type: { key: "method" }, status: "ready", in_library_citations: 9 }),
@@ -82,6 +94,18 @@ describe("toElements", () => {
     expect(n2?.data.color).toBe(UNKNOWN_PAPER_TYPE_COLOR);
     expect(n2?.data.borderStyle).toBe("dashed");
     expect(n2?.data.needsPdf).toBe(true);
+  });
+
+  it("flags reference nodes (not in the library) with a smaller diameter", () => {
+    const withRef = [...nodes, makeNode({ id: "ref", in_library: false, in_library_citations: 9, status: "unprocessed" })];
+    const elements = toElements(withRef, edges, { showLabels: true });
+    const lib = elements.find((el) => el.data.id === "n1");
+    const ref = elements.find((el) => el.data.id === "ref");
+    expect(lib?.data.reference).toBe(false);
+    expect(lib?.data.diameter).toBe(nodeDiameter(9));
+    expect(ref?.data.reference).toBe(true);
+    expect(ref?.data.diameter).toBe(referenceDiameter(9));
+    expect(ref!.data.diameter).toBeLessThan(lib!.data.diameter);
   });
 
   it("sizes nodes from in-library citations and labels them when small", () => {
@@ -234,8 +258,10 @@ describe("toElements — style data", () => {
     const prominent = prominentNodeIds(nodes);
     expect(prominent.size).toBe(PROMINENT_LABEL_COUNT);
     expect(prominent.has(`n${PROMINENT_LABEL_COUNT + 2}`)).toBe(true);
-    // Uncited papers are never prominent.
+    // Uncited papers are never prominent, and neither are references (not in the library).
     expect(prominent.has("n0")).toBe(false);
+    const withRef = [...nodes, makeNode({ id: "ref", in_library: false, in_library_citations: 1000 })];
+    expect(prominentNodeIds(withRef).has("ref")).toBe(false);
     const top = `n${PROMINENT_LABEL_COUNT + 2}`;
     const elements = toElements(nodes, [], { showLabels: true, centerId: top });
     // The centre has its own label rule and is not counted among the prominent: the next one is.

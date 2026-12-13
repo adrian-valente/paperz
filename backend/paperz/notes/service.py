@@ -13,8 +13,9 @@ Semantics implemented here:
 - **Privacy.** Every function takes the caller's user id and only ever touches that user's row;
   another user's note is neither returned nor modified.
 - **Errors.** Raised as :class:`NotesError`, which the API layer translates into the documented
-  HTTP answer (404 for an unknown paper). Functions run in the caller's transaction and never
-  commit — the API routes commit.
+  HTTP answer (404 for an unknown paper, 409 ``not_in_library`` for a reference — the write
+  guard of the library model: notes are a library-paper write). Functions run in the caller's
+  transaction and never commit — the API routes commit.
 """
 
 from datetime import UTC, datetime
@@ -46,6 +47,10 @@ def _not_found() -> NotesError:
     return NotesError(404, "paper not found")
 
 
+def _not_in_library() -> NotesError:
+    return NotesError(409, "not_in_library")
+
+
 async def _paper_or_404(session: AsyncSession, paper_id: UUID) -> Paper:
     paper = await session.get(Paper, paper_id)
     if paper is None:
@@ -72,9 +77,12 @@ async def upsert_note(
 ) -> PaperNote:
     """Save the caller's note on the paper (upsert of their ``user_paper_state`` row).
     ``starred`` / ``read_status`` are left untouched (defaulted when the row is created); a
-    whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper; the schema
+    whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 409
+    ``not_in_library`` for a reference (notes are never written on one); the schema
     already rejected a note above ``MAX_NOTE_MD_CHARS`` with 422."""
-    await _paper_or_404(session, paper_id)
+    paper = await _paper_or_404(session, paper_id)
+    if not paper.in_library:
+        raise _not_in_library()
     note_md = body.note_md.strip() or None
     row = await session.get(UserPaperState, (user_id, paper_id))
     if row is None:

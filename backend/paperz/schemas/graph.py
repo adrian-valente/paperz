@@ -23,7 +23,7 @@ class GraphScope(StrEnum):
     EGO = "ego"
     """The ego graph of ``center`` out to ``hops`` hops (1-2)."""
     LIBRARY = "library"
-    """The whole library (used when it is small)."""
+    """All library papers plus the references they cite (used when the library is small)."""
 
 
 class GraphNode(BaseModel):
@@ -34,7 +34,9 @@ class GraphNode(BaseModel):
     title: str | None
     year: int | None
     primary_type: TypeRef | None = None
-    """Effective primary paper type; ``None`` when not analyzed (or overridden to none)."""
+    """Effective primary paper type; ``None`` when not analyzed (or overridden to none) — and
+    always ``None`` for reference nodes (``in_library = false``), which carry no analysis
+    outputs."""
     status: PaperStatus
     in_library: bool
     """True for library papers (the user added them); False for reference nodes (cited by a
@@ -44,8 +46,9 @@ class GraphNode(BaseModel):
     label_ids: list[UUID] = Field(default_factory=list)
     """The paper's **effective** label ids — current (non-rejected) ``paper_labels``
     rows with merged labels resolved to their merge target (design §9.5) — one query per graph
-    request. The graph view's "highlight label" control dims the nodes that do not carry the
-    highlighted label. Compact (ids only) so a 2k-node payload stays small."""
+    request; always empty for reference nodes. The graph view's "highlight label" control dims
+    the nodes that do not carry the highlighted label. Compact (ids only) so a 2k-node payload
+    stays small."""
 
 
 class GraphEdge(BaseModel):

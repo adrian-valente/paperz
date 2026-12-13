@@ -10,5 +10,5 @@ export const NAV_ROW_CLASS = cn(
 /** The current place: a raised surface (the icon turns green in the row itself). */
 export const NAV_ROW_ACTIVE_CLASS = "bg-surface font-[560] shadow-xs hover:bg-surface";
 
-/** A section label (LIBRARY, LABELS, EXPLORE). */
+/** A section label (LIBRARY, LABELS, VIEWS). */
 export const NAV_SECTION_CLASS = "caps flex items-center px-2.5 pt-3 pb-1.5 text-[0.65625rem]";

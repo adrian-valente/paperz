@@ -34,7 +34,7 @@ from sqlalchemy import desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from paperz.admin.outputs import attach_primary_types
+from paperz.admin.outputs import attach_primary_types, library_citing_counts
 from paperz.contracts.annotations import AnnotationColor
 from paperz.contracts.errors import ServiceUnavailable
 from paperz.contracts.llm import LlmClient, LlmError
@@ -52,7 +52,7 @@ from paperz.models.analysis import Chunk
 from paperz.models.annotations import Annotation
 from paperz.models.papers import Paper
 from paperz.models.users import User
-from paperz.queue.service import authors_by_paper, citing_counts, list_item
+from paperz.queue.service import authors_by_paper, list_item
 from paperz.schemas.annotations import AuthorRef
 from paperz.schemas.search import SearchPassage, SearchResponse, SearchResult
 from paperz.search.query import parse_tsquery
@@ -425,7 +425,7 @@ async def run_search(
     )
     paper_by_id = {paper.id: paper for paper in papers}
     authors = await authors_by_paper(session, page_ids)
-    counts = await citing_counts(session, page_ids)
+    counts = await library_citing_counts(session, page_ids)
     items = await attach_primary_types(
         session,
         [

@@ -288,6 +288,21 @@
   --color-ring: var(--ring);
 }
 
+/* One-shot fade for an in-place page switch (the reference page becoming the paper page after
+   "Add to library"); opacity only, 200 ms, 120 ms under reduced motion. */
+@keyframes paperz-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@utility fade-in-once {
+  animation: paperz-fade-in var(--duration-page) var(--ease-out);
+}
+
 /* Small-caps section label (READING, YOURS, RECORD, LIBRARY…). */
 @utility caps {
   font-size: var(--text-2xs);

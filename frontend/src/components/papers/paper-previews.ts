@@ -108,7 +108,7 @@ export function referencesPreview(counts: ReferenceCounts | null | undefined): s
   const unresolved = counts?.unresolved ?? 0;
   return [
     `${inLibrary} in library`,
-    outside > 0 ? `${outside} not in library` : null,
+    outside > 0 ? `${outside} ${outside === 1 ? "reference" : "references"}` : null,
     unresolved > 0 ? `${unresolved} unresolved` : null,
   ]
     .filter((part): part is string => part !== null)

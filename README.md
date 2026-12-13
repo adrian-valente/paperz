@@ -1,12 +1,13 @@
 # paperz
 
-paperz is a self-hosted research-paper library for a small team. You add a paper by DOI, arXiv ID
-or URL; paperz explores its references into the library, builds a typed citation
-graph, parses the PDF with GROBID, and uses an LLM to classify each paper, summarize it,
-auto-label it and maintain a review page per label — while a visible, pausable queue keeps track
+paperz is a self-hosted research-paper library for a small team. You add papers by DOI, arXiv ID
+or URL; only the papers you add are processed — each is resolved, its PDF fetched and stored,
+parsed with GROBID, and analyzed by an LLM (classified, summarized, auto-labelled). Their
+references get their metadata and an abstract on a quiet reference page with an "Add to library"
+button, and a typed citation graph ties the library together. A visible, pausable queue keeps track
 of what is being processed, what it costs and how long it will take. Everything runs in one
-Docker Compose stack with Postgres, no external services except the metadata sources and the LLM
-provider you configure.
+Docker Compose stack with Postgres, no external services except the metadata sources and the
+LLM provider you configure.
 
 ![Library, light theme](docs/screenshots/library-light.png)
 ![Library, dark theme](docs/screenshots/library-dark.png)
@@ -20,19 +21,23 @@ provider you configure.
 | ![Label review page, light](docs/screenshots/label-review-light.png) | ![Activity (queue and usage), light](docs/screenshots/activity-light.png) |
 
 The paper page shows the TL;DR, labels and disclosure rows (summary, references with their
-citation types, notes, annotations, artifacts, analysis state). The reader renders the PDF with
-pdf.js and shared margin notes. The graph is the local ego graph (Cytoscape). The review page is
+citation types, notes, annotations, artifacts, analysis state); a paper that is only a reference
+of the library has a quieter page — title, authors, links, abstract, the library papers citing it
+and an "Add to library" button. The reader renders the PDF with pdf.js and shared margin notes.
+The graph is the local ego graph (Cytoscape) with reference nodes faded. The review page is
 an LLM-maintained Markdown essay per label with hover-card citations and full revision history.
-Activity shows the running item as a step track, the queue with ETA and estimated LLM cost, and
-per-source API usage.
+Activity shows the running item as a step track (Resolve, Find PDF, Parse, Analyze,
+References), the queue with ETA and estimated LLM cost, and per-source API usage.
 
 ## Features
 
 - **Capture**: paste a DOI / arXiv ID / URL; attach a PDF to any paper. Open-access PDFs are fetched
   automatically (arXiv, bioRxiv/medRxiv, Europe PMC, Semantic Scholar, Unpaywall); paywalled
   papers park in a Needs-PDF list sorted by citation impact until you upload a PDF.
-- **Auto-exploration**: references of added papers join the library up to a configurable depth
-  (default 1), tracked per exploration run.
+- **Library and reference pages**: the library is exactly the papers you added — nothing is
+  processed automatically. Each added paper's references get their metadata and abstract and stay
+  out of the library, as reference pages (reachable from the paper's References, Cited by and the
+  graph) with an "Add to library" button that processes them like any added paper.
 - **Typed citation graph**: every edge is classified by the LLM (uses data / uses method /
   builds on / compares against / supports / contradicts / background), human-overridable; local
   ego-graph visualization.
@@ -126,8 +131,10 @@ PDF parsing uses [GROBID](https://grobid.readthedocs.io). LLM calls go through
 
 ## Project status
 
-Sprints 1–5 are complete: foundation, parsing/queue/graph, LLM analysis,
-labels and review pages, reader/annotations/search, and the Reading Room interface redesign.
+Sprints 1–5 are complete: foundation, parsing/queue/graph, LLM analysis, labels and review
+pages, reader/annotations/search, and the Reading Room interface redesign. Sprint 6 replaced
+automatic exploration with the library model (only added papers are processed; references get
+reference pages).
 CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Not (yet)
 built: chat with the library, BibTeX/Zotero import and export, the browser extension, and the
 global WebGL graph — `docs/design.md` §16 lists the original milestones.

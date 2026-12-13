@@ -6,7 +6,9 @@ users only (design §13: uploaded paywalled PDFs are shared with the team, never
 ``vaswani2017attention.pdf``.
 
 Unknown artifacts, artifacts without a stored blob (e.g. a bare landing URL), and blobs missing
-from the store are all 404.
+from the store are all 404. A stored blob of a **reference** (``papers.in_library = false``) is
+never served: reading a reference's file answers **409 ``not_in_library``** (the reference page
+links the open-access PDF URL instead; the stored rows stay in the database, hidden).
 """
 
 from typing import Annotated
@@ -53,13 +55,16 @@ async def download_file(
     store: Annotated[BlobStore, Depends(get_blob_store)],
 ) -> StreamingResponse:
     """Stream the artifact's blob. 404 for unknown artifacts, artifacts without a stored blob,
-    or a blob missing from the store."""
+    or a blob missing from the store; 409 ``not_in_library`` for a stored blob of a reference
+    (a reference's file is never served — its page links the external PDF URL instead)."""
     artifact = await session.get(Artifact, artifact_id)
     if artifact is None or artifact.storage_key is None:
         raise HTTPException(status_code=404, detail="artifact not found")
     paper = await session.get(Paper, artifact.paper_id)
     if paper is None:
         raise HTTPException(status_code=404, detail="artifact not found")
+    if not paper.in_library:
+        raise HTTPException(status_code=409, detail="not_in_library")
     key = artifact.storage_key
     if not await store.exists(key):
         raise HTTPException(status_code=404, detail="blob not found")

@@ -30,8 +30,8 @@ import {
 const DRAWN_CENTER = drawnDiameter(CENTER_NODE_DIAMETER);
 
 /** Deterministic PRNG (LCG) so generated graphs are reproducible. */
-function lcg(seed: number): () => number {
-  let state = seed >>> 0;
+function lcg(start: number): () => number {
+  let state = start >>> 0;
   return () => {
     state = (state * 1664525 + 1013904223) >>> 0;
     return state / 2 ** 32;
@@ -68,8 +68,8 @@ function findOverlaps(boxes: readonly Box[]): [number, number][] {
   return overlaps;
 }
 
-function generatedGraph(nodeCount: number, seed = 42): { nodes: LaneNode[]; edges: LaneEdge[] } {
-  const rand = lcg(seed);
+function generatedGraph(nodeCount: number, start = 42): { nodes: LaneNode[]; edges: LaneEdge[] } {
+  const rand = lcg(start);
   const nodes: LaneNode[] = Array.from({ length: nodeCount }, (_, i) => ({
     id: `n${i}`,
     year: rand() < 0.15 ? null : 1990 + Math.floor(rand() * 30),

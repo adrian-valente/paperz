@@ -191,6 +191,7 @@ async def make_fulltext_paper(db: AsyncSession, title: str = "A test paper") -> 
         abstract=LONG_ABSTRACT,
         status=PaperStatus.ANALYZING,
         pdf_status=PdfStatus.FOUND,
+        in_library=True,  # only library papers are labelled (L2)
     )
     db.add(paper)
     await db.flush()
@@ -442,7 +443,7 @@ async def test_dedup_llm_tie_break_same_maps_to_existing(db_session: AsyncSessio
     existing = await make_label(db_session, pool, "Diffusion Models", "d", embedding=vec(1.0))
     # Five papers carry the existing label -> example titles for the dedup prompt (capped at 3).
     for i in range(5):
-        other = Paper(title=f"Carrying paper {i}", doi=f"10.5555/t32-carry-{i}")
+        other = Paper(title=f"Carrying paper {i}", doi=f"10.5555/t32-carry-{i}", in_library=True)
         db_session.add(other)
         await db_session.flush()
         db_session.add(
@@ -933,13 +934,13 @@ async def test_large_pool_sends_top_k_by_similarity_plus_most_used(
     }
     # The two least similar labels are the most used (non-rejected rows).
     for i in range(3):
-        other = Paper(title=f"Using paper {i}", doi=f"10.5555/t32-use-{i}")
+        other = Paper(title=f"Using paper {i}", doi=f"10.5555/t32-use-{i}", in_library=True)
         db_session.add(other)
         await db_session.flush()
         db_session.add(
             PaperLabel(paper_id=other.id, label_id=labels["L010"].id, source=PaperLabelSource.LLM)
         )
-    other = Paper(title="One more", doi="10.5555/t32-use-x")
+    other = Paper(title="One more", doi="10.5555/t32-use-x", in_library=True)
     db_session.add(other)
     await db_session.flush()
     db_session.add(

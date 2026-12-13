@@ -5,10 +5,10 @@
  * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
  * mock GROBID + mock LLM on the same mock service, two worker replicas). The scenario:
  *
- *   1. bootstrap the admin and add a seed paper (a synthetic-DOI seed that the mock
+ *   1. bootstrap the admin and add a paper (a synthetic DOI that the mock
  *      deterministically treats as open access, so it gets a PDF and goes through parse +
  *      analyze);
- *   2. wait for the seed to reach `ready` with `analysis_status = done` (parse + analyze with
+ *   2. wait for the paper to reach `ready` with `analysis_status = done` (parse + analyze with
  *      the mocks), polling the API — no fixed sleeps;
  *   3. on the paper page, assert the type badge, the analysis badge, the summary card (tldr,
  *      contributions, the type-schema fields in order), the references list with citation-type
@@ -24,7 +24,7 @@
  *   7. the admin usage page shows non-zero LLM calls (cross-checked with the API), and the
  *      admin models page lists every LLM task with its model;
  *   8. throughout, the invariant watcher asserts never more than one `running` queue item
- *      (2 workers) and no queue item deeper than `exploration.max_depth` = 2.
+ *      (2 workers) and no queue item for a paper that is not in the library.
  *
  * All waits are condition-based (waitFor / expect polling / SSE events) with generous
  * timeouts; the only timeouts are upper bounds.
@@ -46,11 +46,11 @@ import {
 } from "../helpers";
 
 /**
- * A synthetic seed the mock sources deterministically treat as open access
+ * A synthetic DOI the mock sources deterministically treat as open access
  * (`synthetic_is_oa` in `paperz.devtools.mock_sources`), with 4 references, so the paper gets
  * a PDF, is parsed by the mock GROBID (synthetic TEI) and analyzed by the mock LLM.
  */
-const SEED_DOI = "10.9999/paperz-sprint2-seed";
+const PAPER_DOI = "10.9999/paperz-sprint2-paper-1";
 
 /** Display labels of the six default paper types (design §6.5(a)), as the override select shows them. */
 const PAPER_TYPE_LABELS: Record<string, string> = {
@@ -103,27 +103,27 @@ test("sprint 2 end-to-end: parse + analyze with mocks, paper page, override + re
 });
 
 async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
-  // 1. Bootstrap the admin and add the seed through the add-paper dialog.
+  // 1. Bootstrap the admin and add the paper through the add-paper dialog.
   await setupAdmin(page);
-  const seedId = await addPaperViaUi(page, SEED_DOI);
+  const paperId = await addPaperViaUi(page, PAPER_DOI);
 
-  // 2. The seed reaches `ready` through parse + analyze (mock GROBID + mock LLM): poll the
+  // 2. The paper reaches `ready` through parse + analyze (mock GROBID + mock LLM): poll the
   //    paper detail until the analysis is done.
-  const analyzed = await waitForAnalyzed(page, seedId, {
-    description: "the seed reaches ready with analysis done (parse + analyze via the mocks)",
+  const analyzed = await waitForAnalyzed(page, paperId, {
+    description: "the paper reaches ready with analysis done (parse + analyze via the mocks)",
     timeoutMs: 300_000,
   });
   expect(analyzed.pdf_status).toBe("found");
   const classification = analyzed.classification;
-  expect(classification, "the analyzed seed has a classification").not.toBeNull();
+  expect(classification, "the analyzed paper has a classification").not.toBeNull();
   expect(classification!.source).toBe("llm");
   const llmTypeKey = classification!.primary.key;
-  expect(analyzed.summary, "the analyzed seed has a summary").not.toBeNull();
+  expect(analyzed.summary, "the analyzed paper has a summary").not.toBeNull();
   expect(analyzed.summary!.fields.length).toBeGreaterThan(0);
 
   // 3. The paper page: type badge, analysis badge, summary card, references with citation-type
   //    chips + context hover, grouped artifacts.
-  await page.goto(`/papers/${seedId}`);
+  await page.goto(`/papers/${paperId}`);
   await expect(page.locator("h1")).toContainText(analyzed.title ?? "");
   await expect(page.locator(`[data-analysis-status="done"]`)).toBeVisible();
   // The type badge carries the effective primary type key in a data attribute.
@@ -153,8 +153,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
 
   // References: citation-type chips on the edges, and a context hover card on an edge that has
   // in-text citation contexts.
-  const outEdges = await getCitations(page, seedId, "out");
-  expect(outEdges.length, "the seed has outgoing citations").toBeGreaterThanOrEqual(1);
+  const outEdges = await getCitations(page, paperId, "out");
+  expect(outEdges.length, "the paper has outgoing citations").toBeGreaterThanOrEqual(1);
   const typedEdges = outEdges.filter((edge) => edge.types.length > 0);
   expect(typedEdges.length, "some references carry citation-type chips").toBeGreaterThanOrEqual(1);
   await page.getByRole("button", { name: /^References/ }).click();
@@ -173,7 +173,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   const hoverText = await hoverCard.locator("blockquote").first().textContent();
   expect(hoverText?.trim().length).toBeGreaterThan(10);
 
-  // Artifacts: grouped sections matching the API's artifacts_by_kind (the seed always has the
+  // Artifacts: grouped sections matching the API's artifacts_by_kind (the paper always has the
   // PDF and the landing page, plus whatever the mock LLM extracted).
   const artifactKinds = Object.keys(analyzed.artifacts_by_kind).filter(
     (kind) => (analyzed.artifacts_by_kind[kind]?.length ?? 0) > 0,
@@ -196,7 +196,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await page.getByRole("option", { name: PAPER_TYPE_LABELS[overrideKey] }).click();
   await waitFor(
     async () => {
-      const detail = await getPaperDetail(page, seedId);
+      const detail = await getPaperDetail(page, paperId);
       return (
         detail.classification?.source === "human" && detail.classification.primary.key === overrideKey
       );
@@ -217,7 +217,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await page.getByRole("menuitem", { name: "Reprocess one step" }).click();
   const [reprocessResponse] = await Promise.all([
     page.waitForResponse(
-      (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${seedId}/reprocess`),
+      (r) => r.request().method() === "POST" && r.url().includes(`/api/v1/papers/${paperId}/reprocess`),
     ),
     page.getByRole("menuitem", { name: "Analyze (LLM)" }).click(),
   ]);
@@ -238,7 +238,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
       timeoutMs: 300_000,
     },
   );
-  const reprocessed = await getPaperDetail(page, seedId);
+  const reprocessed = await getPaperDetail(page, paperId);
   expect(reprocessed.queue).toBeNull();
   expect(reprocessed.analysis_status).toBe("done");
   expect(reprocessed.classification?.source).toBe("human");
@@ -250,12 +250,12 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await expect(page.locator(`[data-type-key]:not([data-type-key="${overrideKey}"])`)).toHaveCount(0);
   await expect(page.locator("[data-testid='llm-suggestion']")).toContainText("LLM suggests");
 
-  // 6. The graph view, centered on the seed paper (the paper's Graph link uses hops=1).
+  // 6. The graph view, centered on the paper paper (the paper's Graph link uses hops=1).
   await page.getByRole("link", { name: "Graph of this paper" }).click();
   await expect(page).toHaveURL(/\/graph\?center=/);
   await expect(page.getByRole("heading", { name: "Graph" })).toBeVisible();
-  const graph = await getLocalGraph(page, `scope=ego&center=${seedId}&hops=1`);
-  expect(graph.nodes.length, "the ego graph has the seed and its references").toBeGreaterThanOrEqual(2);
+  const graph = await getLocalGraph(page, `scope=ego&center=${paperId}&hops=1`);
+  expect(graph.nodes.length, "the ego graph has the paper and its references").toBeGreaterThanOrEqual(2);
   // The counts line's "N nodes, M edges" is DOM, not canvas pixels: it must match the API response.
   const countText = page.getByTestId("graph-stats");
   await expect(countText).toContainText(`${graph.nodes.length} nodes, ${graph.edges.length} edges`, {
@@ -333,11 +333,10 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     await expect(row).toContainText(models[task]);
   }
 
-  // 8. Invariants held for the whole run: at most one `running` item (2 workers), no depth-3
-  //    queue items.
+  // 8. Invariants held for the whole run: at most one `running` item (2 workers), and no queue
+  //    item for a paper that is not in the library.
   expect(watch.violations).toEqual([]);
   expect(watch.maxRunning).toBeLessThanOrEqual(1);
-  expect(watch.maxItemDepth).toBeLessThanOrEqual(2);
 }
 
 /** "background" -> "Background" (the chip/filter label, `citationTypeLabel`). */

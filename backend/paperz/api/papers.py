@@ -83,7 +83,6 @@ from paperz.queue.enqueue import PgEnqueuer
 from paperz.queue.service import (
     OPEN_STATES,
     authors_by_paper,
-    citing_counts,
     list_item,
     position_of,
 )
@@ -110,6 +109,7 @@ from paperz.schemas.papers import (
     PdfResearchRequest,
     PdfResearchResponse,
     PdfUploadResponse,
+    ReferenceCounts,
 )
 
 router = APIRouter(tags=["papers"])
@@ -130,6 +130,15 @@ def _parse_cursor(cursor: str | None) -> int:
             status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid cursor"
         )
     return offset
+
+
+def _require_library(paper: Paper) -> None:
+    """The write guard (sprint 6, library model): the endpoints that edit or process a paper
+    answer 409 ``not_in_library`` on a reference (``in_library = false``)."""
+    if not paper.in_library:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT, detail="not_in_library"
+        ) from None
 
 
 def _artifact_out(artifact: Artifact) -> ArtifactOut:
@@ -214,7 +223,14 @@ async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDe
     summary rendered with the type schema, section outline, analysis status; read by
     :mod:`paperz.admin.outputs`), the reader info (the stored PDF the reader opens), the
     annotation count, and the collapsed-row previews: the reference/cited-by aggregate counts
-    and the caller's note preview (aggregate queries in :mod:`paperz.library.counts`, no N+1)."""
+    and the caller's note preview (aggregate queries in :mod:`paperz.library.counts`, no N+1).
+
+    **Strict for references** (``in_library = false``, sprint 6 library model): the page keeps
+    identity, metadata, abstract, identifiers, links (artifacts), ``discovered_from`` and
+    ``cited_by_count`` (library citers only), and returns **no analysis outputs** — no
+    classification, summary, sections, analysis status/outputs, labels, note preview,
+    reference counts, queue, reader or annotation count. The rows exist in the database (from
+    before the paper left the library); they are hidden, never deleted."""
     authors = await authors_by_paper(session, [paper.id])
     artifacts = (
         (
@@ -235,9 +251,33 @@ async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDe
     artifacts_by_kind: dict[ArtifactKind, list[ArtifactOut]] = {}
     for artifact_out in artifacts_out:
         artifacts_by_kind.setdefault(artifact_out.kind, []).append(artifact_out)
-    classification = await analysis.classification_out(session, paper.id)
-    if classification is not None:
-        classification.basis = await _classification_basis(session, paper.id)
+    if paper.in_library:
+        classification = await analysis.classification_out(session, paper.id)
+        if classification is not None:
+            classification.basis = await _classification_basis(session, paper.id)
+        summary = await analysis.summary_out(session, paper.id)
+        sections = await analysis.sections_out(session, paper.id)
+        analysis_status = await analysis.analysis_status(session, paper)
+        analysis_outputs = await analysis.analysis_outputs_out(session, paper.id)
+        labels = await label_service.paper_label_pools_out(session, paper.id)
+        queue = await _queue_status(session, paper)
+        reader = await annotation_service.reader_info(session, paper.id)
+        annotation_count = await annotation_service.annotation_count(session, paper.id)
+        reference_counts: ReferenceCounts | None = await paper_reference_counts(session, paper.id)
+        note_preview = await paper_note_preview(session, paper.id, user_id)
+    else:
+        # A reference: strict page — analysis outputs stay hidden.
+        classification = None
+        summary = None
+        sections = []
+        analysis_status = None
+        analysis_outputs = []
+        labels = []
+        queue = None
+        reader = None
+        annotation_count = 0
+        reference_counts = None
+        note_preview = None
     return PaperDetail(
         id=paper.id,
         title=paper.title,
@@ -261,25 +301,24 @@ async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDe
         artifacts=artifacts_out,
         artifacts_by_kind=artifacts_by_kind,
         classification=classification,
-        summary=await analysis.summary_out(session, paper.id),
-        sections=await analysis.sections_out(session, paper.id),
-        analysis_status=await analysis.analysis_status(session, paper),
-        analysis_outputs=await analysis.analysis_outputs_out(session, paper.id),
-        labels=await label_service.paper_label_pools_out(session, paper.id),
-        queue=await _queue_status(session, paper),
+        summary=summary,
+        sections=sections,
+        analysis_status=analysis_status,
+        analysis_outputs=analysis_outputs,
+        labels=labels,
+        queue=queue,
         discovered_from=paper.discovered_from,
         added_by=paper.added_by,
         created_at=paper.created_at,
         updated_at=paper.updated_at,
-        # The stored PDF the reader opens (None without one) and the paper's annotation count,
-        # across all its PDFs.
-        reader=await annotation_service.reader_info(session, paper.id),
-        annotation_count=await annotation_service.annotation_count(session, paper.id),
+        reader=reader,
+        annotation_count=annotation_count,
         # The collapsed-row previews: reference/cited-by counts and the caller's own note
-        # preview (:mod:`paperz.library.counts`).
-        reference_counts=await paper_reference_counts(session, paper.id),
+        # preview (:mod:`paperz.library.counts`). ``cited_by_count`` counts library citers only,
+        # on library and reference pages alike.
+        reference_counts=reference_counts,
         cited_by_count=await paper_cited_by_count(session, paper.id),
-        note_preview=await paper_note_preview(session, paper.id, user_id),
+        note_preview=note_preview,
     )
 
 
@@ -514,7 +553,8 @@ async def list_papers(
     has_more = len(rows) > limit
     page = [row[0] for row in rows[:limit]]
     authors = await authors_by_paper(session, [p.id for p in page])
-    counts = await citing_counts(session, [p.id for p in page])
+    # ``citing_count`` counts library citers only (the library predicate), like Cited by.
+    counts = await analysis.library_citing_counts(session, [p.id for p in page])
     items = [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in page]
     # The effective primary type of each row, resolved in one batched query (no N+1).
     items = await analysis.attach_primary_types(session, items)
@@ -595,13 +635,14 @@ async def list_citations(
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 200,
 ) -> CitationsResponse:
-    """``direction=out``: the paper's references; ``direction=in``: the in-library papers that
-    cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
-    reference-only metadata); unresolvable references carry only ``raw_reference`` plus their
-    structured ``raw_*`` fields (stored on the row, or parsed from ``raw_reference`` at read
-    time when the columns are NULL) so the page can show a title and a link for them. Edges carry
-    their effective citation types (human override wins), the LLM suggestion when overridden,
-    and the structured citation contexts."""
+    """``direction=out``: the paper's references (all of them, each with its ``in_library``);
+    ``direction=in``: the **library** papers that cite it — on library and reference pages
+    alike, reference citers are never listed. Resolved targets come back as ``library``
+    (in the library) or ``stub`` (a reference); unresolvable references carry only
+    ``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed
+    from ``raw_reference`` at read time when the columns are NULL) so the page can show a title
+    and a link for them. Edges carry their effective citation types (human override wins), the
+    LLM suggestion when overridden, and the structured citation contexts."""
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
@@ -610,7 +651,11 @@ async def list_citations(
     if direction is CitationDirection.OUT:
         stmt = stmt.where(Citation.citing_id == paper_id)
     else:
-        stmt = stmt.where(Citation.cited_id == paper_id)
+        # Cited by: library citers only (the library predicate).
+        stmt = stmt.where(
+            Citation.cited_id == paper_id,
+            Citation.citing_id.in_(select(Paper.id).where(await library_predicate(session))),
+        )
     if types:
         # An edge matches when any of its classifications (either source) uses one of the keys.
         stmt = stmt.where(
@@ -694,7 +739,12 @@ async def upload_pdf(
     """Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue
     ``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` — the enqueuer reuses the parked item
     of a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it
-    exceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF."""
+    exceeds the PDF size cap. 404 for an unknown paper, 409 ``not_in_library`` for a reference
+    (nothing is ever processed for one), 422 for bytes that are not a PDF."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    _require_library(paper)
     # Read at call time so tests can shrink the cap via monkeypatching.
     data = await _read_upload_capped(file, pdf_fetch.MAX_PDF_BYTES)
     try:
@@ -742,20 +792,24 @@ async def pdf_research_all(
     user: AdminUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PdfResearchResponse:
-    """Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin).
+    """Re-search open-access PDFs for **all library** ``needs_pdf`` papers (admin).
 
-    ``estimate_only=true`` (the default) only returns how many papers a re-search would cover —
-    the ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``
-    additionally enqueues each of them through the normal paper queue at the **lowest** priority
-    (behind every user item, one paper at a time in the worker — never in this request), starting
-    at ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze
-    like any found PDF (that paid analysis is the cost the user accepts)."""
-    papers = len(await pdf_research.needs_pdf_papers(session))
+    Library-only (sprint 6, library model): references with ``needs_pdf`` status are never
+    re-searched — nothing is ever enqueued for a reference. ``estimate_only=true`` (the default)
+    only returns how many library ``needs_pdf`` papers a re-search would cover — those that do
+    not already have a queued/running item. ``estimate_only=false`` additionally enqueues each
+    of them through the normal paper queue at the **lowest** priority (behind every user item,
+    one paper at a time in the worker — never in this request), starting at ``pdf_search``: if
+    the search finds a PDF, the paper continues through parse and analyze like any found PDF
+    (that paid analysis is the cost the user accepts)."""
+    eligible = [paper for paper in await pdf_research.needs_pdf_papers(session) if paper.in_library]
+    papers = len(eligible)
     enqueued: int | None = None
     if not body.estimate_only:
-        _eligible, enqueued = await pdf_research.enqueue_needs_pdf_research(
-            session, enqueued_by=user.id
-        )
+        enqueued = 0
+        for paper in eligible:
+            await pdf_research.enqueue_pdf_research(session, paper, enqueued_by=user.id)
+            enqueued += 1
         await session.commit()
     return PdfResearchResponse(estimate_only=body.estimate_only, papers=papers, enqueued=enqueued)
 
@@ -770,7 +824,11 @@ async def pdf_research_one(
     its ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then
     continues through parse and analyze). Idempotent — a paper that already has a queued/running
     item is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is
-    not waiting for a PDF."""
+    not waiting for a PDF, 409 ``not_in_library`` for a reference."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    _require_library(paper)
     paper, skipped = await pdf_research.research_one_paper(session, paper_id, enqueued_by=user.id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
@@ -813,10 +871,12 @@ async def patch_paper(
     the LLM's answer stays visible as ``llm_suggestion`` in the detail response. Setting
     ``primary_type = null`` (with no other field set) clears the human override, making the LLM
     classification effective again. 404 for an unknown paper or an unknown type key; the ``llm``
-    row is never modified."""
+    row is never modified. 409 ``not_in_library`` on a reference (human overrides are a
+    library-paper write)."""
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    _require_library(paper)
     if body.primary_type is None:
         if (
             body.secondary_types is not None
@@ -904,11 +964,13 @@ async def reprocess_paper(
     reprocess). Returns the updated detail.
 
     404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer
-    would otherwise overwrite the running item's kind/steps). Human overrides are never
-    overwritten by the reprocess itself (that is the analyze step's rule)."""
+    would otherwise overwrite the running item's kind/steps), 409 ``not_in_library`` on a
+    reference (nothing is ever enqueued for one). Human overrides are never overwritten by the
+    reprocess itself (that is the analyze step's rule)."""
     paper = await session.get(Paper, paper_id)
     if paper is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    _require_library(paper)
     if await open_item_exists(session, paper_id):
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
@@ -955,9 +1017,9 @@ async def put_notes(
 ) -> PaperNote:
     """Save the caller's note on the paper: upserts their ``user_paper_state`` row,
     leaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A
-    whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above
-    ``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in
-    the route."""
+    whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 409
+    ``not_in_library`` on a reference, 422 above ``MAX_NOTE_MD_CHARS`` characters (rejected by
+    the schema); 401 without a session. Commits in the route."""
     try:
         out = await notes_service.upsert_note(session, paper_id, user.id, body)
     except NotesError as exc:

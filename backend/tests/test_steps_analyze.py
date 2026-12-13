@@ -97,6 +97,7 @@ def make_reader(models: dict[LlmTask, str] | None = None) -> SettingsReader:
 
 async def make_paper(db_session: AsyncSession, **kwargs: Any) -> Paper:
     suffix = uuid.uuid4().hex[:8]
+    kwargs.setdefault("in_library", True)  # only library papers are processed (L2 model)
     paper = Paper(
         title=kwargs.pop("title", "A test paper"),
         doi=kwargs.pop("doi", f"10.5555/t21a-{suffix}"),

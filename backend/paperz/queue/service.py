@@ -108,13 +108,15 @@ async def authors_by_paper(
 
 
 async def citing_counts(session: AsyncSession, paper_ids: list[UUID]) -> dict[UUID, int]:
-    """How many in-library papers cite each of ``paper_ids`` (``citations.cited_id`` rows),
-    in one query — the ``citing_count`` of list items (the needs-PDF page sorts by it)."""
+    """How many library papers cite each of ``paper_ids`` (``citations.cited_id`` rows whose
+    ``citing_id`` is in the library), in one query — the ``citing_count`` of list items (the
+    needs-PDF page sorts by it). References never count as citers."""
     if not paper_ids:
         return {}
     rows = await session.execute(
         select(Citation.cited_id, func.count())
-        .where(Citation.cited_id.in_(paper_ids))
+        .join(Paper, Paper.id == Citation.citing_id)
+        .where(Citation.cited_id.in_(paper_ids), Paper.in_library.is_(True))
         .group_by(Citation.cited_id)
     )
     # ``IN`` never matches NULL cited_id rows, so every key is a real paper id.

@@ -81,7 +81,7 @@ describe("rail", () => {
     const rail = sidebar();
     expect(within(rail).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
     for (const [name, href] of [
-      ["Library", "/library"],
+      ["All", "/library"],
       ["Needs PDF", "/needs-pdf"],
       ["Labels", "/labels"],
       ["Graph", "/graph"],
@@ -160,7 +160,7 @@ describe("drawer (under 900 px)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
     const again = await screen.findByRole("dialog", { name: "Sidebar" });
-    await userEvent.click(within(again).getByRole("link", { name: "Library" }));
+    await userEvent.click(within(again).getByRole("link", { name: "All" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/library"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sidebar" })).not.toBeInTheDocument());
   });

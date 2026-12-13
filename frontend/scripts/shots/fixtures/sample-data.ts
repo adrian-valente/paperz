@@ -24,7 +24,7 @@ export interface SamplePaper {
   arxivId: string | null;
   citationKey: string;
   authors: string[];
-  isSeed: boolean;
+  inLibrary: boolean;
   references: { total: number; linked: number };
   citedBy: number;
   type: string;
@@ -47,7 +47,7 @@ export const BERT: SamplePaper = {
   arxivId: "1810.04805",
   citationKey: "devlin2019bert",
   authors: ["J. Devlin","Ming-Wei Chang","Kenton Lee","K. Toutanova","Jacob Devlin","Kristina Toutanova"],
-  isSeed: true,
+  inLibrary: true,
   references: { total: 63, linked: 59 },
   citedBy: 49,
   type: "method",
@@ -95,7 +95,7 @@ export const FREEHAND: SamplePaper = {
   arxivId: "2612.02442",
   citationKey: "zeng2026freehand",
   authors: ["Ze-Zi Zeng","Yu-Ke Zhao","Mu-Zhao Tian","Yi-Fan Yang","Qi Dai","Bei Liu","Kai Qiu","Bo-Han Zhuang","Ji-Hua Zhu","Chong Luo"],
-  isSeed: true,
+  inLibrary: true,
   references: { total: 30, linked: 21 },
   citedBy: 0,
   type: "method",
@@ -138,8 +138,8 @@ export const FREEHAND: SamplePaper = {
   ],
 };
 
-/** Library rows: [title, year, venue, first three authors, author count, type key, seed, status,
- *  pdf status, labels, day added, cited by]. */
+/** Library rows: [title, year, venue, first three authors, author count, type key, in library,
+ *  status, pdf status, labels, day added, cited by]. */
 export type SampleRow = [
   title: string,
   year: number | null,

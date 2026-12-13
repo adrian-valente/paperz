@@ -155,7 +155,7 @@ function ExternalApis({
           <p className="text-[0.875rem] font-[560] text-ink">No requests to external APIs {phrase}</p>
           <p className="text-[0.8125rem] leading-[19px] text-ink-2">
             Requests to Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed and Unpaywall appear here as papers
-            are resolved, explored and their PDFs searched. They are counted from this version on.
+            are added, resolved and processed. They are counted from this version on.
           </p>
         </AdminCard>
       ) : (

@@ -106,6 +106,7 @@ class RealDbs:
                     abstract="a",
                     year=2024,
                     status=PaperStatus.READY,
+                    in_library=True,  # review builds read library papers only (L2)
                 )
             )
             await s.flush()

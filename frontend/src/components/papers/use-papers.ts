@@ -169,7 +169,7 @@ export function useCitations(paperId: string, direction: CitationDirection) {
   });
 }
 
-/** `POST /api/v1/papers` — paste an identifier; adds a seed or returns the existing paper. */
+/** `POST /api/v1/papers` — paste an identifier; adds the paper to the library or returns the existing one. */
 export function useAddPaper() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -255,9 +255,10 @@ export function useReprocessPaper(paperId: string) {
 /**
  * `POST /api/v1/papers/{paper_id}/library` — "Add to library": the paper becomes a library
  * paper and is processed like a paper you add. The response's
- * detail goes straight into the detail cache (the library mark appears, the button goes); every
- * `["papers"]` query is invalidated (the library lists and the sidebar's counts change), and
- * the queue (a process item may start).
+ * detail goes straight into the detail cache (the page switches to the library paper view in
+ * place), every `["papers"]` query is invalidated (the library lists and the sidebar's counts
+ * change), the queue (a process item may start) and the graph (the node is no longer a
+ * reference) refresh too.
  */
 export function useAddToLibrary(paperId: string) {
   const queryClient = useQueryClient();
@@ -270,6 +271,8 @@ export function useAddToLibrary(paperId: string) {
       queryClient.setQueryData(queryKeys.papers.detail(paperId), paper);
       void queryClient.invalidateQueries({ queryKey: queryKeys.papers.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
+      // The graph's reference nodes become library nodes.
+      void queryClient.invalidateQueries({ queryKey: ["graph"] });
     },
   });
 }

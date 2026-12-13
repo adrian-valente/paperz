@@ -264,7 +264,7 @@ export function SearchFilters({ value, onChange }: { value: SearchPageSearch; on
         <label htmlFor={scopeId} className="cursor-pointer text-ink">
           Include references beyond your library
         </label>
-        <span className="text-xs text-ink-2">Unexplored references are mostly titles only.</span>
+        <span className="text-xs text-ink-2">References are mostly titles only.</span>
       </div>
 
       <span className="caps">Filters</span>

@@ -73,6 +73,9 @@ describe("buildGraphStylesheet", () => {
     expect(rule(sheet, "node[?needsPdf]")["border-style"]).toBe("dashed");
     expect(rule(sheet, `node[?needsPdf][typeKey = "review"]`)["border-color"]).toBe(FALLBACK_PALETTE.types.review);
     expect(rule(sheet, "node[?dimmed]").opacity).toBe(0.2);
+    // Reference nodes (not in the library) are faded, and dimmer still under a highlight.
+    expect(rule(sheet, "node[?reference]").opacity).toBe(0.45);
+    expect(rule(sheet, "node[?dimmed][?reference]").opacity).toBe(0.12);
     expect(rule(sheet, "node.year-header").events).toBe("no");
   });
 

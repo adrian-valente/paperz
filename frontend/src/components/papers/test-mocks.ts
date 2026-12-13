@@ -241,6 +241,9 @@ export function installFakeBackend({
     if (path === "/api/v1/papers") {
       const query = options?.params?.query ?? {};
       let items = [...papers];
+      // The API lists library papers only; an explicit `in_library` query (tests) overrides that.
+      const inLibraryFilter = typeof query.in_library === "boolean" ? query.in_library : true;
+      items = items.filter((paper) => paper.in_library === inLibraryFilter);
       if (typeof query.status === "string")
         items = items.filter((paper) => paper.status === query.status);
       if (typeof query.pdf_status === "string")

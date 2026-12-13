@@ -8,14 +8,19 @@ the caller's transaction and batch their queries (no per-row N+1).
 Effective values (design §3): the ``human`` row wins over the ``llm`` row when both exist; the
 LLM answer stays available as ``llm_suggestion``. ``primary_type`` on list items is resolved the
 same way, in one query for the whole page.
+
+Library scoping (sprint 6, library model): references (``papers.in_library = false``) never
+carry analysis outputs on read — :func:`attach_primary_types` leaves ``primary_type`` unset for
+them, and :func:`library_citing_counts` counts only library citers. The stored rows stay in the
+database, hidden.
 """
 
 import json
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.admin.staleness import output_staleness, parse_prompt_version
@@ -32,7 +37,7 @@ from paperz.models.analysis import (
 )
 from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
-from paperz.queue.service import OPEN_STATES, authors_by_paper, citing_counts, list_item
+from paperz.queue.service import OPEN_STATES, authors_by_paper, list_item
 from paperz.schemas.analysis import (
     AnalysisOutputChange,
     AnalysisOutputName,
@@ -139,11 +144,31 @@ async def primary_type_refs(
 async def attach_primary_types(
     session: AsyncSession, items: list[PaperListItem]
 ) -> list[PaperListItem]:
-    """Set ``primary_type`` on each list item in place (batched); returns ``items``."""
+    """Set ``primary_type`` on each list item in place (batched); returns ``items``.
+
+    Reference items (``in_library = false``) never carry a type: their stored classification
+    rows (from before the paper left the library) stay in the database but are hidden, like every
+    other analysis output of a reference."""
     refs = await primary_type_refs(session, [item.id for item in items])
     for item in items:
-        item.primary_type = refs.get(item.id)
+        item.primary_type = refs.get(item.id) if item.in_library else None
     return items
+
+
+async def library_citing_counts(session: AsyncSession, paper_ids: list[UUID]) -> dict[UUID, int]:
+    """How many **library** papers cite each of ``paper_ids`` (``citations.cited_id`` rows whose
+    ``citing_id`` is a library paper), in one query — the ``citing_count`` of list items and the
+    graph's ``in_library_citations``. References never count as citers."""
+    if not paper_ids:
+        return {}
+    rows = await session.execute(
+        select(Citation.cited_id, func.count())
+        .join(Paper, Paper.id == Citation.citing_id)
+        .where(Citation.cited_id.in_(paper_ids), Paper.in_library.is_(True))
+        .group_by(Citation.cited_id)
+    )
+    # ``IN`` never matches NULL cited_id rows, so every key is a real paper id.
+    return {cast("UUID", cited_id): int(count) for cited_id, count in rows.all()}
 
 
 async def classification_out(
@@ -490,7 +515,11 @@ async def effective_type_keys(
 async def edges_out(session: AsyncSession, rows: Sequence[Citation]) -> list[CitationEdge]:
     """Build the API ``CitationEdge`` list for ``citations`` rows (used by
     ``GET /papers/{id}/citations`` and ``PATCH /citations/{id}``), batch-loading papers,
-    authors, citing counts, primary types and classifications."""
+    authors, library-citer counts, primary types and classifications.
+
+    A reference item (a cited paper with ``in_library = false``) carries no analysis outputs:
+    ``primary_type`` and label chips stay empty even when rows exist (they are hidden, not
+    deleted)."""
     if not rows:
         return []
     paper_ids = {row.citing_id for row in rows}
@@ -500,7 +529,7 @@ async def edges_out(session: AsyncSession, rows: Sequence[Citation]) -> list[Cit
     papers = (await session.execute(select(Paper).where(Paper.id.in_(paper_ids)))).scalars().all()
     by_id = {p.id: p for p in papers}
     authors = await authors_by_paper(session, list(paper_ids))
-    counts = await citing_counts(session, list(paper_ids))
+    counts = await library_citing_counts(session, list(paper_ids))
     items = await attach_primary_types(
         session,
         [list_item(p, authors.get(p.id, []), citing_count=counts.get(p.id, 0)) for p in papers],

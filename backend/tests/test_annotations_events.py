@@ -53,7 +53,7 @@ RECT = {"x0": 0.1, "y0": 0.2, "x1": 0.9, "y1": 0.25}
 
 
 async def _paper(db: AsyncSession, **kwargs: object) -> Paper:
-    paper = Paper(title="Evented Paper", status=PaperStatus.READY, **kwargs)
+    paper = Paper(title="Evented Paper", status=PaperStatus.READY, in_library=True, **kwargs)
     db.add(paper)
     await db.flush()
     return paper
@@ -202,7 +202,7 @@ async def test_events_are_delivered_on_commit_and_not_on_rollback(
                 role=CALLER.role,
             )
         )
-        paper = Paper(title="Notify Paper", status=PaperStatus.READY)
+        paper = Paper(title="Notify Paper", status=PaperStatus.READY, in_library=True)
         session.add(paper)
         await session.flush()
         committed_db.paper_ids.append(paper.id)

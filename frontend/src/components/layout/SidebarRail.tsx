@@ -1,6 +1,6 @@
 /**
  * The 56 px icon rail (A1 folded, slides 08 and 13): expand, search (a popover with the search
- * field; `/` opens it), Library, Needs PDF, Labels, Graph, Activity (a small live ring while
+ * field; `/` opens it), All, Needs PDF, Labels, Graph, Activity (a small live ring while
  * the queue works), then Settings and the user menu at the foot. Each icon is named for
  * assistive technology and has a tooltip.
  */
@@ -114,7 +114,7 @@ export function SidebarRail({ onExpand, searchOpen, onSearchOpenChange, searchIn
             </div>
           </PopoverContent>
         </Popover>
-        <RailLink to="/library" icon={Library} label="Library" active={isLibraryPlace(place)} />
+        <RailLink to="/library" icon={Library} label="All" active={isLibraryPlace(place)} />
         <RailLink to="/needs-pdf" icon={FileExclamationPoint} label="Needs PDF" active={place === "needs-pdf"} />
         <RailLink to="/labels" icon={Hash} label="Labels" active={place === "labels"} />
         <RailLink to="/graph" icon={Waypoints} label="Graph" active={place === "graph"} onIntent={preloadCytoscapeAdapter} />

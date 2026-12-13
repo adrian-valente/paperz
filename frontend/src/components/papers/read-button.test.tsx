@@ -16,14 +16,14 @@ beforeAll(() => {
 
 describe("ReadButton", () => {
   it("links to the reader when the paper has a stored PDF", async () => {
-    await renderInRouter(<ReadButton paper={makeDetail({ id: "seed-1" })} />);
+    await renderInRouter(<ReadButton paper={makeDetail({ id: "lib-1" })} />);
     const button = screen.getByTestId("read-button");
     expect(button).toHaveTextContent("Read");
-    expect(button).toHaveAttribute("href", "/papers/seed-1/read");
+    expect(button).toHaveAttribute("href", "/papers/lib-1/read");
   });
 
   it("is disabled with the reason when the paper has no PDF", async () => {
-    await renderInRouter(<ReadButton paper={makeDetail({ id: "seed-2", artifacts: [], pdf_status: "not_found" })} />);
+    await renderInRouter(<ReadButton paper={makeDetail({ id: "lib-2", artifacts: [], pdf_status: "not_found" })} />);
     expect(screen.queryByTestId("read-button")).not.toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Read" });
     expect(button).toBeDisabled();
@@ -33,13 +33,13 @@ describe("ReadButton", () => {
 
   it("is disabled while the PDF is being looked for, or when the PDF artifact has no stored file", async () => {
     const searching = await renderInRouter(
-      <ReadButton paper={makeDetail({ id: "seed-3", artifacts: [], pdf_status: "searching" })} />,
+      <ReadButton paper={makeDetail({ id: "lib-3", artifacts: [], pdf_status: "searching" })} />,
     );
     expect(screen.getByRole("button", { name: "Read" })).toHaveAccessibleDescription(/Looking for a PDF/);
     searching.unmount();
 
     const paper = makeDetail({
-      id: "seed-4",
+      id: "lib-4",
       pdf_status: "found",
       artifacts: [{ id: "artifact-x", kind: "pdf", storage_key: null, source: "unpaywall" }],
     });

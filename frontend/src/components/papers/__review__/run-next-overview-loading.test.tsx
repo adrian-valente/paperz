@@ -41,10 +41,10 @@ const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
 const QUEUED = makeDetail({
   id: "queued-1",
-  title: "A Queued Stub",
+  title: "A Queued Paper",
   status: "queued",
   pdf_status: "unknown",
-  in_library: false,
+  in_library: true,
   queue: {
     item_id: "item-9",
     kind: "process",
@@ -82,7 +82,7 @@ beforeEach(() => {
 });
 
 describe("bumpPriority — overview not loaded", () => {
-  it("falls back above the 100 seed priority when the overview is undefined or null", () => {
+  it("falls back above the user-added priority (100) when the overview is undefined or null", () => {
     expect(bumpPriority(undefined)).toBeGreaterThan(100);
     expect(bumpPriority(null)).toBeGreaterThan(100);
     expect(bumpPriority(undefined)).toBe(101);
@@ -115,7 +115,7 @@ describe("PaperPage — Run next while GET /queue is still loading", () => {
     mockApi.PATCH.mockResolvedValue(ok({ id: "item-9" }));
 
     renderAt("/papers/queued-1");
-    await screen.findByRole("heading", { name: /A Queued Stub/ });
+    await screen.findByRole("heading", { name: /A Queued Paper/ });
     // "Run next" sits in the status line under the action row.
     const statusLine = screen.getByTestId("paper-status-line");
     const runNext = within(statusLine).getByRole("button", { name: "Run next" });
@@ -125,7 +125,7 @@ describe("PaperPage — Run next while GET /queue is still loading", () => {
     await waitFor(() =>
       expect(mockApi.PATCH).toHaveBeenCalledWith("/api/v1/queue/items/{item_id}", {
         params: { path: { item_id: "item-9" } },
-        body: { priority: 101 }, // bumpPriority(undefined): safe fallback, clears the 100 seed priority
+        body: { priority: 101 }, // bumpPriority(undefined): safe fallback above the user-added priority (100)
       }),
     );
   });

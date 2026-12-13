@@ -38,8 +38,8 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const SEED = makeDetail({
-  id: "seed-1",
+const LIB = makeDetail({
+  id: "lib-1",
   title: "Attention Is All You Need",
   status: "ready",
   pdf_status: "found",
@@ -179,11 +179,11 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({
-    papers: [SEED, REFERENCE],
+    papers: [LIB, REFERENCE],
     notes: {},
     citations: [
       [
-        "seed-1",
+        "lib-1",
         "ref-1",
         {
           kind: "library",
@@ -218,7 +218,7 @@ async function openRow(title: string, id: string): Promise<HTMLElement> {
 
 describe("PaperPage — analysis, summary, artifacts and citations in the stack", () => {
   it("Analysis: the type with the override and the LLM suggestion, the outputs", async () => {
-    renderAt("/papers/seed-1");
+    renderAt("/papers/lib-1");
     await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
     // The eyebrow shows the effective type; the row previews it.
     expect(screen.getByRole("button", { name: /^Analysis/ })).toHaveAccessibleDescription(
@@ -233,22 +233,22 @@ describe("PaperPage — analysis, summary, artifacts and citations in the stack"
   });
 
   it("sends the type override through PATCH /papers/{id}", async () => {
-    mockApi.PATCH.mockResolvedValue(ok(SEED));
-    renderAt("/papers/seed-1");
+    mockApi.PATCH.mockResolvedValue(ok(LIB));
+    renderAt("/papers/lib-1");
     await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
     const analysis = await openRow("Analysis", "analysis");
     await userEvent.click(within(analysis).getByRole("combobox", { name: "Override paper type" }));
     await userEvent.click(await screen.findByRole("option", { name: "Method / tool / algorithm" }));
     await waitFor(() =>
       expect(mockApi.PATCH).toHaveBeenCalledWith("/api/v1/papers/{paper_id}", {
-        params: { path: { paper_id: "seed-1" } },
+        params: { path: { paper_id: "lib-1" } },
         body: { primary_type: "method" },
       }),
     );
   });
 
   it("Summary: contributions first, then the fields in schema order with Not reported", async () => {
-    renderAt("/papers/seed-1");
+    renderAt("/papers/lib-1");
     await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
     expect(screen.getByTestId("summary-tldr")).toHaveTextContent(
       "The Transformer replaces recurrence with self-attention.",
@@ -269,7 +269,7 @@ describe("PaperPage — analysis, summary, artifacts and citations in the stack"
   });
 
   it("Links & files: the artifacts grouped by kind", async () => {
-    renderAt("/papers/seed-1");
+    renderAt("/papers/lib-1");
     await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
     const links = await openRow("Links & files", "links");
     for (const heading of ["PDF", "Landing page", "Datasets", "Code", "External pages"]) {
@@ -283,8 +283,8 @@ describe("PaperPage — analysis, summary, artifacts and citations in the stack"
   });
 
   it("reprocesses one step from More and posts to the reprocess endpoint", async () => {
-    mockApi.POST.mockResolvedValue(ok(SEED));
-    renderAt("/papers/seed-1");
+    mockApi.POST.mockResolvedValue(ok(LIB));
+    renderAt("/papers/lib-1");
     await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "More actions" }));
@@ -293,14 +293,14 @@ describe("PaperPage — analysis, summary, artifacts and citations in the stack"
     fireEvent.click(await screen.findByRole("menuitem", { name: "Analyze (LLM)" }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/reprocess", {
-        params: { path: { paper_id: "seed-1" } },
+        params: { path: { paper_id: "lib-1" } },
         body: { steps: ["analyze"] },
       }),
     );
   });
 
   it("References: the type chip, the context card with Read at p. N, and Change type", async () => {
-    renderAt("/papers/seed-1");
+    renderAt("/papers/lib-1");
     await screen.findByRole("heading", { level: 1, name: /Attention Is All You Need/ });
     const references = await openRow("References", "references");
     await within(references).findByRole("link", { name: /Deep Residual Learning/ });
@@ -314,7 +314,7 @@ describe("PaperPage — analysis, summary, artifacts and citations in the stack"
     // The reader of the citing paper, at the page, with the sentence to flash.
     expect(within(card).getByRole("link", { name: /Read at p. 4/ })).toHaveAttribute(
       "href",
-      expect.stringMatching(/^\/papers\/seed-1\/read\?page=4&q=Following/),
+      expect.stringMatching(/^\/papers\/lib-1\/read\?page=4&q=Following/),
     );
     expect(within(card).getByText("LLM suggests")).toBeInTheDocument();
     expect(within(card).getByText("by you")).toBeInTheDocument();
@@ -322,7 +322,7 @@ describe("PaperPage — analysis, summary, artifacts and citations in the stack"
     // Change type saves the human override through PATCH /citations/{id}.
     mockApi.PATCH.mockResolvedValue(
       ok(
-        makeCitationEdge(makeListItem({ id: "seed-1" }), {
+        makeCitationEdge(makeListItem({ id: "lib-1" }), {
           id: "citation-0",
           types: [{ key: "builds_on", confidence: 1, source: "human" }],
         }),

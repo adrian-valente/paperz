@@ -201,13 +201,18 @@ async def ensure_label_embeddings(
 async def example_titles_for_label(
     session: AsyncSession, label_id: UUID, *, limit: int = DEDUP_MAX_EXAMPLE_TITLES
 ) -> list[str]:
-    """Up to ``limit`` titles of papers currently carrying ``label_id`` (non-rejected rows), most
-    recent first — the example papers sent in the ``label_dedup`` prompt."""
+    """Up to ``limit`` titles of **library** papers currently carrying ``label_id`` (non-rejected
+    rows), most recent first — the example papers sent in the ``label_dedup`` prompt. Rows on
+    references never feed the dedup prompt."""
     rows = (
         await session.execute(
             select(Paper.title)
             .join(PaperLabel, PaperLabel.paper_id == Paper.id)
-            .where(PaperLabel.label_id == label_id, PaperLabel.rejected.is_(False))
+            .where(
+                PaperLabel.label_id == label_id,
+                PaperLabel.rejected.is_(False),
+                Paper.in_library.is_(True),
+            )
             .where(Paper.title.is_not(None))
             .order_by(PaperLabel.created_at.desc(), PaperLabel.id.desc())
             .limit(limit)

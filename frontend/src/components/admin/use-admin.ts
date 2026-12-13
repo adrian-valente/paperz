@@ -189,10 +189,10 @@ export function useActivateCitationType(key: string) {
 }
 
 /**
- * Seed the per-key version cache with the versions the list endpoints return (the active one),
- * so the history keeps showing older versions after a save makes a newer version active.
+ * Prefill the per-key version cache with the versions the list endpoints return (the active
+ * one), so the history keeps showing older versions after a save makes a newer version active.
  */
-export function useSeedTaxonomyVersions<T extends PaperTypeOut | CitationTypeOut>(
+export function usePrefillTaxonomyVersions<T extends PaperTypeOut | CitationTypeOut>(
   kind: "paper-types" | "citation-types",
   items: T[] | undefined,
 ): void {
@@ -211,14 +211,14 @@ export function useSeedTaxonomyVersions<T extends PaperTypeOut | CitationTypeOut
 /**
  * Versions of one taxonomy key known to the UI, newest first: everything the list returned plus
  * every version this session created through `PUT` (the list endpoint returns active versions
- * only, so `useSeedTaxonomyVersions` keeps the history stable across saves).
+ * only, so `usePrefillTaxonomyVersions` keeps the history stable across saves).
  */
 export function useTaxonomyVersions<T extends PaperTypeOut | CitationTypeOut>(
   kind: "paper-types" | "citation-types",
   active: T | undefined,
 ): T[] {
   const key = active?.key ?? "";
-  // Cache-only query: populated via setQueryData by the seed hook and the save mutation.
+  // Cache-only query: populated via setQueryData by the prefill hook and the save mutation.
   const saved =
     useQuery<T[]>({
       queryKey: adminKeys.savedVersions(kind, key),

@@ -64,7 +64,7 @@ export async function findRow(title: string | RegExp): Promise<HTMLElement> {
   return screen.findByRole("listitem", { name: title });
 }
 
-/** The view's title ("All papers", "Seeds", a label), the visible heading under the page's
+/** The view's title ("All papers", a label), the visible heading under the page's
  * (visually hidden) "Library" h1. */
 export async function findViewTitle(name: string): Promise<HTMLElement> {
   return screen.findByRole("heading", { level: 2, name });

@@ -1,6 +1,6 @@
 /**
  * Library page tests (the A5 reading list of slides 02 and 03): the rows (serif
- * title link, three authors + "+N", venue, year, the seed sprout), exceptions only, day headings,
+ * title link, three authors + "+N", venue, year), exceptions only, day headings,
  * the header's view title and count, the pills and the free-form filter in the URL and the API
  * query, infinite loading, the keyboard (↑/↓ skip headings, Enter / R / G), the empty and error
  * states, and the add-paper dialog. The API client is mocked (`@/lib/api`), the session comes
@@ -54,8 +54,8 @@ const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 const NOW = new Date(2026, 11, 7, 10, 30);
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
 
-const SEED = makeDetail({
-  id: "seed-1",
+const LIB = makeDetail({
+  id: "lib-1",
   title: "Attention Is All You Need",
   authors: ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit", "Llion Jones"].map(
     (name) => makeAuthor(name),
@@ -75,7 +75,7 @@ const REFERENCE = makeDetail({
   venue: "CVPR",
   status: "needs_pdf",
   pdf_status: "not_found",
-  in_library: false,
+  in_library: true,
   created_at: at(6, 18),
 });
 const ANALYZING = makeDetail({
@@ -84,7 +84,7 @@ const ANALYZING = makeDetail({
   year: 2012,
   status: "analyzing",
   pdf_status: "found",
-  in_library: false,
+  in_library: true,
   created_at: at(5, 12),
 });
 const FAILED = makeDetail({
@@ -93,12 +93,12 @@ const FAILED = makeDetail({
   year: 2008,
   status: "failed",
   pdf_status: "unknown",
-  in_library: false,
+  in_library: true,
   created_at: at(5, 11),
 });
-const PAPERS = [SEED, REFERENCE, ANALYZING, FAILED];
+const PAPERS = [LIB, REFERENCE, ANALYZING, FAILED];
 
-/** A label, its counts (12 papers, 3 of them seeds), and a paper carrying it. */
+/** A label, its counts (12 papers), and a paper carrying it. */
 const POOL = makePool({ id: "pool-topics", name: "Topics" });
 const TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL.id, name: "Transformers" });
 const COUNTS_WITH_LABEL = {
@@ -154,16 +154,14 @@ describe("LibraryPage — reading list", () => {
     const row = await findRow("Attention Is All You Need");
     expect(within(row).getByRole("link", { name: "Attention Is All You Need" })).toHaveAttribute(
       "href",
-      "/papers/seed-1",
+      "/papers/lib-1",
     );
     const meta = metaText(row);
     expect(meta).toContain("Ashish Vaswani, Noam Shazeer, Niki Parmar +2");
     expect(meta).toContain("NeurIPS");
     expect(meta).toContain("2017");
-    // A seed carries the sprout and the word; an explored paper says nothing about its origin.
-    expect(meta).toContain("Seed");
-    expect(metaText(await findRow("Deep Residual Learning"))).not.toContain("Seed");
-    expect(metaText(await findRow("Deep Residual Learning"))).not.toMatch(/depth/);
+    // No origin mark on the rows any more: every row is a paper you added.
+    expect(metaText(await findRow("Deep Residual Learning"))).toContain("Kaiming He");
   });
 
   it("shows status, PDF and origin only when unusual", async () => {
@@ -193,11 +191,11 @@ describe("LibraryPage — reading list", () => {
     const row = await findRow("Attention Is All You Need");
     expect(within(row).getByRole("link", { name: "Read Attention Is All You Need" })).toHaveAttribute(
       "href",
-      "/papers/seed-1/read",
+      "/papers/lib-1/read",
     );
     expect(
       within(row).getByRole("link", { name: "Graph of Attention Is All You Need" }).getAttribute("href"),
-    ).toMatch(/^\/graph\?center=seed-1&hops=1$/);
+    ).toMatch(/^\/graph\?center=lib-1&hops=1$/);
     // No PDF, no Read.
     const noPdf = await findRow("Deep Residual Learning");
     expect(within(noPdf).queryByRole("link", { name: /^Read / })).not.toBeInTheDocument();
@@ -206,7 +204,7 @@ describe("LibraryPage — reading list", () => {
 
   it("fetches the next page as the window nears the end", async () => {
     const many = Array.from({ length: 60 }, (_, index) =>
-      makeDetail({ id: `p-${index}`, title: `Paper number ${index}`, created_at: at(7, 9) }),
+      makeDetail({ id: `p-${index}`, title: `Paper number ${index}`, created_at: at(7, 9), in_library: true }),
     );
     installFakeBackend({ papers: many });
     serveCounts({ all: 60, needs_pdf: 0, labels: {} });
@@ -249,7 +247,7 @@ describe("LibraryPage — keyboard", () => {
     const { router } = renderAt("/library");
     (await findRow("Attention Is All You Need")).focus();
     await user.keyboard("r");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/seed-1/read"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/lib-1/read"));
 
     await act(() => router.navigate({ to: "/library", search: {} }));
     (await findRow("Deep Residual Learning")).focus();
@@ -270,7 +268,7 @@ describe("LibraryPage — the list the paper page steps through (J / K, back lin
     await user.click(within(row).getByRole("link", { name: "Deep Residual Learning" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/papers/ref-1"));
     expect(readPaperListContext()).toEqual({
-      ids: ["seed-1", "ref-1", "live-1", "failed-1"],
+      ids: ["lib-1", "ref-1", "live-1", "failed-1"],
       label: "All papers",
       href: "/library",
     });
@@ -288,22 +286,22 @@ describe("LibraryPage — the list the paper page steps through (J / K, back lin
     const { router } = renderAt("/library");
     (await findRow("Attention Is All You Need")).focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/seed-1"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/lib-1"));
     expect(readPaperListContext()).toEqual({
-      ids: ["seed-1", "ref-1", "live-1", "failed-1"],
+      ids: ["lib-1", "ref-1", "live-1", "failed-1"],
       label: "All papers",
       href: "/library",
     });
   });
 
   it("a label view records the label's name", async () => {
-    installLabelled(SEED);
+    installLabelled(LIB);
     serveCounts(COUNTS_WITH_LABEL);
     const user = userEvent.setup();
     const { router } = renderAt(`/library?label_id=${TRANSFORMERS.id}`);
     (await findRow("Attention Is All You Need")).focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/seed-1"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/papers/lib-1"));
     expect(readPaperListContext()?.label).toBe("Transformers");
   });
 
@@ -330,7 +328,7 @@ describe("LibraryPage — header", () => {
   });
 
   it("a label view counts the label's library papers", async () => {
-    installLabelled(SEED);
+    installLabelled(LIB);
     serveCounts(COUNTS_WITH_LABEL);
     renderAt(`/library?label_id=${TRANSFORMERS.id}`);
     expect(await findViewTitle("Transformers")).toBeInTheDocument();
@@ -420,7 +418,7 @@ describe("LibraryPage — filters", () => {
 describe("LibraryPage — sort", () => {
   it("a sort goes to the URL as a new history entry and to the API; the rows group by letter", async () => {
     // The API sorts: serve the rows in title order.
-    installFakeBackend({ papers: [FAILED, SEED, REFERENCE, ANALYZING] });
+    installFakeBackend({ papers: [FAILED, LIB, REFERENCE, ANALYZING] });
     const user = userEvent.setup();
     const { router } = renderAt("/library");
     await findRow("Attention Is All You Need");
@@ -442,7 +440,7 @@ describe("LibraryPage — sort", () => {
     await user.click(within(row).getByRole("link", { name: "Deep Residual Learning" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/papers/ref-1"));
     expect(readPaperListContext()).toMatchObject({
-      ids: ["failed-1", "seed-1", "ref-1", "live-1"],
+      ids: ["failed-1", "lib-1", "ref-1", "live-1"],
       href: "/library?sort=title",
     });
 
@@ -455,7 +453,7 @@ describe("LibraryPage — sort", () => {
   });
 
   it("reads the sort from the URL and groups the year orders by year", async () => {
-    installFakeBackend({ papers: [SEED, REFERENCE, { ...ANALYZING, year: null }, FAILED] });
+    installFakeBackend({ papers: [LIB, REFERENCE, { ...ANALYZING, year: null }, FAILED] });
     renderAt("/library?sort=year_desc");
     const list = await findList();
     expect(lastListQuery()).toMatchObject({ sort: "year_desc" });
@@ -474,7 +472,7 @@ describe("LibraryPage — sort", () => {
     installFakeBackend({
       papers: [
         { ...REFERENCE, authors: [makeAuthor("Kaiming He")] },
-        { ...SEED, authors: [makeAuthor("Vaswani, Ashish")] },
+        { ...LIB, authors: [makeAuthor("Vaswani, Ashish")] },
         { ...ANALYZING, authors: [] },
       ],
     });
@@ -532,7 +530,7 @@ describe("LibraryPage — empty and error states", () => {
 describe("LibraryPage — add paper dialog", () => {
   it("shows 'Added to your library' with a link for a new paper", async () => {
     mockApi.POST.mockImplementation((path: string) => {
-      if (path === "/api/v1/papers") return Promise.resolve(ok({ created: true, paper: SEED }));
+      if (path === "/api/v1/papers") return Promise.resolve(ok({ created: true, paper: LIB }));
       return Promise.resolve(ok({}));
     });
     renderAt("/library");
@@ -548,7 +546,7 @@ describe("LibraryPage — add paper dialog", () => {
     );
     expect(await screen.findByText("Added to your library")).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /Open Attention Is All You Need/ });
-    expect(link).toHaveAttribute("href", "/papers/seed-1");
+    expect(link).toHaveAttribute("href", "/papers/lib-1");
   });
 
   it("shows 'Already in your library' when the paper exists", async () => {

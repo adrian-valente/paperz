@@ -38,8 +38,8 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const SEED = makeDetail({
-  id: "seed-1",
+const LIB = makeDetail({
+  id: "lib-1",
   title: "Attention Is All You Need",
   status: "ready",
   pdf_status: "found",
@@ -51,21 +51,21 @@ const PAYWALL_A = { ...makeDetail({
   title: "Alpha Paywalled Paper",
   status: "needs_pdf",
   pdf_status: "not_found",
-  in_library: false,
+  in_library: true,
 }), citing_count: 2 };
 const PAYWALL_B = { ...makeDetail({
   id: "paywall-b",
   title: "Beta Paywalled Paper",
   status: "needs_pdf",
   pdf_status: "not_found",
-  in_library: false,
+  in_library: true,
 }), citing_count: 1 };
 const READY_REF = makeDetail({
   id: "ready-ref",
-  title: "An Open Reference",
+  title: "An Open Paper",
   status: "ready",
   pdf_status: "found",
-  in_library: false,
+  in_library: true,
 });
 
 function renderAt(path: string) {
@@ -94,7 +94,7 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({
-    papers: [SEED, PAYWALL_A, PAYWALL_B, READY_REF],
+    papers: [LIB, PAYWALL_A, PAYWALL_B, READY_REF],
   });
 });
 
@@ -156,7 +156,7 @@ describe("NeedsPdfPage — list and sorting", () => {
   });
 
   it("shows an empty state when nothing needs a PDF", async () => {
-    installFakeBackend({ papers: [SEED] });
+    installFakeBackend({ papers: [LIB] });
     renderAt("/needs-pdf");
     expect(await screen.findByText(/Nothing is waiting for a PDF/)).toBeInTheDocument();
   });
@@ -234,7 +234,7 @@ describe("NeedsPdfPage — PDF re-search", () => {
   it("shows when the PDF was last searched as a relative time, 'never searched' for null", async () => {
     installFakeBackend({
       papers: [
-        SEED,
+        LIB,
         { ...PAYWALL_A, pdf_searched_at: THREE_DAYS_AGO } as typeof PAYWALL_A,
         { ...PAYWALL_B, pdf_searched_at: null } as typeof PAYWALL_B,
       ],

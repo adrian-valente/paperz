@@ -139,7 +139,10 @@ def test_paper_detail_s2_fields_default_additively() -> None:
     assert detail.classification is None
     assert detail.summary is None
     assert detail.sections == []
-    assert detail.analysis_status is AnalysisStatus.NOT_STARTED
+    # analysis_status / reference_counts are nullable since the strict reference detail (L2):
+    # the API sends them for library papers, None for references.
+    assert detail.analysis_status is None
+    assert detail.reference_counts is None
     assert detail.artifacts_by_kind == {}
     assert detail.artifacts == []
 

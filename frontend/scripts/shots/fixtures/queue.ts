@@ -1,8 +1,8 @@
 /**
  * The processing queue (Activity). Idle by default (no live ring, nothing
  * running); prepend `busyQueue` for Activity screenshots with a running item, a waiting list, a
- * failed item, exploration runs and a paused source (slide 10), or `pausedQueue` for the paused
- * state.
+ * failed item and a paused source (slide 10), or `pausedQueue` for the paused state. Only
+ * library papers are ever queued.
  *
  * Activity's Usage view: `GET /usage/sources` over 30 illustrative days per external
  * source (Semantic Scholar busy and throttled, Crossref with a bad afternoon, Unpaywall's breaker
@@ -11,6 +11,7 @@
 
 import type { components } from "../../../src/api/schema.d.ts";
 import { daysAgo, get, NOW, patch, post, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
+import { ADMIN } from "./auth.ts";
 
 type QueueOverview = components["schemas"]["QueueOverview"];
 type QueueItemView = components["schemas"]["QueueItemView"];
@@ -33,8 +34,8 @@ const IDLE_QUEUE: QueueOverview = {
   estimated_cost_usd: null,
 };
 
-/** A reference of Freehand being explored (real titles from the sample; ids are stable). */
-function reference(index: number, title: string, year = 2026): PaperListItem {
+/** A library paper being processed (real titles from the sample; ids are stable). */
+function queuedPaper(index: number, title: string, year = 2026, status: PaperListItem["status"] = "queued"): PaperListItem {
   return {
     id: uuid(0x93, index + 1),
     title,
@@ -43,9 +44,9 @@ function reference(index: number, title: string, year = 2026): PaperListItem {
     authors: [{ id: uuid(0x94, index + 1), name: "Author" }],
     citation_key: null,
     created_at: daysAgo(0.03),
-    in_library: false,
-    status: "queued",
-    pdf_status: "unknown",
+    in_library: true,
+    status,
+    pdf_status: "found",
     primary_type: null,
     citing_count: 0,
     labels: [],
@@ -83,9 +84,10 @@ function queued(index: number): QueueItemView {
     attempts: failed ? 3 : 0,
     enqueued_at: ENQUEUED_AT,
     started_at: null,
-    enqueued_by: null,
+    // Only papers the user added are queued: the items were enqueued by the signed-in admin.
+    enqueued_by: ADMIN.id,
     last_error: failed ? "Resolve failed: not found in Semantic Scholar or Crossref" : null,
-    paper: reference(index + 1, UP_NEXT_TITLES[index]!),
+    paper: queuedPaper(index + 1, UP_NEXT_TITLES[index]!),
   };
 }
 
@@ -102,9 +104,9 @@ const BUSY_QUEUE: QueueOverview = {
     enqueued_at: ENQUEUED_AT,
     // 1:42 before the frozen clock.
     started_at: new Date(Date.parse(NOW) - 102_000).toISOString(),
-    enqueued_by: null,
+    enqueued_by: ADMIN.id,
     last_error: null,
-    paper: reference(0, RUNNING_TITLE, 2024),
+    paper: queuedPaper(0, RUNNING_TITLE, 2024, "analyzing"),
   },
   next_items: UP_NEXT_TITLES.map((_, index) => queued(index)),
   paused_sources: [{ source: "unpaywall", until: new Date(Date.parse(NOW) + 4 * 60_000).toISOString() }],

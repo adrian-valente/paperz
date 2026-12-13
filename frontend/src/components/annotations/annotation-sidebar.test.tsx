@@ -67,7 +67,7 @@ function response(overrides: Partial<PaperAnnotationsResponse> = {}): PaperAnnot
 
 function renderSidebar(data = response(), overrides: Partial<Parameters<typeof AnnotationSidebar>[0]> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Seed the annotations cache so the mutations' cache updates are observable.
+  // Prefill the annotations cache so the mutations' cache updates are observable.
   if (data != null) queryClient.setQueryData(queryKeys.annotations.paper("paper-1"), data);
   const onReveal = vi.fn();
   render(

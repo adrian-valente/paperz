@@ -117,7 +117,9 @@ type LocalGraphResponse = components["schemas"]["LocalGraphResponse"];
 
 const CENTER = "11111111-1111-4111-8111-111111111111";
 const REFERENCE = "22222222-2222-4222-8222-222222222222";
-const DEPTH2 = "33333333-3333-4333-8333-333333333333";
+const NEIGHBOUR = "33333333-3333-4333-8333-333333333333";
+/** A reference node: cited by the centre, but not in the library. */
+const REF_NODE = "44444444-4444-4444-8444-444444444444";
 
 const POOL_TOPICS = makePool({ id: "pool-topics", name: "Topics" });
 const L_GNN = makeLabel({ id: "label-gnn", pool_id: POOL_TOPICS.id, name: "GNNs" });
@@ -148,7 +150,7 @@ const GRAPH: LocalGraphResponse = {
       label_ids: [],
     },
     {
-      id: DEPTH2,
+      id: NEIGHBOUR,
       title: "ImageNet Classification",
       year: 2012,
       primary_type: null,
@@ -157,11 +159,22 @@ const GRAPH: LocalGraphResponse = {
       in_library_citations: 40,
       label_ids: [L_GNN.id],
     },
+    {
+      id: REF_NODE,
+      title: "Relational Inductive Biases",
+      year: 2018,
+      primary_type: { key: "theory", name: "Theory / formalization" },
+      status: "unprocessed",
+      in_library: false,
+      in_library_citations: 5,
+      label_ids: [],
+    },
   ],
   edges: [
     { source: CENTER, target: REFERENCE, types: ["uses_method"] },
-    { source: REFERENCE, target: DEPTH2, types: ["builds_on", "compares_against"] },
-    { source: CENTER, target: DEPTH2, types: [] },
+    { source: REFERENCE, target: NEIGHBOUR, types: ["builds_on", "compares_against"] },
+    { source: CENTER, target: NEIGHBOUR, types: [] },
+    { source: CENTER, target: REF_NODE, types: ["background"] },
   ],
 };
 
@@ -169,6 +182,7 @@ const CENTER_DETAIL = makeDetail({
   id: CENTER,
   title: "Attention Is All You Need",
   status: "ready",
+  in_library: true,
   summary: {
     tldr: "The Transformer dispenses with recurrence entirely.",
     type_key: "method",
@@ -252,21 +266,27 @@ describe("GraphPage — data loading and mapping", () => {
     const elements = adapter().elements;
     const nodes = elements.filter((el) => el.data.kind === "node");
     const edges = elements.filter((el) => el.data.kind === "edge");
-    expect(nodes).toHaveLength(3);
-    expect(edges).toHaveLength(3);
+    expect(nodes).toHaveLength(4);
+    expect(edges).toHaveLength(4);
 
     const center = nodes.find((el) => el.data.id === CENTER);
     expect(center?.data.color).toBe("#8b5cf6"); // method
     expect(center?.data.borderStyle).toBe("solid");
     expect(center?.data.diameter).toBeGreaterThan(14);
-    const needsPdf = nodes.find((el) => el.data.id === DEPTH2);
+    const needsPdf = nodes.find((el) => el.data.id === NEIGHBOUR);
     expect(needsPdf?.data.borderStyle).toBe("dashed");
     expect(needsPdf?.data.color).toBe("#9ca3af"); // unclassified
 
     const typed = edges.find((el) => el.data.id === `${CENTER}->${REFERENCE}`);
     expect(typed?.data.color).toBe("#8b5cf6"); // uses_method
-    const unclassified = edges.find((el) => el.data.id === `${CENTER}->${DEPTH2}`);
+    const unclassified = edges.find((el) => el.data.id === `${CENTER}->${NEIGHBOUR}`);
     expect(unclassified?.data.color).toBe("#d1d5db");
+
+    // The reference node is flagged and drawn smaller than any library node.
+    const ref = nodes.find((el) => el.data.id === REF_NODE);
+    expect(ref?.data.reference).toBe(true);
+    expect(ref?.data.diameter).toBeLessThan(nodes.find((el) => el.data.id === CENTER)?.data.diameter ?? 0);
+    expect(nodes.find((el) => el.data.id === REFERENCE)?.data.reference).toBe(false);
 
     expect(adapter().layouts.at(-1)).toEqual({ layout: "fcose", animate: true, centerId: CENTER });
   });
@@ -307,23 +327,23 @@ describe("GraphPage — controls", () => {
     await openLegend(user);
     await user.click(screen.getByRole("switch", { name: /Uses method/ }));
     let edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
-    expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
+    expect(edgeIds).toEqual([`${REFERENCE}->${NEIGHBOUR}`, `${CENTER}->${NEIGHBOUR}`, `${CENTER}->${REF_NODE}`]);
 
     // Toggling "Builds on" off keeps the multi-type edge via "compares_against"; toggling that
     // off too removes it, leaving only the unclassified edge.
     await user.click(screen.getByRole("switch", { name: /Builds on/ }));
     edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
-    expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
+    expect(edgeIds).toEqual([`${REFERENCE}->${NEIGHBOUR}`, `${CENTER}->${NEIGHBOUR}`, `${CENTER}->${REF_NODE}`]);
     await user.click(screen.getByRole("switch", { name: /Compares against/ }));
     edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
-    expect(edgeIds).toEqual([`${CENTER}->${DEPTH2}`]);
+    expect(edgeIds).toEqual([`${CENTER}->${NEIGHBOUR}`, `${CENTER}->${REF_NODE}`]);
 
-    // The unclassified toggle removes the last edge.
+    // The unclassified toggle removes the unclassified edge; the typed reference edge stays.
     await user.click(screen.getByRole("switch", { name: /Unclassified/ }));
     edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
-    expect(edgeIds).toEqual([]);
+    expect(edgeIds).toEqual([`${CENTER}->${REF_NODE}`]);
     // Nodes are never filtered out.
-    expect(adapter().elements.filter((el) => el.data.kind === "node")).toHaveLength(3);
+    expect(adapter().elements.filter((el) => el.data.kind === "node")).toHaveLength(4);
     // The trigger says how many edge types are hidden.
     expect(screen.getByRole("button", { name: /Legend, 4 edge types hidden/ })).toBeInTheDocument();
   });
@@ -442,6 +462,14 @@ describe("GraphPage — side panel", () => {
     await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
     await user.click(screen.getByRole("button", { name: /Close panel/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // A reference node opens the quiet reference sheet instead.
+    act(() => adapter().tap(REF_NODE));
+    const refPanel = await screen.findByRole("dialog", { name: /Relational Inductive Biases/ });
+    expect(refPanel).toHaveTextContent("Reference");
+    expect(refPanel).toHaveTextContent("Not in your library");
+    expect(within(refPanel).getByRole("link", { name: "Open" })).toHaveAttribute("href", `/papers/${REF_NODE}`);
+    expect(within(refPanel).getByRole("button", { name: "Add to library" })).toBeInTheDocument();
+    expect(within(refPanel).queryByText(/TL;DR/)).not.toBeInTheDocument();
   });
 
   it("opening the paper from the sheet records the graph's papers for J / K and the back link", async () => {
@@ -457,7 +485,7 @@ describe("GraphPage — side panel", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/papers/${REFERENCE}`));
     // The walk order: the centre, then the most cited.
     expect(readPaperListContext()).toEqual({
-      ids: [CENTER, DEPTH2, REFERENCE],
+      ids: [CENTER, NEIGHBOUR, REFERENCE, REF_NODE],
       label: "Graph",
       href: `/graph?center=${CENTER}&hops=1`,
     });
@@ -468,7 +496,7 @@ describe("GraphPage — side panel", () => {
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     act(() => adapter().tap(REFERENCE));
     const panel = await screen.findByRole("dialog", { name: /Deep Residual Learning/ });
-    act(() => adapter().tap(DEPTH2));
+    act(() => adapter().tap(NEIGHBOUR));
     await waitFor(() => expect(panel).toHaveTextContent("ImageNet Classification"));
     expect(panel).toHaveTextContent("Needs PDF");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
@@ -539,7 +567,7 @@ describe("GraphPage — canvas", () => {
   it("counts nodes, edges, references and citing papers under the canvas", async () => {
     renderAt(`/graph?center=${CENTER}&hops=2`);
     expect(await screen.findByTestId("graph-stats")).toHaveTextContent(
-      "3 nodes, 3 edges · 2 hops · 2 references, 0 cited by",
+      "4 nodes, 4 edges · 2 hops · 3 references, 0 cited by",
     );
   });
 
@@ -547,13 +575,13 @@ describe("GraphPage — canvas", () => {
     const user = userEvent.setup();
     renderAt(`/graph?center=${CENTER}`);
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
-    const canvas = screen.getByRole("application", { name: /Citation graph, 3 papers/ });
+    const canvas = screen.getByRole("application", { name: /Citation graph, 4 papers/ });
     act(() => canvas.focus());
     await user.keyboard("{ArrowDown}");
     expect(adapter().focused.at(-1)).toBe(CENTER);
     await user.keyboard("{ArrowDown}");
     // Then the most cited: ImageNet (40) before Deep Residual Learning (12).
-    expect(adapter().focused.at(-1)).toBe(DEPTH2);
+    expect(adapter().focused.at(-1)).toBe(NEIGHBOUR);
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: /ImageNet Classification/ })).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -576,6 +604,7 @@ describe("GraphPage — side panel authors", () => {
         makeDetail({
           id: CENTER,
           title: "Attention Is All You Need",
+          in_library: true,
           authors: authors.map((name) => makeAuthor(name)),
           summary: {
             tldr: "The Transformer dispenses with recurrence entirely.",
@@ -625,21 +654,21 @@ describe("GraphPage — highlight label", () => {
     renderAt("/graph");
     await waitFor(() => expect(adapter().elements.length).toBeGreaterThan(0));
     // No highlight yet: nothing dimmed.
-    expect(Object.values(dimmedByNode())).toEqual([false, false, false]);
+    expect(Object.values(dimmedByNode())).toEqual([false, false, false, false]);
 
     await pickHighlight(user);
     await waitFor(() => expect(dimmedByNode()[CENTER]).toBe(false));
-    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
+    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [NEIGHBOUR]: false, [REF_NODE]: true });
 
     // Switching to the by-year layout keeps the highlight (it is element data, not layout state).
     await user.click(screen.getByRole("radio", { name: /By year/ }));
     await waitFor(() => expect(adapter().layouts.at(-1)?.layout).toBe("by-year"));
-    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
+    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [NEIGHBOUR]: false, [REF_NODE]: true });
 
     // And back to fcose.
     await user.click(screen.getByRole("radio", { name: /Force/ }));
     await waitFor(() => expect(adapter().layouts.at(-1)?.layout).toBe("fcose"));
-    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [DEPTH2]: false });
+    expect(dimmedByNode()).toEqual({ [CENTER]: false, [REFERENCE]: true, [NEIGHBOUR]: false, [REF_NODE]: true });
   });
 
   it("clearing the highlight from the controls restores full opacity", async () => {
@@ -651,7 +680,7 @@ describe("GraphPage — highlight label", () => {
     // The capsule names the highlighted label.
     expect(screen.getByRole("button", { name: "Highlight: GNNs" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear" }));
-    await waitFor(() => expect(Object.values(dimmedByNode())).toEqual([false, false, false]));
+    await waitFor(() => expect(Object.values(dimmedByNode())).toEqual([false, false, false, false]));
   });
 
   it("the existing edge-type filters still work while a label is highlighted", async () => {
@@ -664,7 +693,7 @@ describe("GraphPage — highlight label", () => {
     await openLegend(user);
     await user.click(screen.getByRole("switch", { name: /Uses method/ }));
     const edgeIds = adapter().elements.filter((el) => el.data.kind === "edge").map((el) => el.data.id);
-    expect(edgeIds).toEqual([`${REFERENCE}->${DEPTH2}`, `${CENTER}->${DEPTH2}`]);
+    expect(edgeIds).toEqual([`${REFERENCE}->${NEIGHBOUR}`, `${CENTER}->${NEIGHBOUR}`, `${CENTER}->${REF_NODE}`]);
     // Node dimming is untouched by the edge filter.
     expect(dimmedByNode()[REFERENCE]).toBe(true);
   });

@@ -70,7 +70,7 @@ beforeEach(() => {
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({ papers: [METHOD, REVIEW, UNCLASSIFIED] });
-  // Seeds, so the library's default view lists them.
+  // In the library, so the library's default view lists them.
   serveCounts({ all: 3, needs_pdf: 0, labels: {} });
 });
 

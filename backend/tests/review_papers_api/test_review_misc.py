@@ -158,22 +158,28 @@ async def test_patch_both_fields_prefers_drop(
 # ---------------------------------------------------------------------------
 
 
-async def test_citations_in_from_queued_citer_is_stub(
+async def test_citations_in_lists_library_citers_only(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    """direction=in on a ready paper cited by a still-queued stub: the edge kind reflects the
-    *cited* side (library); the citing side is rendered as the (stub) library row."""
+    """direction=in lists **library citers only** (L2): a reference citing the paper is not
+    listed; the edge kind reflects the *cited* side (library)."""
     from paperz.models.papers import Citation
 
     ready = await _paper(db, title="ready", status=PaperStatus.READY, in_library=True)
-    stub = await _paper(db, title="stub citer", status=PaperStatus.UNPROCESSED)
+    library_citer = await _paper(
+        db, title="library citer", status=PaperStatus.QUEUED, in_library=True
+    )
+    stub = await _paper(
+        db, title="reference citer", status=PaperStatus.UNPROCESSED, in_library=False
+    )
+    db.add(Citation(citing_id=library_citer.id, cited_id=ready.id, sources=["s2"]))
     db.add(Citation(citing_id=stub.id, cited_id=ready.id, sources=["s2"]))
     await db.flush()
     response = await client.get(f"/api/v1/papers/{ready.id}/citations", params={"direction": "in"})
     assert response.status_code == 200
     body = response.json()
-    assert len(body["items"]) == 1
+    assert len(body["items"]) == 1  # the reference citer is not listed
     edge = body["items"][0]
-    assert edge["citing"]["id"] == str(stub.id)
+    assert edge["citing"]["id"] == str(library_citer.id)
     assert edge["cited"]["id"] == str(ready.id)
     assert edge["kind"] == "library"

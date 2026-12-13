@@ -40,7 +40,7 @@ vi.mock("@/lib/pdfjs", async () => await import("@/components/reader/pdfjs-fake"
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const SEED = makeDetail({ id: "seed-1", title: "Attention Is All You Need", status: "ready", pdf_status: "found" });
+const LIB = makeDetail({ id: "lib-1", title: "Attention Is All You Need", status: "ready", pdf_status: "found" });
 const NEEDS_PDF = makeDetail({
   id: "needs-1",
   title: "A paper without a PDF",
@@ -77,7 +77,7 @@ beforeEach(() => {
   pdfjsFake.reset();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
-  installFakeBackend({ papers: [SEED, NEEDS_PDF, READY_NO_PDF] });
+  installFakeBackend({ papers: [LIB, NEEDS_PDF, READY_NO_PDF] });
 });
 
 /** The expected page layout of the fake 3-page document at the stubbed container width. */
@@ -89,13 +89,13 @@ function expectedLayout() {
 
 describe("ReaderPage", () => {
   it("opens the stored PDF of the paper in the viewer", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read");
+    renderAt("/papers/lib-1/read");
     expect(await screen.findByRole("heading", { name: "Reader" })).toBeInTheDocument();
     expect(await screen.findByText("Attention Is All You Need", undefined, { timeout: 5000 })).toBeInTheDocument();
     const viewer = await screen.findByTestId("pdf-viewer", undefined, { timeout: 5000 });
     await waitFor(() => expect(viewer).toHaveAttribute("data-page-count", "3"), { timeout: 5000 });
     // the file URL is the stored pdf artifact's files route
-    const pdfArtifact = SEED.artifacts?.find((a) => a.kind === "pdf");
+    const pdfArtifact = LIB.artifacts?.find((a) => a.kind === "pdf");
     expect(document.querySelector(".react-pdf__Document")).toHaveAttribute(
       "data-file",
       `/api/v1/files/${pdfArtifact?.id}`,
@@ -105,7 +105,7 @@ describe("ReaderPage", () => {
   });
 
   it("scrolls to ?page=N once the page sizes are known", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read?page=3");
+    renderAt("/papers/lib-1/read?page=3");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     await waitFor(() =>
       expect(screen.getByTestId("reader-scroll").scrollTop).toBeCloseTo(expectedLayout().entries.at(2)!.top, 5),
@@ -113,7 +113,7 @@ describe("ReaderPage", () => {
   });
 
   it("keeps the URL in sync with the current page while scrolling (replace)", { timeout: 20000 }, async () => {
-    const router = renderAt("/papers/seed-1/read");
+    const router = renderAt("/papers/lib-1/read");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 5000 });
     const el = screen.getByTestId("reader-scroll");
     el.scrollTop = expectedLayout().entries.at(1)!.top + 10;
@@ -122,7 +122,7 @@ describe("ReaderPage", () => {
       () => expect(router.state.location.search.page).toBe(2),
       { timeout: 8000 },
     );
-    expect(router.state.location.pathname).toBe("/papers/seed-1/read");
+    expect(router.state.location.pathname).toBe("/papers/lib-1/read");
   });
 
   it("shows why a needs_pdf paper has nothing to read, with links", async () => {
@@ -153,7 +153,7 @@ describe("ReaderPage", () => {
 
 describe("ReaderPage deep links and URL sync", () => {
   it("syncs the scrolled page into the URL and preserves q", { timeout: 20000 }, async () => {
-    const router = renderAt("/papers/seed-1/read?page=2&q=Text%20of%20page%202.");
+    const router = renderAt("/papers/lib-1/read?page=2&q=Text%20of%20page%202.");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 8000 });
     // the deep link scrolled to page 2
     await waitFor(
@@ -172,7 +172,7 @@ describe("ReaderPage deep links and URL sync", () => {
   });
 
   it("clamps an out-of-range ?page= to the last page instead of breaking", { timeout: 20000 }, async () => {
-    renderAt("/papers/seed-1/read?page=999");
+    renderAt("/papers/lib-1/read?page=999");
     await waitFor(() => expect(screen.getByTestId("page-canvas-1")).toBeInTheDocument(), { timeout: 8000 });
     await waitFor(
       () => expect(screen.getByTestId("reader-scroll").scrollTop).toBeCloseTo(expectedLayout().entries.at(2)!.top, 5),

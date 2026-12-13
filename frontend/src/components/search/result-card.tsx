@@ -1,8 +1,8 @@
 /**
  * One search result as a reading-list entry (A8, slide 07): the serif title (link to the paper,
  * the query's words marked), how it matched ("text + meaning"), one meta line as in the library
- * (seed, authors capped at 3 with "et al.", venue, year, type tag, labels; "Not in your library"
- * for a reference stub when the scope includes references), then up to three passages read as
+ * (authors capped at 3 with "et al.", venue, year, type tag, labels; "Not in your library"
+ * for a reference when the scope includes references), then up to three passages read as
  * quotations.
  *
  * A passage is a parsed-PDF chunk ("p. N ›" opens the reader at `page_from` and flashes the
@@ -16,7 +16,7 @@
 
 import { Fragment, useMemo, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Sprout } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import { TypeTag } from "@/components/primitives/type-tag";
 import {
@@ -149,8 +149,8 @@ export function SearchResultCard({
   const passages = result.passages ?? [];
   const terms = useMemo(() => queryTerms(query), [query]);
   const labels = paper.labels ?? [];
-  // A reference stub (never resolved) can only appear when the scope includes references.
-  const outsideLibrary = scope === "all" && (paper.status === "queued" || paper.status === "resolving");
+  // A reference (not in the library) can only appear when the scope includes references.
+  const outsideLibrary = scope === "all" && !paper.in_library;
   const labelText =
     labels.length === 0
       ? null
@@ -186,12 +186,6 @@ export function SearchResultCard({
       </div>
       <MetaLine>
         {[
-          paper.in_library && (
-            <span key="seed" className="text-accent-text [&_svg]:mr-1 [&_svg]:inline [&_svg]:size-3 [&_svg]:align-[-1px]">
-              <Sprout aria-hidden />
-              Seed
-            </span>
-          ),
           paper.authors.length > 0 && <span key="authors">{authorsLabel(paper.authors)}</span>,
           paper.venue != null && paper.venue !== "" && <span key="venue">{paper.venue}</span>,
           paper.year != null && <span key="year">{paper.year}</span>,

@@ -2,11 +2,11 @@
  * The PDF reader, annotations and search.
  *
  * Smoke test: the pdf.js plumbing works on the production build behind Caddy. A synthetic
- * open-access seed gets its mock PDF stored; the reader renders page 1 with pdf.js (worker from
+ * open-access paper gets its mock PDF stored; the reader renders page 1 with pdf.js (worker from
  * our bundle, text layer filled), and the pdf.js data files under /pdfjs/ are real files with
  * usable content types (not the SPA's index.html fallback).
  *
- * Scenario: after `setupAdmin` and adding the synthetic OA seed, once it is analyzed (chunks
+ * Scenario: after `setupAdmin` and adding the synthetic OA paper, once it is analyzed (chunks
  * embedded):
  *
  *   1. paper page "Read" button → the reader: page 1 renders (canvas + text layer), the page
@@ -15,12 +15,12 @@
  *   2. select text in the text layer → pick a color → add a note → save: the highlight overlay is
  *      drawn, the sidebar lists it with the note, a reload keeps both, and the paper page shows
  *      "1 note" on its Annotations row;
- *   3. full-text search for the seed's unique token (one chunk): the seed is the result with a
+ *   3. full-text search for the paper's unique token (one chunk): the paper is the result with a
  *      passage snippet containing a `<mark>`; clicking the passage opens the reader at that page
  *      and the passage flashes (`mark.passage-flash` in the text layer);
  *   4. semantic search (`mode=semantic`, the "Meaning" tab) with the exact text of that chunk —
  *      the mock LLM's embeddings are hash-based, so only the identical text shares the chunk's
- *      vector — the seed is found, and is the first result when scoped to papers citing one of
+ *      vector — the paper is found, and is the first result when scoped to papers citing one of
  *      its references (`cites`);
  *   5. search the annotation's note text: an annotation passage appears; clicking it opens the
  *      reader with that annotation selected in the sidebar and drawn in the overlay;
@@ -45,9 +45,9 @@ import {
 } from "../helpers";
 
 /** Open access in synthetic mode (`synthetic_is_oa`), so its mock PDF is downloaded and stored. */
-const SEED_DOI = "10.9999/paperz-sprint4-seed";
+const PAPER_DOI = "10.9999/paperz-sprint4-paper-2";
 
-/** The scenario's own seed (also deterministically OA), so the two tests never share a paper. */
+/** The scenario's own paper (also deterministically OA), so the two tests never share a paper. */
 const SCENARIO_DOI = "10.9999/paperz-sprint4-e2e";
 
 const PDFJS_FILES: { path: string; contentType?: string }[] = [
@@ -61,13 +61,13 @@ test("sprint 4 smoke: a stored PDF renders in the reader with pdf.js served by C
   page,
 }) => {
   await setupAdmin(page);
-  const paperId = await addPaperViaUi(page, SEED_DOI);
+  const paperId = await addPaperViaUi(page, PAPER_DOI);
   await waitFor(
     async () =>
       (await getPaperDetail(page, paperId)).artifacts.some(
         (artifact) => artifact.kind === "pdf" && artifact.storage_key != null,
       ),
-    { description: "the seed's open-access PDF is stored", timeoutMs: 180_000 },
+    { description: "the paper's open-access PDF is stored", timeoutMs: 180_000 },
   );
 
   const workerResponses: { status: number; contentType: string }[] = [];
@@ -102,7 +102,7 @@ test("sprint 4 smoke: a stored PDF renders in the reader with pdf.js served by C
   }
 });
 
-test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", async ({
+test("sprint 4 scenario: read, annotate, and search an added paper end to end", async ({
   page,
 }) => {
   test.setTimeout(12 * 60 * 1000);
@@ -113,10 +113,10 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
       (await getPaperDetail(page, paperId)).artifacts.some(
         (artifact) => artifact.kind === "pdf" && artifact.storage_key != null,
       ),
-    { description: "the scenario seed's open-access PDF is stored", timeoutMs: 180_000 },
+    { description: "the scenario paper's open-access PDF is stored", timeoutMs: 180_000 },
   );
   const detail = await waitForAnalyzed(page, paperId, {
-    description: "the scenario seed is analyzed (parse + analyze, chunks embedded)",
+    description: "the scenario paper is analyzed (parse + analyze, chunks embedded)",
     timeoutMs: 420_000,
   });
   const title = detail.title ?? "(untitled)";
@@ -218,7 +218,7 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   const fulltext = await searchApi(page, { q: token, mode: "fulltext", limit: 5 });
   expect(fulltext.results[0]?.paper.id).toBe(paperId);
   const chunkPassage = fulltext.results[0].passages.find((p) => p.kind === "chunk");
-  expect(chunkPassage, "the seed's result carries a chunk passage").toBeDefined();
+  expect(chunkPassage, "the paper's result carries a chunk passage").toBeDefined();
   expect(chunkPassage!.page_from).toBe(6);
   expect(chunkPassage!.snippet.some((segment) => segment.match)).toBe(true);
 
@@ -231,19 +231,19 @@ test("sprint 4 scenario: read, annotate, and search a seeded paper end to end", 
   await expect(page).toHaveURL(new RegExp(`/papers/${paperId}/read\\?.*page=6`));
   await expect(page.locator("mark.passage-flash").first()).toBeVisible({ timeout: 30_000 });
 
-  // --- 4. semantic search with the exact chunk text: the seed found, first when scoped -----
+  // --- 4. semantic search with the exact chunk text: the paper found, first when scoped -----
   // The mock LLM's embeddings are hash-based, so the exact chunk text embeds to that chunk's
-  // vector (cosine 1, rank 1 of the chunk list) — the seed is matched by "semantic" in any case.
+  // vector (cosine 1, rank 1 of the chunk list) — the paper is matched by "semantic" in any case.
   const semantic = await searchApi(page, { q: chunkLine, mode: "semantic", limit: 20 });
   const semanticHit = semantic.results.find((result) => result.paper.id === paperId);
-  expect(semanticHit, "the seed is found by the semantic list").toBeDefined();
+  expect(semanticHit, "the paper is found by the semantic list").toBeDefined();
   expect(semanticHit!.matched_by).toContain("semantic");
-  // Scoped to papers citing one of the seed's own references (its synthetic reference list is
-  // unique to it), the seed is the only paper in scope, so it is the first result — the ranking
+  // Scoped to papers citing one of the paper's own references (its synthetic reference list is
+  // unique to it), the paper is the only paper in scope, so it is the first result — the ranking
   // itself stays deterministic under the mock's random-looking embeddings.
   const outEdges = await getCitations(page, paperId, "out");
   const citedRef = outEdges.find((edge) => edge.cited != null)?.cited;
-  expect(citedRef, "the seed has a resolved reference to scope the semantic search to").toBeDefined();
+  expect(citedRef, "the paper has a resolved reference to scope the semantic search to").toBeDefined();
   const scoped = await searchApi(page, { q: chunkLine, mode: "semantic", limit: 5, cites: citedRef!.id });
   expect(scoped.results[0]?.paper.id).toBe(paperId);
   await page.goto(

@@ -366,7 +366,8 @@ export interface paths {
         /**
          * Delete Annotation
          * @description Delete an annotation; its author or an admin may (403 otherwise). 404 for an unknown
-         *     annotation. Publishes ``annotation.changed`` (``deleted``) on commit.
+         *     annotation, 409 ``not_in_library`` when its paper is a reference. Publishes
+         *     ``annotation.changed`` (``deleted``) on commit.
          */
         delete: operations["delete_annotation_api_v1_annotations__annotation_id__delete"];
         options?: never;
@@ -375,8 +376,8 @@ export interface paths {
          * Update Annotation
          * @description Edit an annotation's note/color; only its author may (403 otherwise). An explicit
          *     ``null`` for ``note_md`` clears the note; rects/quote/page are immutable (delete and
-         *     recreate). 404 for an unknown annotation. Publishes ``annotation.changed`` (``updated``) on
-         *     commit.
+         *     recreate). 404 for an unknown annotation, 409 ``not_in_library`` when its paper is a
+         *     reference. Publishes ``annotation.changed`` (``updated``) on commit.
          */
         patch: operations["update_annotation_api_v1_annotations__annotation_id__patch"];
         trace?: never;
@@ -629,6 +630,8 @@ export interface paths {
          *     ``citation_classifications`` rows with ``source = human`` for ``body.types`` (resolved
          *     against the active ``citation_types`` rows; 404 on an unknown key) and returns the updated
          *     edge. The ``llm`` rows are never touched, so they stay visible as ``llm_suggestion``.
+         *     409 ``not_in_library`` when the edge's *citing* paper is a reference — citation-type
+         *     overrides are a library-citer write.
          */
         patch: operations["patch_citation_api_v1_citations__citation_id__patch"];
         trace?: never;
@@ -663,7 +666,8 @@ export interface paths {
         /**
          * Download File
          * @description Stream the artifact's blob. 404 for unknown artifacts, artifacts without a stored blob,
-         *     or a blob missing from the store.
+         *     or a blob missing from the store; 409 ``not_in_library`` for a stored blob of a reference
+         *     (a reference's file is never served — its page links the external PDF URL instead).
          */
         get: operations["download_file_api_v1_files__artifact_id__get"];
         put?: never;
@@ -684,12 +688,15 @@ export interface paths {
         /**
          * Get Local Graph
          * @description The compact local graph (design §9.2): ``scope=ego`` with ``center`` and ``hops`` (1-2)
-         *     returns the paper's ego graph (recursive CTE over ``citations`` in both directions, only
-         *     in-library papers, see :mod:`paperz.graph`);
-         *     ``scope=library`` returns all library papers (``center``/``hops`` ignored).
-         *     Nodes carry the effective primary type (color), in-library citation count (size) and status
-         *     (``needs_pdf`` renders dashed); edges carry their effective citation-type keys (color). The
-         *     response is capped at ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.
+         *     returns the paper's ego graph (recursive CTE over ``citations``; the center may be a
+         *     reference, which then yields exactly its library citers — see :mod:`paperz.graph`);
+         *     ``scope=library`` returns all library papers plus the references they cite
+         *     (``center``/``hops`` ignored).
+         *     Nodes are library papers plus references (``in_library`` marks them); nodes carry the
+         *     effective primary type (color), in-library citation count (size) and status (``needs_pdf``
+         *     renders dashed) — reference nodes carry no type or labels; edges come only from library
+         *     citers and carry their effective citation-type keys (color). The response is capped at
+         *     ``node_cap`` nodes, with ``truncated`` set when nodes were dropped.
          *
          *     422 when ``scope=ego`` without ``center``; 404 for an unknown center paper.
          */
@@ -1134,14 +1141,16 @@ export interface paths {
         put?: never;
         /**
          * Pdf Research All
-         * @description Re-search open-access PDFs for **all** ``needs_pdf`` papers (admin).
+         * @description Re-search open-access PDFs for **all library** ``needs_pdf`` papers (admin).
          *
-         *     ``estimate_only=true`` (the default) only returns how many papers a re-search would cover —
-         *     the ``needs_pdf`` papers that do not already have a queued/running item. ``estimate_only=false``
-         *     additionally enqueues each of them through the normal paper queue at the **lowest** priority
-         *     (behind every user item, one paper at a time in the worker — never in this request), starting
-         *     at ``pdf_search``: if the search finds a PDF, the paper continues through parse and analyze
-         *     like any found PDF (that paid analysis is the cost the user accepts).
+         *     Library-only (sprint 6, library model): references with ``needs_pdf`` status are never
+         *     re-searched — nothing is ever enqueued for a reference. ``estimate_only=true`` (the default)
+         *     only returns how many library ``needs_pdf`` papers a re-search would cover — those that do
+         *     not already have a queued/running item. ``estimate_only=false`` additionally enqueues each
+         *     of them through the normal paper queue at the **lowest** priority (behind every user item,
+         *     one paper at a time in the worker — never in this request), starting at ``pdf_search``: if
+         *     the search finds a PDF, the paper continues through parse and analyze like any found PDF
+         *     (that paid analysis is the cost the user accepts).
          */
         post: operations["pdf_research_all_api_v1_papers_pdf_research_post"];
         delete?: never;
@@ -1174,7 +1183,8 @@ export interface paths {
          *     the LLM's answer stays visible as ``llm_suggestion`` in the detail response. Setting
          *     ``primary_type = null`` (with no other field set) clears the human override, making the LLM
          *     classification effective again. 404 for an unknown paper or an unknown type key; the ``llm``
-         *     row is never modified.
+         *     row is never modified. 409 ``not_in_library`` on a reference (human overrides are a
+         *     library-paper write).
          */
         patch: operations["patch_paper_api_v1_papers__paper_id__patch"];
         trace?: never;
@@ -1197,9 +1207,9 @@ export interface paths {
         /**
          * Create Annotation
          * @description Create a highlight (optionally with note and color) on one page of the paper's PDF; the
-         *     caller becomes its author. 404 for an unknown paper, 422 when ``artifact_id`` is not a stored
-         *     PDF of this paper or ``page`` is beyond the known page count. Publishes ``annotation.changed``
-         *     (``created``) on commit.
+         *     caller becomes its author. 404 for an unknown paper, 409 ``not_in_library`` for a reference,
+         *     422 when ``artifact_id`` is not a stored PDF of this paper or ``page`` is beyond the known
+         *     page count. Publishes ``annotation.changed`` (``created``) on commit.
          */
         post: operations["create_annotation_api_v1_papers__paper_id__annotations_post"];
         delete?: never;
@@ -1217,13 +1227,14 @@ export interface paths {
         };
         /**
          * List Citations
-         * @description ``direction=out``: the paper's references; ``direction=in``: the in-library papers that
-         *     cite it. Resolved targets come back as ``library`` (processed) or ``stub`` (still queued,
-         *     reference-only metadata); unresolvable references carry only ``raw_reference`` plus their
-         *     structured ``raw_*`` fields (stored on the row, or parsed from ``raw_reference`` at read
-         *     time when the columns are NULL) so the page can show a title and a link for them. Edges carry
-         *     their effective citation types (human override wins), the LLM suggestion when overridden,
-         *     and the structured citation contexts.
+         * @description ``direction=out``: the paper's references (all of them, each with its ``in_library``);
+         *     ``direction=in``: the **library** papers that cite it — on library and reference pages
+         *     alike, reference citers are never listed. Resolved targets come back as ``library``
+         *     (in the library) or ``stub`` (a reference); unresolvable references carry only
+         *     ``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed
+         *     from ``raw_reference`` at read time when the columns are NULL) so the page can show a title
+         *     and a link for them. Edges carry their effective citation types (human override wins), the
+         *     LLM suggestion when overridden, and the structured citation contexts.
          */
         get: operations["list_citations_api_v1_papers__paper_id__citations_get"];
         put?: never;
@@ -1327,9 +1338,9 @@ export interface paths {
          * Put Notes
          * @description Save the caller's note on the paper: upserts their ``user_paper_state`` row,
          *     leaving ``starred`` / ``read_status`` untouched (defaulted when the row is created). A
-         *     whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 422 above
-         *     ``MAX_NOTE_MD_CHARS`` characters (rejected by the schema); 401 without a session. Commits in
-         *     the route.
+         *     whitespace-only ``note_md`` clears the note (``NULL``). 404 for an unknown paper, 409
+         *     ``not_in_library`` on a reference, 422 above ``MAX_NOTE_MD_CHARS`` characters (rejected by
+         *     the schema); 401 without a session. Commits in the route.
          */
         put: operations["put_notes_api_v1_papers__paper_id__notes_put"];
         post?: never;
@@ -1353,7 +1364,8 @@ export interface paths {
          * @description Attach a user-uploaded PDF (``attach_uploaded_pdf``) and enqueue
          *     ``resume_after_pdf`` at ``Priority.RESUME_AFTER_PDF`` — the enqueuer reuses the parked item
          *     of a ``needs_pdf`` paper. The body is streamed in chunks and rejected with 422 as soon as it
-         *     exceeds the PDF size cap. 404 for an unknown paper, 422 for bytes that are not a PDF.
+         *     exceeds the PDF size cap. 404 for an unknown paper, 409 ``not_in_library`` for a reference
+         *     (nothing is ever processed for one), 422 for bytes that are not a PDF.
          */
         post: operations["upload_pdf_api_v1_papers__paper_id__pdf_post"];
         delete?: never;
@@ -1377,7 +1389,7 @@ export interface paths {
          *     its ``pdf_search`` work at the lowest priority through the normal queue (a found PDF then
          *     continues through parse and analyze). Idempotent — a paper that already has a queued/running
          *     item is skipped and reported, not an error. 404 for an unknown paper, 409 when the paper is
-         *     not waiting for a PDF.
+         *     not waiting for a PDF, 409 ``not_in_library`` for a reference.
          */
         post: operations["pdf_research_one_api_v1_papers__paper_id__pdf_research_post"];
         delete?: never;
@@ -1406,8 +1418,9 @@ export interface paths {
          *     reprocess). Returns the updated detail.
          *
          *     404 for an unknown paper, 409 when the paper already has an open queue item (the enqueuer
-         *     would otherwise overwrite the running item's kind/steps). Human overrides are never
-         *     overwritten by the reprocess itself (that is the analyze step's rule).
+         *     would otherwise overwrite the running item's kind/steps), 409 ``not_in_library`` on a
+         *     reference (nothing is ever enqueued for one). Human overrides are never overwritten by the
+         *     reprocess itself (that is the analyze step's rule).
          */
         post: operations["reprocess_paper_api_v1_papers__paper_id__reprocess_post"];
         delete?: never;
@@ -1537,6 +1550,9 @@ export interface paths {
          * @description Hybrid search (design §7): full text over `papers.search_tsv`, chunks and annotations plus
          *     semantic over paper and chunk vectors, fused with RRF and grouped by paper with up to 3
          *     passages each. Offset pagination. Built on :mod:`paperz.search`.
+         *
+         *     Library-only: every mode and filter searches the library papers (``papers.in_library``);
+         *     references never match, in the paper lists or in the passage/annotation results.
          *
          *     The query embedding is one synchronous ``embed`` call bounded by
          *     ``QUERY_EMBEDDING_TIMEOUT_S``; when it cannot run, ``hybrid`` answers full text only with
@@ -2806,8 +2822,7 @@ export interface components {
             added_by?: string | null;
             /** Analysis Outputs */
             analysis_outputs?: components["schemas"]["AnalysisOutputOut"][];
-            /** @default not_started */
-            analysis_status: components["schemas"]["AnalysisStatus"];
+            analysis_status?: components["schemas"]["AnalysisStatus"] | null;
             /**
              * Annotation Count
              * @default 0
@@ -2852,7 +2867,7 @@ export interface components {
             labels?: components["schemas"]["PaperLabelPoolOut"][];
             /**
              * Note Preview
-             * @description The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note. Another user's note never appears.
+             * @description The CURRENT user's note on the paper (``user_paper_state.note_md``): its first non-empty line as plain text, at most 140 characters; ``None`` when the user has no note (and always ``None`` for a reference). Another user's note never appears.
              */
             note_preview?: string | null;
             pdf_status: components["schemas"]["PdfStatus"];
@@ -2860,8 +2875,8 @@ export interface components {
             publication_date?: string | null;
             queue?: components["schemas"]["PaperQueueStatus"] | null;
             reader?: components["schemas"]["ReaderInfo"] | null;
-            /** @description Aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list. */
-            reference_counts?: components["schemas"]["ReferenceCounts"];
+            /** @description Aggregate counts of the paper's references (total / linked / in-library / unresolved / per effective citation type), so the collapsed References row shows a preview without loading the edge list. ``None`` for a reference (``in_library = false``): the reference page has no References section. */
+            reference_counts?: components["schemas"]["ReferenceCounts"] | null;
             /** Sections */
             sections?: components["schemas"]["SectionOut"][];
             status: components["schemas"]["PaperStatus"];
@@ -6801,7 +6816,7 @@ export interface operations {
                 q: string;
                 /** @description Which ranked lists to fuse: `hybrid` (default), `fulltext`, `semantic`. */
                 mode?: components["schemas"]["SearchMode"];
-                /** @description `library` (default): the Library list's papers (``papers.in_library``); `all`: every paper, references included. */
+                /** @description Search is library-only: every scope searches the Library list's papers (``papers.in_library``); references never appear. `library` is the default; `all` is accepted for compatibility and searches the same set. */
                 scope?: components["schemas"]["SearchScope"];
                 /** @description Only papers whose effective primary type has this `paper_types.key`. */
                 type?: string | null;

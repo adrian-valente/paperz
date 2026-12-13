@@ -121,7 +121,7 @@ async def test_paper_detail_on_plain_paper_has_s2_defaults(
 ) -> None:
     """A paper without analysis outputs gets the additive defaults (classification/summary
     None, no sections, not_started), and artifacts are grouped by kind."""
-    paper = Paper(title="A paper", status=PaperStatus.READY)
+    paper = Paper(title="A paper", status=PaperStatus.READY, in_library=True)
     db.add(paper)
     await db.flush()
     db.add(
