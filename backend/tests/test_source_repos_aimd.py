@@ -167,13 +167,13 @@ async def test_acquire_without_stored_rate_uses_the_configured_rate(
     pg: async_sessionmaker[AsyncSession],
 ) -> None:
     repo = PgRateLimitRepo(pg)
-    assert await repo.acquire(SourceName.S2, 0.8, burst=1) == 0.0
-    await _set_updated_at(pg, SourceName.S2, 0.5)
-    # 0.5 s * 0.8 = 0.4 tokens -> wait (1 - 0.4) / 0.8 = 0.75 s. Time spent between the backdating
-    # and the acquire only refills the bucket further, so the wait can only come out lower (slow
-    # CI runners); a wrong rate would land far outside the bounds (0.1/s: 9.5 s, 1.6/s: 0.125 s).
-    wait = await repo.acquire(SourceName.S2, 0.8, burst=1)
-    assert 0.5 < wait <= 0.75 + 0.05
+    assert await repo.acquire(SourceName.S2, 0.1, burst=1) == 0.0
+    # The bucket is empty now, so the wait is (1 - refilled tokens) / 0.1 s: 10 s minus the time
+    # spent since the first acquire. A slow CI runner only lowers it by that time (the rate
+    # limiter reads the database clock, which a test cannot freeze), while a wrong rate lands far
+    # outside the bounds (0.2/s: at most 5 s, 0.05/s: about 20 s).
+    wait = await repo.acquire(SourceName.S2, 0.1, burst=1)
+    assert 8.0 < wait <= 10.0 + 0.05
 
 
 # --- migration 0009 --------------------------------------------------------------------
