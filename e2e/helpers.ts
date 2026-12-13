@@ -203,6 +203,8 @@ export interface CitationEdgeView {
   id: string;
   kind: "library" | "stub" | "unresolved";
   cited: { id: string; title: string | null } | null;
+  /** The citing paper (the list row; present for both directions). */
+  citing: { id: string; title: string | null; in_library: boolean };
   contexts: string[];
   context_details: { sentence: string; section_kind: string | null; page: number | null }[];
   types: CitationTypeAssignmentView[];

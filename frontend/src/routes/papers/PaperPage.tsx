@@ -27,6 +27,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams, useRouter } from "@tanstack/react-router";
 
 import { BACK_LINK_CLASS, BackLinkLabel, PageBackBar } from "@/components/layout/back-link";
+import { useLiveEvent } from "@/components/layout/live-events";
 import { PaperHeader } from "@/components/papers/paper-header";
 import { readPaperListContext, usePaperListKeys } from "@/components/papers/paper-list-context";
 import { LINK, setDisclosureRowOpen } from "@/components/papers/paper-ui";
@@ -98,7 +99,7 @@ function PaperContent({ paper, toast }: { paper: PaperDetail; toast: PaperToast 
   );
 }
 
-function Column({ paperId, children }: { paperId: string; children: ReactNode }) {
+function Column({ paperId, toast, children }: { paperId: string; toast: ReactNode; children: ReactNode }) {
   return (
     <section className="@container/paper flex flex-col" aria-label="Paper">
       <PageBackBar>
@@ -107,6 +108,7 @@ function Column({ paperId, children }: { paperId: string; children: ReactNode })
       <div data-flip-scope className="mx-auto w-full max-w-(--width-column) pt-3 pb-16">
         {children}
       </div>
+      {toast}
     </section>
   );
 }
@@ -115,13 +117,19 @@ export function PaperPage() {
   const { paperId } = useParams({ from: "/papers/$paperId" });
   const query = usePaper(paperId);
   usePaperListKeys(paperId);
+  // A `paper.deleted` SSE event (or the detail's 404 once it refetches) switches this tab to the
+  // calm deleted state — never a crash or an error toast.
+  const [deleted, setDeleted] = useState(false);
+  useLiveEvent((event) => {
+    if (event.type === "paper.deleted" && event.paper_id === paperId) setDeleted(true);
+  });
   // The toast lives here, above the library/reference switch, so "Now in your library" survives
   // the reference page becoming the paper page in place.
   const toast = useToast();
 
   if (query.isPending) {
     return (
-      <Column paperId={paperId}>
+      <Column paperId={paperId} toast={toast.element}>
         <h1 className="sr-only">Paper</h1>
         <SkeletonPaperHeader />
         <div className="mt-7">
@@ -130,19 +138,30 @@ export function PaperPage() {
       </Column>
     );
   }
-  if (query.isError) {
-    const notFound = query.error instanceof ApiRequestError && query.error.status === 404;
+  if (deleted || (query.isError && query.error instanceof ApiRequestError && query.error.status === 404)) {
+    // The paper was deleted (in this tab via SSE, or it is simply gone: the detail answers 404).
     return (
-      <Column paperId={paperId}>
-        <h1 className="font-serif text-page font-semibold text-ink">{notFound ? "Paper not found" : "Could not load the paper"}</h1>
+      <Column paperId={paperId} toast={toast.element}>
+        <div data-testid="paper-deleted">
+          <h1 className="font-serif text-page font-semibold text-ink">This paper was deleted</h1>
+          <p className="mt-3 text-[0.90625rem] text-ink-2">
+            It was removed from your library, with its PDF, analysis, labels, notes and annotations.
+          </p>
+          <p className="mt-4 text-[0.90625rem]">
+            <Link to="/library" className={LINK}>
+              Back to the library
+            </Link>
+          </p>
+        </div>
+      </Column>
+    );
+  }
+  if (query.isError) {
+    return (
+      <Column paperId={paperId} toast={toast.element}>
+        <h1 className="font-serif text-page font-semibold text-ink">Could not load the paper</h1>
         <p role="alert" className="mt-3 text-[0.90625rem] text-ink-2">
-          {notFound ? (
-            <>
-              No paper with id <code className="font-mono text-[0.8125rem]">{paperId}</code> exists in this library.
-            </>
-          ) : (
-            query.error.message
-          )}
+          {query.error.message}
         </p>
         <p className="mt-4 text-[0.90625rem]">
           <Link to="/library" className={LINK}>
@@ -155,7 +174,7 @@ export function PaperPage() {
 
   const paper = query.data;
   return (
-    <Column paperId={paperId}>
+    <Column paperId={paperId} toast={toast.element}>
       {paper.in_library ? (
         <div key="library" className="fade-in-once">
           <PaperContent key={paper.id} paper={paper} toast={toast} />
@@ -168,7 +187,6 @@ export function PaperPage() {
           />
         </div>
       )}
-      {toast.element}
     </Column>
   );
 }

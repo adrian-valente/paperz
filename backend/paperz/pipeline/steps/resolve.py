@@ -9,23 +9,32 @@ For the paper of the current queue item, ``resolve``:
    parameter, a ``nature.com/articles/<id>`` URL, or an Elsevier PII (``cell.com`` /
    ``sciencedirect.com`` / ...) looked up in Crossref by ``alternative-id`` — publisher pages
    behind bot protection (403 + ``cf-mitigated: challenge``) never need to be fetched. When the
-   page *is* fetched, its ``citation_*`` meta tags are read, and — when the page blocks
-   automated access (401/403/429 or a bot-challenge page) or yields no identifier — a Crossref
-   bibliographic search over the title words of the URL slug runs. When that yields no
-   identifier either, the step raises: a refused page with no confident title match raises
-   :class:`~paperz.pipeline.base.PermanentStepError` with a user-facing message (retrying a 403
-   cannot help), anything else a ``ValueError``.
+   page *is* fetched, its ``citation_*`` meta tags are read, then — still no identifier — the
+   page's own DOI from a BibTeX entry or a JSON-LD block on the page
+   (:func:`~paperz.pipeline.resolve_url.page_own_doi`), and — when the page blocks automated
+   access (401/403/429 or a bot-challenge page) or yields no identifier — a Crossref
+   bibliographic search over the title words of the URL slug runs. When nothing yields an
+   identifier, the paper is filled from the **page's own metadata**
+   (:class:`~paperz.pipeline.resolve_url.PageMetadata`, source ``landing_page``) when it carries
+   a title and at least one author, and the step fails with a permanent, user-facing
+   :class:`~paperz.pipeline.base.PermanentStepError` otherwise (a refused page with no
+   confident title match fails the same way — retrying a 403 cannot help).
 2. gathers metadata: Semantic Scholar is primary — **one batch call** over all the paper's ids,
    with the ``references.*`` sub-fields requested so the reference list comes embedded in the
    same response (no separate ``/references`` call). A **permanent** S2 error (not
    ``SourceUnavailable``) for the seed paper is logged and does not fail the step: the fill-ins
    below still run. Fill-ins from the clients that support
-   the ids the paper has — Crossref for DOIs (bioRxiv first for ``10.1101/`` DOIs), arXiv for
-   arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6) — are called **only for fields still
-   missing** after the S2 record was applied (e.g. the abstract), not unconditionally. Each
+   the ids the paper has — Crossref for DOIs (bioRxiv first for ``10.1101/`` DOIs), **DataCite
+   after Crossref for DOIs** (only when Crossref left fields missing too, so no extra call for
+   the usual papers), arXiv for arXiv ids, PubMed for PMID/PMCID (design §6.2, §17 Q6) — are
+   called **only for fields still missing** after the S2 record was applied (e.g. the
+   abstract), not unconditionally. Each
    record is applied with :func:`~paperz.pipeline.upsert.upsert_paper`, which fills only empty
-   fields and may merge a duplicate discovered now that more ids are known — after a merge the
-   canonical (surviving) paper row is used for everything below.
+   fields (a ``landing_page`` value is the one thing a later catalogue record may overwrite) and
+   may merge a duplicate discovered now that more ids are known — after a merge the
+   canonical (surviving) paper row is used for everything below. When **no** source returned a
+   record for the paper's identifier, a URL-resolved paper is filled from its page's own
+   metadata instead (source ``landing_page``, the DOI kept on the row).
 3. stores the reference list as ``citations`` rows, taken from the S2 batch record's embedded
    references; ``GET /paper/{id}/references`` is only used as a fallback when the embedded list
    was absent. Embedded references carry no citation ``contexts``/``intents`` (those only exist
@@ -57,7 +66,9 @@ from collections.abc import Mapping
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,6 +87,7 @@ from paperz.contracts.sources import (
     UnresolvedUrl,
 )
 from paperz.core.settings import Settings
+from paperz.models.enums import artifact_kind, source_name
 from paperz.models.papers import Artifact, Citation, Paper, PaperAuthor
 from paperz.models.queue import QueueItem
 from paperz.pipeline.base import PermanentStepError
@@ -86,6 +98,7 @@ from paperz.pipeline.references import display_authors
 from paperz.pipeline.resolve_url import (
     AlternativeIdSearcher,
     BibliographicSearcher,
+    PageMetadata,
     resolve_landing_page,
 )
 from paperz.pipeline.upsert import merge_papers, upsert_paper
@@ -99,9 +112,11 @@ logger = logging.getLogger(__name__)
 BIORXIV_DOI_PREFIX = "10.1101/"
 
 #: Fill-in metadata sources per identifier kind (design §6.2). S2 itself is the primary source
-#: and Unpaywall is PDF-only, so neither appears here.
+#: and Unpaywall is PDF-only, so neither appears here. DataCite comes **after** Crossref for a
+#: DOI: it is only asked when Semantic Scholar and Crossref both left fields missing (no extra
+#: call for the usual papers).
 _FILLIN_BY_KIND: dict[IdKind, tuple[SourceName, ...]] = {
-    IdKind.DOI: (SourceName.CROSSREF,),
+    IdKind.DOI: (SourceName.CROSSREF, SourceName.DATACITE),
     IdKind.ARXIV: (SourceName.ARXIV,),
     IdKind.S2: (),
     IdKind.PMID: (SourceName.PUBMED,),
@@ -111,6 +126,9 @@ _FILLIN_BY_KIND: dict[IdKind, tuple[SourceName, ...]] = {
 #: The fields each fill-in source can supply (used to skip fill-ins whose fields are all present).
 _FILLIN_FIELDS: dict[SourceName, frozenset[str]] = {
     SourceName.CROSSREF: frozenset(
+        {"title", "authors", "year", "venue", "abstract", "landing_url"}
+    ),
+    SourceName.DATACITE: frozenset(
         {"title", "authors", "year", "venue", "abstract", "landing_url"}
     ),
     SourceName.ARXIV: frozenset({"title", "authors", "year", "abstract", "landing_url"}),
@@ -156,6 +174,67 @@ def _ids_of(paper: Paper) -> ExternalIds:
         pmid=paper.pmid,
         pmcid=paper.pmcid,
     )
+
+
+def _landing_page_record(
+    page_metadata: PageMetadata | None, *, ids: ExternalIds, landing_url: str | None
+) -> SourcePaper | None:
+    """The :class:`SourcePaper` built from a landing page's own meta tags
+    (:class:`~paperz.pipeline.resolve_url.PageMetadata`), attributed to
+    :attr:`SourceName.LANDING_PAGE` — the lowest-precedence source, so it never overwrites a
+    catalogue value or a human edit. ``None`` when the page carries no title."""
+    if page_metadata is None or not page_metadata.title:
+        return None
+    return SourcePaper(
+        source=SourceName.LANDING_PAGE,
+        ids=ids,
+        title=page_metadata.title,
+        authors=[SourceAuthor(name=name) for name in page_metadata.authors],
+        year=page_metadata.publication_date.year if page_metadata.publication_date else None,
+        publication_date=page_metadata.publication_date,
+        venue=page_metadata.venue,
+        abstract=page_metadata.abstract,
+        landing_url=landing_url,
+    )
+
+
+async def _store_page_pdf_candidate(
+    session: AsyncSession, paper_id: UUID, page_metadata: PageMetadata | None
+) -> None:
+    """Keep the page's ``citation_pdf_url`` as an ``other`` artifact sourced ``landing_page``,
+    so the ``pdf_search`` step can try it as a PDF candidate (and the paper page can link it).
+    Inserted at most once per (paper, url)."""
+    if page_metadata is None or not page_metadata.pdf_url:
+        return
+    columns = [
+        Artifact.id,
+        Artifact.paper_id,
+        Artifact.kind,
+        Artifact.url,
+        Artifact.source,
+        Artifact.label,
+        Artifact.created_at,
+        Artifact.updated_at,
+    ]
+    values = select(
+        func.gen_random_uuid(),
+        literal(paper_id, type_=PG_UUID(as_uuid=True)),
+        literal(ArtifactKind.OTHER, type_=artifact_kind),
+        literal(page_metadata.pdf_url),
+        literal(SourceName.LANDING_PAGE, type_=source_name),
+        literal("Landing-page PDF"),
+        func.now(),
+        func.now(),
+    ).where(
+        ~select(Artifact.id)
+        .where(
+            Artifact.paper_id == paper_id,
+            Artifact.kind == ArtifactKind.OTHER,
+            Artifact.url == page_metadata.pdf_url,
+        )
+        .exists()
+    )
+    await session.execute(pg_insert(Artifact).from_select(columns, values))
 
 
 def _embedded_refs_usable(record: SourcePaper) -> bool:
@@ -323,6 +402,7 @@ class ResolveStep:
         if paper is None:
             raise LookupError(f"paper {ctx.paper_id} not found")
         ids = _ids_of(paper)
+        page_metadata: PageMetadata | None = None
         if ids.is_empty():
             # URL-only placeholder paper: resolve the landing page to an identifier first
             # and claim it on *this* row (upsert_paper could not match the placeholder — it has
@@ -346,6 +426,7 @@ class ResolveStep:
                 searcher=searcher,
                 alternative_id_searcher=alternative_id_searcher,
             )
+            page_metadata = resolution.page_metadata
             if resolution.identifier is None:
                 if resolution.refused:
                     reason = (
@@ -357,8 +438,21 @@ class ResolveStep:
                         f"{resolution.host} refused automated access ({reason}) and no confident "
                         "match was found by title; add this paper by DOI instead"
                     )
-                raise ValueError(
-                    f"paper {paper.id}: landing URL {landing_url} yielded no external identifier"
+                # No identifier anywhere (page tags, the page's own BibTeX/JSON-LD DOI, the
+                # slug title search): fill the paper from the page's own metadata when it
+                # carries a title and at least one author.
+                record = _landing_page_record(
+                    page_metadata, ids=ExternalIds(), landing_url=resolution.url
+                )
+                if record is not None and page_metadata is not None and page_metadata.authors:
+                    paper = (await upsert_paper(session, record)).paper
+                    await _store_page_pdf_candidate(session, paper.id, page_metadata)
+                    await ensure_citation_key(session, paper)
+                    await self._store_references(session, ctx, paper, ExternalIds(), None, [record])
+                    return StepResult.proceed()
+                raise PermanentStepError(
+                    f"No paper metadata found on {resolution.host}: the page has no citation tags "
+                    "and no catalogue knows it. Add the paper by its DOI or arXiv ID instead."
                 )
             paper = await _claim_identifier(session, paper, resolution.identifier)
             ids = _ids_of(paper)
@@ -373,7 +467,8 @@ class ResolveStep:
             paper = (await upsert_paper(session, s2_record)).paper
         # Fill-ins only for fields still missing after the primary (S2) record (design §17 Q6):
         # e.g. when S2 has no abstract, the id's own source is asked; when S2 answered fully,
-        # no fill-in request is made at all.
+        # no fill-in request is made at all. For a DOI, DataCite is asked only after Crossref
+        # left fields missing as well.
         for name, identifier in fillin_targets(ids):
             client = self._clients.get(name)
             if client is None:
@@ -386,16 +481,25 @@ class ResolveStep:
                 records.append(record)
                 paper = (await upsert_paper(session, record)).paper
         if not records:
-            # No source knows this identifier: keep the ids (and landing URL) on the row so the
-            # paper is still dedup-able and the rest of the pipeline can run.
+            # No source knows this identifier. When the paper came from a landing page whose
+            # own metadata carries a title, the page fills the paper (the DOI stays on it);
+            # otherwise keep the ids (and landing URL) on the row so the paper is still
+            # dedup-able and the rest of the pipeline can run.
+            landing_record = _landing_page_record(
+                page_metadata, ids=ids, landing_url=await _landing_url(session, paper.id)
+            )
             records = [
-                SourcePaper(
+                landing_record
+                if landing_record is not None
+                else SourcePaper(
                     source=_ID_SOURCE[identifiers[0].kind],
                     ids=ids,
                     landing_url=await _landing_url(session, paper.id),
                 )
             ]
             paper = (await upsert_paper(session, records[0])).paper
+        if page_metadata is not None:
+            await _store_page_pdf_candidate(session, paper.id, page_metadata)
 
         # The metadata is filled now — ensure the paper's citation key: computed when
         # missing, recomputed when the stored one is a placeholder (a key built while

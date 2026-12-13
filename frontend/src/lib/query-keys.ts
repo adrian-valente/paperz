@@ -20,6 +20,8 @@ export const queryKeys = {
       ["papers", "citations", paperId, direction] as const,
     /** The caller's private human note on the paper (design §4.6). */
     notes: (paperId: string) => ["papers", "notes", paperId] as const,
+    /** `GET /papers/{paper_id}/deletion-impact` — the delete confirm dialog's content. */
+    deletionImpact: (paperId: string) => ["papers", "deletion-impact", paperId] as const,
     /** Library preset and per-label counts; refreshed with every paper event. */
     counts: () => ["papers", "counts"] as const,
   },

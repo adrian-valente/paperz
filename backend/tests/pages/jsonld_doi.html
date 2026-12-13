@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JSON-LD DOI page</title>
+  <meta property="og:title" content="A JSON-LD Described Article">
+  <meta name="citation_author" content="Donald Knuth">
+  <meta name="citation_online_date" content="2026">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "ScholarlyArticle",
+    "name": "A JSON-LD Described Article",
+    "identifier": {
+      "@type": "PropertyValue",
+      "name": "doi",
+      "value": "10.83249/jsonld-42"
+    },
+    "sameAs": "https://www.example.org/articles/jsonld-doi-page"
+  }
+  </script>
+</head>
+<body><p>References: 10.83249/ref-1, 10.83249/ref-2.</p></body>
+</html>

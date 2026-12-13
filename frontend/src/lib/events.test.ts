@@ -21,6 +21,7 @@ describe("parseEvent", () => {
       { type: "review.updated", label_id: "l", revision_id: "r", author: "user" },
       { type: "review.build", run_id: "run", label_id: null, state: "running" },
       { type: "annotation.changed", paper_id: "p", annotation_id: "a", action: "created" },
+      { type: "paper.deleted", paper_id: "p" },
     ];
     for (const sample of samples) {
       expect(parseEvent(JSON.stringify(sample))).toEqual(sample);
@@ -90,6 +91,18 @@ describe("queryKeysForEvent: labels and reviews", () => {
     expect(queryKeysForEvent(run)).toEqual([queryKeys.reviews.status()]);
     const one = parseEvent(JSON.stringify({ type: "review.build", run_id: "r", label_id: "l", state: "done" }))!;
     expect(queryKeysForEvent(one)).toEqual([queryKeys.reviews.status(), queryKeys.reviews.page("l")]);
+  });
+});
+
+describe("queryKeysForEvent: paper.deleted", () => {
+  it("refreshes every papers query plus the queue, labels and graph", () => {
+    const event = parseEvent(JSON.stringify({ type: "paper.deleted", paper_id: "p" }))!;
+    expect(queryKeysForEvent(event)).toEqual([
+      queryKeys.papers.all,
+      queryKeys.queue(),
+      queryKeys.labels.all,
+      ["graph"],
+    ]);
   });
 });
 

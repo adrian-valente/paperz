@@ -140,7 +140,7 @@ function ExternalApis({
   const data = usage.data;
   const hint =
     data === undefined || data.totals.requests + data.totals.cache_hits === 0
-      ? "Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed, Unpaywall"
+      ? "Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed, Unpaywall, DataCite"
       : `${formatCount(data.totals.requests)} request${data.totals.requests === 1 ? "" : "s"} · ${formatShare(data.totals.cache_hit_rate)} from the cache`;
   const days = data === undefined ? [] : chartDays(range, data.buckets.flatMap((bucket) => (bucket.days ?? []).map((point) => point.day)));
 
@@ -154,8 +154,9 @@ function ExternalApis({
         <AdminCard className="flex flex-col gap-1 px-5 py-6">
           <p className="text-[0.875rem] font-[560] text-ink">No requests to external APIs {phrase}</p>
           <p className="text-[0.8125rem] leading-[19px] text-ink-2">
-            Requests to Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed and Unpaywall appear here as papers
-            are added, resolved and processed. They are counted from this version on.
+            Requests to Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed, Unpaywall and DataCite
+            appear here as papers are added, resolved and processed. They are counted from this
+            version on.
           </p>
         </AdminCard>
       ) : (

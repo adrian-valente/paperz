@@ -115,6 +115,8 @@ export const post = <P extends PathWith<"post">>(path: P, handle: Handler<"post"
 export const put = <P extends PathWith<"put">>(path: P, handle: Handler<"put", P>) => route("put", path, handle);
 export const patch = <P extends PathWith<"patch">>(path: P, handle: Handler<"patch", P>) =>
   route("patch", path, handle);
+export const delete_ = <P extends PathWith<"delete">>(path: P, handle: Handler<"delete", P>) =>
+  route("delete", path, handle);
 
 /** Finds the first route answering the request: its handler's result as a `Reply`. */
 export function resolve(routes: readonly FixtureRoute[], request: Omit<FixtureRequest, "params">): Reply | null {

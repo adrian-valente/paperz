@@ -23,8 +23,9 @@ export function Attribution({ className }: { className?: string }) {
     <p className={cn("text-[0.6875rem] leading-[14px] text-ink-2", className)}>
       Paper data from <SourceLink href="https://www.semanticscholar.org/">Semantic Scholar</SourceLink>,{" "}
       <SourceLink href="https://www.crossref.org/">Crossref</SourceLink>,{" "}
-      <SourceLink href="https://arxiv.org/">arXiv</SourceLink>. Thank you to arXiv for use of its open
-      access interoperability.
+      <SourceLink href="https://arxiv.org/">arXiv</SourceLink> and{" "}
+      <SourceLink href="https://datacite.org/">DataCite</SourceLink>. Thank you to arXiv for use
+      of its open access interoperability.
     </p>
   );
 }

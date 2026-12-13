@@ -1173,7 +1173,22 @@ export interface paths {
         get: operations["get_paper_api_v1_papers__paper_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Paper
+         * @description Delete a library paper (any signed-in user, the same rule as reprocess): 204.
+         *
+         *     In one transaction (:func:`paperz.library.delete.delete_library_paper`): the paper row is
+         *     locked (``FOR UPDATE``) and re-checked; 404 for an unknown paper, 409 ``not_in_library``
+         *     for a reference, 409 while a queue item is ``running`` (the worker holds the row — drop the
+         *     item or wait; queued, parked and failed items go with the paper). Citers keep the reference
+         *     as written (their ``citations`` rows get the raw fields where NULL, then ``cited_id`` is set
+         *     to NULL), the references the paper cited are deleted when they became orphans, and
+         *     everything else follows the foreign keys (cascade / SET NULL). Stored blobs are left to the
+         *     daily blob GC, which then sees them as orphans. After the delete,
+         *     :class:`~paperz.contracts.events.PaperDeleted` is published on ``paperz_events`` (delivered
+         *     on the commit below). Commits in the route.
+         */
+        delete: operations["delete_paper_api_v1_papers__paper_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -1237,6 +1252,32 @@ export interface paths {
          *     LLM suggestion when overridden, and the structured citation contexts.
          */
         get: operations["list_citations_api_v1_papers__paper_id__citations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Deletion Impact
+         * @description What deleting the paper would lose (the confirm dialog's content): title (or the
+         *     landing URL for an untitled paper), annotation counts (total and by others), the caller's
+         *     note flag and the other users with a note, the effective labels, the library papers citing
+         *     it, and whether a queue item is running. One query per count (no N+1).
+         *
+         *     404 for an unknown paper, 409 ``not_in_library`` for a reference (references are never
+         *     deleted). Any signed-in user may ask (the same rule as reprocess).
+         */
+        get: operations["get_deletion_impact_api_v1_papers__paper_id__deletion_impact_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2220,7 +2261,7 @@ export interface components {
          */
         EventEnvelope: {
             /** Data */
-            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"];
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"] | components["schemas"]["PaperDeleted"];
             /** Event */
             event: string;
             /** Id */
@@ -2810,6 +2851,77 @@ export interface components {
             stale: boolean;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /**
+         * PaperDeleted
+         * @description A library paper was deleted (``DELETE /papers/{paper_id}``). Lists, counts and every
+         *     open tab showing that paper refresh / switch to the deleted state.
+         */
+        PaperDeleted: {
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "paper.deleted";
+        };
+        /**
+         * PaperDeletionImpact
+         * @description ``GET /papers/{id}/deletion-impact``: what deleting the paper would lose — the confirm
+         *     dialog's content. One query per count server-side (no N+1).
+         */
+        PaperDeletionImpact: {
+            /**
+             * Annotations
+             * @description Total annotations on the paper's PDFs (all users).
+             */
+            annotations: number;
+            /**
+             * Annotations By Others
+             * @description Annotations by users other than the caller.
+             */
+            annotations_by_others: number;
+            /**
+             * Citing Library Papers
+             * @description The library papers that cite it — they keep the reference as written (their ``citations``
+             *     rows keep the raw fields, ``cited_id`` is set to NULL).
+             */
+            citing_library_papers: string[];
+            /**
+             * Has Own Note
+             * @description The caller has a note on the paper.
+             */
+            has_own_note: boolean;
+            /**
+             * Labels
+             * @description The paper's effective labels (human overrides, rejected excluded, merges resolved).
+             */
+            labels: components["schemas"]["PaperLabelChip"][];
+            /**
+             * Landing Url
+             * @description The paper's ``landing_url`` artifact URL; ``None`` when it has none. Shown for untitled
+             *     papers (e.g. a failed add whose landing URL could not be resolved).
+             */
+            landing_url: string | null;
+            /**
+             * Other Notes
+             * @description The other users who have a note on the paper (their notes go with it too).
+             */
+            other_notes: string[];
+            /**
+             * Processing
+             * @description True while a queue item of the paper is ``running`` (then ``DELETE`` answers 409).
+             */
+            processing: boolean;
+            /**
+             * Title
+             * @description The paper's title; ``None`` for an untitled paper (then ``landing_url`` says what it is).
+             */
+            title: string | null;
         };
         /**
          * PaperDetail
@@ -4170,7 +4282,7 @@ export interface components {
          *     and ``citations.sources`` (design §4, §13.1).
          * @enum {string}
          */
-        SourceName: "s2" | "crossref" | "arxiv" | "biorxiv" | "pubmed" | "unpaywall" | "upload" | "extension" | "regex_extracted" | "llm_extracted" | "human";
+        SourceName: "s2" | "crossref" | "arxiv" | "biorxiv" | "pubmed" | "unpaywall" | "datacite" | "upload" | "extension" | "regex_extracted" | "llm_extracted" | "human" | "landing_page";
         /**
          * SourceOutcomeCounts
          * @description Events per outcome.
@@ -6280,6 +6392,35 @@ export interface operations {
             };
         };
     };
+    delete_paper_api_v1_papers__paper_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_paper_api_v1_papers__paper_id__patch: {
         parameters: {
             query?: never;
@@ -6405,6 +6546,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CitationsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_deletion_impact_api_v1_papers__paper_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDeletionImpact"];
                 };
             };
             /** @description Validation Error */

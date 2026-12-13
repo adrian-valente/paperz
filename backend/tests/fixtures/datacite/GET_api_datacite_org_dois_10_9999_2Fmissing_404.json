@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.datacite.org/dois/10.9999%2Fmissing"
+  },
+  "response": {
+    "status": 404,
+    "content_type": "application/vnd.api+json",
+    "body": "{\"errors\":[{\"status\":\"404\",\"title\":\"The resource you are looking for doesn't exist.\"}]}"
+  },
+  "note": "hand-written synthetic DataCite 404 envelope (unknown DOI)"
+}

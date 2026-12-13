@@ -8,7 +8,7 @@
  */
 
 import type { components } from "../../../src/api/schema.d.ts";
-import { daysAgo, get, post, put, patch, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
+import { daysAgo, delete_, get, post, put, patch, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
 import type { ScriptedEvent } from "../lib/sse.ts";
 import { ADMIN } from "./auth.ts";
 import { labelByName, poolOf } from "./labels.ts";
@@ -522,6 +522,29 @@ export const routes: FixtureRoute[] = [
   }),
   patch("/api/v1/papers/{paper_id}", ({ params }) => DETAILS.get(params.paper_id) ?? reply.status(404)),
   post("/api/v1/papers/{paper_id}/reprocess", () => reply.json(202, { queued: true })),
+  // The delete-confirm dialog's impact: Freehand carries two labels, a note, two annotations
+  // (one by another user) and is cited by one library paper.
+  get("/api/v1/papers/{paper_id}/deletion-impact", ({ params }) => {
+    if (params.paper_id !== FREEHAND_ID) return reply.status(404);
+    return {
+      title: FREEHAND.title,
+      landing_url: null,
+      annotations: 2,
+      annotations_by_others: 1,
+      has_own_note: true,
+      other_notes: [],
+      labels: FREEHAND.labels.map((entry) => {
+        const label = labelByName(entry.label);
+        return { label_id: label.id, name: label.name, pool_id: label.pool_id };
+      }),
+      citing_library_papers: [BERT_ID],
+      processing: false,
+    };
+  }),
+  delete_("/api/v1/papers/{paper_id}", ({ params }) => {
+    if (params.paper_id !== FREEHAND_ID) return reply.status(404);
+    return reply.noContent();
+  }),
   // Add to library answers the paper as in the library (the fixtures stay as they are: shots are stateless).
   post("/api/v1/papers/{paper_id}/library", ({ params }) => {
     const paper = DETAILS.get(params.paper_id);

@@ -599,9 +599,10 @@ describe("PaperPage — loading and errors", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Paper" })).toBeInTheDocument();
   });
 
-  it("shows a not-found state for an unknown paper id", async () => {
+  it("shows the deleted state when the paper is gone (the detail answers 404)", async () => {
     renderAt("/papers/does-not-exist");
-    expect(await screen.findByRole("heading", { name: "Paper not found" })).toBeInTheDocument();
+    expect(await screen.findByTestId("paper-deleted")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "This paper was deleted" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the library" })).toHaveAttribute("href", "/library");
   });
 });

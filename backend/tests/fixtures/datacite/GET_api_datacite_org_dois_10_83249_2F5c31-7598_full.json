@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.datacite.org/dois/10.83249%2F5c31-7598"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/vnd.api+json",
+    "body": "{\"data\":{\"id\":\"10.83249/5c31-7598\",\"type\":\"dois\",\"attributes\":{\"doi\":\"10.83249/5c31-7598\",\"titles\":[{\"title\":\"A Study of Synthetic Reasoning in Large Models\"},{\"title\":\"Subtitle that is not the main title\",\"titleType\":\"Subtitle\"}],\"creators\":[{\"name\":\"Venn, Ada\",\"givenName\":\"Ada\",\"familyName\":\"Venn\",\"nameType\":\"Personal\"},{\"name\":\"Grace Hopper\",\"nameType\":\"Personal\"},{\"name\":\"Example Research Consortium\",\"nameType\":\"Organizational\"}],\"publisher\":\"Example alphaXiv-like Repository\",\"container\":{\"title\":\"Transactions on Synthetic Intelligence\"},\"publicationYear\":2026,\"dates\":[{\"date\":\"2026-11-03\",\"dateType\":\"Issued\"},{\"date\":\"2026-11-05\",\"dateType\":\"Available\"}],\"descriptions\":[{\"description\":\"We study synthetic reasoning in large models and report a long abstract with enough substance to be a real abstract for the purposes of this hand-written fixture. It describes the method, the evaluation and the results in several sentences so that it is unmistakably an abstract.\",\"descriptionType\":\"Abstract\"},{\"description\":\"Rights statement that is not an abstract.\",\"descriptionType\":\"Other\"}],\"url\":\"https://www.alphaxiv.example.org/abs/2611.mistral-large-4\",\"relatedIdentifiers\":[{\"relatedIdentifier\":\"10.83249/aaa-111\",\"relatedIdentifierType\":\"DOI\",\"relationType\":\"References\"},{\"relatedIdentifier\":\"10.83249/bbb-222\",\"relatedIdentifierType\":\"DOI\",\"relationType\":\"References\"},{\"relatedIdentifier\":\"10.83249/ccc-333\",\"relatedIdentifierType\":\"DOI\",\"relationType\":\"IsSupplementTo\"},{\"relatedIdentifier\":\"https://example.org/not-a-doi\",\"relatedIdentifierType\":\"URL\",\"relationType\":\"References\"}]}}}"
+  },
+  "note": "hand-written synthetic DataCite JSON:API envelope (DataCite metadata is CC0; invented values, people at example.org-style names)"
+}

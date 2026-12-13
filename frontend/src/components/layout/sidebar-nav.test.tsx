@@ -218,7 +218,7 @@ describe("Sidebar: views, foot and admin", () => {
     expect(hrefOf(sidebar.getByRole("link", { name: "Settings" }))).toBe("/settings");
     expect(await sidebar.findByRole("button", { name: /Ada Lovelace, Admin/ })).toBeInTheDocument();
     expect(sidebar.getByText(/Paper data from/)).toHaveTextContent(
-      "Paper data from Semantic Scholar, Crossref, arXiv. Thank you to arXiv for use of its open access interoperability.",
+      "Paper data from Semantic Scholar, Crossref, arXiv and DataCite. Thank you to arXiv for use of its open access interoperability.",
     );
     expect(sidebar.getByRole("link", { name: "Semantic Scholar" })).toHaveAttribute("href", "https://www.semanticscholar.org/");
     for (const name of ["Taxonomy", "Prompts", "Models", "Usage", "Label pools", "Queue", "Search"]) {

@@ -520,3 +520,31 @@ class PaperNoteUpdate(BaseModel):
     note_md: str = Field(max_length=MAX_NOTE_MD_CHARS)
     """The note (Markdown); at most ``MAX_NOTE_MD_CHARS`` characters (422 above). Whitespace-only
     clears the note."""
+
+
+class PaperDeletionImpact(BaseModel):
+    """``GET /papers/{id}/deletion-impact``: what deleting the paper would lose — the confirm
+    dialog's content. One query per count server-side (no N+1)."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    title: str | None
+    """The paper's title; ``None`` for an untitled paper (then ``landing_url`` says what it is)."""
+    landing_url: str | None
+    """The paper's ``landing_url`` artifact URL; ``None`` when it has none. Shown for untitled
+    papers (e.g. a failed add whose landing URL could not be resolved)."""
+    annotations: int
+    """Total annotations on the paper's PDFs (all users)."""
+    annotations_by_others: int
+    """Annotations by users other than the caller."""
+    has_own_note: bool
+    """The caller has a note on the paper."""
+    other_notes: list[UUID]
+    """The other users who have a note on the paper (their notes go with it too)."""
+    labels: list[PaperLabelChip]
+    """The paper's effective labels (human overrides, rejected excluded, merges resolved)."""
+    citing_library_papers: list[UUID]
+    """The library papers that cite it — they keep the reference as written (their ``citations``
+    rows keep the raw fields, ``cited_id`` is set to NULL)."""
+    processing: bool
+    """True while a queue item of the paper is ``running`` (then ``DELETE`` answers 409)."""

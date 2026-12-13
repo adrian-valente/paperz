@@ -10,6 +10,7 @@ The values below are the conservative defaults each source asks for:
 - Crossref: polite pool (a ``mailto`` contact is sent); 5 req/s is well under the documented
   polite-pool ceiling.
 - Unpaywall: requires an ``email`` parameter; 5 req/s.
+- DataCite: 5 req/s (no key needed; metadata is CC0).
 - bioRxiv/medRxiv details API: 2 req/s.
 - NCBI E-utilities: 3 req/s without a key, 10 req/s with one (design §13.2).
 
@@ -56,6 +57,7 @@ RATE_LIMITS: dict[SourceName, RateLimitSpec] = {
     SourceName.ARXIV: RateLimitSpec(rate_per_s=1.0 / 3.0, burst=1),
     SourceName.CROSSREF: RateLimitSpec(rate_per_s=5.0, burst=5),
     SourceName.UNPAYWALL: RateLimitSpec(rate_per_s=5.0, burst=5),
+    SourceName.DATACITE: RateLimitSpec(rate_per_s=5.0, burst=5),
     SourceName.BIORXIV: RateLimitSpec(rate_per_s=2.0, burst=2),
     # Default until a client is built with the key from settings; see ``pubmed_rate``.
     SourceName.PUBMED: NCBI_RATE_WITHOUT_KEY,
@@ -117,6 +119,7 @@ class AdaptiveRateLimitRepo(RateLimitRepo, Protocol):
 CACHE_TTL_S: dict[SourceName, float] = {
     SourceName.S2: 7 * 24 * 3600.0,
     SourceName.CROSSREF: 7 * 24 * 3600.0,
+    SourceName.DATACITE: 7 * 24 * 3600.0,
     SourceName.ARXIV: 30 * 24 * 3600.0,
     SourceName.BIORXIV: 24 * 3600.0,
     SourceName.PUBMED: 24 * 3600.0,

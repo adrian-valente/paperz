@@ -3,8 +3,10 @@
 If the paper already has a PDF (``pdf_status`` ``found``/``uploaded``, or a ``pdf`` artifact),
 the step continues without touching the network. Otherwise it calls
 :func:`~paperz.pipeline.pdf_fetch.find_and_fetch_pdf`, which tries the paper's OA PDF
-candidates in the design §6.3 order and stores the first valid one. When nothing is found the
-paper's status becomes ``needs_pdf`` and the step returns ``StepResult.park("needs_pdf")`` —
+candidates in the design §6.3 order and stores the first valid one — with the paper's own
+**page-provided PDF** (the ``citation_pdf_url`` the resolve step kept as a ``landing_page``
+artifact) tried first. When nothing is found the paper's status becomes ``needs_pdf`` and the
+step returns ``StepResult.park("needs_pdf")`` —
 the item becomes ``parked`` (design §5); it re-enters the queue only via ``resume_after_pdf``
 after a PDF upload, a re-search, or the paper being added to the library again.
 
@@ -47,7 +49,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.blobstore import BlobStore
-from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus
+from paperz.contracts.domain import ArtifactKind, PaperStatus, PdfStatus, SourceName
 from paperz.contracts.llm import LlmError, LlmUnavailable
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
 from paperz.contracts.sources import ExternalIds, PdfCandidate, PdfCandidateProvider
@@ -76,6 +78,20 @@ class _FixedCandidatesProvider:
 
     async def pdf_candidates(self, ids: ExternalIds) -> list[PdfCandidate]:
         return list(self._candidates)
+
+
+class _PageCandidateProvider:
+    """Prepends the paper's page-provided PDF candidates (the ``landing_page`` artifacts the
+    resolve step stored from the page's ``citation_pdf_url``) to the wrapped provider's
+    candidates — the page's own PDF is the most authoritative one for that paper."""
+
+    def __init__(self, page_candidates: list[PdfCandidate], inner: PdfCandidateProvider) -> None:
+        self._page_candidates = page_candidates
+        self._inner = inner
+
+    async def pdf_candidates(self, ids: ExternalIds) -> list[PdfCandidate]:
+        # ``SourceUnavailable`` from the inner provider propagates (the pipeline defers).
+        return [*self._page_candidates, *(await self._inner.pdf_candidates(ids))]
 
 
 class PdfSearchStep:
@@ -121,6 +137,27 @@ class PdfSearchStep:
             settings=self._settings,
         )
 
+    async def _page_pdf_candidates(self, session: AsyncSession, paper: Paper) -> list[PdfCandidate]:
+        """The PDF candidates the paper's own landing page provided (``citation_pdf_url``, stored
+        by the resolve step as ``landing_page`` artifacts of kind ``other``)."""
+        urls = (
+            (
+                await session.execute(
+                    select(Artifact.url)
+                    .where(
+                        Artifact.paper_id == paper.id,
+                        Artifact.kind == ArtifactKind.OTHER,
+                        Artifact.source == SourceName.LANDING_PAGE,
+                        Artifact.url.is_not(None),
+                    )
+                    .order_by(Artifact.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return [PdfCandidate(url=url, source=SourceName.LANDING_PAGE) for url in urls]
+
     async def run(self, ctx: StepContext) -> StepResult:
         session: AsyncSession = ctx.session
         paper = await session.get(Paper, ctx.paper_id)
@@ -141,10 +178,14 @@ class PdfSearchStep:
             await session.flush()
             return StepResult.proceed()
 
+        provider = self._pdf_candidates
+        page_candidates = await self._page_pdf_candidates(session, paper)
+        if page_candidates:
+            provider = _PageCandidateProvider(page_candidates, self._pdf_candidates)
         artifact = await find_and_fetch_pdf(
             session,
             paper,
-            provider=self._pdf_candidates,
+            provider=provider,
             store=self._blob_store,
             settings=self._settings,
         )

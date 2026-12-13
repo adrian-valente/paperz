@@ -70,6 +70,8 @@ __all__ = [
     "is_junk_candidate",
     "maybe_delete_stub",
     "reapply_split_verdict",
+    "stub_has_human_data",
+    "stub_referenced_by_pending_check",
 ]
 
 logger = logging.getLogger(__name__)
@@ -148,7 +150,7 @@ async def _move_classifications(session: AsyncSession, from_edge: UUID, to_edge:
         row.citation_id = to_edge.id
 
 
-async def _stub_has_human_data(session: AsyncSession, stub_id: UUID) -> bool:
+async def stub_has_human_data(session: AsyncSession, stub_id: UUID) -> bool:
     """A stub carrying human data is never deleted - a non-empty
     ``user_paper_state.note_md``, any annotation, or any human-assigned label/classification
     override on it."""
@@ -248,16 +250,16 @@ async def maybe_delete_stub(
     other_edges = (await session.execute(query)).scalar_one()
     if other_edges > 0:
         return False
-    if await _stub_has_human_data(session, stub_id):
+    if await stub_has_human_data(session, stub_id):
         return False  # human data on the stub: never deleted
-    if await _stub_referenced_by_pending_check(session, stub_id):
+    if await stub_referenced_by_pending_check(session, stub_id):
         return False  # a pending check still needs this stub (same_work restores the link)
     await session.delete(stub)
     await session.flush()
     return True
 
 
-async def _stub_referenced_by_pending_check(session: AsyncSession, stub_id: UUID) -> bool:
+async def stub_referenced_by_pending_check(session: AsyncSession, stub_id: UUID) -> bool:
     """Whether a pending ``reference_checks`` row still references the stub - through its
     citation edge (the check's edge cites the stub) or through the candidate identifiers. A
     stub referenced by a pending check is never deleted: the verdict may need it to restore

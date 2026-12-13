@@ -38,6 +38,7 @@ from paperz.contracts.domain import (
     QueueItemState,
     SourceName,
 )
+from paperz.contracts.events import PaperDeleted
 from paperz.contracts.pipeline import Priority, StepName
 from paperz.contracts.sources import ExternalIds, SourcePaper, UnresolvedUrl
 from paperz.core.db import get_session
@@ -48,6 +49,11 @@ from paperz.library.counts import (
     paper_cited_by_count,
     paper_note_preview,
     paper_reference_counts,
+)
+from paperz.library.delete import (
+    PaperDeleteError,
+    delete_library_paper,
+    deletion_impact,
 )
 from paperz.library.sort import (
     InvalidCursor,
@@ -80,6 +86,7 @@ from paperz.pipeline.upsert import (
     upsert_paper,
 )
 from paperz.queue.enqueue import PgEnqueuer
+from paperz.queue.events import publish
 from paperz.queue.service import (
     OPEN_STATES,
     authors_by_paper,
@@ -98,6 +105,7 @@ from paperz.schemas.papers import (
     CitationEdge,
     CitationsResponse,
     LibraryCounts,
+    PaperDeletionImpact,
     PaperDetail,
     PaperListResponse,
     PaperListSort,
@@ -989,6 +997,57 @@ async def reprocess_paper(
     )
     await session.commit()
     return await _detail(session, paper, user.id)
+
+
+# ---------------------------------------------------------------------------
+# Deleting a library paper (follow-up round D2)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/papers/{paper_id}/deletion-impact", response_model=PaperDeletionImpact)
+async def get_deletion_impact(
+    paper_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PaperDeletionImpact:
+    """What deleting the paper would lose (the confirm dialog's content): title (or the
+    landing URL for an untitled paper), annotation counts (total and by others), the caller's
+    note flag and the other users with a note, the effective labels, the library papers citing
+    it, and whether a queue item is running. One query per count (no N+1).
+
+    404 for an unknown paper, 409 ``not_in_library`` for a reference (references are never
+    deleted). Any signed-in user may ask (the same rule as reprocess)."""
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="paper not found")
+    _require_library(paper)
+    return await deletion_impact(session, paper, user.id)
+
+
+@router.delete("/papers/{paper_id}", status_code=http_status.HTTP_204_NO_CONTENT)
+async def delete_paper(
+    paper_id: UUID,
+    user: CurrentUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> None:
+    """Delete a library paper (any signed-in user, the same rule as reprocess): 204.
+
+    In one transaction (:func:`paperz.library.delete.delete_library_paper`): the paper row is
+    locked (``FOR UPDATE``) and re-checked; 404 for an unknown paper, 409 ``not_in_library``
+    for a reference, 409 while a queue item is ``running`` (the worker holds the row — drop the
+    item or wait; queued, parked and failed items go with the paper). Citers keep the reference
+    as written (their ``citations`` rows get the raw fields where NULL, then ``cited_id`` is set
+    to NULL), the references the paper cited are deleted when they became orphans, and
+    everything else follows the foreign keys (cascade / SET NULL). Stored blobs are left to the
+    daily blob GC, which then sees them as orphans. After the delete,
+    :class:`~paperz.contracts.events.PaperDeleted` is published on ``paperz_events`` (delivered
+    on the commit below). Commits in the route."""
+    try:
+        await delete_library_paper(session, paper_id)
+    except PaperDeleteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+    await publish(session, PaperDeleted(paper_id=paper_id))
+    await session.commit()
 
 
 # ---------------------------------------------------------------------------

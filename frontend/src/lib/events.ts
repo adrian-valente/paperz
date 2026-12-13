@@ -34,6 +34,8 @@ export type SourceName =
   | "biorxiv"
   | "pubmed"
   | "unpaywall"
+  | "datacite"
+  | "landing_page"
   | "upload"
   | "extension"
   | "regex_extracted"
@@ -121,6 +123,12 @@ export interface AnnotationChangedEvent {
   action: "created" | "updated" | "deleted";
 }
 
+/** A library paper was deleted (`DELETE /papers/{paper_id}`). */
+export interface PaperDeletedEvent {
+  type: "paper.deleted";
+  paper_id: string;
+}
+
 /** Discriminated union, `type` is the discriminator — same as `contracts.events.Event`. */
 export type PaperzEvent =
   | QueueItemChangedEvent
@@ -132,7 +140,8 @@ export type PaperzEvent =
   | LabelCreatedEvent
   | ReviewPageUpdatedEvent
   | ReviewBuildChangedEvent
-  | AnnotationChangedEvent;
+  | AnnotationChangedEvent
+  | PaperDeletedEvent;
 
 export const EVENT_TYPES = [
   "queue.item",
@@ -145,6 +154,7 @@ export const EVENT_TYPES = [
   "review.updated",
   "review.build",
   "annotation.changed",
+  "paper.deleted",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -206,5 +216,10 @@ export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknow
         : [queryKeys.reviews.status(), queryKeys.reviews.page(event.label_id)];
     case "annotation.changed":
       return [queryKeys.annotations.paper(event.paper_id), queryKeys.papers.detail(event.paper_id)];
+    case "paper.deleted":
+      // Every papers query refreshes (the lists, the counts and the deleted paper's own detail,
+      // whose refetch 404s and switches an open tab to the deleted state), plus the queue (the
+      // paper's items went with it), the labels (its label counts dropped) and the graph.
+      return [queryKeys.papers.all, queryKeys.queue(), queryKeys.labels.all, ["graph"]];
   }
 }

@@ -1,7 +1,8 @@
 """External metadata source clients (design §6.1-§6.3).
 
-``build_sources`` wires the six clients (Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed,
-Unpaywall) onto one shared ``httpx.AsyncClient``, each with its own :class:`SourceHttpClient`
+``build_sources`` wires the seven clients (Semantic Scholar, Crossref, arXiv, bioRxiv, PubMed,
+Unpaywall, DataCite) onto one shared ``httpx.AsyncClient``, each with its own
+:class:`SourceHttpClient`
 (rate spec + cache TTL from :mod:`paperz.core.ratelimit`). The storage behind cache, rate
 limiting and the circuit breaker is injected (``CacheRepo`` / ``RateLimitRepo`` /
 ``CircuitBreakerRepo``): the Postgres-backed implementations live in
@@ -33,6 +34,7 @@ from paperz.core.source_usage import SourceUsageRecorder
 from paperz.sources.arxiv import ArxivClient
 from paperz.sources.biorxiv import BiorxivClient
 from paperz.sources.crossref import CrossrefClient
+from paperz.sources.datacite import DataCiteClient
 from paperz.sources.pdf_candidates import SourcePdfCandidateProvider
 from paperz.sources.pubmed import PubMedClient
 from paperz.sources.semantic_scholar import SemanticScholarClient
@@ -51,11 +53,20 @@ class SourceClients:
     biorxiv: BiorxivClient
     pubmed: PubMedClient
     unpaywall: UnpaywallClient
+    datacite: DataCiteClient
     pdf_candidates: PdfCandidateProvider
     http_client: httpx.AsyncClient
 
     def all_clients(self) -> list[SourceClient]:
-        return [self.s2, self.crossref, self.arxiv, self.biorxiv, self.pubmed, self.unpaywall]
+        return [
+            self.s2,
+            self.crossref,
+            self.arxiv,
+            self.biorxiv,
+            self.pubmed,
+            self.unpaywall,
+            self.datacite,
+        ]
 
     async def aclose(self) -> None:
         await self.http_client.aclose()
@@ -116,6 +127,7 @@ def build_sources(
     unpaywall = UnpaywallClient(
         make_http(SourceName.UNPAYWALL, RATE_LIMITS[SourceName.UNPAYWALL]), email=contact_email
     )
+    datacite = DataCiteClient(make_http(SourceName.DATACITE, RATE_LIMITS[SourceName.DATACITE]))
     provider = SourcePdfCandidateProvider(s2=s2, unpaywall=unpaywall)
     return SourceClients(
         s2=s2,
@@ -124,6 +136,7 @@ def build_sources(
         biorxiv=biorxiv,
         pubmed=pubmed,
         unpaywall=unpaywall,
+        datacite=datacite,
         pdf_candidates=provider,
         http_client=client,
     )

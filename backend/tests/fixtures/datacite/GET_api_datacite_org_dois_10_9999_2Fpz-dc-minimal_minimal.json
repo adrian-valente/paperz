@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.datacite.org/dois/10.9999%2Fpz-dc-minimal"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/vnd.api+json",
+    "body": "{\"data\":{\"id\":\"10.9999/pz-dc-minimal\",\"type\":\"dois\",\"attributes\":{\"doi\":\"10.9999/pz-dc-minimal\",\"titles\":[{\"title\":\"A Minimal Synthetic Record\",\"titleType\":\"AlternativeTitle\"},{\"title\":\"The Real Minimal Title\"}],\"creators\":[{\"name\":\"Alan Turing\"}],\"publisher\":{\"name\":\"Mock Synthetic Publisher\"},\"publicationYear\":2024,\"dates\":[{\"date\":\"2024\",\"dateType\":\"Available\"}],\"url\":\"https://repo.example.org/abs/minimal\"}}}"
+  },
+  "note": "hand-written synthetic DataCite envelope: publisher as object, Available date only, name-only creator, no container/abstract/references"
+}

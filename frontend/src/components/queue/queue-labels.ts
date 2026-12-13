@@ -20,6 +20,7 @@ const SOURCE_NAMES: Record<string, string> = {
   biorxiv: "bioRxiv",
   pubmed: "PubMed",
   unpaywall: "Unpaywall",
+  datacite: "DataCite",
 };
 
 /** "Semantic Scholar" for `s2`; an unknown source keeps its key. */

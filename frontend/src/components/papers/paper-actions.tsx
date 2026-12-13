@@ -2,12 +2,14 @@
  * The action row of the library paper header (A2, slide 04): Read (filled; disabled with its
  * reason when there is no PDF), Graph (the ego graph, `OpenGraphLink`), Note (unfolds and
  * focuses the Notes row) and More: reprocess (all steps or one), upload a PDF, copy the citation
- * key, and the paper's external pages (DOI, arXiv, PubMed, Semantic Scholar). The row wraps on
- * a narrow window (slide 13); every button keeps its icon and its label. A paper that is not in
- * the library has its own action row (Add to library) on the reference page.
+ * key, the paper's external pages (DOI, arXiv, PubMed, Semantic Scholar), and — set apart as the
+ * last item, in the danger colour — "Delete paper…", which opens the confirm dialog. The row
+ * wraps on a narrow window (slide 13); every button keeps its icon and its label. A paper that
+ * is not in the library has its own action row (Add to library) on the reference page, which
+ * offers no Delete.
  */
 
-import { CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, UploadIcon } from "lucide-react";
+import { CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, Trash2Icon, UploadIcon } from "lucide-react";
 
 import { externalIdLinks } from "@/components/papers/meta";
 import { ACTION_BUTTON } from "@/components/papers/paper-ui";
@@ -33,6 +35,7 @@ export function PaperActions({
   onPickPdf,
   uploading,
   onCopyCitationKey,
+  onDelete,
 }: {
   paper: PaperDetail;
   onNote: () => void;
@@ -42,6 +45,8 @@ export function PaperActions({
   onPickPdf: () => void;
   uploading: boolean;
   onCopyCitationKey: (key: string) => void;
+  /** Opens the delete-paper confirm dialog (the More menu's last item). */
+  onDelete: () => void;
 }) {
   const links = externalIdLinks(paper.ids);
   const citationKey = paper.citation_key ?? null;
@@ -101,6 +106,11 @@ export function PaperActions({
               ))}
             </>
           )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={onDelete} data-testid="delete-paper-menu-item">
+            <Trash2Icon aria-hidden />
+            Delete paper…
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

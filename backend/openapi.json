@@ -1224,6 +1224,7 @@
                 "analysis.substep": "#/components/schemas/AnalysisProgress",
                 "annotation.changed": "#/components/schemas/AnnotationChanged",
                 "label.created": "#/components/schemas/LabelCreated",
+                "paper.deleted": "#/components/schemas/PaperDeleted",
                 "paper.status": "#/components/schemas/PaperStatusChanged",
                 "queue.item": "#/components/schemas/QueueItemChanged",
                 "queue.state": "#/components/schemas/QueueStateChanged",
@@ -1264,6 +1265,9 @@
               },
               {
                 "$ref": "#/components/schemas/AnnotationChanged"
+              },
+              {
+                "$ref": "#/components/schemas/PaperDeleted"
               }
             ],
             "title": "Data"
@@ -2544,6 +2548,115 @@
           "source"
         ],
         "title": "PaperClassificationOut",
+        "type": "object"
+      },
+      "PaperDeleted": {
+        "description": "A library paper was deleted (``DELETE /papers/{paper_id}``). Lists, counts and every\nopen tab showing that paper refresh / switch to the deleted state.",
+        "properties": {
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "paper.deleted",
+            "default": "paper.deleted",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id"
+        ],
+        "title": "PaperDeleted",
+        "type": "object"
+      },
+      "PaperDeletionImpact": {
+        "description": "``GET /papers/{id}/deletion-impact``: what deleting the paper would lose \u2014 the confirm\ndialog's content. One query per count server-side (no N+1).",
+        "properties": {
+          "annotations": {
+            "description": "Total annotations on the paper's PDFs (all users).",
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "annotations_by_others": {
+            "description": "Annotations by users other than the caller.",
+            "title": "Annotations By Others",
+            "type": "integer"
+          },
+          "citing_library_papers": {
+            "description": "The library papers that cite it \u2014 they keep the reference as written (their ``citations``\nrows keep the raw fields, ``cited_id`` is set to NULL).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Citing Library Papers",
+            "type": "array"
+          },
+          "has_own_note": {
+            "description": "The caller has a note on the paper.",
+            "title": "Has Own Note",
+            "type": "boolean"
+          },
+          "labels": {
+            "description": "The paper's effective labels (human overrides, rejected excluded, merges resolved).",
+            "items": {
+              "$ref": "#/components/schemas/PaperLabelChip"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "landing_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The paper's ``landing_url`` artifact URL; ``None`` when it has none. Shown for untitled\npapers (e.g. a failed add whose landing URL could not be resolved).",
+            "title": "Landing Url"
+          },
+          "other_notes": {
+            "description": "The other users who have a note on the paper (their notes go with it too).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Other Notes",
+            "type": "array"
+          },
+          "processing": {
+            "description": "True while a queue item of the paper is ``running`` (then ``DELETE`` answers 409).",
+            "title": "Processing",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The paper's title; ``None`` for an untitled paper (then ``landing_url`` says what it is).",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "landing_url",
+          "annotations",
+          "annotations_by_others",
+          "has_own_note",
+          "other_notes",
+          "labels",
+          "citing_library_papers",
+          "processing"
+        ],
+        "title": "PaperDeletionImpact",
         "type": "object"
       },
       "PaperDetail": {
@@ -5472,11 +5585,13 @@
           "biorxiv",
           "pubmed",
           "unpaywall",
+          "datacite",
           "upload",
           "extension",
           "regex_extracted",
           "llm_extracted",
-          "human"
+          "human",
+          "landing_page"
         ],
         "title": "SourceName",
         "type": "string"
@@ -8918,6 +9033,41 @@
       }
     },
     "/api/v1/papers/{paper_id}": {
+      "delete": {
+        "description": "Delete a library paper (any signed-in user, the same rule as reprocess): 204.\n\nIn one transaction (:func:`paperz.library.delete.delete_library_paper`): the paper row is\nlocked (``FOR UPDATE``) and re-checked; 404 for an unknown paper, 409 ``not_in_library``\nfor a reference, 409 while a queue item is ``running`` (the worker holds the row \u2014 drop the\nitem or wait; queued, parked and failed items go with the paper). Citers keep the reference\nas written (their ``citations`` rows get the raw fields where NULL, then ``cited_id`` is set\nto NULL), the references the paper cited are deleted when they became orphans, and\neverything else follows the foreign keys (cascade / SET NULL). Stored blobs are left to the\ndaily blob GC, which then sees them as orphans. After the delete,\n:class:`~paperz.contracts.events.PaperDeleted` is published on ``paperz_events`` (delivered\non the commit below). Commits in the route.",
+        "operationId": "delete_paper_api_v1_papers__paper_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Paper",
+        "tags": [
+          "papers"
+        ]
+      },
       "get": {
         "description": "One paper with artifacts, field provenance and live queue status; 404 when unknown.",
         "operationId": "get_paper_api_v1_papers__paper_id__get",
@@ -9206,6 +9356,50 @@
           }
         },
         "summary": "List Citations",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{paper_id}/deletion-impact": {
+      "get": {
+        "description": "What deleting the paper would lose (the confirm dialog's content): title (or the\nlanding URL for an untitled paper), annotation counts (total and by others), the caller's\nnote flag and the other users with a note, the effective labels, the library papers citing\nit, and whether a queue item is running. One query per count (no N+1).\n\n404 for an unknown paper, 409 ``not_in_library`` for a reference (references are never\ndeleted). Any signed-in user may ask (the same rule as reprocess).",
+        "operationId": "get_deletion_impact_api_v1_papers__paper_id__deletion_impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperDeletionImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Deletion Impact",
         "tags": [
           "papers"
         ]

@@ -3,7 +3,9 @@
 - :func:`upsert_paper` inserts a :class:`SourcePaper` as a new ``papers`` row, or updates the
   existing row found by :func:`~paperz.pipeline.dedup.find_existing`. It **never overwrites a
   non-empty field** — it only fills empty ones — and records the source of every field it sets
-  in ``papers.field_sources`` (design §13.1). Insertion is race-safe: the INSERT carries
+  in ``papers.field_sources`` (design §13.1), with one exception: metadata read off the paper's
+  own landing page (``landing_page``) is replaced by a later catalogue or human record (see
+  :func:`_outranks`); human edits are never overwritten. Insertion is race-safe: the INSERT carries
   ``ON CONFLICT DO NOTHING``, so when the API and the worker insert the same DOI concurrently,
   the loser re-reads the winner's row and updates that instead.
 - :func:`merge_papers` folds a duplicate row (``drop``) into another (``keep``): every foreign
@@ -22,13 +24,13 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
-from sqlalchemy import func, literal, or_, select, text, update
+from sqlalchemy import delete, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paperz.contracts.domain import ArtifactKind, QueueItemState
+from paperz.contracts.domain import ArtifactKind, QueueItemState, SourceName
 from paperz.contracts.sources import FieldSources, IdKind, SourceAuthor, SourcePaper
 from paperz.models import Base
 from paperz.models.enums import artifact_kind, source_name
@@ -50,8 +52,37 @@ __all__ = [
     "upsert_paper",
 ]
 
-#: Scalar ``papers`` columns :func:`upsert_paper` fills (never overwrites).
+#: Scalar ``papers`` columns :func:`upsert_paper` fills (never overwrites, except
+#: ``landing_page`` values replaced by a catalogue or human record, see :func:`_outranks`).
 _SCALAR_FIELDS = ("title", "abstract", "year", "venue", "publication_date")
+
+#: The sources whose records replace metadata read off a paper's own landing page: the catalogues,
+#: and a human-provided record.
+_REPLACES_LANDING_PAGE = frozenset(
+    {
+        SourceName.HUMAN,
+        SourceName.S2,
+        SourceName.CROSSREF,
+        SourceName.DATACITE,
+        SourceName.ARXIV,
+        SourceName.BIORXIV,
+        SourceName.PUBMED,
+    }
+)
+
+
+def _outranks(incoming: SourceName, current: SourceName | None) -> bool:
+    """Whether an incoming ``source`` may overwrite a field currently attributed to ``current``.
+
+    The one exception to the fill-only rule: a value read off the paper's own landing page
+    (``landing_page``, the weakest source, used only when no catalogue knew the paper) is replaced
+    by a later **catalogue** or **human** record. Every other value is kept: catalogue values
+    among themselves (first source wins), metadata parsed from PDFs (``regex_extracted`` — GROBID
+    references must never overwrite a catalogue title), human edits, and legacy rows without
+    recorded provenance.
+    """
+    return current == SourceName.LANDING_PAGE and incoming in _REPLACES_LANDING_PAGE
+
 
 #: How often to re-read after a lost insert race, and how long to wait between attempts.
 _RACE_REREAD_ATTEMPTS = 20
@@ -299,7 +330,8 @@ async def _owner_of_id(
 async def _apply_source(session: AsyncSession, paper: Paper, source: SourcePaper) -> Paper:
     """Fill ``paper``'s empty fields from ``source``, merge authors, add the landing artifact.
 
-    Never overwrites a non-empty field; every field it sets is recorded in
+    Never overwrites a non-empty field, except ``landing_page`` values replaced by a catalogue or
+    human record (:func:`_outranks`); every field it sets is recorded in
     ``field_sources`` with ``source.source``.
 
     Concurrency note: a savepoint rollback expires the ORM instance, so ``paper.id`` is read
@@ -311,7 +343,9 @@ async def _apply_source(session: AsyncSession, paper: Paper, source: SourcePaper
 
     for field in _SCALAR_FIELDS:
         value = getattr(source, field)
-        if value is not None and _is_empty(getattr(paper, field)):
+        if value is None:
+            continue
+        if _is_empty(getattr(paper, field)) or _outranks(source.source, field_sources.get(field)):
             setattr(paper, field, value)
             field_sources[field] = source.source
 
@@ -347,7 +381,9 @@ async def _apply_source(session: AsyncSession, paper: Paper, source: SourcePaper
     if field_sources and field_sources != (paper.field_sources or {}):
         paper.field_sources = field_sources
 
-    await _merge_authors(session, paper_id, source.authors)
+    await _merge_authors(
+        session, paper_id, source.authors, source=source.source, field_sources=field_sources
+    )
     await _add_landing_artifact(session, paper_id, source)
     # With the source's metadata merged in, ensure a proper citation key — computed when
     # missing, recomputed when the stored one is a placeholder (built while author/year/title
@@ -437,12 +473,19 @@ async def _find_or_create_author(session: AsyncSession, source_author: SourceAut
 
 
 async def _merge_authors(
-    session: AsyncSession, paper_id: UUID, authors: Iterable[SourceAuthor]
+    session: AsyncSession,
+    paper_id: UUID,
+    authors: Iterable[SourceAuthor],
+    *,
+    source: SourceName,
+    field_sources: FieldSources,
 ) -> None:
     """Link ``authors`` to the paper in order. An existing author list is kept as is; source
-    authors not yet linked are appended after it. The link insert is ``ON CONFLICT DO
-    NOTHING`` on the (paper_id, author_id) primary key, so a concurrent upsert of the same
-    paper cannot raise an unhandled ``IntegrityError``."""
+    authors not yet linked are appended after it — unless the existing list came from the
+    paper's landing page and ``source`` is a catalogue or human (:func:`_outranks`), in which
+    case the list is replaced. The first linked list records ``field_sources["authors"]``. The
+    link insert is ``ON CONFLICT DO NOTHING`` on the (paper_id, author_id) primary key, so a
+    concurrent upsert of the same paper cannot raise an unhandled ``IntegrityError``."""
     authors = list(authors)
     if not authors:
         return
@@ -464,6 +507,21 @@ async def _merge_authors(
                 .on_conflict_do_nothing()
             )
             linked.add(author_id)
+        field_sources["authors"] = source
+        return
+    if _outranks(source, field_sources.get("authors")):
+        # The existing list came from a lower-precedence source (the landing page): replace it.
+        await session.execute(delete(PaperAuthor).where(PaperAuthor.paper_id == paper_id))
+        linked = set()
+        for position, source_author in enumerate(authors):
+            author_id = await _find_or_create_author(session, source_author)
+            await session.execute(
+                pg_insert(PaperAuthor)
+                .values(paper_id=paper_id, author_id=author_id, position=position)
+                .on_conflict_do_nothing()
+            )
+            linked.add(author_id)
+        field_sources["authors"] = source
         return
     next_position = (
         await session.execute(

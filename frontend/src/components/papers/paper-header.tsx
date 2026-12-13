@@ -21,6 +21,7 @@ import { useRef, useState } from "react";
 
 import { staleRowLabel } from "@/components/papers/analysis";
 import { AuthorList } from "@/components/papers/author-list";
+import { DeletePaperDialog } from "@/components/papers/delete-paper-dialog";
 import { PaperLabelsRow } from "@/components/papers/labels-section";
 import { PaperActions } from "@/components/papers/paper-actions";
 import { PaperStatusLine, type PaperLocalActivity } from "@/components/papers/paper-status-line";
@@ -46,6 +47,8 @@ export function PaperHeader({
   const upload = useUploadPdf(paper.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const openDelete = () => setDeleteOpen(true);
 
   const runReprocess = (steps: ReprocessSteps) => {
     reprocess.reset();
@@ -83,6 +86,7 @@ export function PaperHeader({
           substep={substep}
           local={local}
           onPickPdf={pickPdf}
+          onDelete={openDelete}
           className="ml-auto"
         />
       </div>
@@ -108,7 +112,9 @@ export function PaperHeader({
           if (navigator.clipboard === undefined) failed();
           else navigator.clipboard.writeText(key).then(done, failed);
         }}
+        onDelete={openDelete}
       />
+      <DeletePaperDialog paper={paper} open={deleteOpen} onOpenChange={setDeleteOpen} toast={toast} />
       {lead !== null ? (
         <div className="relative mt-6">
           <span aria-hidden className="caps absolute top-[7px] -left-[76px] hidden w-14 text-right @min-[860px]/paper:block">

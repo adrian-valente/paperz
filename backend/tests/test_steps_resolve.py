@@ -32,6 +32,7 @@ from paperz.contracts.sources import (
 )
 from paperz.core.settings import Settings
 from paperz.models.papers import Artifact, Citation, Paper
+from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.steps.resolve import ResolveStep, fillin_targets
 
 pytestmark = pytest.mark.db
@@ -246,7 +247,11 @@ async def test_resolve_url_only_paper_without_meta_fails_the_item(
                 headers={"content-type": "text/html; charset=utf-8"},
             )
         )
-        with pytest.raises(ValueError, match="no external identifier"):
+        # No identifier, and the page carries no title/authors either: a permanent, user-facing
+        # failure (never a ValueError with a paper id).
+        with pytest.raises(
+            PermanentStepError, match=r"No paper metadata found on publisher\.example"
+        ):
             await step.run(make_ctx(db_session, paper.id))
 
 
@@ -394,6 +399,8 @@ def test_fillin_targets_follow_the_identifiers_the_paper_has() -> None:
     assert fillin_targets(ids) == [
         (SourceName.BIORXIV, Identifier(kind=IdKind.DOI, value="10.1101/2020.01.01.1")),
         (SourceName.CROSSREF, Identifier(kind=IdKind.DOI, value="10.1101/2020.01.01.1")),
+        # DataCite comes after Crossref for a DOI (only asked when Crossref left fields missing).
+        (SourceName.DATACITE, Identifier(kind=IdKind.DOI, value="10.1101/2020.01.01.1")),
         (SourceName.ARXIV, Identifier(kind=IdKind.ARXIV, value="2101.00001")),
         (SourceName.PUBMED, Identifier(kind=IdKind.PMID, value="123")),
     ]

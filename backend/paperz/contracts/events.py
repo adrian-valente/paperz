@@ -115,6 +115,14 @@ class AnnotationChanged(BaseModel):
     action: AnnotationAction
 
 
+class PaperDeleted(BaseModel):
+    """A library paper was deleted (``DELETE /papers/{paper_id}``). Lists, counts and every
+    open tab showing that paper refresh / switch to the deleted state."""
+
+    type: Literal["paper.deleted"] = "paper.deleted"
+    paper_id: UUID
+
+
 Event = Annotated[
     QueueItemChanged
     | QueueStepChanged
@@ -125,7 +133,8 @@ Event = Annotated[
     | LabelCreated
     | ReviewPageUpdated
     | ReviewBuildChanged
-    | AnnotationChanged,
+    | AnnotationChanged
+    | PaperDeleted,
     Field(discriminator="type"),
 ]
 

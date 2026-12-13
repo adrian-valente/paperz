@@ -86,7 +86,7 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
            analyze: classify_type → summarize → label → check_references
                     → classify_citations → extract_artifacts → embed
               → references: fetch the linked references' metadata + abstract
-                    (S2 batch, then PubMed batch / capped Crossref for abstracts;
+                    (S2 batch, then PubMed batch / capped Crossref+DataCite by DOI for abstracts;
                      no PDF, no GROBID, no LLM, nothing enqueued for them)
 ```
 
@@ -95,6 +95,19 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
   (`contracts/analysis.py`) and each is **skipped when its output is current**
   (`pipeline/steps/analyze/currency.py` — same rule the API uses to mark outputs stale), so a
   crash or reprocess resumes cheaply. `papers.last_completed_step` records progress.
+- **Resolve fallbacks** (`pipeline/steps/resolve.py`, `pipeline/resolve_url.py`): a pasted
+  publisher URL is mined for an identifier without a fetch (DOI in the path, nature.com
+  article, Elsevier PII via Crossref), then fetched and read for its `citation_*` meta tags, the
+  page's own DOI from a BibTeX entry or JSON-LD block on the page (only entries belonging to the
+  page — url or title match — count; reference DOIs elsewhere on the page never do), and finally
+  a Crossref bibliographic search over the URL slug. Metadata comes from S2's batch, then
+  fill-ins for still-missing fields — Crossref for DOIs, **DataCite after Crossref** (only when
+  Crossref left fields missing too), arXiv, PubMed, bioRxiv. When no source knows the paper at
+  all, the paper is filled from its **own landing page's metadata** (source `landing_page`, the
+  lowest-precedence source: a later catalogue record overwrites it, it never overwrites a
+  catalogue value or a human edit), the page's `citation_pdf_url` is kept as a PDF candidate
+  (tried first by `pdf_search`), and a page with neither identifier nor title+authors fails
+  permanently with a user-facing message.
 - **Parking**: a paper with no open-access PDF becomes `parked` (`needs_pdf`). Before parking,
   `pdf_search` runs type classification, labelling and the paper embedding from title + abstract
   only (recorded as a `|basis=abstract` part of the version string); the full-text versions are
@@ -155,9 +168,9 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
 
 ## External sources
 
-`sources/` implements six clients behind the `SourceClient` contract, wired by `build_sources()`
-onto one shared `httpx.AsyncClient`. Every request goes through `core/http.py: SourceHttpClient`,
-which layers, in order:
+`sources/` implements seven clients behind the `SourceClient` contract, wired by
+`build_sources()` onto one shared `httpx.AsyncClient`. Every request goes through
+`core/http.py: SourceHttpClient`, which layers, in order:
 
 1. **Cache** — GET/batched-POST responses in `external_cache`, keyed by method + URL + body hash
    with secret-bearing query params (`email`, `api_key`, …) scrubbed out; per-source TTLs; expired
@@ -166,8 +179,8 @@ which layers, in order:
    rarely re-ask S2.
 2. **Rate limiting** — one token bucket per source in `rate_limit_buckets`, shared by all
    processes: S2 0.8 req/s (ceiling under the key's 1 req/s; **no unauthenticated fallback**),
-   arXiv 1 per 3 s, Crossref/Unpaywall 5 req/s, bioRxiv 2 req/s, NCBI 3 req/s (10 with a key).
-   Cache hits consume no tokens. S2 additionally uses AIMD adaptive rate adaptation.
+   arXiv 1 per 3 s, Crossref/Unpaywall/DataCite 5 req/s, bioRxiv 2 req/s, NCBI 3 req/s (10 with a
+   key). Cache hits consume no tokens. S2 additionally uses AIMD adaptive rate adaptation.
 3. **Retries** — 429/5xx/timeouts with exponential backoff + full jitter (base 1 s, ×2, cap 5 min,
    6 attempts), honouring `Retry-After`.
 4. **Circuit breaker** — after 5 consecutive 429/5xx (20 for S2, whose key throttles hard) the
@@ -180,9 +193,17 @@ which layers, in order:
 S2 specifics (`sources/semantic_scholar.py`): batch endpoint `POST /graph/v1/paper/batch` with
 embedded `references.*`, chunked to 100 ids; an all-unknown batch (S2's 400) maps to "not found";
 401/403 with a key configured is a permanent error (license §5.1 — never retry without the key).
-PDF candidates (`sources/pdf_candidates.py`): uploaded → arXiv → bioRxiv/medRxiv → Europe PMC
-render → S2 `openAccessPdf` → Unpaywall `best_oa_location`; each download is validated
-(`%PDF` header, content type) and stored by sha256.
+PDF candidates (`sources/pdf_candidates.py`): uploaded → the paper's own page PDF (`landing_page`
+artifact, `citation_pdf_url`) → arXiv → bioRxiv/medRxiv → Europe PMC render → S2 `openAccessPdf` →
+Unpaywall `best_oa_location`; each download is validated (`%PDF` header, content type) and stored
+by sha256.
+
+DataCite (`sources/datacite.py`) is the last metadata source asked for a DOI — after Semantic
+Scholar and Crossref — because it registers the repositories and preprint servers the others do
+not index (alphaXiv, for one): `GET /dois/{doi}` (JSON:API), DOI identifiers only, 404 = unknown,
+5 req/s, 7-day cache. Its metadata is CC0. The `references` step's abstract fallback also tries
+DataCite for reference DOIs Crossref did not know, within the same per-paper cap as the Crossref
+lookups.
 
 Licences and attribution are implemented as code behaviour: the S2 key lives only in server-side
 settings and is scrubbed from logs/errors (`llm/redaction.py`, `core/http.py`); the footer
@@ -317,7 +338,7 @@ REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all r
 |---|---|
 | `health` | `GET /health` |
 | `auth`, `users` | setup/login/logout/signup, invites, tokens, `GET/PATCH /users` |
-| `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}` (strict detail for references: no analysis outputs; writes answer 409 `not_in_library`), `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` (`direction=in` lists library citers only) |
+| `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}` (strict detail for references: no analysis outputs; writes answer 409 `not_in_library`), `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` (`direction=in` lists library citers only), `GET /papers/{id}/deletion-impact` + `DELETE /papers/{id}` (delete a library paper: 404 unknown, 409 `not_in_library` on a reference, 409 while an item runs; citers keep the reference as written via the `raw_*` fields, orphan references are removed, everything else follows the FKs, stored blobs are left to the daily blob GC) |
 | `queue` | `GET /queue` (state, running item, counts by state, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop/retry) |
 | `citations`, `graph` | `PATCH /citations/{id}`, `GET /graph/local` |
 | `labels`, `reviews` | pools, labels, merge, per-paper labels, review page get/put/revisions/rebuild/status |
@@ -339,7 +360,7 @@ asyncpg `LISTEN paperz_events` connection (`api/events.py: EventHub`); every sta
 worker/API publishes a NOTIFY in its transaction (`queue/events.py: PgEventPublisher`), so events
 are delivered exactly on commit. Event types (`contracts/events.py`): `queue.item`, `queue.step`,
 `analysis.substep`, `queue.state`, `paper.status`, `source.paused`,
-`label.created`, `review.updated`, `review.build`, `annotation.changed`. Slow clients are dropped
+`label.created`, `review.updated`, `review.build`, `annotation.changed`, `paper.deleted` (a library paper was deleted; lists, counts and open tabs showing it refresh — a tab on the deleted paper switches to the "This paper was deleted" state). Slow clients are dropped
 (bounded queue) and reconnect. The frontend's `lib/events.ts` maps each type to TanStack Query
 invalidations via the key prefixes in `lib/query-keys.ts`, so lists, the Activity page and paper
 status lines update in place.
@@ -384,7 +405,14 @@ v4 + shadcn/ui, pnpm.
   Annotations, Links & files, Details, Analysis, Processing) — or the reference page when the
   paper is not in the library — Reader, Graph, Labels + label review page (essay with hover-card
   citations, revisions), Search, Needs PDF, Activity (queue, step track, paused sources, usage),
-  Settings (you / people / administration), admin pages.
+  Settings (you / people / administration), admin pages. On the paper page, the More menu's last
+  item ("Delete paper…", danger colour) and the failure status line's Delete action open the
+  confirm dialog (`delete-paper-dialog.tsx`, fed by `GET /papers/{id}/deletion-impact`): it shows
+  the paper (its landing URL when untitled) and only the non-zero impact items, disables Delete
+  while the paper is processing, and on success removes the paper's queries, invalidates the
+  lists/counts/labels/graph/queue, navigates back to the list the user came from and toasts
+  `Deleted "<title>"`; a `paper.deleted` SSE event (or a 404 on the detail) switches an open tab to
+  the calm "This paper was deleted" state. The reference page offers no Delete.
 
 ## Testing
 

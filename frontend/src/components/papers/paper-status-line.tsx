@@ -3,9 +3,10 @@
  * header's fixed-height eyebrow row (so it appears and disappears without shifting the page),
  * shown only while something runs or waits ("Analyzing · summary, step 2 of 7", "Queued ·
  * position 3", "Waiting for a PDF", an upload in flight) or failed (the error and Retry). When the
- * paper is ready and nothing is queued there is no line at all. It truncates rather than wraps,
- * and links to Activity for the whole queue. Updates live (the detail refetches on queue events,
- * the analyze sub-step comes from `usePaperLive`).
+ * paper is ready and nothing is queued there is no line at all. The failed line ("Failed · … ·
+ * Retry") also offers Delete, which opens the delete-paper confirm dialog (the common case is a
+ * failed add). It truncates rather than wraps, and links to Activity for the whole queue. Updates
+ * live (the detail refetches on queue events, the analyze sub-step comes from `usePaperLive`).
  */
 
 import type { ReactNode } from "react";
@@ -91,6 +92,7 @@ function computeLine(
   substep: string | null,
   local: PaperLocalActivity,
   onPickPdf: () => void,
+  onDelete: (() => void) | undefined,
 ): Line | null {
   const failedIcon = <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-danger" />;
   if (local.upload.pending) {
@@ -198,7 +200,19 @@ function computeLine(
         icon: failedIcon,
         title: "Failed",
         detail: queue.last_error ?? "unknown error",
-        actions: <RetryQueueItemButton paperId={paper.id} queue={queue} variant="link" />,
+        actions: (
+          <>
+            <RetryQueueItemButton paperId={paper.id} queue={queue} variant="link" />
+            {onDelete !== undefined && (
+              <>
+                <Sep />
+                <button type="button" className={LINK} onClick={onDelete}>
+                  Delete
+                </button>
+              </>
+            )}
+          </>
+        ),
       };
     default:
       return null;
@@ -210,16 +224,19 @@ export function PaperStatusLine({
   substep,
   local,
   onPickPdf,
+  onDelete,
   className,
 }: {
   paper: PaperDetail;
   substep: string | null;
   local: PaperLocalActivity;
   onPickPdf: () => void;
+  /** Opens the delete-paper confirm dialog (the failure line's Delete action). */
+  onDelete?: () => void;
   /** Placement in the caller's row (the header's eyebrow row, so it never shifts the page). */
   className?: string;
 }) {
-  const line = computeLine(paper, substep, local, onPickPdf);
+  const line = computeLine(paper, substep, local, onPickPdf, onDelete);
   if (line === null) return null;
   return (
     <div

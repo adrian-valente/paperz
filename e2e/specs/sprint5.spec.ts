@@ -459,6 +459,17 @@ async function csrfHeaders(page: Page): Promise<Record<string, string>> {
   return { "X-CSRF-Token": csrf };
 }
 
+/** Pauses or resumes claiming through the API (both are idempotent). */
+async function setQueuePaused(page: Page, paused: boolean): Promise<void> {
+  const response = paused
+    ? await page.request.post("/api/v1/queue/pause", {
+        data: { reason: "sprint 5 CLS check" },
+        headers: await csrfHeaders(page),
+      })
+    : await page.request.post("/api/v1/queue/resume", { headers: await csrfHeaders(page) });
+  expect(response.ok(), `queue ${paused ? "pause" : "resume"} (HTTP ${response.status()})`).toBe(true);
+}
+
 /** Re-runs the paper's resolve step: queue events stream in, the paper page shows its status line
  * while the item waits and runs, the library row updates in place. Waits for it to finish. */
 async function reprocessPaper(page: Page, onQueued: () => Promise<void>): Promise<void> {
@@ -514,9 +525,18 @@ test("sprint 5 performance: CLS under 0.02 on the library and the paper page", a
     await expect(header).toHaveAttribute("aria-expanded", "false");
     await page.waitForTimeout(400);
   }
-  await reprocessPaper(page, async () => {
-    await expect(page.getByTestId("paper-status-line")).toBeVisible({ timeout: 60_000 });
-  });
+  // The queue is paused around the reprocess, so the status line is observed while the item
+  // waits: with an idle queue the reprocess can finish before the page ever shows it. Pausing
+  // changes nothing on screen (the sidebar only updates an accessible description).
+  await setQueuePaused(page, true);
+  try {
+    await reprocessPaper(page, async () => {
+      await expect(page.getByTestId("paper-status-line")).toBeVisible({ timeout: 60_000 });
+      await setQueuePaused(page, false);
+    });
+  } finally {
+    await setQueuePaused(page, false);
+  }
   await expect(page.getByTestId("paper-status-line")).toBeHidden({ timeout: 60_000 });
   await page.waitForTimeout(1500);
   const paper = await layoutShiftScore(page);

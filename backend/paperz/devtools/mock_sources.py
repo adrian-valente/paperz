@@ -53,7 +53,9 @@ deterministic generator keyed on a hash of the identifier instead:
 - Crossref ``/works/{doi}``, ``/works?query.bibliographic`` (always no match) and
   ``/works?filter=alternative-id:<PII>`` (exactly one synthetic work whose DOI derives from the
   PII; Elsevier PII URLs are resolved through this filter), arXiv ``/api/query``, bioRxiv
-  ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``;
+  ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``,
+  DataCite ``/dois/{doi}`` (a deterministic synthetic record for the
+  :data:`SYNTHETIC_DATACITE_DOI_PREFIX` DOIs, 404 otherwise);
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
   :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
 
@@ -369,6 +371,9 @@ def generated_pdf_bytes(url: str, *, synthetic: bool, tei_index: dict[str, Any])
 
 SYNTHETIC_DOI_PREFIX = "10.9999/pz-"
 SYNTHETIC_BIORXIV_DOI_PREFIX = "10.1101/pz-"
+#: The DOI prefix the synthetic world answers on DataCite (unknown DOIs get a 404 there, like
+#: the live API).
+SYNTHETIC_DATACITE_DOI_PREFIX = "10.9999/pz-dc-"
 
 S2_HOST = "api.semanticscholar.org"
 CROSSREF_HOST = "api.crossref.org"
@@ -377,6 +382,7 @@ BIORXIV_HOST = "api.biorxiv.org"
 EUTILS_HOST = "eutils.ncbi.nlm.nih.gov"
 EUROPEPMC_HOST = "www.ebi.ac.uk"
 UNPAYWALL_HOST = "api.unpaywall.org"
+DATACITE_HOST = "api.datacite.org"
 
 S2_GRAPH_PREFIX = "/graph/v1/paper/"
 
@@ -633,6 +639,52 @@ def synthetic_crossref_pii_item(pii: str) -> dict[str, Any]:
     work = synthetic_crossref_work(doi)
     work["alternative-id"] = [pii]
     return work
+
+
+def synthetic_datacite_record(doi: str) -> dict[str, Any]:
+    """A DataCite ``GET /dois/{doi}`` JSON:API envelope for a synthetic DOI (only DOIs under
+    :data:`SYNTHETIC_DATACITE_DOI_PREFIX` get one; every other DOI 404s, like the live API)."""
+    seed = f"datacite:{doi}"
+    names = _synthetic_author_names(seed)
+    creators = [
+        {
+            "name": name,
+            "givenName": name.split()[0],
+            "familyName": name.split()[-1],
+            "nameType": "Personal",
+        }
+        for name in names
+    ]
+    creators.append({"name": "Mock Synthetic Repository", "nameType": "Organizational"})
+    issued = _synthetic_date(seed)
+    references = [
+        {
+            "relatedIdentifier": SYNTHETIC_DOI_PREFIX + _synth_hash(f"{seed}#ref{i}")[:12],
+            "relatedIdentifierType": "DOI",
+            "relationType": "References",
+        }
+        for i in range(2)
+    ]
+    return {
+        "data": {
+            "id": doi.lower(),
+            "type": "dois",
+            "attributes": {
+                "doi": doi.lower(),
+                "titles": [{"title": _synthetic_title(seed)}],
+                "creators": creators,
+                "publisher": "Mock Synthetic Repository",
+                "container": {"title": _synthetic_venue(seed)},
+                "publicationYear": _synthetic_year(seed),
+                "dates": [{"date": issued, "dateType": "Issued"}],
+                "descriptions": [
+                    {"description": _synthetic_abstract(seed), "descriptionType": "Abstract"}
+                ],
+                "url": f"https://repo.example.org/abs/{_synth_hash(seed)[:12]}",
+                "relatedIdentifiers": references,
+            },
+        }
+    }
 
 
 def synthetic_unpaywall(doi: str) -> dict[str, Any]:
@@ -927,6 +979,19 @@ async def synthetic_dispatch(
         return JSONResponse(synthetic_europepmc_search(params.get("query", "")))
     elif host == UNPAYWALL_HOST and path.startswith("/v2/"):
         return JSONResponse(synthetic_unpaywall(unquote(path[len("/v2/") :])))
+    elif host == DATACITE_HOST and path.startswith("/dois/"):
+        doi = unquote(path[len("/dois/") :])
+        if doi.lower().startswith(SYNTHETIC_DATACITE_DOI_PREFIX):
+            return JSONResponse(synthetic_datacite_record(doi))
+        # Unknown DOI: the live API's 404 shape.
+        return JSONResponse(
+            status_code=404,
+            content={
+                "errors": [
+                    {"status": "404", "title": "The resource you are looking for doesn't exist."}
+                ]
+            },
+        )
     return None
 
 

@@ -373,6 +373,26 @@ export const ROUTES: ShotRoute[] = [
     actions: [closedRows, click('role=button[name="More actions"]'), waitFor("role=menu")],
   },
   {
+    name: "paper-freehand-delete-dialog",
+    path: `/papers/${FREEHAND_ID}`,
+    ready: PAPER_READY,
+    description: "Freehand with the delete-paper confirm dialog open (impact: labels, note, annotations, citers)",
+    actions: [
+      closedRows,
+      click('role=button[name="More actions"]'),
+      click('role=menuitem[name="Delete paper…"]'),
+      waitFor('[data-testid="delete-paper-dialog"]'),
+      waitFor('[data-testid="delete-paper-impact"] li'),
+    ],
+  },
+  {
+    name: "paper-deleted",
+    path: `/papers/${BERT_ID}`,
+    ready: '[data-testid="paper-deleted"]',
+    description: "A tab on a paper deleted elsewhere: the calm 'This paper was deleted' state (scripted SSE)",
+    events: [{ afterMs: 600, type: "paper.deleted", data: { type: "paper.deleted", paper_id: BERT_ID } }],
+  },
+  {
     name: "paper-bert-analyzing",
     path: `/papers/${BERT_ID}`,
     ready: PAPER_READY,

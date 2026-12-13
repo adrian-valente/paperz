@@ -13,11 +13,13 @@ const SOURCE_LABELS: Record<SourceName, string> = {
   biorxiv: "bioRxiv",
   pubmed: "PubMed",
   unpaywall: "Unpaywall",
+  datacite: "DataCite",
   upload: "Uploaded by a user",
   extension: "Browser extension",
   regex_extracted: "Extracted from text",
   llm_extracted: "LLM extraction",
   human: "Entered manually",
+  landing_page: "The paper's page",
 };
 
 /** Link to the Semantic Scholar paper page for an S2 paper id (design §13.1). */

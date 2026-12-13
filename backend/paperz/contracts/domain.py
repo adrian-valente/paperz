@@ -72,11 +72,13 @@ class SourceName(StrEnum):
     BIORXIV = "biorxiv"
     PUBMED = "pubmed"
     UNPAYWALL = "unpaywall"
+    DATACITE = "datacite"
     UPLOAD = "upload"
     EXTENSION = "extension"
     REGEX_EXTRACTED = "regex_extracted"
     LLM_EXTRACTED = "llm_extracted"
     HUMAN = "human"
+    LANDING_PAGE = "landing_page"
 
 
 class UserRole(StrEnum):

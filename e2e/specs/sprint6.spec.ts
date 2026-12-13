@@ -32,6 +32,9 @@ import {
 /** A synthetic DOI the mock sources deterministically treat as open access. */
 const PAPER_DOI = "10.9999/paperz-sprint6-2";
 
+/** A second synthetic OA DOI, for the delete scenario. */
+const DELETE_DOI = "10.9999/paperz-sprint6-delete";
+
 test("sprint 6: add a paper, its reference page, Add to library", async ({ page }) => {
   const watch = new InvariantWatch(page);
   const polling = watch.run();
@@ -172,3 +175,81 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   }
   expect(watch.violations).toEqual([]);
 }
+
+/**
+ * Sprint 6 follow-up D2: delete a library paper from its page. Add a paper (mock sources,
+ * synthetic mode), wait until it is processed, then delete it from the More menu through the
+ * confirm dialog. Afterwards it is gone from the library list and the counts, its URL shows the
+ * deleted state, and a reference only it cited is gone too (its page answers 404, which renders
+ * the same deleted state).
+ */
+test("sprint 6 D2: delete a library paper from its page", async ({ page }) => {
+  await setupAdmin(page);
+
+  // 1. Add a paper and wait until it is processed (ready with analysis done).
+  const paperId = await addPaperViaUi(page, DELETE_DOI);
+  await waitFor(
+    async () => {
+      const detail = await getPaperDetail(page, paperId);
+      return detail.status === "ready" && detail.analysis_status === "done";
+    },
+    { description: "the added paper reaches ready with analysis done", timeoutMs: 300_000 },
+  );
+
+  // A reference only this paper cites (no other library paper cites it): it must go with the
+  // delete (orphan reference).
+  const outEdges = await getCitations(page, paperId, "out");
+  const linked = outEdges.filter((edge) => edge.cited != null);
+  expect(linked.length, "the added paper has linked references").toBeGreaterThanOrEqual(1);
+  let orphanRefId: string | null = null;
+  for (const edge of linked) {
+    const citers = await getCitations(page, edge.cited!.id, "in");
+    if (citers.every((citer) => citer.citing.id === paperId)) {
+      orphanRefId = edge.cited!.id;
+      break;
+    }
+  }
+  expect(orphanRefId, "one linked reference is cited by this paper only").not.toBeNull();
+
+  const countsBefore = await page.request
+    .get("/api/v1/papers/counts")
+    .then((r) => r.json() as Promise<{ all: number }>);
+  expect((await listPapers(page)).some((item) => item.id === paperId)).toBe(true);
+
+  // 2. Delete it from the paper page's More menu through the confirm dialog.
+  await page.goto(`/papers/${paperId}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete paper…" }).click();
+  const dialog = page.getByTestId("delete-paper-dialog");
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByTestId("delete-paper-impact")).toContainText("its PDF and analysis");
+  const deleteResponse = page.waitForResponse(
+    (response) => response.url().includes(`/api/v1/papers/${paperId}`) && response.request().method() === "DELETE",
+  );
+  await dialog.getByTestId("delete-paper-confirm").click();
+  expect((await deleteResponse).status(), "the DELETE answered 204").toBe(204);
+
+  // The page navigates back to the library (no recorded list on a direct URL).
+  await expect(page).toHaveURL(/\/library$/);
+
+  // 3. It is gone from the library list and the counts, and its URL shows the deleted state.
+  await waitFor(
+    async () => !(await listPapers(page)).some((item) => item.id === paperId),
+    { description: "the deleted paper is gone from the library list", timeoutMs: 30_000 },
+  );
+  const countsAfter = await page.request
+    .get("/api/v1/papers/counts")
+    .then((r) => r.json() as Promise<{ all: number }>);
+  expect(countsAfter.all).toBe(countsBefore.all - 1);
+  await page.goto(`/papers/${paperId}`);
+  await expect(page.getByTestId("paper-deleted")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "This paper was deleted" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to the library" })).toHaveAttribute("href", "/library");
+
+  // 4. The reference only it cited is gone too: its page answers 404 (same deleted state).
+  await page.goto(`/papers/${orphanRefId!}`);
+  await expect(page.getByTestId("paper-deleted")).toBeVisible({ timeout: 30_000 });
+  const referenceResponse = await page.request.get(`/api/v1/papers/${orphanRefId}`);
+  expect(referenceResponse.status()).toBe(404);
+});

@@ -14,8 +14,9 @@ has ``metadata_fetched_at IS NULL``, then fetches them with :func:`fetch_papers_
    **permanent** S2 error is logged and skipped; :class:`SourceUnavailable` propagates so the
    runner defers the item exactly like ``resolve`` does (never failing the paper).
 2. **Abstract fallbacks** for the papers still missing an abstract: one PubMed batch over those
-   with a PMID, then Crossref lookups by DOI — **at most :data:`CROSSREF_MAX_PER_PAPER` per
-   citing paper** (``crossref_cap`` of :func:`fetch_papers_metadata`).
+   with a PMID, then DOI lookups — Crossref first, then **DataCite for the DOIs Crossref did not
+   know** — **at most :data:`CROSSREF_MAX_PER_PAPER` DOI lookups per citing paper in total**
+   (``crossref_cap`` of :func:`fetch_papers_metadata`; one shared cap for both DOI sources).
 3. ``metadata_fetched_at = now()`` on **every** paper attempted, whether or not anything was
    found. Papers not attempted keep NULL (a deferred run rolls the step back, so nothing is
    marked).
@@ -46,6 +47,7 @@ from paperz.contracts.sources import (
     IdKind,
     SourceClient,
     SourceError,
+    SourcePaper,
     SourceUnavailable,
 )
 from paperz.models.papers import Citation, Paper
@@ -61,8 +63,9 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: At most this many Crossref lookups (by DOI) per citing paper — a cap so one paper with
-#: hundreds of references the S2 batch did not cover cannot turn into hundreds of Crossref calls.
+#: At most this many DOI lookups (Crossref, then DataCite for the DOIs Crossref does not know)
+#: per citing paper — a cap so one paper with hundreds of references the S2 batch did not cover
+#: cannot turn into hundreds of calls. One shared cap for both DOI sources.
 CROSSREF_MAX_PER_PAPER = 20
 
 #: The metadata fields compared for the change stats (and the fill-only upsert surface).
@@ -192,23 +195,40 @@ async def fetch_papers_metadata(
                 await upsert_paper(session, record)
 
     crossref = clients.get(SourceName.CROSSREF)
-    if crossref is not None:
+    datacite = clients.get(SourceName.DATACITE)
+    if crossref is not None or datacite is not None:
         await session.flush()
+        # One shared cap bounds the DOI lookups of this call: Crossref first, then DataCite for
+        # the DOIs Crossref did not return a record for (DataCite knows repositories/preprint
+        # servers that Crossref does not index).
         doi_papers = [p for p in await _reload(session, paper_ids) if not p.abstract and p.doi][
             :crossref_cap
         ]
         for paper in doi_papers:
-            try:
-                record = await crossref.get_paper(Identifier(kind=IdKind.DOI, value=paper.doi))
-            except SourceUnavailable:
-                raise
-            except SourceError as exc:
-                logger.warning("references: Crossref lookup of DOI %s failed (%s)", paper.doi, exc)
-                continue
-            if record is not None:
+            identifier = Identifier(kind=IdKind.DOI, value=paper.doi)
+            doi_record: SourcePaper | None = None
+            if crossref is not None:
+                try:
+                    doi_record = await crossref.get_paper(identifier)
+                except SourceUnavailable:
+                    raise
+                except SourceError as exc:
+                    logger.warning(
+                        "references: Crossref lookup of DOI %s failed (%s)", paper.doi, exc
+                    )
+            if doi_record is None and datacite is not None:
+                try:
+                    doi_record = await datacite.get_paper(identifier)
+                except SourceUnavailable:
+                    raise
+                except SourceError as exc:
+                    logger.warning(
+                        "references: DataCite lookup of DOI %s failed (%s)", paper.doi, exc
+                    )
+            if doi_record is not None:
                 found.add(paper.id)
                 stats.fetched += 1
-                await upsert_paper(session, record)
+                await upsert_paper(session, doi_record)
 
     # Stats over the surviving papers: what the upserts changed.
     await session.flush()

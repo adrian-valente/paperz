@@ -175,7 +175,7 @@ async def _seed_live_like_data(db: TempDb) -> dict[str, str]:
 
 
 async def _assert_head_state(db: TempDb, ids: dict[str, str]) -> None:
-    assert await db.scalar("SELECT version_num FROM alembic_version") == "0020"  # head (L1)
+    assert await db.scalar("SELECT version_num FROM alembic_version") == "0021"  # head (D1)
     assert await db.column_exists("papers", "pdf_searched_at")
     assert await db.column_exists("review_page_revisions", "change_summary")
     assert PDF_RESEARCH in await db.setting_key_values()
@@ -238,7 +238,7 @@ async def test_t48_migration_0017_up_down_up_on_empty_database(settings: Setting
     await db.create()
     try:
         await db.alembic("upgrade", "head")
-        assert await db.scalar("SELECT version_num FROM alembic_version") == "0020"  # head (L1)
+        assert await db.scalar("SELECT version_num FROM alembic_version") == "0021"  # head (D1)
         assert await db.column_exists("papers", "pdf_searched_at")
         assert await db.column_exists("review_page_revisions", "change_summary")
         assert PDF_RESEARCH in await db.setting_key_values()
@@ -261,7 +261,7 @@ async def test_t48_migration_0017_up_down_up_on_empty_database(settings: Setting
         # The enum value stays (cannot be dropped) — inert at 0015.
         assert PDF_RESEARCH in await db.setting_key_values()
         await db.alembic("upgrade", "head")
-        assert await db.scalar("SELECT version_num FROM alembic_version") == "0020"  # head (L1)
+        assert await db.scalar("SELECT version_num FROM alembic_version") == "0021"  # head (D1)
         assert await db.column_exists("papers", "pdf_searched_at")
     finally:
         await db.drop()

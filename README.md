@@ -124,9 +124,12 @@ license forbids disclosing it beyond your deployment; paperz shows per-field pro
 app footer carries "Paper data from Semantic Scholar"), [Crossref](https://www.crossref.org)
 (polite pool via the contact email), [arXiv](https://arxiv.org) (1 request/3 s — "Thank you to
 arXiv for use of its open access interoperability", also in the footer), bioRxiv/medRxiv,
-[PubMed](https://pubmed.ncbi.nlm.nih.gov) (NCBI E-utilities), Europe PMC (open-access PDF renders)
-and [Unpaywall](https://unpaywall.org) (open-access PDF locator only, requires the contact email).
-PDF parsing uses [GROBID](https://grobid.readthedocs.io). LLM calls go through
+[PubMed](https://pubmed.ncbi.nlm.nih.gov) (NCBI E-utilities), Europe PMC (open-access PDF renders),
+[Unpaywall](https://unpaywall.org) (open-access PDF locator only, requires the contact email) and
+[DataCite](https://datacite.org) (CC0; the last source asked for a DOI, covering repositories and
+preprint servers the others do not index — when no catalogue knows a pasted paper's page, paperz
+also fills it from the page's own metadata). PDF parsing uses
+[GROBID](https://grobid.readthedocs.io). LLM calls go through
 [LiteLLM](https://docs.litellm.ai) to the provider you configure (Mistral by default).
 
 ## Project status

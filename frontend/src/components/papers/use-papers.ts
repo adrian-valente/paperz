@@ -44,6 +44,7 @@ export type StepName = components["schemas"]["StepName"];
 type PaperPatchRequest = components["schemas"]["PaperPatchRequest"];
 type ReprocessRequest = components["schemas"]["ReprocessRequest"];
 type AddToLibraryResponse = components["schemas"]["AddToLibraryResponse"];
+export type PaperDeletionImpact = components["schemas"]["PaperDeletionImpact"];
 
 /** Library page size; matches the API's default `limit`. */
 const PAPERS_PAGE_SIZE = 50;
@@ -273,6 +274,56 @@ export function useAddToLibrary(paperId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
       // The graph's reference nodes become library nodes.
       void queryClient.invalidateQueries({ queryKey: ["graph"] });
+    },
+  });
+}
+
+/**
+ * `GET /api/v1/papers/{paper_id}/deletion-impact` — what deleting the paper would lose (the
+ * confirm dialog's content). Loaded when the dialog opens (`enabled`); behind a skeleton line
+ * while pending.
+ */
+export function useDeletionImpact(paperId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.papers.deletionImpact(paperId),
+    enabled,
+    queryFn: () =>
+      unwrap<PaperDeletionImpact>(
+        api.GET("/api/v1/papers/{paper_id}/deletion-impact", {
+          params: { path: { paper_id: paperId } },
+        }),
+      ),
+  });
+}
+
+/**
+ * `DELETE /api/v1/papers/{paper_id}` — delete a library paper (204, no body). On success the
+ * paper's own queries (detail, citations, note, annotations, impact) are removed from the cache
+ * and the library lists, counts, labels, graph and queue are invalidated; the caller navigates
+ * and toasts.
+ */
+export function useDeletePaper(paperId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<void> => {
+      const { error, response } = await api.DELETE("/api/v1/papers/{paper_id}", {
+        params: { path: { paper_id: paperId } },
+      });
+      if (response.status !== 204 || error !== undefined) {
+        throw new ApiRequestError(error, response.status);
+      }
+    },
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.papers.detail(paperId) });
+      queryClient.removeQueries({ queryKey: ["papers", "citations", paperId] });
+      queryClient.removeQueries({ queryKey: queryKeys.papers.notes(paperId) });
+      queryClient.removeQueries({ queryKey: queryKeys.papers.deletionImpact(paperId) });
+      queryClient.removeQueries({ queryKey: queryKeys.annotations.paper(paperId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.papers.lists() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.papers.counts() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.labels.all });
+      void queryClient.invalidateQueries({ queryKey: ["graph"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
     },
   });
 }
