@@ -1,9 +1,9 @@
 /**
  * Summary row tests (design §6.5(b), slide 05): every default paper type's summary layout —
- * contributions first (three, then "N more"), then the fields in the order the API sends them
- * with the schema's label (its description as the tooltip), `null` values as "Not reported",
- * list-typed values as lists, objects as labelled lines; the footer with the model, prompt and
- * versions, Expand all and Collapse; the stale note. The six type keys and their fields are the
+ * contributions first (all of them), then the fields in the order the API sends them with the
+ * schema's label (its description as the tooltip), `null` values as "Not reported", list-typed
+ * values as lists, objects as labelled lines, everything in full (no "more" / "less"); the footer
+ * with the model, prompt and versions and Collapse; the stale note. The six type keys and their fields are the
  * defaults of design §6.5(a) (`DEFAULT_PAPER_TYPES`). (The TL;DR is in the header.)
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 
 import { DEFAULT_PAPER_TYPES } from "@/components/papers/paper-type-colors";
-import { SHOWN_CONTRIBUTIONS, SummaryPanel } from "@/components/papers/summary";
+import { SummaryPanel } from "@/components/papers/summary";
 import { humanizeKey, parseSummaryValue, summaryFieldItems } from "@/components/papers/summary-fields";
 import type { SummaryFieldOut, SummaryOut } from "@/components/papers/use-papers";
 
@@ -123,29 +123,27 @@ describe("SummaryPanel — every default type's layout", () => {
     expect(screen.getByRole("button", { name: "Re-run summary" })).toBeInTheDocument();
   });
 
-  it("shows three contributions, then N more", async () => {
-    const summary = {
-      ...makeSummary("method", ["problem"]),
+  it("shows every contribution and every field in full, with no more / less controls", () => {
+    const longText = "A long field value. ".repeat(40);
+    const summary: SummaryOut = {
+      ...makeSummary("method", ["problem", "key_idea"]),
       contributions: ["One", "Two", "Three", "Four", "Five"],
+      fields: [
+        { key: "problem", label: "Problem", description: null, type: "string", value: longText },
+        { key: "key_idea", label: "Key idea", description: null, type: "string", value: "Short." },
+      ],
     };
     renderPanel(<SummaryPanel paperId="p1" summary={summary} />);
     const contributions = screen.getByRole("region", { name: "Contributions" });
-    expect(within(contributions).getAllByRole("listitem")).toHaveLength(SHOWN_CONTRIBUTIONS);
-    await userEvent.click(within(contributions).getByRole("button", { name: "2 more contributions" }));
     expect(within(contributions).getAllByRole("listitem")).toHaveLength(5);
-    expect(within(contributions).getByRole("button", { name: "Fewer contributions" })).toBeInTheDocument();
+    expect(screen.getByText(longText.trim())).toBeInTheDocument();
+    expect(document.querySelector("[class*='line-clamp'], [class*='max-h-']")).toBeNull();
+    expect(screen.queryByRole("button", { name: /more|less|fewer|expand all|clamp/i })).not.toBeInTheDocument();
   });
 
-  it("Expand all opens every clamped field; Collapse closes the row", async () => {
+  it("Collapse closes the row", async () => {
     const onCollapse = vi.fn();
-    const summary = { ...makeSummary("method", ["problem", "key_idea"]), contributions: ["1", "2", "3", "4"] };
-    renderPanel(<SummaryPanel paperId="p1" summary={summary} onCollapse={onCollapse} />);
-    const expand = screen.getByRole("button", { name: "Expand all" });
-    await userEvent.click(expand);
-    expect(screen.getByRole("button", { name: "Clamp long fields" })).toHaveAttribute("aria-pressed", "true");
-    // Every contribution is shown and nothing is clamped.
-    expect(within(screen.getByRole("region", { name: "Contributions" })).getAllByRole("listitem")).toHaveLength(4);
-    expect(document.querySelector(".line-clamp-3")).toBeNull();
+    renderPanel(<SummaryPanel paperId="p1" summary={makeSummary("method", ["problem"])} onCollapse={onCollapse} />);
     await userEvent.click(screen.getByRole("button", { name: "Collapse" }));
     expect(onCollapse).toHaveBeenCalled();
   });
