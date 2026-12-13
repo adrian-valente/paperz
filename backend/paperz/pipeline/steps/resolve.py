@@ -498,6 +498,16 @@ class ResolveStep:
                 )
             ]
             paper = (await upsert_paper(session, records[0])).paper
+        elif page_metadata is not None:
+            # A catalogue answered: the page's own metadata still fills what the catalogues left
+            # empty (DataCite records often carry no abstract), at the lowest precedence and
+            # without its author list, so the catalogue's authors are never extended.
+            complement = _landing_page_record(
+                page_metadata, ids=ids, landing_url=await _landing_url(session, paper.id)
+            )
+            if complement is not None:
+                complement = complement.model_copy(update={"authors": []})
+                paper = (await upsert_paper(session, complement)).paper
         if page_metadata is not None:
             await _store_page_pdf_candidate(session, paper.id, page_metadata)
 

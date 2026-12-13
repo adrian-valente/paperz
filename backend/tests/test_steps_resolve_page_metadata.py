@@ -30,7 +30,7 @@ from paperz.contracts.sources import (
     SourcePaper,
 )
 from paperz.core.settings import Settings
-from paperz.models.papers import Artifact, Paper, PaperAuthor
+from paperz.models.papers import Artifact, Author, Paper, PaperAuthor
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.steps.resolve import ResolveStep
 
@@ -232,6 +232,54 @@ async def test_datacite_record_wins_over_the_page_fallback(
     assert ("get_paper", Identifier(kind=IdKind.DOI, value=ALPHAXIV_DOI)) in s2.calls
     assert ("get_paper", Identifier(kind=IdKind.DOI, value=ALPHAXIV_DOI)) in crossref.calls
     assert ("get_paper", Identifier(kind=IdKind.DOI, value=ALPHAXIV_DOI)) in datacite.calls
+
+
+async def test_page_fills_what_the_catalogue_left_empty(
+    db_session: AsyncSession, settings: Settings
+) -> None:
+    """DataCite answers without an abstract: the page's abstract fills it (``landing_page``),
+    while the title and the author list stay DataCite's."""
+    paper = await url_only_paper(db_session, ALPHAXIV_URL)
+    datacite_record = SourcePaper(
+        source=SourceName.DATACITE,
+        ids=ExternalIds(doi=ALPHAXIV_DOI),
+        title="DataCite Title for the Same DOI",
+        authors=[SourceAuthor(name="Ada Venn")],
+        year=2026,
+        venue="DataCite Venue",
+        landing_url=ALPHAXIV_URL,
+    )
+    step = ResolveStep(
+        clients={
+            SourceName.S2: FakeSourceClient(SourceName.S2),
+            SourceName.CROSSREF: FakeSourceClient(SourceName.CROSSREF),
+            SourceName.DATACITE: FakeSourceClient(SourceName.DATACITE, [datacite_record]),
+        },
+        settings=settings,
+    )
+    with respx.mock(assert_all_called=False) as router:
+        mock_page(router, ALPHAXIV_URL, alphaxiv_page(with_bibtex_doi=True))
+        result = await step.run(make_ctx(db_session, paper.id))
+
+    assert result.outcome == "continue"
+    row = await re_paper(db_session, paper.id)
+    assert row.title == "DataCite Title for the Same DOI"
+    assert row.abstract is not None and row.abstract.startswith("We study synthetic reasoning")
+    fs = row.field_sources or {}
+    assert fs["title"] == SourceName.DATACITE
+    assert fs["abstract"] == SourceName.LANDING_PAGE
+    authors = (
+        (
+            await db_session.execute(
+                select(Author.name)
+                .join(PaperAuthor, PaperAuthor.author_id == Author.id)
+                .where(PaperAuthor.paper_id == paper.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert list(authors) == ["Ada Venn"]
 
 
 async def test_datacite_not_called_when_s2_already_knows_the_paper(
