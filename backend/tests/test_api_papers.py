@@ -7,7 +7,7 @@ own commits release the savepoint only, so nothing leaks between tests.
 """
 
 import hashlib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -433,6 +433,45 @@ async def test_get_paper_without_queue_item_has_none(
     paper = await _paper(db, title="Idle", status=PaperStatus.READY)
     detail = PaperDetail.model_validate((await client.get(f"/api/v1/papers/{paper.id}")).json())
     assert detail.queue is None
+
+
+async def test_get_paper_reports_a_failure_only_when_the_latest_run_failed(
+    client: httpx.AsyncClient, authed: None, db: AsyncSession
+) -> None:
+    start = datetime.now(UTC) - timedelta(days=10)
+    recovered = await _paper(db, title="Recovered", status=PaperStatus.READY)
+    await _queue_item(
+        db,
+        recovered,
+        state=QueueItemState.FAILED,
+        last_error="PermanentStepError: refused",
+        enqueued_at=start,
+        finished_at=start + timedelta(minutes=5),
+    )
+    await _queue_item(
+        db,
+        recovered,
+        state=QueueItemState.DONE,
+        enqueued_at=start + timedelta(days=1),
+        finished_at=start + timedelta(days=1, minutes=5),
+    )
+    detail = PaperDetail.model_validate((await client.get(f"/api/v1/papers/{recovered.id}")).json())
+    assert detail.queue is None  # the old failure is history: a later run succeeded
+
+    failing = await _paper(db, title="Failing again", status=PaperStatus.FAILED)
+    await _queue_item(db, failing, state=QueueItemState.DONE, enqueued_at=start, finished_at=start)
+    await _queue_item(
+        db,
+        failing,
+        state=QueueItemState.FAILED,
+        last_error="LlmError: summarize failed",
+        enqueued_at=start + timedelta(days=1),
+        finished_at=start + timedelta(days=1, minutes=5),
+    )
+    detail = PaperDetail.model_validate((await client.get(f"/api/v1/papers/{failing.id}")).json())
+    assert detail.queue is not None
+    assert detail.queue.state == QueueItemState.FAILED
+    assert detail.queue.last_error == "LlmError: summarize failed"
 
 
 # --------------------------------------------------------------------------- citations
