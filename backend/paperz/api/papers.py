@@ -995,8 +995,11 @@ async def reprocess_paper(
         substeps=body.substeps,
         enqueued_by=user.id,
     )
+    # Build the response before committing: once committed, a worker may claim and finish the
+    # item before the detail is read, and the response would no longer show the item it queued.
+    detail = await _detail(session, paper, user.id)
     await session.commit()
-    return await _detail(session, paper, user.id)
+    return detail
 
 
 # ---------------------------------------------------------------------------
