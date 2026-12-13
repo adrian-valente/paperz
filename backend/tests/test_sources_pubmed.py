@@ -132,6 +132,34 @@ async def test_not_found_returns_none() -> None:
     await h.aclose()
 
 
+async def test_a_pmid_without_efetch_record_has_no_abstract() -> None:
+    """esummary knows the PMID but efetch returns nothing for it: the paper comes back with
+    ``abstract`` and ``references`` as None (never a placeholder value), for the single and the
+    batch lookup alike."""
+    h = Harness()
+    pubmed = PubMedClient(h.source_http(SourceName.PUBMED))
+    pmid = "11111111"
+    summary: dict[str, Any] = {
+        "result": {"uids": [pmid], pmid: {"uid": pmid, "title": "A paper with no abstract"}}
+    }
+    esummary_url = f"{ESUMMARY}?tool=paperz&retmode=json&db=pubmed&id={pmid}"
+    efetch_url = f"{EFETCH}?tool=paperz&retmode=xml&db=pubmed&id={pmid}"
+    extra = {
+        key_for("GET", esummary_url): httpx.Response(200, json=summary),
+        key_for("GET", efetch_url): httpx.Response(404),
+    }
+    identifier = Identifier(kind=IdKind.PMID, value=pmid)
+    with mocked_sources([], extra=extra):
+        single = await pubmed.get_paper(identifier)
+        batch = await pubmed.get_papers([identifier])
+    for paper in (single, batch[0]):
+        assert paper is not None
+        assert paper.title == "A paper with no abstract"
+        assert paper.abstract is None
+        assert paper.references is None
+    await h.aclose()
+
+
 async def test_get_references_from_efetch() -> None:
     h = Harness()
     pubmed = PubMedClient(h.source_http(SourceName.PUBMED))

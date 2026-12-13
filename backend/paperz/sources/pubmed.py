@@ -185,7 +185,7 @@ class PubMedClient(BaseSourceClient):
             if found_paper is None:
                 out.append(None)
                 continue
-            abstract, refs = abstracts.get(pmid, (None, None)), references.get(pmid)
+            abstract, refs = abstracts.get(pmid), references.get(pmid)
             paper = found_paper.model_copy(update={"abstract": abstract, "references": refs})
             if paper.ids.pmcid:
                 candidate = await self.pmc_oa_pdf(paper.ids.pmcid)
