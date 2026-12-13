@@ -9,7 +9,9 @@ For a paper with a stored PDF the step:
    :class:`~paperz.contracts.parsing.GrobidClient` and parses the TEI with
    :func:`~paperz.parsing.tei.parse_tei`;
 3. stores the raw TEI in the blob store (namespace ``tei``) and upserts ``paper_texts``;
-4. **replaces** ``paper_sections`` and ``chunks`` for the paper (idempotent re-parse) — sections
+4. fills ``papers.abstract`` from the parsed abstract when no source provided one
+   (:func:`fill_abstract_from_parse`), and **replaces** ``paper_sections`` and ``chunks`` for
+   the paper (idempotent re-parse) — sections
    from the parsed document, chunks from :mod:`paperz.pipeline.chunking`. A chunk whose text is
    unchanged keeps its embedding (matched by text hash, see
    :func:`~paperz.pipeline.chunking.store_chunks`); chunks whose text changed come back without
@@ -84,7 +86,14 @@ from paperz.pipeline.references import apply_grobid_references
 from paperz.references.reconcile import load_s2_refs, reconcile_s2_edges
 from paperz.references.triage import plan_reconciliation
 
-__all__ = ["TEI_EXT", "TEI_NAMESPACE", "ParseStep", "select_pdf_artifact"]
+__all__ = [
+    "PARSED_ABSTRACT_MIN_CHARS",
+    "TEI_EXT",
+    "TEI_NAMESPACE",
+    "ParseStep",
+    "fill_abstract_from_parse",
+    "select_pdf_artifact",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +138,29 @@ async def select_pdf_artifact(session: AsyncSession, paper_id: UUID) -> Artifact
         return (preprint, -created)
 
     return min(rows, key=rank)
+
+
+#: A parsed abstract shorter than this is not copied to ``papers.abstract`` (GROBID sometimes
+#: returns a fragment or a stray heading there).
+PARSED_ABSTRACT_MIN_CHARS = 100
+
+
+def fill_abstract_from_parse(paper: Paper, parsed_abstract: str | None) -> bool:
+    """Fill ``papers.abstract`` from the abstract GROBID parsed out of the PDF, when no source
+    provided one (a page or DataCite record without an abstract, an uploaded PDF). Fill-only:
+    an existing abstract is never replaced. Recorded as ``regex_extracted`` (machine-extracted
+    from the PDF), so a later catalogue record does not overwrite it either. Returns whether the
+    abstract was filled."""
+    if paper.abstract and paper.abstract.strip():
+        return False
+    text = (parsed_abstract or "").strip()
+    if len(text) < PARSED_ABSTRACT_MIN_CHARS:
+        return False
+    paper.abstract = text
+    field_sources = dict(paper.field_sources or {})
+    field_sources["abstract"] = SourceName.REGEX_EXTRACTED
+    paper.field_sources = field_sources
+    return True
 
 
 class ParseStep:
@@ -201,6 +233,7 @@ class ParseStep:
             session, paper.id, tei_blob.key, result.grobid_version or doc.grobid_version
         )
         section_ids = await self._replace_sections(session, paper.id, doc)
+        fill_abstract_from_parse(paper, doc.abstract)
         chunks = build_chunks(doc.sections, mentions=doc.mentions)
         n_chunks = await store_chunks(session, paper.id, section_ids, chunks)
         n_unembedded = await self._schedule_embed_for_unembedded_chunks(ctx, paper)

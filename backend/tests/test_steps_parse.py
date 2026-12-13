@@ -35,7 +35,13 @@ from paperz.models.papers import Artifact, Citation, Paper
 from paperz.parsing.client import GrobidServerError
 from paperz.parsing.tei import parse_tei
 from paperz.pipeline.base import PermanentStepError
-from paperz.pipeline.steps.parse import TEI_NAMESPACE, ParseStep, select_pdf_artifact
+from paperz.pipeline.steps.parse import (
+    PARSED_ABSTRACT_MIN_CHARS,
+    TEI_NAMESPACE,
+    ParseStep,
+    fill_abstract_from_parse,
+    select_pdf_artifact,
+)
 from tests.grobid_fixture_support import load_tei
 
 pytestmark = pytest.mark.db
@@ -234,6 +240,45 @@ def by_ordinal_inv(by_ordinal: dict[int, PaperSection], section_id: uuid.UUID | 
         if row.id == section_id:
             return ordinal
     raise AssertionError(f"chunk points at unknown section {section_id}")
+
+
+async def test_parse_fills_a_missing_abstract(db_session: AsyncSession) -> None:
+    tei = load_tei(BIORXIV)
+    parsed = parse_tei(tei)
+    assert parsed.abstract is not None and len(parsed.abstract) >= PARSED_ABSTRACT_MIN_CHARS
+    pdf = pdf_bytes("main")
+    store = InMemoryBlobStore()
+    paper, _ = await seed_paper_with_pdf(db_session, store, pdf=pdf)
+    assert paper.abstract is None
+    grobid = FakeGrobidClient(tei_by_sha256={sha256_hex(pdf): tei})
+    await make_step(store, grobid).run(make_ctx(db_session, paper.id))
+    await db_session.refresh(paper)
+    assert paper.abstract == parsed.abstract.strip()
+    assert (paper.field_sources or {})["abstract"] == SourceName.REGEX_EXTRACTED
+
+
+async def test_parse_keeps_an_existing_abstract(db_session: AsyncSession) -> None:
+    tei = load_tei(BIORXIV)
+    pdf = pdf_bytes("main")
+    store = InMemoryBlobStore()
+    paper, _ = await seed_paper_with_pdf(db_session, store, pdf=pdf)
+    paper.abstract = "The catalogue abstract."
+    paper.field_sources = {"abstract": SourceName.S2}
+    await db_session.flush()
+    grobid = FakeGrobidClient(tei_by_sha256={sha256_hex(pdf): tei})
+    await make_step(store, grobid).run(make_ctx(db_session, paper.id))
+    await db_session.refresh(paper)
+    assert paper.abstract == "The catalogue abstract."
+    assert (paper.field_sources or {})["abstract"] == SourceName.S2
+
+
+def test_fill_abstract_from_parse_ignores_fragments() -> None:
+    paper = Paper(title="No abstract yet")
+    assert fill_abstract_from_parse(paper, "Abstract") is False
+    assert fill_abstract_from_parse(paper, None) is False
+    assert paper.abstract is None
+    assert fill_abstract_from_parse(paper, "  " + "x" * PARSED_ABSTRACT_MIN_CHARS + "  ") is True
+    assert paper.abstract == "x" * PARSED_ABSTRACT_MIN_CHARS
 
 
 @pytest.mark.parametrize("tei_name", BERT_REPARSE_PARAMS)
