@@ -159,6 +159,11 @@ test("sprint 6 R2: web, pending and background-resolved references in the Refere
   await expect(panelAfter).toBeVisible({ timeout: 30_000 });
   await expect(panelAfter.getByText("Looking it up…")).toHaveCount(0);
   await expect(panelAfter.getByText("unresolved", { exact: true })).toHaveCount(0);
+  // The panel lists its first ten rows, and in reference order the linked title-only row can
+  // fall after them (edges stored in one transaction tie on creation time). Sorted by title, it
+  // comes first ("A title-only…" before every "Synthetic…" demo title).
+  await panelAfter.getByRole("button", { name: "Sort the list" }).click();
+  await page.getByRole("menuitemradio", { name: "Title" }).click();
   const titleLink = panelAfter.getByRole("link", { name: DEMO_TITLE_ONLY_TITLE });
   await expect(titleLink).toHaveAttribute("href", `/papers/${titleOnlyFinal!.cited!.id}`);
   await expect(panelAfter.getByRole("radio", { name: /Web/ })).toBeVisible();
