@@ -192,7 +192,15 @@ class ReferenceCounts(BaseModel):
     """Of which the cited paper is in the library (the library predicate,
     :func:`paperz.search.scope.library_predicate`)."""
     unresolved: int = Field(default_factory=int)
-    """``cited_id`` is NULL — shown as written (``raw_reference``)."""
+    """``cited_id`` is NULL and the edge is not a web reference — shown as written
+    (``raw_reference``). ``total == linked + web + unresolved``."""
+    web: int = Field(default_factory=int)
+    """Of the raw edges, how many are **web references** (``search_status = 'web'``: a
+    non-scholarly link that is not a PDF — blogs, GitHub, Hugging Face, press): never searched,
+    shown with their title as written, their domain and an Open link."""
+    searching: int = Field(default_factory=int)
+    """Of the raw edges, how many are ``pending`` — waiting for the background
+    ``reference-search`` job's title search (``searching <= unresolved``)."""
     unprocessed: int = Field(default_factory=int)
     """Cited papers (linked references, self-citations excluded) that are not in the library —
     the reference pages with an "Add to library" button (references are never processed
@@ -382,6 +390,10 @@ class CitationTargetKind(StrEnum):
     library); ``cited`` is set."""
     UNRESOLVED = "unresolved"
     """The reference could not be resolved to a paper; only ``raw_reference`` is set."""
+    WEB = "web"
+    """A web reference (``search_status = 'web'``): a raw edge whose link is on a
+    non-scholarly host and is not a PDF — shown with its title as written, its domain and an
+    Open link; never searched."""
 
 
 class CitationEdge(BaseModel):
@@ -426,6 +438,11 @@ class CitationEdge(BaseModel):
     types: list[CitationTypeAssignment] = Field(default_factory=list)
     """The edge's effective citation classifications (design §4.3/§6.5(d)) — human
     rows win over LLM rows. Empty until classified."""
+    search_pending: bool = Field(default_factory=bool)
+    """True when the edge is a raw edge still waiting for the background ``reference-search``
+    job (``search_status = 'pending'``) — the frontend shows it as "looking it up…".
+    ``default_factory`` (not ``= False``) keeps the field optional in the generated TS client,
+    like the other additive fields."""
     human_override: bool = Field(default_factory=bool)
     """True when a human set the edge's types (``source = human`` rows exist).
     ``default_factory`` (not ``= False``) keeps the field optional in the generated TS client,

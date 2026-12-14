@@ -1,52 +1,57 @@
-"""Resolving a paper's unresolved (raw) citations by title search (design §6.4 step 3).
+"""Staging of a paper's raw (unresolved) citations, and the title-search machinery the
+background ``reference-search`` job uses (follow-up round 2026-12-14; design §6.4 step 3 as
+superseded).
 
 S2's reference lists contain entries **without any paper id** whose "title" is not a title at all
 (sentence fragments of the citing paper, e.g. BERT's S2 list carries "We provide examples of
 the pre-training tasks in the following" and "2016) rather than the standard relu, following
 OpenAI GPT. ..."), and legitimate references S2 simply does not know (e.g. "Corpus of linguistic
 acceptability. (2018)", or the whole reference list of a review S2 lacks). GROBID adds raw
-citations of its own. This module gives both a way to become resolved edges:
+citations of its own. This module gives both a way to become resolved edges — **without any
+title search at parse time**:
 
 1. **Junk filter** (:func:`is_plausible_reference_title`): S2 reference entries *without ids*
    whose title fails the plausibility heuristic are never stored as citations (the resolve step
    applies it). Entries **with ids are never dropped**, whatever their title looks like.
-2. **Title-search resolution** (:func:`resolve_raw_references`), run by the parse step at the end
-   of a successful parse (reprocessing the ``parse`` step re-runs it — that is the way to run the
-   resolution on already-parsed papers; no separate endpoint). For every raw citation
-   (``cited_id IS NULL``) with a usable title — taken from the parsed document's reference when
-   the raw string contains its title, else extracted from the raw string heuristically — the
-   pass first tries the local dedup (:func:`~paperz.pipeline.dedup.find_existing`, no network;
-   this is what finds a cited paper that is already in the library), then queries
-   ``GET /graph/v1/paper/search/match?query=<title>`` on S2
-   (:meth:`~paperz.sources.semantic_scholar.SemanticScholarClient.search_match`, the single best
-   match; 404 = no match), and when S2 has no confident match, Crossref
-   ``query.bibliographic`` (:meth:`~paperz.sources.crossref.CrossrefClient.search_bibliographic`).
-   All searches go through the existing source clients, so the S2 AIMD rate limiter and the
-   per-source circuit breaker apply; search results are cached in ``external_cache`` under
-   ``refsearch:<source>:<canonical title>`` (including negative results).
+2. **Parse-time staging** (:func:`stage_raw_references`), run by the parse step at the end of a
+   successful parse (reprocessing the ``parse`` step re-runs it). For the citing paper's raw edges
+   (``cited_id IS NULL``), in order:
+   - the junk filter and the local dedup (:func:`~paperz.pipeline.dedup.find_existing`, no
+     network; this is what finds a cited paper that is already in the library);
+   - the **identifier stage** (:func:`resolve_edges_by_identifiers`): the identifiers written in
+     the reference's link and text (:func:`~paperz.references.identifiers.extract_external_ids`)
+     are looked up locally, then with **one** S2 ``get_papers`` batch for all remaining
+     identifiers of the paper. An S2 record is accepted unless its title **contradicts** the
+     written title (:func:`id_record_contradicts`); an id S2 does not know still links — to a
+     reference created from the id plus the written fields, exactly like the GROBID ``idno``
+     path. The existing link/merge rules apply unchanged (one edge per cited paper, merge into an
+     existing edge, skip self-citations). S2 ``SourceUnavailable`` leaves the identifier edges raw
+     and ``pending`` — the parse step never fails.
+   - **classification** (:func:`classify_raw_edge`) of the edges still raw: a web reference
+     (:func:`~paperz.references.web.is_web_reference`) → ``web``; no plausible title →
+     ``not_searchable``; otherwise → ``pending`` (a re-parse sets them back to ``pending``).
+     Linked edges have ``search_status = NULL``.
 
-   A candidate is accepted only on a **confident match** (:func:`is_confident_match`): the
-   titles are essentially the same title (:func:`~paperz.pipeline.references.titles_equivalent`
-   — canonical equality, subtitle truncation before a ``:``/`` - ``, or canonical similarity
-   >= :data:`SEARCH_TITLE_SIMILARITY`; a strict superset title such as "X in French"/"X (v2)" is
-   a different work and never matches) AND year within ±1 when both years are known AND
-   first-author surname equal when both are known. On a match the cited paper is
-   found-or-created through the dedup/upsert helpers
+   **No S2 ``search_match`` and no Crossref call happen here** — the title searches moved to the
+   background job.
+3. **Title search** (:func:`search_title`), used only by the ``reference-search`` job
+   (:mod:`paperz.queue.reference_search`), which works from the stored ``raw_*`` columns: S2
+   ``search/match`` first, Crossref ``query.bibliographic`` **only when S2 answered** with no
+   confident match (``SourceUnavailable`` stops the run instead — no silent Crossref fallback).
+   Results are cached in ``external_cache`` under ``refsearch:<source>:<canonical title>``
+   (including negative results); cache hits are free against the job's query budget.
+
+   A candidate is accepted only on a **confident match** (:func:`is_confident_match`): the titles
+   are essentially the same title (:func:`~paperz.pipeline.references.titles_equivalent`) AND
+   year within ±1 when both years are known AND first-author surname equal when both are known.
+   On a match the cited paper is found-or-created through the dedup/upsert helpers
    (:func:`~paperz.pipeline.dedup.find_existing`, :func:`~paperz.pipeline.upsert.upsert_paper`)
-   and ``cited_id`` is set on the raw citation; if an edge to that paper already exists, the raw
+   and linked by :func:`link_citation_edge`; if an edge to that paper already exists, the raw
    citation is **merged into it** (sources unioned, contexts deduplicated by sentence, the raw
    row deleted) — never are two citations created to the same cited paper.
 
-   The pass is bounded: at most :data:`MAX_SEARCHES_PER_PAPER` source queries per paper
-   (counting S2 and Crossref queries alike); past the cap the remaining references stay raw.
-   Source unavailability (:class:`~paperz.contracts.sources.SourceUnavailable`, e.g. an open
-   breaker) never fails the step: the pass stops searching, leaves the remaining references raw
-   (they are retried on the next reprocess), and records what happened in
-   :class:`ResolutionStats`. Re-running is idempotent: resolved edges are no longer raw, and
-   re-parsing matches the GROBID references onto them by title, so nothing is duplicated.
-
    A raw citation that **stays raw** keeps its structured fields (``citations.raw_*``) and
-   gains the title/year/first author this pass recovered where the columns are still NULL
+   gains the title/year/first author the current pass recovered where the columns are still NULL
    (:func:`_keep_raw_fields`) — resolved rows keep whatever was stored (the fields are ignored
    for them).
 """
@@ -54,8 +59,9 @@ citations of its own. This module gives both a way to become resolved edges:
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -67,6 +73,7 @@ from paperz.contracts.parsing import ParsedDocument
 from paperz.contracts.repos import CachedResponse, CacheRepo
 from paperz.contracts.sources import (
     ExternalIds,
+    Identifier,
     SourceAuthor,
     SourceClient,
     SourceError,
@@ -76,6 +83,7 @@ from paperz.contracts.sources import (
 )
 from paperz.core.http import utcnow
 from paperz.core.ratelimit import CACHE_TTL_S
+from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.papers import Citation, Paper
 from paperz.pipeline.citation_keys import author_surname
 from paperz.pipeline.dedup import find_existing
@@ -89,31 +97,32 @@ from paperz.pipeline.references import (
     titles_equivalent,
 )
 from paperz.pipeline.upsert import upsert_paper
+from paperz.references.identifiers import extract_external_ids
+from paperz.references.web import is_web_reference
 
 __all__ = [
-    "MAX_SEARCHES_PER_PAPER",
-    "MAX_SEARCHES_SEED_PAPER",
     "SEARCH_TITLE_SIMILARITY",
     "SEARCH_YEAR_TOLERANCE",
     "SEARCH_YEAR_TOLERANCE_SAME_AUTHOR",
+    "BudgetExhausted",
+    "IdentifierStageStats",
     "RawReferenceFields",
     "ResolutionStats",
+    "SearchBudget",
+    "classify_raw_edge",
+    "edge_identifiers",
     "extract_url",
+    "id_record_contradicts",
     "is_confident_match",
     "is_plausible_reference_title",
+    "link_citation_edge",
     "parse_raw_reference",
-    "resolve_raw_references",
+    "resolve_edges_by_identifiers",
+    "search_title",
+    "stage_raw_references",
 ]
 
 logger = logging.getLogger(__name__)
-
-#: Hard cap on source queries (S2 match + Crossref search together) per paper per pass.
-MAX_SEARCHES_PER_PAPER = 60
-
-#: The cap for a library paper (the user added it): its references matter most, and a recent
-#: paper may have most of its ~100+ references only in its PDF, each
-#: costing up to two searches (S2, then Crossref). Searches are rate-limited and free.
-MAX_SEARCHES_SEED_PAPER = 240
 
 #: Exact (canonical) titles at least this long are trusted even when the first-author surnames
 #: differ, as long as the years agree (both known, within ±1): GROBID often mangles author lists
@@ -522,49 +531,7 @@ def _exact_long_title_same_year(candidate: SourcePaper, fields: RawReferenceFiel
     return exact and long_enough and years_agree
 
 
-# --- stats -----------------------------------------------------------------------
-
-
-@dataclass
-class ResolutionStats:
-    """What :func:`resolve_raw_references` did (logged by the parse step)."""
-
-    raw: int = 0
-    """Raw citations considered."""
-    resolved: int = 0
-    """Raw citations that got a ``cited_id`` (newly resolved edges)."""
-    merged_into_existing: int = 0
-    """Raw citations folded into an already-resolved edge to the same paper (row deleted)."""
-    local_matches: int = 0
-    """Of the resolved, how many the local dedup found without any network call."""
-    skipped_no_title: int = 0
-    """Raw citations without a usable (plausible) title — left raw."""
-    skipped_self: int = 0
-    """Matches pointing at the citing paper itself — left raw."""
-    left_unresolved: int = 0
-    """Searched but no confident match — left raw."""
-    searches: int = 0
-    """Source queries issued (S2 match + Crossref search)."""
-    capped: bool = False
-    """The search cap stopped the pass while resolvable references remained."""
-    sources_unavailable: list[str] = field(default_factory=list)
-    """Sources that raised ``SourceUnavailable`` during the pass."""
-    junk_removed: int = 0
-    """S2-only raw citations whose title fails the junk filter, deleted (see
-    :func:`_is_stored_s2_junk`)."""
-
-
-def _is_stored_s2_junk(edge: Citation) -> bool:
-    """Whether a raw citation is an S2 id-less "reference" the resolve step's junk filter would
-    now reject: S2 is its only source and its title (the raw text without the ``(YYYY)`` suffix
-    the resolve step appends) fails :func:`is_plausible_reference_title`."""
-    if edge.cited_id is not None or set(edge.sources or []) != {SourceName.S2.value}:
-        return False
-    title = _TRAILING_YEAR_RE.sub("", edge.raw_reference or "").strip()
-    return bool(title) and not is_plausible_reference_title(title)
-
-
-# --- cached search ---------------------------------------------------------------
+# --- cached search (the background job's title searches) ------------------------------------
 
 
 def _search_cache_key(source: SourceName, query: str) -> str:
@@ -607,36 +574,377 @@ def _decode_paper(payload: Any) -> SourcePaper | None:
     return None if payload is None else SourcePaper.model_validate(payload)
 
 
-# --- the pass --------------------------------------------------------------------
+# --- raw-edge helpers shared by the parse staging and the background job -----------------
 
 
-async def resolve_raw_references(
+def edge_identifiers(edge: Citation) -> ExternalIds:
+    """The external identifiers written in the raw edge's link (``raw_url``) and text
+    (``raw_reference``, ``raw_venue``) — see
+    :func:`paperz.references.identifiers.extract_external_ids`."""
+    return extract_external_ids(edge.raw_url, edge.raw_reference, edge.raw_venue)
+
+
+def edge_title(edge: Citation) -> str | None:
+    """The raw edge's written title: the stored ``raw_title`` when present, else a title parsed
+    from ``raw_reference``."""
+    if edge.raw_title:
+        return edge.raw_title
+    return parse_raw_reference(edge.raw_reference or "").title
+
+
+def edge_fields(edge: Citation) -> RawReferenceFields:
+    """The search fields of a raw edge **from the stored ``raw_*`` columns only** (never a
+    re-parse): the stored title/year win, the first author is recovered from ``raw_reference``
+    when ``raw_authors`` is a display form."""
+    fields = parse_raw_reference(edge.raw_reference or "")
+    title = edge.raw_title if edge.raw_title is not None else fields.title
+    year = edge.raw_year if edge.raw_year is not None else fields.year
+    return RawReferenceFields(title=title, year=year, first_author=fields.first_author)
+
+
+def id_record_contradicts(written_title: str | None, record_title: str | None) -> bool:
+    """Whether an id-matched record's title **contradicts** the written title: both titles known
+    and plausible, not essentially the same title
+    (:func:`~paperz.pipeline.references.titles_equivalent`), and with a low similarity
+    (< :data:`SEARCH_TITLE_SIMILARITY`). A non-plausible written title never blocks the id."""
+    if not written_title or not record_title:
+        return False
+    if not is_plausible_reference_title(written_title) or not is_plausible_reference_title(
+        record_title
+    ):
+        return False
+    if titles_equivalent(written_title, record_title):
+        return False
+    return (
+        title_similarity(canonical_title(written_title), canonical_title(record_title))
+        < SEARCH_TITLE_SIMILARITY
+    )
+
+
+def classify_raw_edge(edge: Citation) -> ReferenceSearchStatus:
+    """The search status of a raw edge that no stage could link: a **web reference** (its link is
+    on a non-scholarly host and is not a PDF — :func:`~paperz.references.web.is_web_reference`, on
+    the stored ``raw_url`` or the URL inside ``raw_reference``) → ``web``; no plausible title →
+    ``not_searchable``; otherwise → ``pending`` (the background job title-searches it)."""
+    url = edge.raw_url or (extract_url(edge.raw_reference or "") if edge.raw_reference else None)
+    if url is not None and is_web_reference(url):
+        return ReferenceSearchStatus.WEB
+    title = edge_title(edge)
+    if not title or not is_plausible_reference_title(title):
+        return ReferenceSearchStatus.NOT_SEARCHABLE
+    return ReferenceSearchStatus.PENDING
+
+
+async def link_citation_edge(
+    session: AsyncSession,
+    *,
+    citing: Paper,
+    edge: Citation,
+    cited: Paper,
+    source_used: str | None,
+    resolved_by_cited: dict[UUID, Citation],
+) -> str:
+    """Link the raw ``edge`` to ``cited`` under the unchanged link/merge rules: skip
+    self-citations (``"self"``); merge into an existing edge to the same cited paper — sources
+    unioned, contexts deduplicated by sentence, the raw row deleted (``"merged"``); otherwise set
+    ``cited_id``, clear ``search_status`` and add ``source_used`` to ``sources`` (``"linked"``).
+    ``resolved_by_cited`` maps cited paper id → the citing paper's existing edge to it."""
+    if cited.id == citing.id:
+        return "self"
+    existing = resolved_by_cited.get(cited.id)
+    if existing is not None and existing.id != edge.id:
+        # Never two citations to the same cited paper: merge the raw edge into the existing
+        # one (sources unioned, contexts deduplicated by sentence) and delete the raw row.
+        union = set(existing.sources or []) | set(edge.sources or [])
+        if source_used:
+            union.add(source_used)
+        existing.sources = sorted(union)
+        elements = context_elements(existing.contexts)
+        seen = {e["sentence"] for e in elements if isinstance(e.get("sentence"), str)}
+        for element in context_elements(edge.contexts):
+            if isinstance(element.get("sentence"), str) and element["sentence"] not in seen:
+                seen.add(element["sentence"])
+                elements.append(element)
+        existing.contexts = elements
+        await session.delete(edge)
+        await session.flush()
+        return "merged"
+    edge.cited_id = cited.id
+    edge.search_status = None
+    if source_used:
+        edge.sources = sorted(set(edge.sources or []) | {source_used})
+    await session.flush()
+    resolved_by_cited[cited.id] = edge
+    return "linked"
+
+
+async def _resolved_by_cited(session: AsyncSession, citing_id: UUID) -> dict[UUID, Citation]:
+    """{cited paper id: the citing paper's existing linked edge to it}."""
+    rows = (
+        (
+            await session.execute(
+                select(Citation).where(
+                    Citation.citing_id == citing_id, Citation.cited_id.is_not(None)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {row.cited_id: row for row in rows if row.cited_id is not None}
+
+
+# --- the identifier stage ----------------------------------------------------------------
+
+
+@dataclass
+class IdentifierStageStats:
+    """What :func:`resolve_edges_by_identifiers` did."""
+
+    linked: int = 0
+    """Raw edges linked by identifier (local id hit or S2 batch record)."""
+    merged_into_existing: int = 0
+    self_skipped: int = 0
+    stubs_from_unknown_ids: int = 0
+    """Edges whose id S2 does not know: linked to a reference created from the id plus the
+    written fields."""
+    s2_unavailable: bool = False
+    """S2 raised ``SourceUnavailable``: the remaining edges stay raw and pending; the stage
+    stops."""
+    s2_permanent_error: bool = False
+    """S2 raised a permanent ``SourceError`` on the batch: no answer, so no stub is created
+    from an unknown id either; the remaining edges stay raw and pending."""
+    decided: set[UUID] = field(default_factory=set)
+    """Ids of the edges this stage linked, merged or skipped (self-citation)."""
+    linked_cited_ids: set[UUID] = field(default_factory=set)
+    """The cited papers this stage linked to (for the caller's metadata fetch)."""
+
+
+async def resolve_edges_by_identifiers(
+    session: AsyncSession,
+    *,
+    citing: Paper,
+    edges: list[Citation],
+    clients: Mapping[SourceName, SourceClient],
+    now: datetime | None = None,
+) -> IdentifierStageStats:
+    """The identifier stage: link raw ``edges`` whose link/text carries an identifier, without
+    any title search.
+
+    1. local lookup by id (:func:`~paperz.pipeline.dedup.find_existing` with each
+       :class:`~paperz.contracts.sources.Identifier`), no network;
+    2. otherwise **one** S2 ``get_papers`` call for all remaining identifiers of the paper. An S2
+       record is accepted unless its title contradicts the written title
+       (:func:`id_record_contradicts`); a record created from an S2 record has its metadata, so
+       it gets ``metadata_fetched_at = now``;
+    3. an id S2 does not know (a ``None`` slot) still links: to a reference created from the id
+       plus the written fields, exactly like the GROBID ``idno`` path
+       (:class:`~paperz.contracts.sources.SourceName.REGEX_EXTRACTED` stub, ``discovered_from``
+       = the citing paper); its metadata is fetched later (the ``references`` step or the
+       backfill).
+
+    The link/merge rules are :func:`link_citation_edge`'s. S2 ``SourceUnavailable`` (or a
+    permanent ``SourceError`` on the batch) stops the stage without raising: the remaining edges
+    stay raw (``pending``) for the background job, which retries the identifier stage.
+    """
+    stats = IdentifierStageStats()
+    stamp = now or utcnow()
+    s2 = clients.get(SourceName.S2)
+    resolved_by_cited = await _resolved_by_cited(session, citing.id)
+    remaining: list[tuple[Citation, ExternalIds]] = []
+    for edge in edges:
+        ids = edge_identifiers(edge)
+        if ids.is_empty():
+            continue
+        found: Paper | None = None
+        for identifier in ids.identifiers():
+            found = await find_existing(session, identifier)
+            if found is not None:
+                break
+        if found is not None and not id_record_contradicts(edge_title(edge), found.title):
+            stats.decided.add(edge.id)
+            if found.id != citing.id:
+                stats.linked_cited_ids.add(found.id)
+            outcome = await link_citation_edge(
+                session,
+                citing=citing,
+                edge=edge,
+                cited=found,
+                source_used=None,
+                resolved_by_cited=resolved_by_cited,
+            )
+            if outcome == "linked":
+                stats.linked += 1
+            elif outcome == "merged":
+                stats.merged_into_existing += 1
+            else:
+                stats.self_skipped += 1
+            continue
+        remaining.append((edge, ids))
+    if not remaining or s2 is None:
+        return stats
+
+    identifiers: list[Identifier] = []
+    for _edge, ids in remaining:
+        identifiers.extend(ids.identifiers())
+    try:
+        batch = await s2.get_papers(identifiers)
+    except SourceUnavailable:
+        logger.info(
+            "reference resolution: S2 batch unavailable; %d identifier edge(s) of paper %s "
+            "stay pending",
+            len(remaining),
+            citing.id,
+        )
+        stats.s2_unavailable = True
+        return stats
+    except SourceError as exc:
+        logger.warning(
+            "reference resolution: S2 batch failed permanently (%s); %d identifier edge(s) of "
+            "paper %s stay pending",
+            exc,
+            len(remaining),
+            citing.id,
+        )
+        stats.s2_permanent_error = True
+        return stats
+
+    index = 0
+    for edge, ids in remaining:
+        record: SourcePaper | None = None
+        for _identifier in ids.identifiers():
+            candidate = batch[index]
+            index += 1
+            if candidate is not None:
+                record = candidate
+                break
+        if record is not None:
+            if id_record_contradicts(edge_title(edge), record.title):
+                # The id points at a different work than the written title says (S2 data
+                # error): do not link by id; the title search decides.
+                continue
+            stats.decided.add(edge.id)
+            cited = await find_existing(session, record)
+            if cited is None:
+                result = await upsert_paper(session, record, discovered_from=citing.id)
+                cited = result.paper
+                # A record created from an S2 record has its metadata.
+                cited.metadata_fetched_at = stamp
+            outcome = await link_citation_edge(
+                session,
+                citing=citing,
+                edge=edge,
+                cited=cited,
+                source_used=record.source.value,
+                resolved_by_cited=resolved_by_cited,
+            )
+            if cited.id != citing.id:
+                stats.linked_cited_ids.add(cited.id)
+            if outcome == "linked":
+                stats.linked += 1
+            elif outcome == "merged":
+                stats.merged_into_existing += 1
+            else:
+                stats.self_skipped += 1
+            continue
+        # An id S2 does not know: a reference created from the id plus the written fields, like
+        # the GROBID idno path.
+        fields = edge_fields(edge)
+        source_paper = SourcePaper(
+            source=SourceName.REGEX_EXTRACTED,
+            ids=ids,
+            title=fields.title,
+            authors=[SourceAuthor(name=fields.first_author)] if fields.first_author else [],
+            year=fields.year if fields.year is not None else edge.raw_year,
+            venue=edge.raw_venue,
+        )
+        stats.decided.add(edge.id)
+        cited = await find_existing(session, source_paper)
+        if cited is None:
+            result = await upsert_paper(session, source_paper, discovered_from=citing.id)
+            cited = result.paper
+            stats.stubs_from_unknown_ids += 1
+        outcome = await link_citation_edge(
+            session,
+            citing=citing,
+            edge=edge,
+            cited=cited,
+            source_used=None,
+            resolved_by_cited=resolved_by_cited,
+        )
+        if cited.id != citing.id:
+            stats.linked_cited_ids.add(cited.id)
+        if outcome == "linked":
+            stats.linked += 1
+        elif outcome == "merged":
+            stats.merged_into_existing += 1
+        else:
+            stats.self_skipped += 1
+    return stats
+
+
+# --- parse-time staging -------------------------------------------------------------------
+
+
+@dataclass
+class ResolutionStats:
+    """What :func:`stage_raw_references` did (logged by the parse step)."""
+
+    raw: int = 0
+    """Raw citations considered."""
+    resolved: int = 0
+    """Raw citations that got a ``cited_id`` (local dedup + identifier stage)."""
+    merged_into_existing: int = 0
+    """Raw citations folded into an already-resolved edge to the same paper (row deleted)."""
+    local_matches: int = 0
+    """Of the resolved, how many the local fuzzy dedup found without any network call."""
+    linked_by_id: int = 0
+    """Of the resolved, how many the identifier stage linked."""
+    stubs_from_unknown_ids: int = 0
+    """Identifier edges S2 does not know, linked to a reference created from the id."""
+    skipped_self: int = 0
+    """Matches pointing at the citing paper itself — left raw."""
+    junk_removed: int = 0
+    """S2-only raw citations whose title fails the junk filter, deleted (see
+    :func:`_is_stored_s2_junk`)."""
+    web: int = 0
+    """Raw edges classified as web references (never searched)."""
+    not_searchable: int = 0
+    """Raw edges with no plausible title (never searched)."""
+    pending: int = 0
+    """Raw edges left ``pending`` for the background reference-search job."""
+    sources_unavailable: list[str] = field(default_factory=list)
+    """Sources that raised ``SourceUnavailable`` during the identifier stage."""
+
+
+def _is_stored_s2_junk(edge: Citation) -> bool:
+    """Whether a raw citation is an S2 id-less "reference" the resolve step's junk filter would
+    now reject: S2 is its only source and its title (the raw text without the ``(YYYY)`` suffix
+    the resolve step appends) fails :func:`is_plausible_reference_title`."""
+    if edge.cited_id is not None or set(edge.sources or []) != {SourceName.S2.value}:
+        return False
+    title = _TRAILING_YEAR_RE.sub("", edge.raw_reference or "").strip()
+    return bool(title) and not is_plausible_reference_title(title)
+
+
+async def stage_raw_references(
     session: AsyncSession,
     *,
     citing: Paper,
     clients: Mapping[SourceName, SourceClient],
     doc: ParsedDocument | None = None,
-    cache: CacheRepo | None = None,
-    max_searches: int = MAX_SEARCHES_PER_PAPER,
+    now: datetime | None = None,
 ) -> ResolutionStats:
-    """Resolve the citing paper's raw citations (``cited_id IS NULL``) by title search — see the
-    module docstring. Bounded to ``max_searches`` source queries; source unavailability stops the
-    searching without raising (the remaining references stay raw and are retried on the next
-    reprocess of the parse step). Never enqueues anything; the parse step owns that.
+    """Stage the citing paper's raw citations (``cited_id IS NULL``) at parse time — see the
+    module docstring: junk filter, local dedup, identifier stage, classification. **No title
+    search happens here** (that is the background ``reference-search`` job's work); source
+    unavailability in the identifier stage never raises — the affected edges stay raw and
+    ``pending``.
 
     ``doc`` is the parsed document of the current parse run (used to recover precise
-    title/authors/year for GROBID-created raw edges). Idempotent.
+    title/authors/year for GROBID-created raw edges in the local dedup). Idempotent.
     """
     stats = ResolutionStats()
-    s2 = clients.get(SourceName.S2)
-    crossref = clients.get(SourceName.CROSSREF)
-    # TitleMatchSource is a method-only runtime-checkable protocol: check
-    # isinstance, not hasattr — see paperz.contracts.sources.TitleMatchSource.
-    if s2 is not None and not isinstance(s2, TitleMatchSource):
-        s2 = None
-    if crossref is not None and not hasattr(crossref, "search_bibliographic"):
-        crossref = None
-
     edges = (
         (
             await session.execute(
@@ -648,7 +956,8 @@ async def resolve_raw_references(
         .scalars()
         .all()
     )
-    raw_edges = []
+    raw_edges: list[Citation] = []
+    raw_ids: list[UUID] = []
     for e in edges:
         if e.cited_id is not None:
             continue
@@ -658,27 +967,28 @@ async def resolve_raw_references(
             stats.junk_removed += 1
             continue
         raw_edges.append(e)
+        raw_ids.append(e.id)
     if stats.junk_removed:
         await session.flush()
-    resolved_by_cited: dict[UUID, Citation] = {
-        e.cited_id: e for e in edges if e.cited_id is not None
-    }
     stats.raw = len(raw_edges)
     if not raw_edges:
         return stats
+    resolved_by_cited = await _resolved_by_cited(session, citing.id)
 
+    # 1. Local fuzzy dedup first — no network. find_existing's fuzzy rule needs title + first
+    #    author + year; without all three only an id match is possible and we have no ids here
+    #    (the identifier stage owns those).
+    remaining: list[Citation] = []
+    local_decided: set[UUID] = set()
     for edge in raw_edges:
+        edge_id = edge.id
         fields = _fields_for_edge(edge, doc)
-        if fields.title is None or not is_plausible_reference_title(fields.title):
-            stats.skipped_no_title += 1
-            _keep_raw_fields(edge, fields)
-            continue
-
-        # 0. Local dedup first — no network. find_existing's fuzzy rule needs title + first
-        # author + year; without all three only an id match is possible and we have no ids.
-        cited: Paper | None = None
-        source_used: str | None = None
-        if fields.title and fields.surname and fields.year is not None:
+        if (
+            fields.title
+            and fields.surname
+            and fields.year is not None
+            and is_plausible_reference_title(fields.title)
+        ):
             local = SourcePaper(
                 source=SourceName.REGEX_EXTRACTED,
                 ids=ExternalIds(),
@@ -688,137 +998,155 @@ async def resolve_raw_references(
             )
             cited = await find_existing(session, local)
             if cited is not None:
-                stats.local_matches += 1
-
-        # 1./2. Title search: S2 search/match, then Crossref bibliographic.
-        if cited is None:
-            both_down = (
-                "s2" in stats.sources_unavailable and "crossref" in stats.sources_unavailable
-            )
-            if stats.searches < max_searches and not both_down:
-                candidate = await _search_title(
-                    fields,
-                    s2=s2,
-                    crossref=crossref,
-                    cache=cache,
-                    stats=stats,
-                    max_searches=max_searches,
+                outcome = await link_citation_edge(
+                    session,
+                    citing=citing,
+                    edge=edge,
+                    cited=cited,
+                    source_used=None,
+                    resolved_by_cited=resolved_by_cited,
                 )
-                if candidate is not None:
-                    cited = await find_existing(session, candidate)
-                    if cited is None:
-                        result = await upsert_paper(session, candidate, discovered_from=citing.id)
-                        cited = result.paper
-                        # A brand-new stub is a reference: unprocessed, never enqueued.
-                    source_used = candidate.source.value
-            elif stats.searches >= max_searches:
-                # The cap stopped us from searching this edge.
-                stats.capped = True
+                local_decided.add(edge_id)
+                if outcome == "linked":
+                    stats.resolved += 1
+                    stats.local_matches += 1
+                elif outcome == "merged":
+                    stats.merged_into_existing += 1
+                else:
+                    stats.skipped_self += 1
+                continue
+        remaining.append(edge)
 
-        if cited is None:
-            stats.left_unresolved += 1
-            _keep_raw_fields(edge, fields)
-            continue
-        if cited.id == citing.id:
-            stats.skipped_self += 1
-            _keep_raw_fields(edge, fields)
-            continue
+    # 2. The identifier stage (local id lookup, then one S2 batch).
+    id_stats = await resolve_edges_by_identifiers(
+        session, citing=citing, edges=remaining, clients=clients, now=now
+    )
+    stats.linked_by_id = id_stats.linked
+    stats.stubs_from_unknown_ids = id_stats.stubs_from_unknown_ids
+    stats.resolved += id_stats.linked
+    stats.merged_into_existing += id_stats.merged_into_existing
+    stats.skipped_self += id_stats.self_skipped
+    if id_stats.s2_unavailable or id_stats.s2_permanent_error:
+        stats.sources_unavailable.append(SourceName.S2.value)
+    # Edges decided by either stage (linked / merged / self-skipped) must not be touched again —
+    # a merged edge's row is deleted, so decide by the ids captured while they were live.
+    decided = local_decided | id_stats.decided
+    still_raw = [
+        edge for edge_id, edge in zip(raw_ids, raw_edges, strict=True) if edge_id not in decided
+    ]
 
-        existing = resolved_by_cited.get(cited.id)
-        if existing is not None and existing.id != edge.id:
-            # Never two citations to the same cited paper: merge the raw edge into the existing
-            # one (sources unioned, contexts deduplicated by sentence) and delete the raw row.
-            union = set(existing.sources or []) | set(edge.sources or [])
-            if source_used:
-                union.add(source_used)
-            existing.sources = sorted(union)
-            elements = context_elements(existing.contexts)
-            seen = {e["sentence"] for e in elements if isinstance(e.get("sentence"), str)}
-            for element in context_elements(edge.contexts):
-                if isinstance(element.get("sentence"), str) and element["sentence"] not in seen:
-                    seen.add(element["sentence"])
-                    elements.append(element)
-            existing.contexts = elements
-            await session.delete(edge)
-            await session.flush()
-            stats.merged_into_existing += 1
-            continue
-
-        edge.cited_id = cited.id
-        if source_used:
-            edge.sources = sorted(set(edge.sources or []) | {source_used})
-        await session.flush()
-        resolved_by_cited[cited.id] = edge
-        stats.resolved += 1
-
+    # 3. Classification of the edges still raw (a re-parse resets their status here).
+    for edge in still_raw:
+        fields = _fields_for_edge(edge, doc)
+        _keep_raw_fields(edge, fields)
+        status = classify_raw_edge(edge)
+        edge.search_status = status
+        if status is ReferenceSearchStatus.WEB:
+            stats.web += 1
+        elif status is ReferenceSearchStatus.NOT_SEARCHABLE:
+            stats.not_searchable += 1
+        else:
+            stats.pending += 1
     await session.flush()
     return stats
 
 
-async def _search_title(
+# --- the background job's title search --------------------------------------------------------
+
+
+class BudgetExhausted(Exception):
+    """The run's query/time budget is spent — raised by :meth:`SearchBudget.spend`; the job
+    catches it, leaves the current edge pending and stops the run."""
+
+
+@dataclass
+class SearchBudget:
+    """The background run's budget: at most ``max_queries`` **real** source queries (cache hits
+    are free) and, when ``deadline`` is set, no work past that wall-clock time. ``now`` is
+    injectable, so tests never sleep."""
+
+    max_queries: int
+    deadline: datetime | None = None
+    now: Callable[[], datetime] = utcnow
+    queries: int = 0
+
+    def spend(self) -> None:
+        """Account one real source query, or raise :class:`BudgetExhausted` when the budget is
+        spent (checked before the query, so the edge stays pending)."""
+        if self.queries >= self.max_queries:
+            raise BudgetExhausted("query cap reached")
+        if self.deadline is not None and self.now() >= self.deadline:
+            raise BudgetExhausted("time budget reached")
+        self.queries += 1
+
+
+async def search_title(
     fields: RawReferenceFields,
     *,
     s2: Any,
     crossref: Any,
     cache: CacheRepo | None,
-    stats: ResolutionStats,
-    max_searches: int,
-) -> SourcePaper | None:
-    """Query S2 ``search/match`` and (when S2 yields no confident match) Crossref, and return
-    the best confident candidate — or ``None``. Cache hits are served from ``external_cache``
-    and do **not** count against the search cap (only real source queries do). Updates ``stats``
-    (search count, unavailable sources); raises nothing: ``SourceUnavailable`` marks the source
-    down for the rest of the pass, other permanent ``SourceError``s are logged and skipped."""
+    budget: SearchBudget,
+) -> tuple[SourcePaper | None, str | None, bool]:
+    """Title-search one raw reference for the background job: S2 ``search/match`` first, then
+    Crossref ``query.bibliographic`` — **only when S2 answered** (a live answer or a cache hit)
+    with no confident match. Returns ``(candidate, source, answered)``: the first confident
+    match with the source that found it, and whether any source gave a definite answer at all.
+
+    ``SourceUnavailable`` propagates (the job stops the run: the edge stays pending and no
+    Crossref call is made while S2 is down). A permanent ``SourceError`` counts as "no answer
+    from that source": it is logged, contributes nothing, and does not stop the run — so
+    ``answered`` stays False and the caller leaves the edge pending. Cache hits do not spend
+    budget. Results (including negative ones) are cached under
+    ``refsearch:<source>:<canonical title>``; an unavailable source is never cached.
+    """
     assert fields.title is not None
     title = fields.title
-    scored: list[tuple[float, int, SourcePaper]] = []
 
     # --- S2 search/match -------------------------------------------------------------
-    if s2 is not None and SourceName.S2.value not in stats.sources_unavailable:
+    # TitleMatchSource is a method-only runtime-checkable protocol: check
+    # isinstance, not hasattr — see paperz.contracts.sources.TitleMatchSource.
+    if s2 is not None and not isinstance(s2, TitleMatchSource):
+        s2 = None
+    s2_answered = s2 is None  # no S2 client: nothing to wait for
+    if s2 is not None:
         paper: SourcePaper | None = None
         payload, hit = await _peek_search_cache(cache, SourceName.S2, title)
         if hit:
             paper = _decode_paper(payload)
-        elif stats.searches < max_searches:
-            stats.searches += 1
+            s2_answered = True
+        else:
+            budget.spend()
             try:
                 paper = await s2.search_match(title)
             except SourceUnavailable:
-                logger.info("reference resolution: S2 unavailable; falling back to Crossref")
-                stats.sources_unavailable.append(SourceName.S2.value)
+                raise
             except SourceError as exc:
-                logger.warning("reference resolution: S2 title search failed permanently: %s", exc)
+                logger.warning("reference search: S2 title search failed permanently: %s", exc)
+                paper = None
             else:
+                s2_answered = True
                 await _store_search_cache(cache, SourceName.S2, title, _encode_paper(paper))
         if paper is not None and is_confident_match(paper, fields):
-            scored.append(
-                (
-                    title_similarity(canonical_title(title), canonical_title(paper.title or "")),
-                    0,
-                    paper,
-                )
-            )
+            return paper, SourceName.S2.value, True
 
-    if scored:
-        return max(scored, key=lambda c: (c[0], -c[1]))[2]
-
-    # --- Crossref bibliographic search ------------------------------------------------
-    if crossref is not None and SourceName.CROSSREF.value not in stats.sources_unavailable:
+    # --- Crossref bibliographic search — only when S2 answered --------------------------
+    if s2_answered and crossref is not None and hasattr(crossref, "search_bibliographic"):
         papers: list[SourcePaper] = []
         payload, hit = await _peek_search_cache(cache, SourceName.CROSSREF, title)
         if hit:
             papers = [SourcePaper.model_validate(item) for item in payload]
-        elif stats.searches < max_searches:
-            stats.searches += 1
+        else:
+            budget.spend()
             try:
                 papers = await crossref.search_bibliographic(title, rows=5)
             except SourceUnavailable:
-                logger.info("reference resolution: Crossref unavailable; leaving references raw")
-                stats.sources_unavailable.append(SourceName.CROSSREF.value)
+                raise
             except SourceError as exc:
                 logger.warning(
-                    "reference resolution: Crossref title search failed permanently: %s", exc
+                    "reference search: Crossref title search failed permanently: %s", exc
                 )
+                papers = []
             else:
                 await _store_search_cache(
                     cache,
@@ -826,17 +1154,7 @@ async def _search_title(
                     title,
                     json.dumps([p.model_dump(mode="json") for p in papers]),
                 )
-        for position, paper in enumerate(papers):
+        for paper in papers:
             if is_confident_match(paper, fields):
-                scored.append(
-                    (
-                        title_similarity(
-                            canonical_title(title), canonical_title(paper.title or "")
-                        ),
-                        position + 1,
-                        paper,
-                    )
-                )
-    if not scored:
-        return None
-    return max(scored, key=lambda c: (c[0], -c[1]))[2]
+                return paper, SourceName.CROSSREF.value, True
+    return None, None, s2_answered

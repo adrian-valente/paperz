@@ -647,7 +647,10 @@ async def list_citations(
     (in the library) or ``stub`` (a reference); unresolvable references carry only
     ``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed
     from ``raw_reference`` at read time when the columns are NULL) so the page can show a title
-    and a link for them. Edges carry their effective citation types (human override wins), the
+    and a link for them. Raw edges carry their search state: ``kind = web`` for web references
+    (non-scholarly link, not a PDF — shown as written, with an Open link, never searched) and
+    ``search_pending`` while the background ``reference-search`` job is still looking them up.
+    Edges carry their effective citation types (human override wins), the
     LLM suggestion when overridden, and the structured citation contexts."""
     paper = await session.get(Paper, paper_id)
     if paper is None:

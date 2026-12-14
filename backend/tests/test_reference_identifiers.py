@@ -7,6 +7,7 @@ from paperz.contracts.sources import ExternalIds
 from paperz.parsing.tei import parse_tei
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
 from paperz.references.identifiers import (
+    extract_external_ids,
     is_valid_arxiv_id,
     is_valid_doi,
     normalize_arxiv_value,
@@ -134,3 +135,137 @@ def test_no_stub_from_invalid_identifier_backstop() -> None:
     ref = ParsedReference(key="b1", title="Table junk", doi="<0.0010.01028/35/7")
     source_paper = _ref_source_paper(ref)
     assert source_paper.ids.is_empty()
+
+
+# --- extraction from a raw reference's link and text (R1) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw_url,raw_reference,raw_venue,expected",
+    [
+        # arXiv URLs: abs and pdf, new and old ids, version dropped, www./uppercase variants
+        ("https://arxiv.org/abs/2101.00001", None, None, ExternalIds(arxiv_id="2101.00001")),
+        ("https://arxiv.org/abs/2101.00001v2", None, None, ExternalIds(arxiv_id="2101.00001")),
+        (
+            "https://arxiv.org/pdf/hep-th/9901001.pdf",
+            None,
+            None,
+            ExternalIds(arxiv_id="hep-th/9901001"),
+        ),
+        ("https://arxiv.org/pdf/2401.12345", None, None, ExternalIds(arxiv_id="2401.12345")),
+        ("http://www.arxiv.org/abs/2101.00001", None, None, ExternalIds(arxiv_id="2101.00001")),
+        ("HTTPS://ARXIV.ORG/ABS/2101.00001", None, None, ExternalIds(arxiv_id="2101.00001")),
+        ("https://export.arxiv.org/abs/2101.00001", None, None, ExternalIds(arxiv_id="2101.00001")),
+        # arXiv in text
+        (None, "arXiv:2101.00001", None, ExternalIds(arxiv_id="2101.00001")),
+        (None, "arXiv preprint arXiv:2101.00001", None, ExternalIds(arxiv_id="2101.00001")),
+        (None, "CoRR abs/hep-th/9901001", None, ExternalIds(arxiv_id="hep-th/9901001")),
+        (None, "see arxiv:2101.00001v3.", None, ExternalIds(arxiv_id="2101.00001")),
+        (None, "arXiv: math.GT/0309136", None, ExternalIds(arxiv_id="math.GT/0309136")),
+        # DOI URLs
+        (
+            "https://doi.org/10.1038/s41586-020-2797-9",
+            None,
+            None,
+            ExternalIds(doi="10.1038/s41586-020-2797-9"),
+        ),
+        (
+            "http://dx.doi.org/10.1109/CVPR.2017.121",
+            None,
+            None,
+            ExternalIds(doi="10.1109/cvpr.2017.121"),
+        ),
+        (
+            "https://www.doi.org/10.1145/3442188.3445922",
+            None,
+            None,
+            ExternalIds(doi="10.1145/3442188.3445922"),
+        ),
+        # DOI in text, trailing punctuation stripped
+        (None, "doi:10.1038/nature12373.", None, ExternalIds(doi="10.1038/nature12373")),
+        (None, "DOI 10.1145/3442188.3445922,", None, ExternalIds(doi="10.1145/3442188.3445922")),
+        (
+            None,
+            "https://doi.org/10.1038/nature12373 in the text",
+            None,
+            ExternalIds(doi="10.1038/nature12373"),
+        ),
+        (
+            None,
+            None,
+            "doi:10.1101/2020.05.01.123456v2",
+            ExternalIds(doi="10.1101/2020.05.01.123456"),
+        ),
+        # publisher URLs embedding a DOI
+        (
+            "https://dl.acm.org/doi/10.1145/3442188.3445922",
+            None,
+            None,
+            ExternalIds(doi="10.1145/3442188.3445922"),
+        ),
+        (
+            "https://link.springer.com/article/10.1007/s00146-020-00999-5",
+            None,
+            None,
+            ExternalIds(doi="10.1007/s00146-020-00999-5"),
+        ),
+        (
+            "https://www.sciencedirect.com/science/article/pii/S0092867420301056?via%3Dihub",
+            None,
+            None,
+            ExternalIds(),
+        ),  # a PII is not a DOI
+        # PMID / PMCID URLs
+        ("https://pubmed.ncbi.nlm.nih.gov/12345678/", None, None, ExternalIds(pmid="12345678")),
+        ("https://www.ncbi.nlm.nih.gov/pubmed/12345678", None, None, ExternalIds(pmid="12345678")),
+        (
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC4221872/",
+            None,
+            None,
+            ExternalIds(pmcid="PMC4221872"),
+        ),
+        (
+            "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4221872",
+            None,
+            None,
+            ExternalIds(pmcid="PMC4221872"),
+        ),
+        # combinations
+        (
+            "https://arxiv.org/abs/2101.00001",
+            "Doe, J. Some title. doi:10.5555/test. (2021).",
+            None,
+            ExternalIds(doi="10.5555/test", arxiv_id="2101.00001"),
+        ),
+        # ambiguous: two different values of one kind -> that kind is unknown
+        (
+            "https://doi.org/10.5555/one",
+            "https://doi.org/10.5555/two",
+            None,
+            ExternalIds(),
+        ),
+        (
+            None,
+            "arXiv:2101.00001 and arXiv:2101.00002",
+            None,
+            ExternalIds(),
+        ),
+        # nothing
+        (None, "Doe, J. Some title. (2021).", None, ExternalIds()),
+        (None, None, None, ExternalIds()),
+        ("https://github.com/example-org/repo", None, None, ExternalIds()),
+    ],
+)
+def test_extract_external_ids(
+    raw_url: str | None, raw_reference: str | None, raw_venue: str | None, expected: ExternalIds
+) -> None:
+    assert extract_external_ids(raw_url, raw_reference, raw_venue) == expected
+
+
+def test_extract_external_ids_ignores_invalid_values() -> None:
+    # A table number read as a DOI in the text is not an identifier.
+    ids = extract_external_ids(None, "Row 12. <0.0010.01028/35/7> stuff", None)
+    assert ids == ExternalIds()
+    # A DOI-shaped but invalid prefix (registrant too short) is dropped.
+    ids = extract_external_ids(None, "doi:10.1/x", None)
+    assert ids == ExternalIds()

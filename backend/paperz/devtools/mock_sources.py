@@ -102,13 +102,26 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from paperz.contracts.blobstore import sha256_hex
 from paperz.core.http import SENSITIVE_QUERY_PARAMS
 from paperz.devtools.mock_grobid import (
+    SYNTH_TITLE_WORDS,
     SyntheticDocument,
     attach_grobid_routes,
     grobid_version_of,
     load_tei_index,
+    synth_hash,
+    synth_int,
     synthetic_document,
+    synthetic_title,
+    synthetic_year,
 )
 from paperz.devtools.mock_llm import attach_llm_routes
+
+# The synthetic hash primitives live in :mod:`paperz.devtools.mock_grobid` (the mock TEI and the
+# mock S2 answers derive from one generator); these aliases keep the names used below.
+_TITLE_WORDS = SYNTH_TITLE_WORDS
+_synth_hash = synth_hash
+_synth_int = synth_int
+_synthetic_title = synthetic_title
+_synthetic_year = synthetic_year
 
 logger = logging.getLogger("paperz.devtools.mock_sources")
 
@@ -386,28 +399,6 @@ DATACITE_HOST = "api.datacite.org"
 
 S2_GRAPH_PREFIX = "/graph/v1/paper/"
 
-_TITLE_WORDS = (
-    "attention",
-    "diffusion",
-    "retrieval",
-    "graph",
-    "bayesian",
-    "contrastive",
-    "sparse",
-    "multimodal",
-    "causal",
-    "federated",
-    "topological",
-    "adversarial",
-    "self-supervised",
-    "neuromorphic",
-    "quantum",
-    "stochastic",
-    "hierarchical",
-    "online",
-    "robust",
-    "scalable",
-)
 _VENUES = (
     "Journal of Mock Results",
     "Transactions on Synthetic Intelligence",
@@ -416,14 +407,6 @@ _VENUES = (
 )
 _FIRST_NAMES = ("Ada", "Grace", "Alan", "Edsger", "Barbara", "Donald", "Radia", "Linus")
 _FAMILY_NAMES = ("Venn", "Hopper", "Turing", "Dijkstra", "Liskov", "Knuth", "Perlman", "Torvalds")
-
-
-def _synth_hash(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _synth_int(text: str) -> int:
-    return int(_synth_hash(text)[:16], 16)
 
 
 def synthetic_is_oa(canonical_id: str) -> bool:
@@ -438,16 +421,6 @@ def _synthetic_s2_id(seed: str) -> str:
     return (digest + digest)[:40]
 
 
-def _synthetic_title(seed: str) -> str:
-    h = _synth_int(seed)
-    words = _TITLE_WORDS
-    return (
-        f"Synthetic {words[h % len(words)]} study of "
-        f"{words[(h >> 7) % len(words)]} and {words[(h >> 14) % len(words)]} "
-        f"({_synth_hash(seed)[:8]})"
-    )
-
-
 def _synthetic_author_names(seed: str) -> list[str]:
     h = _synth_int(seed)
     return [
@@ -455,10 +428,6 @@ def _synthetic_author_names(seed: str) -> list[str]:
         f"{_FAMILY_NAMES[(h >> (i * 3 + 1)) % len(_FAMILY_NAMES)]}"
         for i in range(2 + h % 2)
     ]
-
-
-def _synthetic_year(seed: str) -> int:
-    return 2015 + _synth_int(seed) % 10
 
 
 def _synthetic_venue(seed: str) -> str:

@@ -35,6 +35,7 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
+from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
 from paperz.queue.service import OPEN_STATES, authors_by_paper, list_item
@@ -542,11 +543,18 @@ async def edges_out(session: AsyncSession, rows: Sequence[Citation]) -> list[Cit
         citing = by_id[row.citing_id]
         cited = by_id.get(row.cited_id) if row.cited_id is not None else None
         if cited is None:
-            kind = CitationTargetKind.UNRESOLVED
+            # A raw edge: a web reference when the background job classified it so, else
+            # unresolved (pending / no_match / not_searchable / pre-0023 NULL).
+            kind = (
+                CitationTargetKind.WEB
+                if row.search_status == ReferenceSearchStatus.WEB
+                else CitationTargetKind.UNRESOLVED
+            )
         elif not cited.in_library:
             kind = CitationTargetKind.STUB
         else:
             kind = CitationTargetKind.LIBRARY
+        search_pending = cited is None and row.search_status == ReferenceSearchStatus.PENDING
         types, human_override, llm_suggestion = classifications.get(row.id, ([], False, []))
         details = _context_details(row.contexts)
         edges.append(
@@ -555,6 +563,7 @@ async def edges_out(session: AsyncSession, rows: Sequence[Citation]) -> list[Cit
                 citing=item_by_id[citing.id],
                 cited=item_by_id[cited.id] if cited is not None else None,
                 kind=kind,
+                search_pending=search_pending,
                 raw_reference=row.raw_reference,
                 sources=source_names(row.sources),
                 contexts=_context_sentences(row.contexts),

@@ -301,8 +301,9 @@ def build_steps(
     # The parse step runs only when a GROBID client is configured: the full build above always
     # builds one; a build with injected source collaborators and no ``grobid`` argument keeps the
     # NoopStep placeholder for ``parse`` (tests that do not exercise parsing). The
-    # source clients and the cache repo feed the parse step's raw-citation resolution pass
-    # (title search at the end of the step).
+    # source clients and the cache repo feed the parse step's raw-citation staging (local dedup,
+    # the identifier stage's S2 batch, classification); title searches run in the background
+    # ``reference-search`` job, never in the step.
     parse_step: Step = (
         ParseStep(grobid=grobid, blob_store=blob_store, clients=clients, cache=cache_repo)
         if grobid is not None

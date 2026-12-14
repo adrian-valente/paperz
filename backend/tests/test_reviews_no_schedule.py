@@ -22,6 +22,8 @@ from paperz.worker import (
     EVICT_EXPIRED_CACHE_TASK,
     PDF_RESEARCH_CRON,
     PDF_RESEARCH_TASK,
+    REMOVE_OLD_JOBS_CRON,
+    REMOVE_OLD_JOBS_TASK,
     register_maintenance_tasks,
 )
 from tests.test_reviews_support import db_sm as db_sm  # fixture re-export
@@ -46,9 +48,12 @@ async def test_no_periodic_review_tick_is_registered(
         (BLOB_GC_TASK, ""),
         (EVICT_EXPIRED_CACHE_TASK, ""),
         (PDF_RESEARCH_TASK, ""),
+        (REMOVE_OLD_JOBS_TASK, ""),
     }
     assert periodic[(BLOB_GC_TASK, "")].cron == BLOB_GC_CRON
     assert periodic[(EVICT_EXPIRED_CACHE_TASK, "")].cron == EVICT_EXPIRED_CACHE_CRON
     assert periodic[(PDF_RESEARCH_TASK, "")].cron == PDF_RESEARCH_CRON
+    assert periodic[(REMOVE_OLD_JOBS_TASK, "")].cron == REMOVE_OLD_JOBS_CRON
+    # the reference-search job is periodic on its own lane (registered separately)
     assert not any("review" in name for name, _ in periodic)
     assert not any("review" in name for name in app.tasks if name != REVIEW_BUILD_TASK)

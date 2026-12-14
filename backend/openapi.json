@@ -904,6 +904,10 @@
             ],
             "title": "Raw Year"
           },
+          "search_pending": {
+            "title": "Search Pending",
+            "type": "boolean"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SourceName"
@@ -974,7 +978,8 @@
         "enum": [
           "library",
           "stub",
-          "unresolved"
+          "unresolved",
+          "web"
         ],
         "title": "CitationTargetKind",
         "type": "string"
@@ -1225,6 +1230,7 @@
                 "annotation.changed": "#/components/schemas/AnnotationChanged",
                 "label.created": "#/components/schemas/LabelCreated",
                 "paper.deleted": "#/components/schemas/PaperDeleted",
+                "paper.references": "#/components/schemas/ReferencesChanged",
                 "paper.status": "#/components/schemas/PaperStatusChanged",
                 "queue.item": "#/components/schemas/QueueItemChanged",
                 "queue.state": "#/components/schemas/QueueStateChanged",
@@ -1268,6 +1274,9 @@
               },
               {
                 "$ref": "#/components/schemas/PaperDeleted"
+              },
+              {
+                "$ref": "#/components/schemas/ReferencesChanged"
               }
             ],
             "title": "Data"
@@ -4143,6 +4152,11 @@
             "title": "Linked",
             "type": "integer"
           },
+          "searching": {
+            "description": "Of the raw edges, how many are ``pending`` \u2014 waiting for the background\n``reference-search`` job's title search (``searching <= unresolved``).",
+            "title": "Searching",
+            "type": "integer"
+          },
           "total": {
             "description": "All citation edges where the paper is the citing side (``citations.citing_id``).",
             "title": "Total",
@@ -4154,12 +4168,38 @@
             "type": "integer"
           },
           "unresolved": {
-            "description": "``cited_id`` is NULL \u2014 shown as written (``raw_reference``).",
+            "description": "``cited_id`` is NULL and the edge is not a web reference \u2014 shown as written\n(``raw_reference``). ``total == linked + web + unresolved``.",
             "title": "Unresolved",
+            "type": "integer"
+          },
+          "web": {
+            "description": "Of the raw edges, how many are **web references** (``search_status = 'web'``: a\nnon-scholarly link that is not a PDF \u2014 blogs, GitHub, Hugging Face, press): never searched,\nshown with their title as written, their domain and an Open link.",
+            "title": "Web",
             "type": "integer"
           }
         },
         "title": "ReferenceCounts",
+        "type": "object"
+      },
+      "ReferencesChanged": {
+        "description": "A library paper's reference edges changed (the background ``reference-search`` job linked\nor reclassified some of its raw references). Open paper pages re-fetch that paper's detail and\ncitation queries.",
+        "properties": {
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "paper.references",
+            "default": "paper.references",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id"
+        ],
+        "title": "ReferencesChanged",
         "type": "object"
       },
       "ReprocessEstimate": {
@@ -8906,7 +8946,7 @@
     },
     "/api/v1/papers/{paper_id}/citations": {
       "get": {
-        "description": "``direction=out``: the paper's references (all of them, each with its ``in_library``);\n``direction=in``: the **library** papers that cite it \u2014 on library and reference pages\nalike, reference citers are never listed. Resolved targets come back as ``library``\n(in the library) or ``stub`` (a reference); unresolvable references carry only\n``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed\nfrom ``raw_reference`` at read time when the columns are NULL) so the page can show a title\nand a link for them. Edges carry their effective citation types (human override wins), the\nLLM suggestion when overridden, and the structured citation contexts.",
+        "description": "``direction=out``: the paper's references (all of them, each with its ``in_library``);\n``direction=in``: the **library** papers that cite it \u2014 on library and reference pages\nalike, reference citers are never listed. Resolved targets come back as ``library``\n(in the library) or ``stub`` (a reference); unresolvable references carry only\n``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed\nfrom ``raw_reference`` at read time when the columns are NULL) so the page can show a title\nand a link for them. Raw edges carry their search state: ``kind = web`` for web references\n(non-scholarly link, not a PDF \u2014 shown as written, with an Open link, never searched) and\n``search_pending`` while the background ``reference-search`` job is still looking them up.\nEdges carry their effective citation types (human override wins), the\nLLM suggestion when overridden, and the structured citation contexts.",
         "operationId": "list_citations_api_v1_papers__paper_id__citations_get",
         "parameters": [
           {

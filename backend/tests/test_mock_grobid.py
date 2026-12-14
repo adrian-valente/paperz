@@ -30,6 +30,7 @@ from paperz.devtools.mock_sources import (
     DEFAULT_FIXTURES_DIR,
     create_app,
     make_mock_pdf,
+    make_synthetic_pdf,
     synthetic_reference_items,
 )
 from paperz.parsing.client import GrobidHttpClient
@@ -262,3 +263,54 @@ def test_recorded_fixture_shas_parse(sha: str) -> None:
     doc = parse_tei(entry.tei)
     assert doc.title
     assert doc.references and doc.mentions
+
+
+# --- demo references for the reference-resolution E2E (R1) ---------------------------------
+
+
+def test_demo_seed_gets_the_three_demo_references() -> None:
+    """For one seed in five (deterministic), the synthetic TEI starts with the three demo
+    references: an arXiv link only, a web reference (GitHub URL + blog title) and a title-only
+    reference. The E2E seed paper is the OA DOI ``10.9999/paperz-r1-demo-1`` (its PDF URL is the
+    seed)."""
+    from paperz.devtools.mock_grobid import (
+        DEMO_ARXIV_LINK_TITLE,
+        DEMO_ARXIV_URL,
+        DEMO_GITHUB_URL,
+        DEMO_TITLE_ONLY_TITLE,
+        DEMO_WEB_TITLE,
+        is_demo_reference_seed,
+        synth_hash,
+    )
+    from paperz.devtools.mock_sources import synthetic_s2_paper
+
+    seed = (
+        "https://oa-mirror.example.org/pdf/"
+        + synth_hash("DOI:10.9999/paperz-r1-demo-1")[:16]
+        + ".pdf"
+    )
+    assert is_demo_reference_seed(seed)
+    # a non-demo seed does not get them
+    assert not is_demo_reference_seed("https://oa-mirror.example.org/pdf/deadbeef.pdf")
+
+    pdf = make_synthetic_pdf(seed)
+    doc = parse_tei(synthetic_tei(pdf, reference_factory=synthetic_reference_items))
+    refs = doc.references
+    # the demo references come first, with keys b0..b2
+    assert [ref.key for ref in refs[:3]] == ["b0", "b1", "b2"]
+    arxiv_ref, web_ref, title_ref = refs[:3]
+    # arXiv link only: the URL carries the id, there is no idno — and the mock S2 batch knows the
+    # id, with exactly the written title (so the id record does not contradict it)
+    assert arxiv_ref.url == DEMO_ARXIV_URL
+    assert arxiv_ref.doi is None and arxiv_ref.arxiv_id is None
+    assert arxiv_ref.title == DEMO_ARXIV_LINK_TITLE
+    assert (
+        synthetic_s2_paper(f"arXiv:{arxiv_ref.url.rsplit('/', 1)[-1]}")["title"] == arxiv_ref.title
+    )
+    # the web reference: a GitHub URL and an engineering-blog title
+    assert web_ref.url == DEMO_GITHUB_URL and web_ref.title == DEMO_WEB_TITLE
+    # the title-only reference: no link, no id
+    assert title_ref.url is None and title_ref.doi is None and title_ref.arxiv_id is None
+    assert title_ref.title == DEMO_TITLE_ONLY_TITLE
+    # the rest of the bibliography still comes from the S2 generator
+    assert refs[3].doi is not None

@@ -17,7 +17,14 @@ Runs two things until SIGTERM/SIGINT, then exits cleanly **after the current ste
   via ``settings['pdf.research']``): when enabled, it re-queues the ``pdf_search`` work of
   ``needs_pdf`` papers whose last search is older than the configured interval, at the lowest
   queue priority. Periodic tasks are deferred by the worker's own periodic deferrer, so they run
-  on this lane like any other job.
+  on this lane like any other job. The lane also runs the daily ``remove-old-jobs`` job, which
+  defers Procrastinate's builtin ``remove_old_jobs`` (finished jobs older than 7 days — the
+  per-minute ``reference-search`` job would otherwise add ~1,440 job rows a day);
+- a second Procrastinate worker on the ``references`` lane (queue), concurrency 1, started and
+  stopped with the maintenance worker, which runs the periodic ``reference-search`` task of
+  :func:`paperz.queue.reference_search.register_reference_search_tasks`: the background title
+  search of the raw citation edges the parse step left ``pending`` (follow-up round
+  2026-12-14), so it never delays review builds.
 
 The review tasks share the pipeline's LLM client (built once in :func:`run` and passed both to
 :func:`~paperz.pipeline.steps.build_steps` and to :func:`register_maintenance_tasks`), so the
@@ -46,20 +53,24 @@ from paperz.core.blob_gc import collect_blob_garbage, format_bytes
 from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
-from paperz.core.source_repos import PgCacheRepo
+from paperz.core.source_repos import PgCacheRepo, build_pg_repos
+from paperz.core.source_usage import PgSourceUsageRecorder
 from paperz.llm import PgPromptRepo, build_llm_client
+from paperz.parsing import build_grobid_client
 from paperz.pipeline.base import Pipeline
 from paperz.pipeline.pdf_fetch import PDF_NAMESPACE
 from paperz.pipeline.pdf_research import PDF_RESEARCH_TASK, run_periodic_pdf_research
 from paperz.pipeline.steps import build_steps
 from paperz.pipeline.steps.parse import TEI_NAMESPACE
 from paperz.queue.dispatcher import Dispatcher
-from paperz.queue.registry import MAINTENANCE_QUEUE
+from paperz.queue.reference_search import register_reference_search_tasks
+from paperz.queue.registry import MAINTENANCE_QUEUE, REFERENCES_QUEUE
 from paperz.reviews.engine import ReviewEngine
 from paperz.reviews.jobs import (
     REVIEW_BUILD_TASK,
     procrastinate_dsn,
 )
+from paperz.sources import build_sources
 
 # ``procrastinate_dsn`` is re-exported from :mod:`paperz.reviews.jobs`, where it is defined so
 # that the review modules never import the worker.
@@ -70,6 +81,9 @@ __all__ = [
     "EVICT_EXPIRED_CACHE_TASK",
     "PDF_RESEARCH_CRON",
     "PDF_RESEARCH_TASK",
+    "REMOVE_OLD_JOBS_CRON",
+    "REMOVE_OLD_JOBS_MAX_HOURS",
+    "REMOVE_OLD_JOBS_TASK",
     "build_procrastinate_app",
     "procrastinate_dsn",
     "register_maintenance_tasks",
@@ -104,6 +118,17 @@ EVICT_EXPIRED_CACHE_CRON = "0 4 * * *"
 #: analysis). When enabled, papers whose ``pdf_searched_at`` is older than ``interval_days`` (or
 #: NULL) are re-queued at the lowest priority, at most ``PDF_RESEARCH_MAX_PER_RUN`` per run.
 PDF_RESEARCH_CRON = "0 5 * * *"
+
+#: Name of the daily finished-job cleanup maintenance task (Procrastinate task name).
+REMOVE_OLD_JOBS_TASK = "remove-old-jobs"
+
+#: Daily at 06:00 UTC — after the other maintenance jobs. The per-minute ``reference-search`` job
+#: adds ~1,440 Procrastinate job rows a day, so finished jobs older than
+#: :data:`REMOVE_OLD_JOBS_MAX_HOURS` are removed daily.
+REMOVE_OLD_JOBS_CRON = "0 6 * * *"
+
+#: Finished jobs older than this many hours (7 days) are deleted.
+REMOVE_OLD_JOBS_MAX_HOURS = 7 * 24
 
 
 def build_procrastinate_app(settings: Settings) -> App:
@@ -214,6 +239,29 @@ def register_maintenance_tasks(
         )
         return enqueued
 
+    # Daily cleanup of finished Procrastinate jobs (the per-minute ``reference-search`` job adds
+    # ~1,440 job rows a day). The pinned Procrastinate (3.12) ships the builtin
+    # ``remove_old_jobs`` task, so this wrapper only defers it onto the maintenance lane with
+    # the age cap; the builtin then calls ``job_manager.delete_old_jobs``.
+    @app.periodic(cron=REMOVE_OLD_JOBS_CRON)
+    @app.task(queue=MAINTENANCE_QUEUE, name=REMOVE_OLD_JOBS_TASK)
+    async def remove_old_jobs(timestamp: int) -> int:
+        await app.configure_task(
+            "procrastinate.builtin_tasks.remove_old_jobs",
+            queue=MAINTENANCE_QUEUE,
+        ).defer_async(
+            max_hours=REMOVE_OLD_JOBS_MAX_HOURS,
+            remove_failed=True,
+            remove_cancelled=True,
+        )
+        logger.info(
+            "remove_old_jobs: deferred the builtin cleanup of finished jobs older than %d h "
+            "(scheduled at %d)",
+            REMOVE_OLD_JOBS_MAX_HOURS,
+            timestamp,
+        )
+        return REMOVE_OLD_JOBS_MAX_HOURS
+
 
 async def run() -> None:
     settings = get_settings()
@@ -224,7 +272,27 @@ async def run() -> None:
     # throttle covers both (review builds run one label at a time on the maintenance lane).
     llm = build_llm_client(settings, sessionmaker)
     prompts = PgPromptRepo(sessionmaker)
-    steps = build_steps(settings=settings, sessionmaker=sessionmaker, llm=llm, prompts=prompts)
+    # One set of source clients (and one shared HTTP client behind them) for the pipeline steps
+    # and the reference-search job, so their caches, rate limits and breakers are shared.
+    cache_repo, rate_limiter, breaker = build_pg_repos(sessionmaker)
+    built_sources = build_sources(
+        settings,
+        cache=cache_repo,
+        rate_limiter=rate_limiter,
+        breaker=breaker,
+        usage=PgSourceUsageRecorder(sessionmaker),
+    )
+    clients = {client.name: client for client in built_sources.all_clients()}
+    grobid = build_grobid_client(settings)
+    steps = build_steps(
+        settings=settings,
+        sessionmaker=sessionmaker,
+        llm=llm,
+        prompts=prompts,
+        clients=clients,
+        pdf_candidates=built_sources.pdf_candidates,
+        grobid=grobid,
+    )
     pipeline = Pipeline(steps)
     dispatcher = Dispatcher(sessionmaker, pipeline)
 
@@ -235,6 +303,14 @@ async def run() -> None:
 
     proc_app = build_procrastinate_app(settings)
     register_maintenance_tasks(proc_app, sessionmaker, settings=settings, llm=llm, prompts=prompts)
+    register_reference_search_tasks(
+        proc_app,
+        sessionmaker,
+        engine=engine,
+        settings=settings,
+        clients=clients,
+        cache=cache_repo,
+    )
     await proc_app.open_async()
     proc_worker = Worker(
         proc_app,
@@ -244,13 +320,27 @@ async def run() -> None:
         install_signal_handlers=False,  # we own the signal handlers
         name="paperz-maintenance",
     )
+    ref_worker = Worker(
+        proc_app,
+        queues=[REFERENCES_QUEUE],
+        concurrency=1,
+        wait=True,
+        install_signal_handlers=False,  # we own the signal handlers
+        name="paperz-references",
+    )
     proc_task = asyncio.create_task(
         proc_worker.run(),  # type: ignore[no-untyped-call]
         name="procrastinate-worker",
     )
+    ref_task = asyncio.create_task(
+        ref_worker.run(),  # type: ignore[no-untyped-call]
+        name="procrastinate-references-worker",
+    )
     disp_task = asyncio.create_task(dispatcher.run(stop), name="paperz-dispatcher")
     logger.info(
-        "paperz worker started (queue dispatcher + procrastinate %s lane)", MAINTENANCE_QUEUE
+        "paperz worker started (queue dispatcher + procrastinate %s and %s lanes)",
+        MAINTENANCE_QUEUE,
+        REFERENCES_QUEUE,
     )
 
     try:
@@ -261,12 +351,19 @@ async def run() -> None:
         # current step, is requeued, and the loop returns.
         await disp_task
         proc_worker.stop()  # type: ignore[no-untyped-call]
+        ref_worker.stop()  # type: ignore[no-untyped-call]
         await proc_task
+        await ref_task
         await proc_app.close_async()
         # Close the resources build_steps created (shared HTTP client, its own engine), the LLM
-        # client built above (not owned by the registry — it was injected), and our engine.
+        # client built above (not owned by the registry — it was injected), the source clients'
+        # shared HTTP client, and our engine.
         await steps.aclose()
         await llm.aclose()
+        grobid_aclose = getattr(grobid, "aclose", None)
+        if callable(grobid_aclose):
+            await grobid_aclose()
+        await built_sources.http_client.aclose()
         await engine.dispose()
         logger.info("paperz worker stopped")
 

@@ -41,14 +41,25 @@ logger = logging.getLogger("paperz.devtools.mock_grobid")
 
 __all__ = [
     "DEFAULT_GROBID_VERSION",
+    "DEMO_ARXIV_ID",
+    "DEMO_ARXIV_LINK_TITLE",
+    "DEMO_ARXIV_URL",
+    "DEMO_GITHUB_URL",
+    "DEMO_TITLE_ONLY_TITLE",
+    "DEMO_WEB_TITLE",
     "GROBID_API_PATHS",
     "SyntheticDocument",
     "SyntheticLine",
     "TeiEntry",
     "attach_grobid_routes",
+    "is_demo_reference_seed",
     "load_tei_index",
+    "synth_hash",
+    "synth_int",
     "synthetic_document",
     "synthetic_tei",
+    "synthetic_title",
+    "synthetic_year",
 ]
 
 DEFAULT_GROBID_VERSION = "0.9.1"
@@ -106,6 +117,62 @@ def grobid_version_of(index: dict[str, TeiEntry]) -> str:
     if versions:
         return max(set(versions), key=versions.count)
     return DEFAULT_GROBID_VERSION
+
+
+# --- synthetic hash primitives -------------------------------------------------------------
+#
+# The deterministic hash helpers shared with :mod:`paperz.devtools.mock_sources` (which imports
+# them from here, so the mock TEI and the mock S2 answers derive from one generator): the same
+# seed always yields the same synthetic title / year.
+
+SYNTH_TITLE_WORDS = (
+    "attention",
+    "diffusion",
+    "retrieval",
+    "graph",
+    "bayesian",
+    "contrastive",
+    "sparse",
+    "multimodal",
+    "causal",
+    "federated",
+    "topological",
+    "adversarial",
+    "self-supervised",
+    "neuromorphic",
+    "quantum",
+    "stochastic",
+    "hierarchical",
+    "online",
+    "robust",
+    "scalable",
+)
+
+
+def synth_hash(text: str) -> str:
+    """sha256 hex of ``text`` — the seed of every synthetic value."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def synth_int(text: str) -> int:
+    """A stable int derived from ``text`` (first 16 hex chars of its sha256)."""
+    return int(synth_hash(text)[:16], 16)
+
+
+def synthetic_title(seed: str) -> str:
+    """The deterministic synthetic title of ``seed``."""
+    value = synth_int(seed)
+    words = SYNTH_TITLE_WORDS
+    return (
+        f"Synthetic {words[value % len(words)]} study of "
+        f"{words[(value >> 7) % len(words)]} and {words[(value >> 14) % len(words)]} "
+        f"({synth_hash(seed)[:8]})"
+    )
+
+
+def synthetic_year(seed: str) -> int:
+    """The deterministic synthetic year of ``seed`` (2015-2024)."""
+    return 2015 + synth_int(seed) % 10
 
 
 # --- synthetic document (TEI + PDF, one shared model) ------------------------------------
@@ -315,6 +382,56 @@ def synthetic_document(seed: str, *, ref_keys: Sequence[str] = ()) -> SyntheticD
     return SyntheticDocument(seed=seed, short=short, title=title, year=year, pages=tuple(pages))
 
 
+# --- demo references for the reference-resolution E2E ----------------------------------------
+#
+# For one seed paper in five (deterministic on the seed, so a fixed DOI always gets them), the
+# synthetic bibliography starts with three references that exercise the identifier-first
+# resolution: an arXiv link only (the mock S2 batch knows the id), a web reference (a GitHub URL
+# and a blog title) and a title-only reference (resolved later by the background title search).
+
+#: The arXiv id of the demo reference, and the URL carrying it.
+DEMO_ARXIV_ID = "2401.12345"
+DEMO_ARXIV_URL = f"https://arxiv.org/abs/{DEMO_ARXIV_ID}"
+#: The demo arXiv reference's written title: exactly what the mock S2 batch answers for
+#: ``arXiv:<id>`` (so the id record does not contradict it and links by id).
+DEMO_ARXIV_LINK_TITLE = synthetic_title(f"arXiv:{DEMO_ARXIV_ID}")
+
+#: The demo web reference: a GitHub repository URL and an engineering-blog title.
+DEMO_GITHUB_URL = "https://github.com/example-org/paperz-mock-refs"
+DEMO_WEB_TITLE = "Notes on deterministic mock references (engineering blog)"
+
+#: The demo title-only reference: no link, no id — resolved by the background title search
+#: (its year is the mock S2 search/match answer's year for that title, so the match is confident).
+DEMO_TITLE_ONLY_TITLE = "A title-only synthetic reference about retrieval evaluation"
+
+
+def is_demo_reference_seed(seed: str) -> bool:
+    """Whether the synthetic document for ``seed`` carries the three demo references (one seed in
+    five, deterministically). The E2E seed paper with them is the OA DOI
+    ``10.9999/paperz-r1-demo-1`` (its PDF URL is the seed)."""
+    return synth_int(f"refdemo:{seed}") % 5 == 0
+
+
+def _demo_reference_specs() -> list[tuple[str, list[str], int | None, str | None, str, str | None]]:
+    """The demo references as ``(title, authors, year, doi, venue, url)`` specs."""
+    search_seed = f"search:{' '.join(DEMO_TITLE_ONLY_TITLE.split()).lower()}"
+    return [
+        # arXiv link only: linked by the identifier stage (one S2 batch call knows the id).
+        (DEMO_ARXIV_LINK_TITLE, ["Grace Hopper"], 2024, None, "arXiv preprint", DEMO_ARXIV_URL),
+        # a web reference: never searched, shown as written with its domain and an Open link.
+        (DEMO_WEB_TITLE, ["Mock Author"], 2025, None, "GitHub repository", DEMO_GITHUB_URL),
+        # title-only: pending at parse, linked by the background job's S2 title search.
+        (
+            DEMO_TITLE_ONLY_TITLE,
+            [],
+            synthetic_year(search_seed),
+            None,
+            "Workshop on Mock Evaluation",
+            None,
+        ),
+    ]
+
+
 def _pdf_seed(pdf: bytes) -> str:
     """The seed for one uploaded PDF: its embedded mock-sources URL when present (so the
     synthetic references match the synthetic paper's S2 reference list), else its sha256."""
@@ -387,13 +504,20 @@ def synthetic_tei(
     references = (
         reference_factory(seed) if reference_factory is not None else _generic_references(seed)
     )
-    refs: list[tuple[str, str, list[str], int | None, str | None, str]] = []
-    for i, item in enumerate(references[:8]):
+    # Reference specs as (title, authors, year, doi, venue, url); the demo references come
+    # first for a demo seed (one in five), so their keys are b0..b2.
+    specs: list[tuple[str, list[str], int | None, str | None, str, str | None]] = (
+        list(_demo_reference_specs()) if is_demo_reference_seed(seed) else []
+    )
+    for item in references[:8]:
         title, authors, year, doi, venue = _reference_fields(item)
-        refs.append((f"b{i}", title, authors, year, doi, venue))
-    if not refs:
+        specs.append((title, authors, year, doi, venue, None))
+    if not specs:
         title, authors, year, doi, venue = _reference_fields({})
-        refs.append(("b0", title, authors, year, doi, venue))
+        specs.append((title, authors, year, doi, venue, None))
+    refs: list[tuple[str, str, list[str], int | None, str | None, str, str | None]] = [
+        (f"b{i}", *spec) for i, spec in enumerate(specs)
+    ]
     document = synthetic_document(seed, ref_keys=[ref[0] for ref in refs])
 
     def sentence_xml(page: int, line: SyntheticLine) -> str:
@@ -425,13 +549,14 @@ def synthetic_tei(
         section_bodies.append(f"<div>{head_xml}<p>{sentences}</p></div>")
 
     bibl_entries: list[str] = []
-    for key, ref_title, authors, ref_year, doi, venue in refs:
+    for key, ref_title, authors, ref_year, doi, venue, ref_url in refs:
         author_xml = "".join(
             f'<author><persName><forename type="first">{_xml_escape(name.split()[0])}</forename>'
             f"<surname>{_xml_escape(name.split()[-1])}</surname></persName></author>"
             for name in authors
         )
         doi_xml = f'<idno type="DOI">{_xml_escape(doi)}</idno>' if doi else ""
+        url_xml = f'<ptr target="{_xml_escape(ref_url)}"/>' if ref_url else ""
         analytic = (
             f'<analytic><title level="a" type="main">{_xml_escape(ref_title)}</title>'
             f"{author_xml}</analytic>"
@@ -443,7 +568,8 @@ def synthetic_tei(
         bibl_entries.append(
             f'<biblStruct status="extracted" xml:id="{key}">'
             f"{analytic}"
-            f'<monogr><title level="m">{_xml_escape(venue)}</title>{doi_xml}{imprint}</monogr>'
+            f'<monogr><title level="m">{_xml_escape(venue)}</title>{doi_xml}{url_xml}{imprint}'
+            f"</monogr>"
             "</biblStruct>"
         )
 

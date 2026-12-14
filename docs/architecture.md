@@ -52,8 +52,8 @@ All under `backend/paperz/`.
 | `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
 | `auth` | argon2id password hashes, HTTP-only session cookies + double-submit CSRF on mutating requests, invites, hashed personal API tokens, login throttling, an advisory lock guarding the admin set | `auth/service.py`, `auth/sessions.py`, `auth/csrf.py`, `auth/passwords.py`, `auth/throttle.py` |
 | `sources` | Six external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
-| `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, reference resolution, regex artifact pass, chunking, citation keys, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `references`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
-| `queue` | The paper queue: atomic enqueue (upsert), the dispatcher loop, the overview/ETA service, Postgres NOTIFY event publishing | `queue/dispatcher.py`, `queue/enqueue.py`, `queue/service.py`, `queue/events.py`, `queue/registry.py` |
+| `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, raw-citation staging (junk filter, local dedup, identifier stage, classification) and the job's title search, regex artifact pass, chunking, citation keys, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `references`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
+| `queue` | The paper queue: atomic enqueue (upsert), the dispatcher loop, the overview/ETA service, Postgres NOTIFY event publishing, and the periodic `reference-search` job | `queue/dispatcher.py`, `queue/enqueue.py`, `queue/service.py`, `queue/events.py`, `queue/registry.py`, `queue/reference_search.py` |
 | `parsing` | GROBID client and the TEI parser: sections (with `kind` heuristics), references, in-text citation contexts | `parsing/client.py`, `parsing/tei.py`, `parsing/sections.py` |
 | `llm` | LiteLLM-backed client with structured outputs, cache, single-flight, repair retry, key scrubbing; cost from LiteLLM's price map; usage rows; versioned prompt rendering; shipped default taxonomies/templates as data; Postgres repos; per-provider throttle | `llm/client.py`, `llm/cache.py`, `llm/cost.py`, `llm/prompts.py`, `llm/defaults/`, `llm/pg_repos.py`, `llm/throttle.py`, `llm/redaction.py` |
 | `labels` | One-vocabulary labelling application, the candidate union for large vocabularies, new-label dedup (embedding + LLM), the `labels.labelling` settings, merge/rename/aliases, effective labels | `labels/service.py`, `labels/settings.py`, `labels/apply.py`, `labels/candidates.py`, `labels/dedup.py`, `labels/effective.py` |
@@ -62,9 +62,9 @@ All under `backend/paperz/`.
 | `graph` | Local graph queries for the Cytoscape view: nodes are library papers plus the references they cite, edges only from library citers, reference nodes carry no analysis outputs | `graph/local.py` |
 | `annotations`, `notes` | Shared PDF annotations (page + rects + quote + note + color, permissions per author) and private per-user paper notes | `annotations/service.py`, `notes/service.py` |
 | `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
-| `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, display helpers | `references/*.py` |
+| `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, identifier extraction from raw references, web-reference classification, display helpers | `references/*.py` (`identifiers.py`, `web.py`, `pairing.py`, …) |
 | `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue, library papers only), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
-| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `prune_labels`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
+| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `prune_labels`, `resolve_references`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
 | `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
 
 ## Paper lifecycle and pipeline
@@ -114,6 +114,10 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
   redone once a PDF is parsed. The park path also fetches the paper's references' metadata (a
   parked paper never reaches the `references` step), best-effort, never blocking the park. The
   Needs-PDF view sorts these papers by how many library papers cite them.
+- **Raw-citation resolution is split** (follow-up round 2026-12-14, migration 0023 — see
+  "Reference resolution" below): the `parse` step stages its raw edges (junk filter, local
+  dedup, identifier stage, classification) and never title-searches; the periodic `reference-search`
+  job resolves the `pending` edges in the background from the stored `raw_*` columns.
 - **References are never processed.** Papers created from reference lists are `unprocessed`,
   `in_library = false`, and nothing is ever enqueued for them; the `references` step (plus the
   needs_pdf park path, plus the `backfill_reference_metadata` devtool) fills their metadata through
@@ -145,11 +149,17 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
   rows (`source = 'human'`) are never stale and never overwritten by reprocessing. The queue
   overview shows ETA (median step durations from the last 200 papers in `step_timings`) and an
   estimated remaining LLM cost (from `llm_usage`) — display only, never blocking.
-- **Worker** (`worker.py`): one process runs the dispatcher plus a Procrastinate worker on the
-  `maintenance` lane (concurrency 1): daily `blob-gc` (03:00 UTC) and `evict-expired-cache`
-  (04:00 UTC), on-demand `review-build`, and the optional daily `pdf_research` (05:00 UTC,
-  re-queues `pdf_search` for stale `needs_pdf` papers; **off by default** via
-  `settings['pdf.research']`).
+- **Worker** (`worker.py`): one process runs the dispatcher plus two Procrastinate workers,
+  both concurrency 1: the `maintenance` lane — daily `blob-gc` (03:00 UTC) and
+  `evict-expired-cache` (04:00 UTC), on-demand `review-build`, the optional daily `pdf_research`
+  (05:00 UTC, re-queues `pdf_search` for stale `needs_pdf` papers; **off by default** via
+  `settings['pdf.research']`) and the daily `remove-old-jobs` (06:00 UTC, which defers
+  Procrastinate's builtin `remove_old_jobs` — finished jobs older than 7 days — so the per-minute
+  `reference-search` job does not grow the job table without bound) — and the **`references`
+  lane**, which runs the periodic `reference-search` task (every minute; see "Reference
+  resolution" below). The two lanes are separate workers, so title searches never delay review
+  builds. All source clients (and their one shared HTTP client, caches, rate limits, breakers)
+  are built once in `run()` and shared by the pipeline steps and the job.
 - **Blob store garbage collection** (`core/blob_gc.py`): the store is content-addressed, but
   GROBID's TEI embeds a timestamp, so every re-parse writes a *new* `tei` blob and repoints
   `paper_texts.tei_storage_key`; the previous blob is orphaned, and so is any blob of a parse
@@ -165,6 +175,57 @@ queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
   also prunes the empty fan-out directories), never blobs in other namespaces or stray files.
   `python -m paperz.devtools.blob_gc [--apply] [--min-age-hours N]` runs the same collector by
   hand (dry run by default).
+
+## Reference resolution (raw citations)
+
+A raw citation edge (`citations.cited_id IS NULL`) is a reference the sources did not identify at
+ingest time. Migration 0023 gives it a search status (`citations.search_status`:
+`pending` / `no_match` / `web` / `not_searchable`, plus `search_attempts` / `searched_at`, partial
+index on `pending`; NULL for linked edges and for raw edges of non-library papers stored before
+0023). Resolution runs in two places:
+
+- **The parse step** (`pipeline/reference_resolution.py: stage_raw_references`) stages the citing
+  paper's raw edges at the end of a successful parse (a reprocess of `parse` re-runs it and resets
+  the statuses): the S2 junk filter, the local fuzzy dedup (no network), the **identifier stage**
+  — the arXiv/DOI/PMID/PMCID written in the reference's link or text
+  (`references/identifiers.py: extract_external_ids`) are looked up locally, then with **one** S2
+  `get_papers` batch for all remaining identifiers of the paper; an S2 record is accepted unless
+  its title contradicts the written title, an id S2 does not know still links (to a reference
+  created from the id plus the written fields, like the GROBID `idno` path) — and finally the
+  classification of the edges still raw: a **web reference** (`references/web.py`: the link's host
+  is not one of the scholarly domains and the path is not a PDF — blogs, GitHub, Hugging Face,
+  press) → `web`, no plausible title → `not_searchable`, else → `pending`. Linked edges get
+  `search_status = NULL`. **No S2 `search_match` and no Crossref call happen at parse time**, and
+  S2 `SourceUnavailable` in the identifier stage never fails the step (the edges stay `pending`).
+- **The `reference-search` job** (`queue/reference_search.py`): a Procrastinate task on its own
+  `references` queue, periodic every minute, run by its own worker (concurrency 1) so it never
+  delays review builds. Each run takes a Postgres session-level advisory lock
+  (`pg_try_advisory_lock`, key `paperz:reference-search`) and returns at once when another worker
+  holds it; with no pending edge it is one cheap query. Budget per run: ~45 s wall time
+  (`REFERENCE_SEARCH_TIME_BUDGET_S`) and ~40 real source queries (`REFERENCE_SEARCH_MAX_QUERIES`;
+  cache hits are free, the identifier stage's batch is outside the search budget); the clock is
+  injectable and each decided edge is committed at once, so a stop keeps the progress. Order:
+  library papers first, most recently added citing paper first, then edge order. Per citing
+  paper: the identifier stage for its pending edges that carry an identifier, then
+  reclassification, then the title search of the rest — S2 `search/match` first (results cached in
+  `external_cache` under `refsearch:<source>:<canonical title>`, negatives included), Crossref
+  `query.bibliographic` **only when S2 answered** with no confident match. S2 or Crossref
+  `SourceUnavailable` stops the run (the edge stays `pending`, no silent Crossref fallback while S2
+  is down); a permanent `SourceError` counts as "no answer from that source". A match links with
+  the same rules as the identifier stage (one edge per cited paper, merge, skip self-citations);
+  a self-match or no match gives `no_match`, with `searched_at`/`search_attempts` updated — an edge
+  reaching 5 attempts becomes `no_match` for good. The papers the run linked that still have
+  `metadata_fetched_at IS NULL` then go through `fetch_papers_metadata` (best effort; a
+  `SourceUnavailable` leaves them for the backfill), and each citing paper whose edges changed
+  publishes a `paper.references` event. One summary line is logged per run.
+
+The devtool `python -m paperz.devtools.resolve_references --dry-run|--apply [--paper ID]
+[--limit N] [--db-url URL]` runs the same code by hand: the dry run makes **no network call** and
+reports per library paper the linked count, the raw edges by status, how many pending edges carry
+an identifier and how many raw edges are web by the current rules; `--apply` marks the NULL-status
+raw edges of library papers `pending` first and then runs the job's per-paper code synchronously
+with `--limit` (default 500) as the search budget and no time budget, printing before/after counts
+per paper and stopping cleanly when S2 is unavailable.
 
 ## External sources
 
@@ -329,7 +390,7 @@ SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
 |---|---|
 | Papers & identity | `papers` (external ids unique/nullable, `in_library`, `metadata_fetched_at`, `status`, `pdf_status`, `field_sources`, `embedding`, `search_tsv`, `last_completed_step`), `paper_aliases`, `authors`, `paper_authors`, `artifacts` |
 | Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`) |
-| Citations | `citations` (citing/cited, `raw_reference`, `sources`, `contexts`), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
+| Citations | `citations` (citing/cited, `raw_reference`, `raw_*` fields, `sources`, `contexts`, `search_status`/`search_attempts`/`searched_at` of the raw-edge search job, partial index on pending), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
 | Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
 | Labels & reviews | `labels`, `label_aliases`, `paper_labels`, `paper_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` (0022 dropped `label_pools`/`paper_pool_labelings`) |
 | Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |
@@ -371,7 +432,7 @@ asyncpg `LISTEN paperz_events` connection (`api/events.py: EventHub`); every sta
 worker/API publishes a NOTIFY in its transaction (`queue/events.py: PgEventPublisher`), so events
 are delivered exactly on commit. Event types (`contracts/events.py`): `queue.item`, `queue.step`,
 `analysis.substep`, `queue.state`, `paper.status`, `source.paused`,
-`label.created`, `review.updated`, `review.build`, `annotation.changed`, `paper.deleted` (a library paper was deleted; lists, counts and open tabs showing it refresh — a tab on the deleted paper switches to the "This paper was deleted" state). Slow clients are dropped
+`label.created`, `review.updated`, `review.build`, `annotation.changed`, `paper.deleted`, `paper.references` (a library paper's reference edges changed in the background `reference-search` job; open paper pages re-fetch that paper's detail and citation queries). `paper.deleted` (a library paper was deleted; lists, counts and open tabs showing it refresh — a tab on the deleted paper switches to the "This paper was deleted" state). Slow clients are dropped
 (bounded queue) and reconnect. The frontend's `lib/events.ts` maps each type to TanStack Query
 invalidations via the key prefixes in `lib/query-keys.ts`, so lists, the Activity page and paper
 status lines update in place.

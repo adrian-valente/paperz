@@ -24,15 +24,17 @@ For a paper with a stored PDF the step:
 5. matches the parsed references to the paper's citations and merges the in-text mentions into
    ``citations.contexts`` (:mod:`paperz.pipeline.references`);
 6. runs the regex artifact pass (:mod:`paperz.pipeline.artifacts_regex`);
-7. resolves the paper's remaining **raw** citations (``cited_id IS NULL``) by title search
-   (:func:`~paperz.pipeline.reference_resolution.resolve_raw_references`): S2
-   ``/paper/search/match``, then Crossref bibliographic search, accepted only on a confident
-   title/year/first-author match. The pass is bounded (at most
-   :data:`~paperz.pipeline.reference_resolution.MAX_SEARCHES_PER_PAPER` source queries per
-   paper), rate-limited through the source clients (AIMD + breaker), caches its search results
-   in ``external_cache``, and never fails the step on source unavailability — unresolved
-   references simply stay raw. **Reprocessing the ``parse`` step re-runs this resolution**, which
-   is the way to run it on already-parsed papers (no separate endpoint).
+7. stages the paper's remaining **raw** citations (``cited_id IS NULL``)
+   (:func:`~paperz.pipeline.reference_resolution.stage_raw_references`): the junk filter, the
+   local dedup, the **identifier stage** (the arXiv/DOI/PMID/PMCID written in the reference's
+   link or text — local id lookup, then one S2 ``get_papers`` batch per paper, unknown ids
+   become id-plus-written-fields stubs), and the classification of the edges still raw (web /
+   not-searchable / **pending** for the background ``reference-search`` job). **No title search
+   happens in the parse step** — that is the periodic job's work
+   (:mod:`paperz.queue.reference_search`), which resolves the pending edges from the stored
+   ``raw_*`` columns. Source unavailability in the identifier stage never fails the step: the
+   affected edges stay raw and ``pending``. **Reprocessing the ``parse`` step re-runs this
+   staging** (and resets the raw edges' search status).
 
 **Error mapping** (the runner's contract, ``paperz.pipeline.base``):
 
@@ -77,11 +79,7 @@ from paperz.parsing.tei import parse_tei
 from paperz.pipeline.artifacts_regex import extract_artifact_hits, store_regex_artifacts
 from paperz.pipeline.base import PermanentStepError
 from paperz.pipeline.chunking import build_chunks, store_chunks
-from paperz.pipeline.reference_resolution import (
-    MAX_SEARCHES_PER_PAPER,
-    MAX_SEARCHES_SEED_PAPER,
-    resolve_raw_references,
-)
+from paperz.pipeline.reference_resolution import stage_raw_references
 from paperz.pipeline.references import apply_grobid_references
 from paperz.references.reconcile import load_s2_refs, reconcile_s2_edges
 from paperz.references.triage import plan_reconciliation
@@ -165,11 +163,13 @@ def fill_abstract_from_parse(paper: Paper, parsed_abstract: str | None) -> bool:
 
 class ParseStep:
     """The ``parse`` step: PDF → GROBID TEI → ``paper_texts``/``paper_sections``/``chunks``/
-    citation contexts/regex artifacts/raw-citation resolution by title search.
+    citation contexts/regex artifacts/raw-citation staging (junk filter, local dedup,
+    identifier stage, classification — no title search; that is the background job's work).
 
-    ``clients``/``cache`` are the source clients (and the ``external_cache`` repo) used by the
-    raw-citation resolution pass at the end of the step; when no clients are injected the pass
-    is skipped (tests that do not exercise it).
+    ``clients`` are the source clients used by the identifier stage at the end of the step; when
+    none are injected the stage is skipped (tests that do not exercise it). ``cache`` is the
+    ``external_cache`` repo, used for the S2 reference-list load (not for searches — the parse
+    step runs none).
     """
 
     name = StepName.PARSE
@@ -254,15 +254,11 @@ class ParseStep:
         n_artifacts = await store_regex_artifacts(session, paper.id, hits)
         resolution_stats = None
         if self._clients is not None:
-            resolution_stats = await resolve_raw_references(
+            resolution_stats = await stage_raw_references(
                 session,
                 citing=paper,
                 clients=self._clients,
                 doc=doc,
-                cache=self._cache,
-                max_searches=(
-                    MAX_SEARCHES_SEED_PAPER if paper.in_library else MAX_SEARCHES_PER_PAPER
-                ),
             )
         await session.flush()
 
@@ -271,8 +267,8 @@ class ParseStep:
             "%d references (%d matched, %d edges created, %d stubs, %d raw, %d artifacts dropped, "
             "%d checks), s2 side: %d merged, %d noise dropped, %d checks, "
             "%d regex artifacts, "
-            "raw-citation resolution: %d raw (%d resolved, %d merged, %d junk removed, "
-            "%d searches%s)",
+            "raw-citation staging: %d raw (%d resolved incl. %d by id, %d merged, %d junk "
+            "removed, %d web, %d not searchable, %d pending%s)",
             paper.id,
             result.grobid_version or doc.grobid_version,
             len(doc.sections),
@@ -290,10 +286,17 @@ class ParseStep:
             n_artifacts,
             resolution_stats.raw if resolution_stats else 0,
             resolution_stats.resolved if resolution_stats else 0,
+            resolution_stats.linked_by_id if resolution_stats else 0,
             resolution_stats.merged_into_existing if resolution_stats else 0,
             resolution_stats.junk_removed if resolution_stats else 0,
-            resolution_stats.searches if resolution_stats else 0,
-            ", capped" if resolution_stats and resolution_stats.capped else "",
+            resolution_stats.web if resolution_stats else 0,
+            resolution_stats.not_searchable if resolution_stats else 0,
+            resolution_stats.pending if resolution_stats else 0,
+            (
+                f", s2 unavailable ({','.join(resolution_stats.sources_unavailable)})"
+                if resolution_stats and resolution_stats.sources_unavailable
+                else ""
+            ),
         )
         if n_unembedded:
             logger.info(

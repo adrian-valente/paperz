@@ -26,6 +26,10 @@ created before the contracts gained those values.
 The annotation type (``annotation_color`` from ``paperz.contracts.annotations``, design §4.6/§9.3)
 was added the same way: migration 0002 creates it on fresh databases, and migration ``0016``
 re-creates it only when missing (guarded ``DO`` block) for databases migrated before it.
+
+The raw-edge search status (``reference_search_status`` from migration 0023, follow-up round
+2026-12-14) follows the same pattern: 0002 creates the type on fresh databases, and 0023
+re-creates it only when missing for databases migrated before it.
 """
 
 from enum import StrEnum
@@ -67,6 +71,24 @@ class ReadStatus(StrEnum):
     READ = "read"
 
 
+class ReferenceSearchStatus(StrEnum):
+    """``citations.search_status`` of a raw (unresolved) edge — where the background
+    ``reference-search`` job stands with it (migration 0023, follow-up round 2026-12-14). The
+    contracts do not define it, so it lives here next to :class:`ReadStatus`.
+
+    ``NULL`` means "not a searchable raw edge": linked edges, and raw edges of non-library papers
+    stored before 0023."""
+
+    PENDING = "pending"
+    """Waiting for the background title search (or the identifier retry)."""
+    NO_MATCH = "no_match"
+    """Searched (S2, then Crossref) with no confident match — or the attempt cap was reached."""
+    WEB = "web"
+    """A web reference (non-scholarly link, not a PDF): never searched."""
+    NOT_SEARCHABLE = "not_searchable"
+    """No plausible title to search with."""
+
+
 class ExplorationRunState(StrEnum):
     """Legacy enum of the dropped ``exploration_runs`` table (sprint 6, migration 0020). The
     contracts no longer define it (the model is gone), but migration 0002 still creates the
@@ -102,6 +124,8 @@ setting_key = pg_enum(SettingKey, "setting_key")
 step_name = pg_enum(StepName, "step_name")
 id_kind = pg_enum(IdKind, "id_kind")
 read_status = pg_enum(ReadStatus, "read_status")
+# Migration 0023: the search status of a raw (unresolved) citation edge.
+reference_search_status = pg_enum(ReferenceSearchStatus, "reference_search_status")
 
 # Parsing and analysis (design §4.2-§4.4; migration 0007).
 section_kind = pg_enum(SectionKind, "section_kind")
@@ -141,6 +165,8 @@ PG_ENUMS: dict[str, list[str]] = {
     "step_name": [member.value for member in StepName],
     "id_kind": [member.value for member in IdKind],
     "read_status": [member.value for member in ReadStatus],
+    # Migration 0023: raw-edge search status.
+    "reference_search_status": [member.value for member in ReferenceSearchStatus],
     "section_kind": [member.value for member in SectionKind],
     "classification_source": [member.value for member in ClassificationSource],
     "llm_task": [member.value for member in LlmTask],

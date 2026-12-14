@@ -5,8 +5,8 @@ Focus areas from the review brief:
  ``titles_close`` + author/year rule must never attach a reference to the WRONG paper
  (near-duplicate titles: 'X' vs 'X in French', versions, same first author);
 (b) the junk filter must never drop a reference that has any id;
-(c) idempotency, the <=60-search cap, and failure handling (breaker open must not fail the
- parse step);
+(c) idempotency and failure handling (breaker open must not fail the parse step, and the
+ raw edges stay pending for the background job);
 (d) the out-of-lane wiring in ``pipeline/steps/__init__.py``.
 
 No live network: respx via ``tests.fixture_support.mocked_sources``, in-memory repos, fakes.
@@ -32,16 +32,16 @@ from paperz.contracts.fakes import (
 from paperz.contracts.pipeline import StepName, StepResult
 from paperz.contracts.sources import ExternalIds, SourceAuthor, SourcePaper
 from paperz.core.settings import Settings
+from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.papers import Citation, Paper
 from paperz.pipeline.reference_resolution import (
-    MAX_SEARCHES_PER_PAPER,
     RawReferenceFields,
     is_confident_match,
     is_plausible_reference_title,
-    resolve_raw_references,
 )
 from paperz.pipeline.references import apply_grobid_references
 from paperz.pipeline.steps import ParseStep, build_steps
+from paperz.queue.reference_search import run_reference_search
 from paperz.sources.semantic_scholar import BASE_URL as S2_BASE
 from paperz.sources.semantic_scholar import PAPER_FIELDS
 from tests.fixture_support import Harness, key_for, mocked_sources
@@ -54,7 +54,6 @@ from tests.test_reference_edge_matching import (
 )
 from tests.test_reference_resolution import (
     COLA_TITLE,
-    add_raw_edge,
     make_citing,
     make_harness_clients,
     s2_body,
@@ -214,15 +213,19 @@ async def test_review_grobid_near_duplicate_distant_year_does_not_attach(
     assert stats.matched_edges == 0 and stats.raw_edges_created == 1
 
 
-# --- (a) end-to-end: title-search resolution must not resolve to a near-duplicate -----------
+# --- (a) end-to-end: the background job's title search must not resolve to a near-duplicate ---
 
 
 @pytest.mark.db
-async def test_review_resolution_does_not_resolve_raw_ref_to_near_duplicate_candidate(
+async def test_review_job_does_not_resolve_raw_ref_to_near_duplicate_candidate(
     db_session: AsyncSession,
 ) -> None:
+    from tests.test_reference_search_job import add_pending_edge
+
     citing = await make_citing(db_session)
-    edge = await add_raw_edge(db_session, citing, f"Ashish Vaswani. {ATTN}. (2017).")
+    edge = await add_pending_edge(
+        db_session, citing, f"Ashish Vaswani. {ATTN}. (2017).", raw_title=ATTN, raw_year=2017
+    )
     h = Harness()
     extra = {
         s2_match_key(ATTN): httpx.Response(
@@ -237,42 +240,22 @@ async def test_review_resolution_does_not_resolve_raw_ref_to_near_duplicate_cand
         )
     }
     with mocked_sources([SourceName.S2, SourceName.CROSSREF], extra=extra):
-        stats = await resolve_raw_references(
-            db_session, citing=citing, clients=make_harness_clients(h), cache=h.cache
+        stats = await run_reference_search(
+            db_session, clients=make_harness_clients(h), cache=h.cache
         )
     await h.aclose()
-    assert stats.resolved == 0 and stats.left_unresolved == 1, (
+    assert stats.linked_s2 == 0 and stats.no_match == 1, (
         "raw reference resolved to the 'in French' near-duplicate (wrong paper)"
     )
     await db_session.refresh(edge)
     assert edge.cited_id is None
+    assert edge.search_status == ReferenceSearchStatus.NO_MATCH
     wrong = (
         (await db_session.execute(select(Paper).where(Paper.doi == "10.5555/french")))
         .scalars()
         .all()
     )
     assert wrong == [], "a stub for the wrong (near-duplicate) paper was created"
-
-
-# --- (c) cap counts both sources; default cap is 60 ------------------------------------------
-
-
-@pytest.mark.db
-async def test_review_search_cap_counts_s2_and_crossref_per_paper(
-    db_session: AsyncSession,
-) -> None:
-    assert MAX_SEARCHES_PER_PAPER == 60
-    citing = await make_citing(db_session)
-    for i in range(3):
-        await add_raw_edge(db_session, citing, f"Study of topic {i} mechanisms. (2020).")
-    h = Harness()
-    with mocked_sources([SourceName.S2, SourceName.CROSSREF]):  # everything 404
-        stats = await resolve_raw_references(
-            db_session, citing=citing, clients=make_harness_clients(h), cache=h.cache
-        )
-    await h.aclose()
-    assert stats.searches == 6  # 3 raw refs x (S2 match + Crossref) — both count towards the cap
-    assert stats.capped is False and stats.left_unresolved == 3
 
 
 # --- (c) breaker open must not fail the parse step -------------------------------------------
@@ -320,7 +303,8 @@ async def test_review_parse_step_survives_open_breakers(db_session: AsyncSession
     assert result == StepResult.proceed(), "open breakers must not fail the parse step"
     assert requests == []
     edges = await edges_of(db_session, paper.id)
-    assert len(edges) == 1 and edges[0].cited_id is None  # stays raw, retried on reprocess
+    assert len(edges) == 1 and edges[0].cited_id is None  # stays raw, pending for the job
+    assert edges[0].search_status == ReferenceSearchStatus.PENDING
     assert COLA_TITLE in (edges[0].raw_reference or "")
 
 

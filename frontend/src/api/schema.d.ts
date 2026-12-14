@@ -1187,7 +1187,10 @@ export interface paths {
          *     (in the library) or ``stub`` (a reference); unresolvable references carry only
          *     ``raw_reference`` plus their structured ``raw_*`` fields (stored on the row, or parsed
          *     from ``raw_reference`` at read time when the columns are NULL) so the page can show a title
-         *     and a link for them. Edges carry their effective citation types (human override wins), the
+         *     and a link for them. Raw edges carry their search state: ``kind = web`` for web references
+         *     (non-scholarly link, not a PDF — shown as written, with an Open link, never searched) and
+         *     ``search_pending`` while the background ``reference-search`` job is still looking them up.
+         *     Edges carry their effective citation types (human override wins), the
          *     LLM suggestion when overridden, and the structured citation contexts.
          */
         get: operations["list_citations_api_v1_papers__paper_id__citations_get"];
@@ -2062,6 +2065,8 @@ export interface components {
             raw_venue?: string | null;
             /** Raw Year */
             raw_year?: number | null;
+            /** Search Pending */
+            search_pending?: boolean;
             /** Sources */
             sources?: components["schemas"]["SourceName"][];
             /** Types */
@@ -2089,7 +2094,7 @@ export interface components {
          * CitationTargetKind
          * @enum {string}
          */
-        CitationTargetKind: "library" | "stub" | "unresolved";
+        CitationTargetKind: "library" | "stub" | "unresolved" | "web";
         /**
          * CitationTypeAssignment
          * @description One ``citation_classifications`` row of an edge: which citation type, how confident, why,
@@ -2200,7 +2205,7 @@ export interface components {
          */
         EventEnvelope: {
             /** Data */
-            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"] | components["schemas"]["PaperDeleted"];
+            data: components["schemas"]["QueueItemChanged"] | components["schemas"]["QueueStepChanged"] | components["schemas"]["AnalysisProgress"] | components["schemas"]["QueueStateChanged"] | components["schemas"]["PaperStatusChanged"] | components["schemas"]["SourcePaused"] | components["schemas"]["LabelCreated"] | components["schemas"]["ReviewPageUpdated"] | components["schemas"]["ReviewBuildChanged"] | components["schemas"]["AnnotationChanged"] | components["schemas"]["PaperDeleted"] | components["schemas"]["ReferencesChanged"];
             /** Event */
             event: string;
             /** Id */
@@ -3498,6 +3503,12 @@ export interface components {
              */
             linked?: number;
             /**
+             * Searching
+             * @description Of the raw edges, how many are ``pending`` — waiting for the background
+             *     ``reference-search`` job's title search (``searching <= unresolved``).
+             */
+            searching?: number;
+            /**
              * Total
              * @description All citation edges where the paper is the citing side (``citations.citing_id``).
              */
@@ -3511,9 +3522,35 @@ export interface components {
             unprocessed?: number;
             /**
              * Unresolved
-             * @description ``cited_id`` is NULL — shown as written (``raw_reference``).
+             * @description ``cited_id`` is NULL and the edge is not a web reference — shown as written
+             *     (``raw_reference``). ``total == linked + web + unresolved``.
              */
             unresolved?: number;
+            /**
+             * Web
+             * @description Of the raw edges, how many are **web references** (``search_status = 'web'``: a
+             *     non-scholarly link that is not a PDF — blogs, GitHub, Hugging Face, press): never searched,
+             *     shown with their title as written, their domain and an Open link.
+             */
+            web?: number;
+        };
+        /**
+         * ReferencesChanged
+         * @description A library paper's reference edges changed (the background ``reference-search`` job linked
+         *     or reclassified some of its raw references). Open paper pages re-fetch that paper's detail and
+         *     citation queries.
+         */
+        ReferencesChanged: {
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "paper.references";
         };
         /**
          * ReprocessEstimate

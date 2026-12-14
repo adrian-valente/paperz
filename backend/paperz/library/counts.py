@@ -37,6 +37,7 @@ from paperz.contracts.domain import ClassificationSource, PaperStatus
 from paperz.library import library_predicate
 from paperz.library.query import effective_label_pairs_query
 from paperz.models.analysis import CitationClassification, CitationType
+from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.labels import PaperLabel
 from paperz.models.papers import Citation, Paper
 from paperz.models.users import UserPaperState
@@ -87,10 +88,11 @@ async def library_counts(session: AsyncSession) -> LibraryCounts:
 
 
 async def paper_reference_counts(session: AsyncSession, paper_id: UUID) -> ReferenceCounts:
-    """A paper's ``ReferenceCounts``: total / linked / in-library / unresolved / unprocessed in
-    one conditional-aggregation query over its citing-side edges (``cited_id IN (library)`` is
-    NULL-safe, so unresolved rows never count as in-library), and the per-effective-type
-    counts in one grouped query.
+    """A paper's ``ReferenceCounts``: total / linked / in-library / unresolved / web / searching /
+    unprocessed in one conditional-aggregation query over its citing-side edges (``cited_id IN
+    (library)`` is NULL-safe, so unresolved rows never count as in-library), and the
+    per-effective-type counts in one grouped query. ``unresolved`` excludes web references, so
+    ``total == linked + web + unresolved`` and ``searching <= unresolved``.
 
     The effective-type rule is the one :func:`paperz.admin.outputs.edge_classifications`
     implements: when an edge has any ``human`` classification row, its ``human`` rows are the
@@ -105,18 +107,33 @@ async def paper_reference_counts(session: AsyncSession, paper_id: UUID) -> Refer
         Citation.cited_id.in_(select(Paper.id).where(Paper.in_library.is_(False))),
         Citation.cited_id != paper_id,
     )
+    raw = Citation.cited_id.is_(None)
+    # A raw edge is a web reference when its search status says so; NULL (pre-0023 rows of
+    # non-library papers, or a library edge not yet re-staged) is not web, so it counts as
+    # unresolved.
+    is_web = and_(raw, Citation.search_status == ReferenceSearchStatus.WEB)
+    not_web = or_(
+        Citation.search_status.is_(None),
+        Citation.search_status != ReferenceSearchStatus.WEB,
+    )
+    is_unresolved = and_(raw, not_web)
+    is_searching = and_(raw, Citation.search_status == ReferenceSearchStatus.PENDING)
     row = (
         await session.execute(
             select(
                 func.count(),
                 func.count(Citation.cited_id),
                 func.count().filter(cited_in_library),
-                func.count().filter(Citation.cited_id.is_(None)),
+                func.count().filter(is_unresolved),
+                func.count().filter(is_web),
+                func.count().filter(is_searching),
                 func.count().filter(cited_unprocessed),
             ).where(Citation.citing_id == paper_id)
         )
     ).one()
-    total, linked, in_library, unresolved, unprocessed = (int(value) for value in row)
+    total, linked, in_library, unresolved, web, searching, unprocessed = (
+        int(value) for value in row
+    )
     # Aliased so the EXISTS keeps its own FROM when auto-correlated against the outer join
     # (which also reads ``citation_classifications``).
     human_row = aliased(CitationClassification, name="cc_human")
@@ -150,6 +167,8 @@ async def paper_reference_counts(session: AsyncSession, paper_id: UUID) -> Refer
         linked=linked,
         in_library=in_library,
         unresolved=unresolved,
+        web=web,
+        searching=searching,
         unprocessed=unprocessed,
         by_type=by_type,
     )

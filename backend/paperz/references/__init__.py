@@ -9,6 +9,11 @@ through this package, to keep the import graph acyclic (``paperz.parsing.tei`` a
   ``^10\\.\\d{4,9}/\\S+$`` after normalization, an arXiv id the new or old format); invalid
   identifiers from GROBID (table numbers read as a DOI) are dropped before anything else, and
   the stub-creation path refuses them as a backstop.
+  :func:`~paperz.references.identifiers.extract_external_ids` reads the identifiers a raw
+  reference's link and text carry (arXiv/DOI/PMID/PMCID), for the identifier-first stage.
+- :mod:`paperz.references.web` - web-reference classification: a raw reference whose link is on
+  a non-scholarly host and is not a PDF (blogs, GitHub, Hugging Face, press) is a **web**
+  reference, never title-searched.
 - :mod:`paperz.references.artifacts` - the parsing-artifact triage of GROBID references
   (results-table rows, appendix prompt text, author-contribution lists, model names): clear
   cases are dropped deterministically, borderline ones go to the LLM check.

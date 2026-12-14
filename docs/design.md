@@ -287,6 +287,15 @@ The worker tries these sources in order: uploaded PDF → arXiv → bioRxiv/medR
 1. GROBID `processFulltextDocument` returns TEI, which is stored in the blob store.
 2. The TEI is split into sections, with each section mapped to a `kind` using heading heuristics.
 3. References are extracted and matched to S2 references by DOI/title. Matching updates `citations.contexts` with the in-text sentences where each reference is cited. References that S2 lacks become `citations` with `cited_id` resolved via Crossref/S2 search, or left as `raw_reference`.
+
+   **Superseded by the 2026-12-14 follow-up round (R1, migration 0023): identifiers first, no
+   title search at parse time.** The parse step resolves a raw reference by the identifiers
+   written in its link/text (arXiv/DOI/PMID/PMCID — local lookup, then one S2 batch per paper;
+   unknown ids still link to an id-plus-written-fields stub), classifies the remaining raw edges
+   (web / not-searchable / pending), and never searches by title: the title searches moved to
+   the periodic background `reference-search` job (S2 `search/match` first, Crossref only when S2
+   answered; S2 unavailability stops the run instead of silently falling back to Crossref).
+   Raw edges carry `citations.search_status` (`pending`/`no_match`/`web`/`not_searchable`).
 4. Text is chunked to roughly 500 tokens, respecting section boundaries, then embedded and FTS-indexed.
 5. **Artifact extraction** runs in two passes:
    - Regex pass over full text: dataset DOIs (Zenodo, Figshare, Dryad, OSF), accessions (GEO `GSE…`, SRA `SRR/PRJNA…`, PDB, ArrayExpress, ...), GitHub/GitLab/HuggingFace URLs.

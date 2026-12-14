@@ -14,6 +14,7 @@ another user's note never appears); and a no-N+1 query-count check on the detail
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -319,3 +320,65 @@ def test_paper_detail_new_fields_default() -> None:
     assert ref_detail.reference_counts is None
     assert ref_detail.analysis_status is None
     assert detail.note_preview is None
+
+
+# ------------------------------------------- web / searching counts (R1) --------------------
+
+
+async def test_reference_counts_web_searching_and_the_total_invariant(
+    client: httpx.AsyncClient, authed: None, db: AsyncSession
+) -> None:
+    """``ReferenceCounts`` gains ``web`` and ``searching``; ``unresolved`` excludes web
+    references, so ``total == linked + web + unresolved`` and ``searching <= unresolved``."""
+    from paperz.models.enums import ReferenceSearchStatus
+
+    target = await make_paper(db, "target", in_library=True)
+    cited = await make_paper(db, "cited", in_library=True)
+    await make_citation(db, target, cited)  # linked
+    web = await make_citation(
+        db,
+        target,
+        None,
+        raw_reference="Mock Author. A blog post. (2025).",
+        sources=["grobid"],
+    )
+    web.raw_url = "https://github.com/example-org/repo"
+    web.search_status = ReferenceSearchStatus.WEB
+    pending = await make_citation(db, target, None, raw_reference="Doe, J. Some title. (2020).")
+    pending.search_status = ReferenceSearchStatus.PENDING
+    no_match = await make_citation(db, target, None, raw_reference="Roe, K. Other. (2019).")
+    no_match.search_status = ReferenceSearchStatus.NO_MATCH
+    await db.flush()
+
+    counts = await paper_reference_counts(db, target.id)
+    assert counts.total == 4
+    assert counts.linked == 1
+    assert counts.web == 1
+    assert counts.searching == 1
+    assert counts.unresolved == 2  # pending + no_match: web is excluded
+    assert counts.total == counts.linked + counts.web + counts.unresolved
+    assert counts.searching <= counts.unresolved
+
+    detail = await _detail(client, target.id)
+    assert detail.reference_counts is not None
+    assert detail.reference_counts.web == 1
+    assert detail.reference_counts.searching == 1
+    assert detail.reference_counts.unresolved == 2
+
+    # the citations endpoint: kind=web for the web edge, search_pending on the pending one
+    out = await client.get(f"/api/v1/papers/{target.id}/citations", params={"direction": "out"})
+    assert out.status_code == 200
+    items = CitationsResponse.model_validate(out.json()).items
+    by_kind: dict[CitationTargetKind, list[Any]] = {}
+    for item in items:
+        by_kind.setdefault(item.kind, []).append(item)
+    assert len(by_kind[CitationTargetKind.LIBRARY]) == 1
+    (web_item,) = by_kind[CitationTargetKind.WEB]
+    assert web_item.search_pending is False
+    assert web_item.raw_url == "https://github.com/example-org/repo"
+    unresolved = by_kind[CitationTargetKind.UNRESOLVED]
+    assert len(unresolved) == 2
+    pending_item = next(i for i in unresolved if i.search_pending)
+    assert pending_item.raw_reference is not None and "Some title" in pending_item.raw_reference
+    other = next(i for i in unresolved if not i.search_pending)
+    assert "Other" in (other.raw_reference or "")

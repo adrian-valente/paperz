@@ -122,6 +122,15 @@ class PaperDeleted(BaseModel):
     paper_id: UUID
 
 
+class ReferencesChanged(BaseModel):
+    """A library paper's reference edges changed (the background ``reference-search`` job linked
+    or reclassified some of its raw references). Open paper pages re-fetch that paper's detail and
+    citation queries."""
+
+    type: Literal["paper.references"] = "paper.references"
+    paper_id: UUID
+
+
 Event = Annotated[
     QueueItemChanged
     | QueueStepChanged
@@ -133,7 +142,8 @@ Event = Annotated[
     | ReviewPageUpdated
     | ReviewBuildChanged
     | AnnotationChanged
-    | PaperDeleted,
+    | PaperDeleted
+    | ReferencesChanged,
     Field(discriminator="type"),
 ]
 

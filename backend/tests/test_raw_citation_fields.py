@@ -5,7 +5,7 @@
  (:func:`paperz.pipeline.references.apply_grobid_references`), and updates an existing raw edge
  it matches (by raw string or title containment);
 - an id-less S2 reference stores title / year / authors (the resolve step's id-less branch);
-- :func:`paperz.pipeline.reference_resolution.resolve_raw_references` keeps the fields of a raw
+- :func:`paperz.pipeline.reference_resolution.stage_raw_references` keeps the fields of a raw
  citation that stays raw and fills the still-NULL ones from the raw string / parsed document.
 
 db tests; no network, no real LLM (the resolve step runs against the contract fake).
@@ -24,7 +24,7 @@ from paperz.contracts.pipeline import StepContext, StepResult
 from paperz.contracts.sources import ExternalIds, SourceAuthor, SourcePaper, SourceRef
 from paperz.core.settings import Settings
 from paperz.models.papers import Author, Citation, Paper, PaperAuthor
-from paperz.pipeline.reference_resolution import resolve_raw_references
+from paperz.pipeline.reference_resolution import stage_raw_references
 from paperz.pipeline.references import apply_grobid_references
 from paperz.pipeline.steps.resolve import ResolveStep
 
@@ -331,8 +331,8 @@ async def test_resolution_pass_fills_fields_of_raw_edges_that_stay_raw(
     db_session.add(edge)
     await db_session.flush()
 
-    stats = await resolve_raw_references(db_session, citing=citing, clients={})
-    assert stats.left_unresolved == 1
+    stats = await stage_raw_references(db_session, citing=citing, clients={})
+    assert stats.pending == 1
     assert stats.resolved == 0
     await db_session.refresh(edge)
     assert edge.cited_id is None
@@ -371,8 +371,8 @@ async def test_resolution_pass_keeps_existing_fields_and_uses_parsed_doc(
             )
         ]
     )
-    stats = await resolve_raw_references(db_session, citing=citing, clients={}, doc=doc)
-    assert stats.left_unresolved == 1
+    stats = await stage_raw_references(db_session, citing=citing, clients={}, doc=doc)
+    assert stats.pending == 1
     await db_session.refresh(edge)
     assert edge.raw_title == "A title set by an earlier parse"  # kept
     assert edge.raw_year == 2021  # filled from the parsed reference
@@ -390,8 +390,8 @@ async def test_resolution_pass_leaves_junk_raw_edge_without_title(db_session: As
     )
     db_session.add(edge)
     await db_session.flush()
-    stats = await resolve_raw_references(db_session, citing=citing, clients={})
-    assert stats.skipped_no_title == 1
+    stats = await stage_raw_references(db_session, citing=citing, clients={})
+    assert stats.not_searchable == 1
     assert stats.junk_removed == 0
     await db_session.refresh(edge)
     assert edge.raw_title is None

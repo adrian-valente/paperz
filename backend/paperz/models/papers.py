@@ -35,10 +35,12 @@ from paperz.contracts.pipeline import StepName
 from paperz.contracts.sources import FieldSources, IdKind
 from paperz.models import Base
 from paperz.models.enums import (
+    ReferenceSearchStatus,
     artifact_kind,
     id_kind,
     paper_status,
     pdf_status,
+    reference_search_status,
     source_name,
     step_name,
 )
@@ -269,6 +271,12 @@ class Citation(Base):
     URL). They are filled when a raw citation is created or updated (GROBID parse, id-less S2
     reference) and backfilled from ``raw_reference`` by 0014; for resolved rows
     (``cited_id`` set) they may stay NULL — the API falls back to the cited paper's metadata.
+
+    Migration 0023 (follow-up round 2026-12-14, reference resolution): ``search_status`` /
+    ``search_attempts`` / ``searched_at`` track the background ``reference-search`` job's work on
+    a raw edge. ``search_status`` is NULL for linked edges and for raw edges of non-library
+    papers stored before 0023; otherwise ``pending`` (waiting for the job), ``no_match``,
+    ``web`` (a non-scholarly link, never searched) or ``not_searchable`` (no plausible title).
     """
 
     __tablename__ = "citations"
@@ -284,6 +292,12 @@ class Citation(Base):
         ),
         Index("ix_citations_citing_id", "citing_id"),
         Index("ix_citations_cited_id", "cited_id"),
+        # Migration 0023: the pending raw edges the reference-search job picks up.
+        Index(
+            "ix_citations_search_pending",
+            "citing_id",
+            postgresql_where=text("search_status = 'pending'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -301,6 +315,11 @@ class Citation(Base):
     # the value is a list of elements, see the class docstring. Typed ``Any`` because
     # both shapes occur.
     contexts: Mapped[Any] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Migration 0023: the background reference-search job's status of this raw edge (NULL when
+    # the edge is linked or predates 0023 and belongs to a non-library paper).
+    search_status: Mapped[ReferenceSearchStatus | None] = mapped_column(reference_search_status)
+    search_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    searched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

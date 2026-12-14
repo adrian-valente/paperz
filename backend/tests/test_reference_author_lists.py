@@ -31,11 +31,12 @@ from paperz.contracts.domain import SourceName
 from paperz.contracts.fakes import FakeSourceClient, FakeTitleMatchSourceClient, make_source_paper
 from paperz.contracts.parsing import ParsedDocument, ParsedReference
 from paperz.contracts.sources import SourceAuthor, SourcePaper
+from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.papers import Citation, Paper
 from paperz.pipeline.reference_resolution import (
     _fields_for_edge,
     parse_raw_reference,
-    resolve_raw_references,
+    stage_raw_references,
 )
 from paperz.pipeline.references import (
     apply_grobid_references,
@@ -46,6 +47,7 @@ from paperz.pipeline.references import (
     normalize_parsed_reference,
     synthesize_raw_reference,
 )
+from paperz.queue.reference_search import run_reference_search
 
 pytestmark = pytest.mark.db
 
@@ -296,29 +298,37 @@ async def add_raw_edge(session: AsyncSession, citing: Paper, raw: str) -> Citati
     return edge
 
 
-async def test_resolve_pass_does_not_search_an_author_list(
+async def test_staging_does_not_search_an_author_list(
     db_session: AsyncSession,
 ) -> None:
+    """An author list is never a title: the parse staging classifies the edge not_searchable and
+    never queries any source; the background job would not search it either."""
     citing = await make_citing(db_session)
     edge = await add_raw_edge(db_session, citing, "Bradley Efron, Robert J Tibshirani (1993)")
     s2 = FakeTitleMatchSourceClient(SourceName.S2)
-    stats = await resolve_raw_references(db_session, citing=citing, clients={SourceName.S2: s2})
-    assert stats.skipped_no_title == 1
-    assert stats.searches == 0
-    assert s2.queries == []  # the author list was never a search query
+    stats = await stage_raw_references(db_session, citing=citing, clients={SourceName.S2: s2})
+    assert stats.not_searchable == 1
+    assert s2.calls == [] and s2.queries == []  # no batch, no search: the list was never a query
     await db_session.refresh(edge)
     assert edge.cited_id is None
+    assert edge.search_status == ReferenceSearchStatus.NOT_SEARCHABLE
     assert edge.raw_title is None  # never stored as the title
     assert edge.raw_authors == "B. Efron"  # the names are kept as authors
     assert edge.raw_year == 1993
 
 
-async def test_resolve_pass_searches_a_real_title_through_title_match_source(
+async def test_job_searches_a_real_title_through_title_match_source(
     db_session: AsyncSession,
 ) -> None:
+    """The background job (not the parse step) title-searches: a real title goes through
+    ``search_match`` and links on a confident match."""
+    from tests.test_reference_search_job import add_pending_edge
+
     citing = await make_citing(db_session)
     title = "Corpus of linguistic acceptability"
-    await add_raw_edge(db_session, citing, f"Alex Warstadt. {title}. (2018).")
+    await add_pending_edge(
+        db_session, citing, f"Alex Warstadt. {title}. (2018).", raw_title=title, raw_year=2018
+    )
     match = make_source_paper(
         SourceName.S2,
         s2_id="a" * 40,
@@ -328,10 +338,13 @@ async def test_resolve_pass_searches_a_real_title_through_title_match_source(
     )
     match.authors = [SourceAuthor(name="Alex Warstadt")]
     s2 = FakeTitleMatchSourceClient(SourceName.S2, papers=[match])
-    stats = await resolve_raw_references(db_session, citing=citing, clients={SourceName.S2: s2})
+    stats = await run_reference_search(
+        db_session,
+        clients={SourceName.S2: s2, SourceName.CROSSREF: FakeSourceClient(SourceName.CROSSREF)},
+    )
     assert s2.queries == [title]  # the real title was searched via search_match
-    assert stats.searches == 1
-    assert stats.resolved == 1
+    assert stats.queries == 1
+    assert stats.linked_s2 == 1
     edges = (
         (await db_session.execute(select(Citation).where(Citation.citing_id == citing.id)))
         .scalars()
@@ -340,24 +353,34 @@ async def test_resolve_pass_searches_a_real_title_through_title_match_source(
     assert edges[0].cited_id is not None
 
 
-async def test_resolve_pass_ignores_a_client_without_title_match_support(
+async def test_job_ignores_a_client_without_title_match_support(
     db_session: AsyncSession,
 ) -> None:
     """The ``TitleMatchSource`` check is ``isinstance`` (method-only protocol): a plain
     ``FakeSourceClient`` has no ``search_match`` and must be skipped, not crash."""
+    from tests.test_reference_search_job import add_pending_edge
+
     citing = await make_citing(db_session)
-    edge = await add_raw_edge(
-        db_session, citing, "Alex Warstadt. Corpus of linguistic acceptability. (2018)."
+    edge = await add_pending_edge(
+        db_session,
+        citing,
+        "Alex Warstadt. Corpus of linguistic acceptability. (2018).",
+        raw_title="Corpus of linguistic acceptability",
+        raw_year=2018,
     )
     plain = FakeSourceClient(SourceName.S2)  # no search_match
-    stats = await resolve_raw_references(db_session, citing=citing, clients={SourceName.S2: plain})
-    assert stats.searches == 0
-    assert stats.left_unresolved == 1  # no source could search: stays raw
+    stats = await run_reference_search(
+        db_session,
+        clients={SourceName.S2: plain, SourceName.CROSSREF: FakeSourceClient(SourceName.CROSSREF)},
+    )
+    assert stats.queries == 0
+    assert stats.no_match == 1  # no source could search: no match, but decided
     await db_session.refresh(edge)
     assert edge.cited_id is None
+    assert edge.search_status == ReferenceSearchStatus.NO_MATCH
 
 
-async def test_resolve_pass_uses_title_match_source_protocol_check(
+async def test_job_uses_title_match_source_protocol_check(
     db_session: AsyncSession,
 ) -> None:
     """A client that implements ``search_match`` (isinstance of the runtime-checkable
@@ -374,11 +397,18 @@ async def test_resolve_pass_uses_title_match_source_protocol_check(
             self.queries.append(query)
             return None
 
+    from tests.test_reference_search_job import add_pending_edge
+
     client = OnlyMatch()
     assert isinstance(client, TitleMatchSource)
     citing = await make_citing(db_session)
-    await add_raw_edge(db_session, citing, "Some title here. (2020).")
-    clients: Mapping[SourceName, Any] = {SourceName.S2: client}
-    stats = await resolve_raw_references(db_session, citing=citing, clients=clients)
+    await add_pending_edge(
+        db_session, citing, "Some title here. (2020).", raw_title="Some title here", raw_year=2020
+    )
+    clients: Mapping[SourceName, Any] = {
+        SourceName.S2: client,
+        SourceName.CROSSREF: FakeSourceClient(SourceName.CROSSREF),
+    }
+    stats = await run_reference_search(db_session, clients=clients)
     assert client.queries == ["Some title here"]
-    assert stats.searches == 1 and stats.left_unresolved == 1
+    assert stats.queries == 1 and stats.no_match == 1
