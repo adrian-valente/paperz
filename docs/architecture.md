@@ -62,9 +62,9 @@ All under `backend/paperz/`.
 | `graph` | Local graph queries for the Cytoscape view: nodes are library papers plus the references they cite, edges only from library citers, reference nodes carry no analysis outputs | `graph/local.py` |
 | `annotations`, `notes` | Shared PDF annotations (page + rects + quote + note + color, permissions per author) and private per-user paper notes | `annotations/service.py`, `notes/service.py` |
 | `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
-| `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, identifier extraction from raw references, web-reference classification, display helpers | `references/*.py` (`identifiers.py`, `web.py`, `pairing.py`, …) |
+| `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, identifier extraction from raw references, web-reference classification, the citation-key matcher (author, year, venue, volume, page), display helpers | `references/*.py` (`identifiers.py`, `web.py`, `citation_match.py`, `pairing.py`, …) |
 | `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue, library papers only), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
-| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `prune_labels`, `resolve_references`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
+| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `backfill_reference_details`, `prune_labels`, `resolve_references`, and the older reference tools `rederive_refs`, `rekey_citations`, `reference_eval`), the fixture recorders (`record_fixtures`, `record_grobid`, `derive_batch_fixtures`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
 | `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
 
 ## Paper lifecycle and pipeline
@@ -237,7 +237,9 @@ the `backfill_reference_details` devtool). Resolution runs in two places:
     `refsearch:` keys (`refsearch:pubmed:ecit:<bdata line>`, `refsearch:pubmed:rec:<pmid>`,
     `refsearch:crossref:bib:<canonical query>`), negatives included.
   An accepted DOI/PMID goes through the identifier stage — **one S2 batch for all accepted ids
-  of the run** (`resolve_pairs_by_ids`; an id S2 does not know still links to a stub) — and the
+  of the run** (`resolve_pairs_by_ids`; the batch answers one slot per identifier sent, and each
+  edge consumes exactly its own slots, however many identifiers it carries; an id S2 does not
+  know still links to a stub) — and the
   source (`pubmed` / `crossref`) is recorded on the linked edge. Any source `SourceUnavailable`
   (S2, Crossref, PubMed) stops the run (the edge stays `pending`, no silent fallback); a permanent
   `SourceError` counts as "no answer from that source". Only when both searches ended without a
@@ -254,18 +256,25 @@ no network, no LLM**) and fills the `raw_volume` / `raw_first_page` / `raw_last_
 the matching raw edges (the same matching the parse step uses, via `apply_grobid_references` with
 the S2 side empty and no checks recorded or superseded), creates the raw edges the old triage
 dropped (e.g. Martin 1988: "K A C Martin", 1988, "Q. J. Exp. Physiol." vol 73, pp 637–702 — kept
-since R3's triage fix), and marks `pending` the edges that gained a usable citation key. The dry
-run executes the same code in a rolled-back transaction.
+since R3's triage fix), and marks `pending` the edges that gained a usable citation key. Because the
+re-apply runs without S2's reference list and without the LLM checks, it would also re-create raw
+edges for references those already settled (a reference a check judged "not a reference", the
+written side of a decided pair): a created edge is therefore kept **only** when its reference is
+one the year+venue triage rule now keeps (`references/artifacts.py: kept_by_year_venue_rule`); the
+others are discarded and reported as `discarded`. The dry run executes the same code in a
+rolled-back transaction. Edges that were already `no_match` before they gained a key are not
+re-queued by the backfill (the live library was re-queued once by hand, 2026-12-14); since R3 a
+new edge only becomes `no_match` after both searches.
 
 The devtool `python -m paperz.devtools.resolve_references --dry-run|--apply [--paper ID]
 [--limit N] [--db-url URL]` runs the same code by hand: the dry run makes **no network call** and
 reports per library paper the linked count, the raw edges by status, how many pending edges carry
 an identifier, how many carry a citation key, and how many raw edges are web by the current rules;
-`--apply` marks the NULL-status
-raw edges of library papers `pending` first and then runs the job's per-paper code synchronously
-(including the batched key-match phase)
-with `--limit` (default 500) as the search budget and no time budget, printing before/after counts
-per paper and stopping cleanly when a source is unavailable.
+`--apply` holds the job's advisory lock for its whole run (it waits for a running job run to
+finish, and the periodic runs skip while it works), marks the NULL-status raw edges of library
+papers `pending` first and then runs the job's per-paper code synchronously (including the
+batched key-match phase) with `--limit` (default 500) as the search budget and no time budget,
+printing before/after counts per paper and stopping cleanly when a source is unavailable.
 
 A title-less raw edge displays **as written**, with venue, volume and pages
 (`references/display.py`): "D. H. Hubel, T. N. Wiesel (1962). J. Physiol. 160, 106–154". The
@@ -335,7 +344,7 @@ the User-Agent. See `docs/design.md` §13 for the full obligations table.
   parallel calls.
 - **Prompts and taxonomies as versioned data**: `prompt_templates` rows (task, version, body,
   active), rendered by `llm/prompts.py`; shipped defaults live in `llm/defaults/` and are seeded by
-  migrations `0008`/`0013`. Paper types (incl. `experiment`), citation types, label pools and
+  migrations `0008`/`0013`. Paper types (incl. `experiment`), citation types, the labelling guidance and
   review prompts are admin-editable rows with versions. Every output stores the composite
   `prompt_version` (e.g. `"v3;paper_types=method@2"`), which drives the staleness rule above.
 - **Usage and cost**: every call writes `llm_usage` (task, model, tokens, `cost_usd` from LiteLLM's
@@ -429,7 +438,7 @@ to authenticated users. One shared library; per-user state lives in `user_paper_
 ## Data model
 
 SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
-`backend/alembic/versions/` (`0001_T0_extensions` … `0020_L1_library_model`, named
+`backend/alembic/versions/` (`0001_T0_extensions` … `0024_R3_reference_details`, named
 `<rev>_<task-id>_<slug>.py`). `alembic/env.py` takes the URL from `PAPERZ_DATABASE_URL` and
 refuses to run when it is not set, so a migration never lands on the settings' default database
 by accident. Main tables:

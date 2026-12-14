@@ -309,7 +309,7 @@ export const ROUTES: ShotRoute[] = [
     name: "paper-freehand",
     path: `/papers/${FREEHAND_ID}`,
     ready: PAPER_READY,
-    description: "Freehand: in the library, two labels, a note, two annotations, unresolved references",
+    description: "Freehand: in the library, two labels, a note, two annotations, web and unresolved references",
     actions: [closedRows],
   },
   {
@@ -339,10 +339,22 @@ export const ROUTES: ShotRoute[] = [
     ],
   },
   {
+    name: "paper-freehand-references-web",
+    path: `/papers/${FREEHAND_ID}`,
+    ready: PAPER_READY,
+    description: "Freehand with References open on the Web segment (title as written, domain, Open link)",
+    actions: [
+      closedRows,
+      click('role=button[name=/^References/]'),
+      click('role=radio[name=/^Web/]'),
+      scrollToRow("references", -24),
+    ],
+  },
+  {
     name: "paper-freehand-references-author",
     path: `/papers/${FREEHAND_ID}`,
     ready: PAPER_READY,
-    description: "Freehand's references sorted by first author (linked and unresolved rows alike)",
+    description: "Freehand's references sorted by first author (linked, web and unresolved rows alike)",
     actions: [
       closedRows,
       click('role=button[name=/^References/]'),

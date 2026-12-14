@@ -324,9 +324,11 @@ function references(paper: SamplePaper, citing: PaperDetail, group: number): Cit
       human_override: false,
     };
   });
+  // A written reference with a link to a non-scholarly page (blog, GitHub) is a web reference, as
+  // the API classifies it; the others stay unresolved.
   const unresolved = (UNRESOLVED[citing.id] ?? []).map((reference, index): CitationEdge => ({
     id: uuid(group + 2, index + 1),
-    kind: "unresolved",
+    kind: reference.url ? "web" : "unresolved",
     citing: asListItem(citing),
     cited: null,
     display_title: reference.title,
@@ -407,7 +409,8 @@ const CITED_BY = new Map<string, CitationEdge[]>([
 const NOTES = new Map<string, string>([[FREEHAND_ID, "Revisit the ablations before citing the average gain."]]);
 
 /** `reference_counts` of a detail, computed from its fixture references as the API counts them
- * (`unprocessed`: the linked references that are not in the library). */
+ * (`unprocessed`: the linked references that are not in the library; `unresolved` excludes web
+ * references, so `total = linked + web + unresolved`). */
 function referenceCounts(edges: readonly CitationEdge[]): NonNullable<PaperDetail["reference_counts"]> {
   const byType: Record<string, number> = {};
   for (const edge of edges) for (const type of edge.types ?? []) byType[type.key] = (byType[type.key] ?? 0) + 1;
@@ -415,7 +418,9 @@ function referenceCounts(edges: readonly CitationEdge[]): NonNullable<PaperDetai
     total: edges.length,
     linked: edges.filter((edge) => edge.cited != null).length,
     in_library: edges.filter((edge) => edge.cited?.in_library === true).length,
-    unresolved: edges.filter((edge) => edge.cited == null).length,
+    web: edges.filter((edge) => edge.kind === "web").length,
+    unresolved: edges.filter((edge) => edge.cited == null && edge.kind !== "web").length,
+    searching: 0,
     unprocessed: edges.filter((edge) => edge.cited != null && edge.cited.in_library !== true).length,
     by_type: byType,
   };

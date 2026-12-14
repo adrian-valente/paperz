@@ -52,8 +52,9 @@ For the paper of the current queue item, ``resolve``:
    Running resolve twice must not duplicate citations, so existing edges are matched (by
    ``cited_id``, resp. ``raw_reference``) and only merged — into whichever ``contexts`` shape the
    edge already carries (the legacy dict, or the canonical list the parse step writes; see
-   :func:`_merge_contexts`). Raw references left here are resolved by title search at the end of
-   the parse step (:mod:`paperz.pipeline.reference_resolution`).
+   :func:`_merge_contexts`). Raw references left here are staged by the parse step (identifier
+   links, web classification) and searched by the background ``reference-search`` job
+   (:mod:`paperz.pipeline.reference_resolution`, :mod:`paperz.queue.reference_search`).
 
 :class:`~paperz.contracts.sources.SourceUnavailable` propagates: the runner defers the item
 (design §6.7) instead of failing it.
