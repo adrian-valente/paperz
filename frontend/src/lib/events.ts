@@ -128,6 +128,12 @@ export interface PaperDeletedEvent {
   paper_id: string;
 }
 
+/** A library paper's reference edges changed in the background `reference-search` job. */
+export interface ReferencesChangedEvent {
+  type: "paper.references";
+  paper_id: string;
+}
+
 /** Discriminated union, `type` is the discriminator — same as `contracts.events.Event`. */
 export type PaperzEvent =
   | QueueItemChangedEvent
@@ -140,7 +146,8 @@ export type PaperzEvent =
   | ReviewPageUpdatedEvent
   | ReviewBuildChangedEvent
   | AnnotationChangedEvent
-  | PaperDeletedEvent;
+  | PaperDeletedEvent
+  | ReferencesChangedEvent;
 
 export const EVENT_TYPES = [
   "queue.item",
@@ -154,6 +161,7 @@ export const EVENT_TYPES = [
   "review.build",
   "annotation.changed",
   "paper.deleted",
+  "paper.references",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -187,7 +195,8 @@ export function parseEvent(data: string): PaperzEvent | null {
  * refreshes that label's page, revisions and detail; a build event refreshes the review status
  * (and the label's page when the event is about one label). An annotation change refreshes that
  * paper's annotations and its detail (the annotation count); search results are left alone
- * (re-running a search costs an embedding call).
+ * (re-running a search costs an embedding call). A `paper.references` event refreshes that
+ * paper's detail (the reference counts) and its citation queries (the rows).
  */
 export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknown[])[] {
   switch (event.type) {
@@ -220,5 +229,13 @@ export function queryKeysForEvent(event: PaperzEvent): readonly (readonly unknow
       // whose refetch 404s and switches an open tab to the deleted state), plus the queue (the
       // paper's items went with it), the labels (its label counts dropped) and the graph.
       return [queryKeys.papers.all, queryKeys.queue(), queryKeys.labels.all, ["graph"]];
+    case "paper.references":
+      // The background reference-search job changed this paper's edges: refresh its detail (the
+      // reference counts) and its citations queries (the rows, both directions).
+      return [
+        queryKeys.papers.detail(event.paper_id),
+        queryKeys.papers.citations(event.paper_id, "out"),
+        queryKeys.papers.citations(event.paper_id, "in"),
+      ];
   }
 }

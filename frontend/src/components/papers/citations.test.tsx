@@ -1,10 +1,11 @@
 /**
- * The References / Cited-by panel (`CitationsPanel`, slide 05): unresolved references shown as
- * written (italic title, "unresolved" tag, Open link or Search Scholar, Show raw), linked
- * references (in library / not in library, linked to their page), the citation-type segments with
- * Unresolved, the first ten rows then "Show all N" (windowed), sorting (by first author, for
- * linked and unresolved rows alike), the list recorded for J / K when a paper is opened, and the
- * loading / empty states.
+ * The References / Cited-by panel (`CitationsPanel`, slide 05): raw rows in their three kinds —
+ * web (title as written, not italic, no tag, the link's domain, Open link), pending ("Looking it
+ * up…" tag, never Search Scholar) and unresolved (italic title, "unresolved" tag, Open link or
+ * Search Scholar, Show raw) — linked references (in library / not in library, linked to their
+ * page), the citation-type segments with Web and Unresolved and their counts, the first ten rows
+ * then "Show all N" (windowed), sorting (by first author, for linked and raw rows alike), the
+ * list recorded for J / K when a paper is opened, and the loading / empty states.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -31,6 +32,8 @@ beforeEach(() => {
 
 const UNRESOLVED_TOOLTIP =
   "Not found in Semantic Scholar or Crossref; shown as written in this paper's reference list";
+const PENDING_TOOLTIP =
+  "Being looked up in Semantic Scholar and Crossref by the background search; shown as written in this paper's reference list";
 
 const CITING = makeDetail({ id: "paper-1", title: "The citing paper" });
 const CITED = makeDetail({
@@ -138,6 +141,151 @@ describe("CitationsPanel — unresolved references as written", () => {
   });
 });
 
+describe("CitationsPanel — web references", () => {
+  const WEB_TITLE = "Notes on deterministic mock references (engineering blog)";
+  const WEB_RAW =
+    "Mock Author. Notes on deterministic mock references (engineering blog). 2025. " +
+    "GitHub repository. https://www.github.com/example-org/paperz-mock-refs";
+  const WEB_URL = "https://www.github.com/example-org/paperz-mock-refs";
+
+  function webEdge(overrides: Partial<CitationEdge> = {}): [string, null, Partial<CitationEdge>] {
+    return [
+      "paper-1",
+      null,
+      {
+        kind: "web",
+        display_title: WEB_TITLE,
+        raw_reference: WEB_RAW,
+        raw_title: WEB_TITLE,
+        raw_authors: "Mock Author",
+        raw_year: 2025,
+        raw_venue: "GitHub repository",
+        raw_url: WEB_URL,
+        ...overrides,
+      },
+    ];
+  }
+
+  it("shows the title as written, not italic, without a tag, with the domain and Open link", async () => {
+    installFakeBackend({ papers: [CITING], citations: [webEdge()] });
+    await renderPanel();
+    await waitForRows();
+
+    const title = screen.getByText(WEB_TITLE);
+    expect(title.closest("a")).toBeNull();
+    expect(title.className).not.toContain("italic");
+
+    // The link's domain, without www., as quiet metadata.
+    const domain = screen.getByText("github.com");
+    expect(domain.className).toContain("text-ink-3");
+
+    const link = screen.getByRole("link", { name: "Open link" });
+    expect(link).toHaveAttribute("href", WEB_URL);
+    expect(link).toHaveAttribute("target", "_blank");
+
+    expect(screen.queryByText("unresolved")).not.toBeInTheDocument();
+    expect(screen.queryByText("Looking it up…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Search Scholar" })).not.toBeInTheDocument();
+
+    // "Show raw" still works.
+    await userEvent.click(screen.getByRole("button", { name: "Show raw" }));
+    expect(await screen.findByTestId("raw-reference")).toHaveTextContent(WEB_RAW);
+  });
+
+  it("sorts web rows by their written title and first written author like the other raw rows", async () => {
+    installFakeBackend({
+      papers: [CITING],
+      citations: [
+        webEdge({ display_title: "Zebra blog post", raw_title: "Zebra blog post", raw_authors: "Ada Lovelace" }),
+        webEdge({
+          display_title: "Alpha notes",
+          raw_title: "Alpha notes",
+          raw_authors: "Zed Zulu",
+          raw_url: "https://blog.example.org/alpha",
+        }),
+        ["paper-1", null, { raw_title: "Middle unresolved", raw_reference: "M.", raw_authors: "Mid Middleton" }],
+      ],
+    });
+    await renderPanel();
+    await waitForRows();
+    const user = userEvent.setup();
+    const titles = () =>
+      screen.getAllByRole("listitem").map((item) => within(item).getAllByText(/./)[0]?.textContent ?? "");
+
+    // By title: the web rows sort by their written title.
+    await user.click(screen.getByRole("button", { name: "Sort the list" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Title" }));
+    await waitFor(() => expect(titles()).toEqual(["Alpha notes", "Middle unresolved", "Zebra blog post"]));
+
+    // By first author: the web rows sort by the first name written in the reference.
+    await user.click(screen.getByRole("button", { name: "Sort the list" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "First author (A–Z)" }));
+    await waitFor(() => expect(titles()).toEqual(["Zebra blog post", "Middle unresolved", "Alpha notes"]));
+  });
+});
+
+describe("CitationsPanel — pending references (the background search)", () => {
+  it("shows a quiet 'Looking it up…' tag in place of 'unresolved', and no Search Scholar button", async () => {
+    installFakeBackend({
+      papers: [CITING],
+      citations: [
+        [
+          "paper-1",
+          null,
+          {
+            search_pending: true,
+            raw_title: "A title-only synthetic reference about retrieval evaluation",
+            raw_reference: "A title-only synthetic reference about retrieval evaluation. 2023.",
+            raw_year: 2023,
+            raw_url: null,
+          },
+        ],
+      ],
+    });
+    await renderPanel();
+    await waitForRows();
+
+    const title = screen.getByText("A title-only synthetic reference about retrieval evaluation");
+    expect(title.className).toContain("italic");
+
+    const tag = screen.getByText("Looking it up…");
+    expect(tag).toHaveAttribute("title", PENDING_TOOLTIP);
+    expect(tag.className).toContain("text-ink-3");
+    expect(screen.queryByText("unresolved")).not.toBeInTheDocument();
+    // No Scholar fallback while the background job is on it.
+    expect(screen.queryByRole("link", { name: "Search Scholar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open link" })).not.toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Show raw" })).toBeInTheDocument();
+  });
+
+  it("keeps Open link when a pending reference has a URL of its own", async () => {
+    installFakeBackend({
+      papers: [CITING],
+      citations: [
+        [
+          "paper-1",
+          null,
+          {
+            search_pending: true,
+            raw_title: "Some pending reference",
+            raw_reference: "Some pending reference. 2020. https://proceedings.example.org/x",
+            raw_url: "https://proceedings.example.org/x",
+          },
+        ],
+      ],
+    });
+    await renderPanel();
+    await waitForRows();
+    expect(screen.getByRole("link", { name: "Open link" })).toHaveAttribute(
+      "href",
+      "https://proceedings.example.org/x",
+    );
+    expect(screen.queryByRole("link", { name: "Search Scholar" })).not.toBeInTheDocument();
+    expect(screen.getByText("Looking it up…")).toBeInTheDocument();
+  });
+});
+
 describe("CitationsPanel — linked references", () => {
   it("links papers to their page, marking the ones already in the library", async () => {
     installFakeBackend({
@@ -221,6 +369,68 @@ describe("CitationsPanel — segments, Show all, sort", () => {
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       expect.stringContaining("Unlinked A"),
       expect.stringContaining("Unlinked B"),
+    ]);
+  });
+
+  it("shows a Web segment next to Unresolved with the counts of reference_counts, and filters both", async () => {
+    installFakeBackend({
+      papers: [CITING, CITED],
+      citations: [
+        ["paper-1", "cited-1", { kind: "library", raw_reference: null, types: [USES_DATA] }],
+        ["paper-1", null, { raw_title: "Unlinked A", raw_reference: "A.", types: [BACKGROUND] }],
+        ["paper-1", null, { raw_title: "Pending B", raw_reference: "B.", search_pending: true }],
+        ["paper-1", null, { kind: "web", display_title: "A blog post", raw_url: "https://blog.example.org/x", raw_reference: "C." }],
+      ],
+    });
+    const paper: PaperDetail = {
+      ...CITING,
+      reference_counts: {
+        total: 4,
+        linked: 1,
+        in_library: 1,
+        unresolved: 2,
+        web: 1,
+        searching: 1,
+        by_type: { background: 1, uses_data: 1 },
+      },
+    };
+    await renderPanel(paper);
+    await waitForRows();
+    const segments = screen.getByRole("radiogroup", { name: "Citation type" });
+    // Web sits next to Unresolved, at the end; its count excludes the unresolved raw edges.
+    expect(within(segments).getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
+      "All 4",
+      "Uses data 1",
+      "Background 1",
+      "Web 1",
+      "Unresolved 2",
+    ]);
+    await userEvent.click(within(segments).getByRole("radio", { name: /Web/ }));
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      expect.stringContaining("A blog post"),
+    ]);
+    await userEvent.click(within(segments).getByRole("radio", { name: /Unresolved/ }));
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Unlinked A"),
+      expect.stringContaining("Pending B"),
+    ]);
+  });
+
+  it("hides the Web segment when there are no web references", async () => {
+    installFakeBackend({
+      papers: [CITING],
+      citations: [["paper-1", null, { raw_title: "Unlinked A", raw_reference: "A." }]],
+    });
+    const paper: PaperDetail = {
+      ...CITING,
+      reference_counts: { total: 1, linked: 0, in_library: 0, unresolved: 1, web: 0, by_type: {} },
+    };
+    await renderPanel(paper);
+    await waitForRows();
+    const segments = screen.getByRole("radiogroup", { name: "Citation type" });
+    expect(within(segments).getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
+      "All 1",
+      "Unresolved 1",
     ]);
   });
 

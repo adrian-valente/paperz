@@ -37,7 +37,10 @@ References), the queue with ETA and estimated LLM cost, and per-source API usage
 - **Library and reference pages**: the library is exactly the papers you added — nothing is
   processed automatically. Each added paper's references get their metadata and abstract and stay
   out of the library, as reference pages (reachable from the paper's References, Cited by and the
-  graph) with an "Add to library" button that processes them like any added paper.
+  graph) with an "Add to library" button that processes them like any added paper. References are
+  resolved by the identifiers written in them first (arXiv id, DOI); the rest are looked up in
+  Semantic Scholar and Crossref by a background job, and web pages (blogs, GitHub, press) are
+  shown as web references with their domain and an Open link.
 - **Typed citation graph**: every edge is classified by the LLM (uses data / uses method /
   builds on / compares against / supports / contradicts / background), human-overridable; local
   ego-graph visualization.

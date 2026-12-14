@@ -56,15 +56,37 @@ describe("Reading previews", () => {
     expect(summaryPreview(null)).toEqual({ preview: null, meta: null });
   });
 
-  it("References: in library, references, unresolved", () => {
+  it("References: in library, references, web, unresolved — zero parts omitted", () => {
     expect(referencesPreview({ total: 63, linked: 59, in_library: 59, unresolved: 4, by_type: {} })).toBe(
       "59 in library · 4 unresolved",
     );
     expect(referencesPreview({ total: 30, linked: 21, in_library: 14, unresolved: 9, by_type: {} })).toBe(
       "14 in library · 7 references · 9 unresolved",
     );
+    expect(
+      referencesPreview({ total: 66, linked: 59, in_library: 55, unresolved: 4, web: 3, by_type: {} }),
+    ).toBe("55 in library · 4 references · 3 web · 4 unresolved");
+    expect(referencesPreview({ total: 4, linked: 4, in_library: 4, unresolved: 0, web: 0, by_type: {} })).toBe(
+      "4 in library",
+    );
+    expect(referencesPreview({ total: 2, linked: 0, in_library: 0, unresolved: 0, web: 2, by_type: {} })).toBe(
+      "2 web",
+    );
     expect(referencesPreview({ total: 0 })).toBe("No references recorded yet");
     expect(referencesPreview(undefined)).toBe("No references recorded yet");
+  });
+
+  it("References: while the background search runs, 'N unresolved (looking up M)'", () => {
+    expect(
+      referencesPreview({ total: 5, linked: 0, in_library: 0, unresolved: 3, web: 2, searching: 2, by_type: {} }),
+    ).toBe("2 web · 3 unresolved (looking up 2)");
+    expect(referencesPreview({ total: 3, linked: 0, in_library: 0, unresolved: 3, searching: 1, by_type: {} })).toBe(
+      "3 unresolved (looking up 1)",
+    );
+    // Searched but not pending any more: the plain form.
+    expect(referencesPreview({ total: 3, linked: 0, in_library: 0, unresolved: 3, searching: 0, by_type: {} })).toBe(
+      "3 unresolved",
+    );
   });
 
   it("Cited by", () => {

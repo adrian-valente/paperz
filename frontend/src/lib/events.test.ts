@@ -22,6 +22,7 @@ describe("parseEvent", () => {
       { type: "review.build", run_id: "run", label_id: null, state: "running" },
       { type: "annotation.changed", paper_id: "p", annotation_id: "a", action: "created" },
       { type: "paper.deleted", paper_id: "p" },
+      { type: "paper.references", paper_id: "p" },
     ];
     for (const sample of samples) {
       expect(parseEvent(JSON.stringify(sample))).toEqual(sample);
@@ -117,5 +118,21 @@ describe("queryKeysForEvent: annotations", () => {
     ]);
     expect(queryKeys.annotations.paper("p").slice(0, 1)).toEqual(queryKeys.annotations.all);
     expect(queryKeys.search.results({ q: "x" }).slice(0, 1)).toEqual(queryKeys.search.all);
+  });
+});
+
+describe("queryKeysForEvent: paper.references", () => {
+  it("maps paper.references to that paper's detail and its citations queries, nothing else", () => {
+    const event = parseEvent(JSON.stringify({ type: "paper.references", paper_id: "p" }))!;
+    expect(queryKeysForEvent(event)).toEqual([
+      queryKeys.papers.detail("p"),
+      queryKeys.papers.citations("p", "out"),
+      queryKeys.papers.citations("p", "in"),
+    ]);
+    // The detail and citations keys live under the papers prefix, but only this paper's queries
+    // are returned — not every papers query (the lists stay as they are).
+    expect(queryKeysForEvent(event)).not.toContain(queryKeys.papers.all);
+    expect(queryKeysForEvent(event)).not.toContain(queryKeys.papers.citations("other", "out"));
+    expect(queryKeys.papers.citations("p", "out").slice(0, 1)).toEqual(queryKeys.papers.all);
   });
 });

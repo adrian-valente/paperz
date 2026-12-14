@@ -538,7 +538,17 @@ v4 + shadcn/ui, pnpm.
   Annotations, Links & files, Details, Analysis, Processing) — or the reference page when the
   paper is not in the library — Reader, Graph, Labels + label review page (essay with hover-card
   citations, revisions), Search, Needs PDF, Activity (queue, step track, paused sources, usage),
-  Settings (you / people / administration), admin pages. On the paper page, the More menu's last
+  Settings (you / people / administration), admin pages. The References panel
+  (`src/components/papers/citations.tsx`) segments by citation type plus **Web** (counted from
+  `reference_counts.web`, shown only when above 0) and **Unresolved** (the other raw edges,
+  `reference_counts.unresolved`): a web row shows the title as written without a tag, the link's
+  domain as quiet metadata and an Open link; a pending raw edge (`search_pending`, waiting for
+  the background `reference-search` job) shows a quiet "Looking it up…" tag and never a Scholar
+  fallback; a searched unresolved row keeps the italic title, the "unresolved" tag and "Open
+  link"/"Search Scholar". Its row preview (`paper-previews.ts: referencesPreview`) reads
+  "N in library · N references · N web · N unresolved (looking up M)", zero parts omitted. A
+  `paper.references` SSE event refreshes that paper's detail and citation queries
+  (`src/lib/events.ts`) — no polling. On the paper page, the More menu's last
   item ("Delete paper…", danger colour) and the failure status line's Delete action open the
   confirm dialog (`delete-paper-dialog.tsx`, fed by `GET /papers/{id}/deletion-impact`): it shows
   the paper (its landing URL when untitled) and only the non-zero impact items, disables Delete

@@ -4,17 +4,22 @@
  *
  * - A segmented control filters by citation type (All, each type present with its count — for
  *   references from the detail's `reference_counts.by_type`, so the bar is right before the list
- *   arrives — and Unresolved); a menu sorts by list order, year, title or first author (the
- *   linked paper's first author's family name, else the first name the paper wrote in the
- *   reference; no author last; ties by title — the library's rules, `sort-keys`).
+ *   arrives — then Web when the detail counts web references, and Unresolved for the other raw
+ *   edges); a menu sorts by list order, year, title or first author (the linked paper's first
+ *   author's family name, else the first name the paper wrote in the reference; no author last;
+ *   ties by title — the library's rules, `sort-keys`).
  * - The first ten rows, then "Show all N": the full list, windowed (`useWindowedList`, fixed
  *   56 px rows), so a paper with hundreds of references stays fast.
  * - A linked row (`library` or `stub` edge): the serif title linking to the paper page, first
  *   author, year, "In library" or "Not in library", and its context count (the quote mark opens
  *   the context card); its citation-type chips on the right open Change type.
- * - An unresolved row: the title as the paper wrote it (`display_title`) in italics, the
- *   "unresolved" tag (not found in Semantic Scholar or Crossref), "Open link" (its own URL) or
- *   "Search Scholar", and "Show raw" with the full raw string.
+ * - A web row (`web` edge): the title as written (`display_title`), not in italics and without a
+ *   tag, the link's domain as quiet metadata, "Open link" to the raw URL, and "Show raw".
+ * - A pending row (raw edge with `search_pending`, waiting for the background `reference-search`
+ *   job): the title as written in italics, a quiet "Looking it up…" tag in place of "unresolved",
+ *   "Open link" when the reference has a URL (never "Search Scholar"), and "Show raw".
+ * - An unresolved row (searched, no match): as a pending row, with the "unresolved" tag (not
+ *   found in Semantic Scholar or Crossref) and "Search Scholar" when it has no URL of its own.
  * - Opening a linked paper from here records the list for J / K on that paper's page.
  * - Out-of-date citation types or reference checks: the reason and a re-run, above the list.
  * - Foot: "Search papers citing this" (`/search?cites=<id>`).
@@ -66,13 +71,24 @@ const CITATION_ROW_HEIGHT = 56;
 
 const UNRESOLVED_TOOLTIP =
   "Not found in Semantic Scholar or Crossref; shown as written in this paper's reference list";
+const PENDING_TOOLTIP =
+  "Being looked up in Semantic Scholar and Crossref by the background search; shown as written in this paper's reference list";
 
-type Segment = "all" | "unresolved" | `type:${string}`;
+type Segment = "all" | "unresolved" | "web" | `type:${string}`;
 type SortOrder = "list" | "year" | "title" | "author";
 
-/** Google Scholar title search — the fallback link when the reference has no URL of its own. */
+/** Google Scholar title search — the fallback link when a searched reference has no URL of its own. */
 function scholarSearchUrl(title: string): string {
   return `https://scholar.google.com/scholar?q=${encodeURIComponent(title)}`;
+}
+
+/** The link's host without a leading `www.` ("github.com"), or null when the URL does not parse. */
+function urlHost(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return null;
+  }
 }
 
 function otherSide(edge: CitationEdge, direction: CitationDirection) {
@@ -104,7 +120,8 @@ function edgeFamily(edge: CitationEdge, direction: CitationDirection): string | 
 
 function matchesSegment(edge: CitationEdge, direction: CitationDirection, segment: Segment): boolean {
   if (segment === "all") return true;
-  if (segment === "unresolved") return otherSide(edge, direction) === null;
+  if (segment === "unresolved") return otherSide(edge, direction) === null && edge.kind !== "web";
+  if (segment === "web") return edge.kind === "web";
   const key = segment.slice("type:".length);
   return (edge.types ?? []).some((type) => type.key === key);
 }
@@ -202,28 +219,64 @@ function CitationRow({
       (part): part is string | number => part != null && part !== "",
     );
     const url = edge.raw_url != null && edge.raw_url !== "" ? edge.raw_url : null;
+    // A raw edge comes in three kinds: a web reference (never searched), a pending one (the
+    // background reference-search job is still looking it up), and an unresolved one (searched,
+    // no match).
+    const isWeb = edge.kind === "web";
+    const isPending = !isWeb && edge.search_pending === true;
+    const host = url !== null ? urlHost(url) : null;
     return (
       <>
         <div className="min-w-0">
-          <div className="truncate font-serif text-[0.9375rem] leading-5 text-ink-2 italic" title={edge.raw_reference ?? title}>
+          <div
+            className={cn(
+              "truncate font-serif text-[0.9375rem] leading-5 text-ink-2",
+              !isWeb && "italic",
+            )}
+            title={edge.raw_reference ?? title}
+          >
             {title}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center overflow-hidden text-[0.78125rem] leading-[17px] whitespace-nowrap text-ink-2">
+            {isWeb && host !== null && (
+              <>
+                <span className="shrink-0 text-ink-3" title={url ?? undefined}>
+                  {host}
+                </span>
+                <Sep />
+              </>
+            )}
             {meta.length > 0 && (
               <>
                 <span className="min-w-0 truncate">{meta.join(" · ")}</span>
                 <Sep />
               </>
             )}
-            <a
-              href={url ?? scholarSearchUrl(edge.raw_title ?? title)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(LINK, "shrink-0")}
-              title={url ?? "Search this title on Google Scholar"}
-            >
-              {url !== null ? "Open link" : "Search Scholar"}
-            </a>
+            {isWeb
+              ? url !== null && (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(LINK, "shrink-0")}
+                    title={url}
+                  >
+                    Open link
+                  </a>
+                )
+              : // A pending row never gets the "Search Scholar" fallback — the background job is
+                // already looking the title up.
+                (url !== null || !isPending) && (
+                  <a
+                    href={url ?? scholarSearchUrl(edge.raw_title ?? title)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(LINK, "shrink-0")}
+                    title={url ?? "Search this title on Google Scholar"}
+                  >
+                    {url !== null ? "Open link" : "Search Scholar"}
+                  </a>
+                )}
             {edge.raw_reference != null && edge.raw_reference !== "" && (
               <>
                 <Sep />
@@ -246,12 +299,21 @@ function CitationRow({
           <span className="hidden @min-[600px]/paper:inline-flex">
             <TypeChipsButton edge={edge} />
           </span>
-          <span
-            className="inline-flex h-5 items-center rounded-xs px-[7px] text-[0.6875rem] font-semibold text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
-            title={UNRESOLVED_TOOLTIP}
-          >
-            unresolved
-          </span>
+          {isWeb ? null : isPending ? (
+            <span
+              className="inline-flex h-5 items-center rounded-xs px-[7px] text-[0.6875rem] font-semibold text-ink-3 shadow-[inset_0_0_0_1px_var(--color-line)]"
+              title={PENDING_TOOLTIP}
+            >
+              Looking it up…
+            </span>
+          ) : (
+            <span
+              className="inline-flex h-5 items-center rounded-xs px-[7px] text-[0.6875rem] font-semibold text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
+              title={UNRESOLVED_TOOLTIP}
+            >
+              unresolved
+            </span>
+          )}
         </div>
       </>
     );
@@ -407,9 +469,16 @@ export function CitationsPanel({ paper, direction }: { paper: PaperDetail; direc
       }
     }
     const total = direction === "out" ? (paper.reference_counts?.total ?? items.length) : items.length;
+    // Web references and unresolved raw edges are counted by the detail's reference_counts (web
+    // is excluded from `unresolved`); the items are the fallback before the detail arrives.
     const unresolved =
       direction === "out"
-        ? (paper.reference_counts?.unresolved ?? items.filter((edge) => edge.cited == null).length)
+        ? (paper.reference_counts?.unresolved ??
+          items.filter((edge) => edge.cited == null && edge.kind !== "web").length)
+        : 0;
+    const web =
+      direction === "out"
+        ? (paper.reference_counts?.web ?? items.filter((edge) => edge.kind === "web").length)
         : 0;
     return [
       { value: "all" as Segment, label: "All", count: total },
@@ -418,6 +487,7 @@ export function CitationsPanel({ paper, direction }: { paper: PaperDetail; direc
         label: shortCitationTypeLabel(key),
         count: counts.get(key) ?? 0,
       })),
+      ...(web > 0 ? [{ value: "web" as Segment, label: "Web", count: web }] : []),
       ...(unresolved > 0 ? [{ value: "unresolved" as Segment, label: "Unresolved", count: unresolved }] : []),
     ];
   }, [direction, items, paper.reference_counts]);

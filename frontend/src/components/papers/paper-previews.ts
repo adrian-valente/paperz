@@ -99,20 +99,29 @@ export function summaryPreview(summary: SummaryOut | null | undefined): {
 
 type ReferenceCounts = NonNullable<PaperDetail["reference_counts"]>;
 
-/** References row: "59 in library · 4 unresolved" (+ "N not in library" when linked elsewhere). */
+/** References row: "59 in library · 4 references · 2 web · 4 unresolved" — zero parts omitted;
+ * while the background search runs, "N unresolved (looking up M)". */
 export function referencesPreview(counts: ReferenceCounts | null | undefined): string {
   const total = counts?.total ?? 0;
   if (total === 0) return "No references recorded yet";
   const inLibrary = counts?.in_library ?? 0;
   const outside = Math.max(0, (counts?.linked ?? 0) - inLibrary);
+  const web = counts?.web ?? 0;
   const unresolved = counts?.unresolved ?? 0;
-  return [
-    `${inLibrary} in library`,
+  const searching = counts?.searching ?? 0;
+  const parts = [
+    inLibrary > 0 ? `${inLibrary} in library` : null,
     outside > 0 ? `${outside} ${outside === 1 ? "reference" : "references"}` : null,
-    unresolved > 0 ? `${unresolved} unresolved` : null,
+    web > 0 ? `${web} web` : null,
+    unresolved > 0
+      ? searching > 0
+        ? `${unresolved} unresolved (looking up ${searching})`
+        : `${unresolved} unresolved`
+      : null,
   ]
     .filter((part): part is string => part !== null)
     .join(" · ");
+  return parts === "" ? plural(total, "reference") : parts;
 }
 
 /** Cited-by row. */

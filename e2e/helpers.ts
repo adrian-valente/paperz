@@ -174,6 +174,19 @@ export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
   reader: { artifact_id: string; mime: string; page_count: number | null } | null;
   /** The paper's annotation count (the paper page's "Annotations (N)"). */
   annotation_count: number | null;
+  /** Aggregate counts of the paper's references (the References row's preview). */
+  reference_counts: ReferenceCountsView | null;
+}
+
+export interface ReferenceCountsView {
+  total?: number;
+  linked?: number;
+  in_library?: number;
+  unprocessed?: number;
+  unresolved?: number;
+  web?: number;
+  searching?: number;
+  by_type?: Record<string, number>;
 }
 
 /** `GET /api/v1/papers/{id}` (full detail, with the analysis outputs). */
@@ -192,7 +205,7 @@ export interface CitationTypeAssignmentView {
 
 export interface CitationEdgeView {
   id: string;
-  kind: "library" | "stub" | "unresolved";
+  kind: "library" | "stub" | "unresolved" | "web";
   cited: { id: string; title: string | null } | null;
   /** The citing paper (the list row; present for both directions). */
   citing: { id: string; title: string | null; in_library: boolean };
@@ -201,6 +214,16 @@ export interface CitationEdgeView {
   types: CitationTypeAssignmentView[];
   human_override: boolean;
   llm_suggestion: CitationTypeAssignmentView[];
+  /** Raw edges only: what the citing paper wrote, and the background search's state. */
+  display_title: string | null;
+  raw_title: string | null;
+  raw_reference: string | null;
+  raw_authors: string | null;
+  raw_year: number | null;
+  raw_venue: string | null;
+  raw_url: string | null;
+  /** True while the background `reference-search` job is still looking the edge up. */
+  search_pending: boolean;
 }
 
 /** `GET /api/v1/papers/{id}/citations?direction=out|in`. */
