@@ -2,6 +2,8 @@
  * Add-paper dialog (library page): paste any identifier or URL (DOI, arXiv ID, bioRxiv or
  * PubMed URL, …) and `POST /api/v1/papers` resolves it. The response tells whether the paper was
  * created or already in the library (`created` flag), and links to the paper page either way.
+ * Closing the dialog clears it (identifier, result, error), so a reopened dialog never submits
+ * the previous identifier again.
  */
 
 import { useState, type FormEvent } from "react";
@@ -49,6 +51,7 @@ export function AddPaperDialog() {
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) {
+          setIdentifier("");
           setResult(null);
           setError(null);
         }

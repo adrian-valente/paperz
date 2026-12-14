@@ -103,7 +103,13 @@ export async function setupAdmin(page: Page): Promise<void> {
 export async function addPaperViaUi(page: Page, identifier: string): Promise<string> {
   await page.getByRole("button", { name: "Add paper" }).click();
   const addDialog = page.getByRole("dialog");
-  await addDialog.getByLabel("Identifier or URL").fill(identifier);
+  // Fill only once the freshly opened dialog shows an empty field, and check the value took:
+  // filling while the dialog is still mounting once left the previous identifier in place, and
+  // the submit sent it again.
+  const input = addDialog.getByLabel("Identifier or URL");
+  await expect(input).toHaveValue("");
+  await input.fill(identifier);
+  await expect(input).toHaveValue(identifier);
   await addDialog.getByRole("button", { name: "Add paper" }).click();
   const resultLink = addDialog.getByRole("link", { name: /^Open / });
   await expect(resultLink).toBeVisible({ timeout: 30_000 });
@@ -111,6 +117,7 @@ export async function addPaperViaUi(page: Page, identifier: string): Promise<str
   const paperHref = await resultLink.getAttribute("href");
   expect(paperHref).toMatch(/^\/papers\//);
   await page.keyboard.press("Escape");
+  await expect(addDialog).toBeHidden();
   return paperHref!.split("/").pop()!;
 }
 
