@@ -430,7 +430,9 @@ to authenticated users. One shared library; per-user state lives in `user_paper_
 
 SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
 `backend/alembic/versions/` (`0001_T0_extensions` … `0020_L1_library_model`, named
-`<rev>_<task-id>_<slug>.py`). Main tables:
+`<rev>_<task-id>_<slug>.py`). `alembic/env.py` takes the URL from `PAPERZ_DATABASE_URL` and
+refuses to run when it is not set, so a migration never lands on the settings' default database
+by accident. Main tables:
 
 | Area | Tables |
 |---|---|

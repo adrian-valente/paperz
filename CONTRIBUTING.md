@@ -87,6 +87,11 @@ under `backend/paperz/api/` and register them in `api/__init__.py`; schemas live
 Add a new file in `backend/alembic/versions/` named `<rev>_<task-id>_<slug>.py`. Never edit an
 already-merged migration — write a new one instead.
 
+Alembic refuses to run without an explicit `PAPERZ_DATABASE_URL`: it never falls back to the
+settings default (`127.0.0.1:5432`, where `make dev`'s database listens). Use `make migrate` for
+the dev database and `make test` for your checkout's test database; anything else must name its
+database in the variable.
+
 ## Secrets
 
 API keys come only from the environment / `.env` (git-ignored; `.env.example` lists the keys).

@@ -1,21 +1,44 @@
-"""Alembic environment: async engine, URL from ``PAPERZ_DATABASE_URL``."""
+"""Alembic environment: async engine, URL from ``PAPERZ_DATABASE_URL``.
+
+The URL must be set explicitly in the environment: alembic refuses to run without it, whatever
+the settings default or a ``.env`` file says. The settings default is ``127.0.0.1:5432``, where
+the full compose stack's database listens on a maintainer's machine, so a bare
+``alembic upgrade head`` once migrated that live database by accident. Every caller passes the
+variable: the compose services, the ``make`` targets (``migrate``, ``dev-api``, ``test-backend``),
+CI and the migration tests.
+"""
 
 import asyncio
+import os
 from logging.config import fileConfig
 
+from alembic.util import CommandError
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
-from paperz.core.settings import get_settings
 from paperz.models import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+
+def _database_url() -> str:
+    """``PAPERZ_DATABASE_URL`` from the process environment; a missing or empty value is an
+    error (see the module docstring)."""
+    url = os.environ.get("PAPERZ_DATABASE_URL", "").strip()
+    if not url:
+        raise CommandError(
+            "PAPERZ_DATABASE_URL is not set. Alembic never falls back to the default database "
+            "URL: use `make migrate` (dev database) or `make test` (this checkout's test "
+            "database), or set PAPERZ_DATABASE_URL to the database you mean to migrate."
+        )
+    return url
+
+
+config.set_main_option("sqlalchemy.url", _database_url())
 target_metadata = Base.metadata
 
 
