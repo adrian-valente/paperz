@@ -48,6 +48,7 @@ def _tei_helpers() -> tuple[Any, Any, Any]:
 __all__ = [
     "ArtifactDecision",
     "artifact_titled",
+    "kept_by_year_venue_rule",
     "looks_like_contribution_list",
     "looks_like_instruction_text",
     "loose_person_like_author",
@@ -244,6 +245,26 @@ def artifact_titled(ref: ParsedReference) -> bool:
     return not is_plausible_reference_title(title)
 
 
+def kept_by_year_venue_rule(ref: ParsedReference) -> bool:
+    """Whether ``ref`` is a title-less reference that only the year+venue rule keeps: no valid
+    identifier, no URL, no title, no raw string, fewer than two person-like authors, but a year,
+    a venue and a name-shaped author ("K A C Martin", 1988, "Q. J. Exp. Physiol." vol 73 — four
+    tokens fail :func:`person_like_author`). Such references were dropped as table rows before
+    the rule existed; the reference-details backfill re-creates exactly these and no others."""
+    if is_valid_doi(ref.doi) or is_valid_arxiv_id(ref.arxiv_id) or is_valid_pmid(ref.pmid):
+        return False
+    if ref.url or (ref.title or "").strip() or ref.raw:
+        return False
+    authors = [a for a in ref.authors if a and a.strip()]
+    if sum(1 for a in authors if person_like_author(a)) >= 2:
+        return False
+    return (
+        ref.year is not None
+        and bool((ref.venue or "").strip())
+        and any(loose_person_like_author(a) for a in authors)
+    )
+
+
 def triage_grobid_reference(ref: ParsedReference) -> ArtifactDecision:
     """The deterministic triage of one parsed GROBID reference (see the module docstring).
 
@@ -268,14 +289,7 @@ def triage_grobid_reference(ref: ParsedReference) -> ArtifactDecision:
             return ArtifactDecision.KEEP
         if len(person_authors) >= 2:
             return ArtifactDecision.KEEP
-        if (
-            has_year
-            and (ref.venue or "").strip()
-            and any(loose_person_like_author(a) for a in authors)
-        ):
-            # A year and a venue with a name-shaped author: a real reference whose single
-            # author is an initial list ("K A C Martin", 1988, "Q. J. Exp. Physiol." vol 73 —
-            # four tokens fail person_like_author) — not a table row.
+        if kept_by_year_venue_rule(ref):
             return ArtifactDecision.KEEP
         return ArtifactDecision.DROP
 

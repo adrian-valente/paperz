@@ -13,6 +13,7 @@ import pytest
 
 from paperz.references.artifacts import (
     ArtifactDecision,
+    kept_by_year_venue_rule,
     looks_like_contribution_list,
     looks_like_instruction_text,
     person_like_author,
@@ -532,3 +533,36 @@ def test_triage_table_row_near_miss_with_year_and_venue_is_still_dropped() -> No
         triage_grobid_reference(_ref_fields(authors=["K A C Martin"], year=1988, venue=None))
         is ArtifactDecision.DROP
     )
+
+
+def test_kept_by_year_venue_rule_is_exactly_the_rescued_branch() -> None:
+    """The helper the reference-details backfill uses: True only for a title-less reference
+    that nothing but the year+venue rule keeps (the references the earlier triage dropped)."""
+    martin = _ref_fields(authors=["K A C Martin"], year=1988, venue="Q. J. Exp. Physiol.")
+    assert kept_by_year_venue_rule(martin) is True
+    # kept by another rule, so never dropped before: two person-like authors, a title, a raw
+    # string, a URL or an identifier
+    assert not kept_by_year_venue_rule(
+        _ref_fields(authors=["D H Hubel", "T N Wiesel"], year=1962, venue="J. Physiol.")
+    )
+    assert not kept_by_year_venue_rule(
+        _ref_fields(title="A titled reference", authors=["K A C Martin"], year=1988, venue="X")
+    )
+    assert not kept_by_year_venue_rule(
+        _ref_fields(
+            raw="K. A. C. Martin (1988) Q J Exp Physiol 73",
+            authors=["K A C Martin"],
+            year=1988,
+            venue="Q. J. Exp. Physiol.",
+        )
+    )
+    assert not kept_by_year_venue_rule(
+        _ref_fields(url="https://example.org/x", authors=["K A C Martin"], year=1988, venue="X")
+    )
+    assert not kept_by_year_venue_rule(
+        _ref_fields(doi="10.1234/abcd", authors=["K A C Martin"], year=1988, venue="X")
+    )
+    # still dropped: no venue, no year, or no name-shaped author
+    assert not kept_by_year_venue_rule(_ref_fields(authors=["K A C Martin"], year=1988))
+    assert not kept_by_year_venue_rule(_ref_fields(authors=["K A C Martin"], venue="X"))
+    assert not kept_by_year_venue_rule(_ref_fields(authors=["+5"], year=2024, venue="Table 3"))

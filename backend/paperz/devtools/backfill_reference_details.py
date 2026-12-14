@@ -15,6 +15,14 @@ counts are the actual changes and nothing is written; ``--apply`` commits. Nothi
 no ``reference_checks`` row is recorded: the plan is computed from the GROBID side alone with
 every LLM-check routing stripped, and ``supersede_pending=False`` keeps the existing pending
 checks untouched.
+
+Because the re-apply runs without S2's reference list and without the LLM checks, it would also
+re-create raw edges for references those already handled: references paired with an S2 entry,
+artifacts a check judged "not a reference", and the written side of a decided pair. So a raw edge
+the re-apply creates is **kept only when its reference is one the year+venue triage rule now keeps**
+(:func:`paperz.references.artifacts.kept_by_year_venue_rule`, the only triage change since those
+parses); every other created edge is discarded before the transaction ends and counted as
+``created_discarded``.
 """
 
 import argparse
@@ -35,7 +43,12 @@ from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.papers import Citation, Paper
 from paperz.parsing.tei import parse_tei
 from paperz.pipeline.reference_resolution import edge_citation_key
-from paperz.pipeline.references import apply_grobid_references
+from paperz.pipeline.references import (
+    apply_grobid_references,
+    normalize_parsed_reference,
+    synthesize_raw_reference,
+)
+from paperz.references.artifacts import kept_by_year_venue_rule
 from paperz.references.triage import Plan, plan_reconciliation
 
 __all__ = ["BackfillReport", "PaperBackfill", "format_report", "main", "process_paper", "run"]
@@ -54,6 +67,9 @@ class PaperBackfill:
     matched_edges: int = 0
     raw_edges_created: int = 0
     """Raw edges the old triage dropped and the current one keeps."""
+    created_discarded: int = 0
+    """Raw edges the re-apply created for references S2's list or the LLM checks already
+    handled; discarded (see the module docstring)."""
     details_filled: int = 0
     """Raw edges that gained a volume / first page / last page value."""
     set_pending: int = 0
@@ -107,6 +123,11 @@ async def process_paper(
     doc = parse_tei(tei_bytes.decode("utf-8"))
     report.references = len(doc.references)
     before = await _raw_details(session, paper.id)
+    edge_ids_before = set(
+        (await session.execute(select(Citation.id).where(Citation.citing_id == paper.id)))
+        .scalars()
+        .all()
+    )
     # The plan from the GROBID side alone, with every LLM-check routing stripped: the backfill
     # records no new reference checks (and supersedes none).
     plan = plan_reconciliation(doc.references, [])
@@ -119,7 +140,32 @@ async def process_paper(
         session, citing=paper, doc=doc, plan=plan, supersede_pending=False
     )
     report.matched_edges = stats.matched_edges
-    report.raw_edges_created = stats.raw_edges_created
+    # Keep only the created edges of references the year+venue rule now keeps; the others belong
+    # to references S2's list or the LLM checks already handled (module docstring).
+    rescued_raw: set[str] = set()
+    for parsed in doc.references:
+        ref = normalize_parsed_reference(parsed)
+        raw_text = ref.raw or synthesize_raw_reference(ref)
+        if raw_text and kept_by_year_venue_rule(ref):
+            rescued_raw.add(raw_text)
+    created = (
+        (
+            await session.execute(
+                select(Citation).where(
+                    Citation.citing_id == paper.id, Citation.id.notin_(edge_ids_before)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for edge in created:
+        if edge.cited_id is None and edge.raw_reference in rescued_raw:
+            report.raw_edges_created += 1
+        else:
+            await session.delete(edge)
+            report.created_discarded += 1
+    await session.flush()
     after = await _raw_details(session, paper.id)
     report.details_filled = sum(
         1 for edge_id, details in after.items() if edge_id in before and before[edge_id] != details
@@ -198,6 +244,7 @@ def format_report(report: BackfillReport) -> str:
     """The human-readable dry-run/apply output."""
     total_filled = sum(p.details_filled for p in report.papers)
     total_created = sum(p.raw_edges_created for p in report.papers)
+    total_discarded = sum(p.created_discarded for p in report.papers)
     total_pending = sum(p.set_pending for p in report.papers)
     total_refs = sum(p.references for p in report.papers)
     mode = "APPLY" if report.applied else "DRY RUN"
@@ -208,6 +255,7 @@ def format_report(report: BackfillReport) -> str:
         f"  references re-read from the stored TEI: {total_refs}",
         f"  raw edges with volume/pages filled:     {total_filled}",
         f"  raw edges created (old triage dropped): {total_created}",
+        f"  re-created edges discarded (already handled by S2 or a check): {total_discarded}",
         f"  edges set pending (gained a citation key): {total_pending}",
     ]
     for paper in report.papers:
@@ -216,7 +264,7 @@ def format_report(report: BackfillReport) -> str:
         lines.append(
             f"  paper {paper.paper_id} {paper.title!r}: {paper.references} ref(s), "
             f"{paper.details_filled} filled, {paper.raw_edges_created} created, "
-            f"{paper.set_pending} set pending"
+            f"{paper.created_discarded} discarded, {paper.set_pending} set pending"
         )
         lines.extend(f"    {sample}" for sample in paper.samples)
     if not report.applied:

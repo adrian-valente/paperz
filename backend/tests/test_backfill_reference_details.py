@@ -26,7 +26,9 @@ pytestmark = pytest.mark.db
 
 #: A PNAS-style stored TEI: two title-less journal references with ``biblScope`` details — b0
 #: (two authors, kept by the old triage, stored as a raw edge without the detail columns) and
-#: b1 (the Martin 1988 case: a single four-token author, dropped by the old triage).
+#: b1 (the Martin 1988 case: a single four-token author, dropped by the old triage) — plus b2, a
+#: titled reference with no raw edge (as when S2's pairing or an LLM check already handled it):
+#: re-applying it without S2's list would create a raw edge, which the backfill discards.
 STORED_TEI = """<TEI xmlns="http://www.tei-c.org/ns/1.0">
 <teiHeader><fileDesc><titleStmt>
   <title type="main">Citing paper</title></titleStmt></fileDesc></teiHeader>
@@ -57,6 +59,17 @@ and <ref type="bibr" target="#b1">[2]</ref>.</s></p></div></body>
       <biblScope unit="volume">73</biblScope>
       <biblScope unit="page" from="637" to="702">637-702</biblScope>
     </imprint>
+  </monogr>
+</biblStruct>
+<biblStruct xml:id="b2">
+  <analytic><title level="a" type="main">A reference the reconciliation already handled</title>
+    <author><persName><forename type="first">A</forename>
+      <surname>Author</surname></persName></author>
+    <author><persName><forename type="first">B</forename>
+      <surname>Other</surname></persName></author>
+  </analytic>
+  <monogr><title level="j">Journal of Examples</title>
+    <imprint><date type="published" when="2001">2001</date></imprint>
   </monogr>
 </biblStruct>
 </listBibl></back>
@@ -110,13 +123,15 @@ async def test_backfill_fills_details_creates_dropped_edges_and_sets_pending(
 
     assert report.papers_scanned == 1 and report.papers_changed == 1
     (paper_report,) = report.papers
-    assert paper_report.references == 2
+    assert paper_report.references == 3
     assert paper_report.details_filled == 1  # the existing b0 edge gained the columns
     assert paper_report.raw_edges_created == 1  # the Martin edge the old triage dropped
+    assert paper_report.created_discarded == 1  # b2: already handled, not re-created
     assert paper_report.set_pending == 2  # both edges gained a usable citation key
 
     edges = await _edges_of(db_session, paper_id)
-    assert len(edges) == 2
+    assert len(edges) == 2  # Hubel and Martin; no edge for b2
+    assert not any("already handled" in (e.raw_reference or "") for e in edges)
     by_raw = {e.raw_reference: e for e in edges}
     hubel = by_raw["D H Hubel, T N Wiesel. (1962). J. Physiol."]
     assert hubel.raw_volume == "160"
@@ -150,6 +165,7 @@ async def test_backfill_dry_run_changes_nothing(db_session: AsyncSession) -> Non
 
     (paper_report,) = report.papers
     assert paper_report.details_filled == 1 and paper_report.raw_edges_created == 1
+    assert paper_report.created_discarded == 1
     edges = await _edges_of(db_session, paper_id)
     assert len(edges) == 1  # only the pre-existing edge; the Martin edge was not written
     (edge,) = edges

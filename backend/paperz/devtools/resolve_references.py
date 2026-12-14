@@ -19,7 +19,10 @@ job's code, run synchronously for selected papers. **Dry run makes no network ca
   **no time budget**. It prints the before/after counts per paper, and stops cleanly when a
   source is unavailable ("N still pending; the job continues" on the next periodic run).
   Network: the app's normal source clients (cache, rate limit, retry, circuit breaker all apply),
-  like ``backfill_reference_metadata``.
+  like ``backfill_reference_metadata``. The apply run holds the job's advisory lock
+  (:data:`~paperz.queue.reference_search.REFERENCE_SEARCH_LOCK_KEY`) for its whole duration: it
+  waits for a running job run to finish, and the periodic runs skip while it works, so the two
+  never process the same references at once.
 """
 
 import argparse
@@ -31,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import SourceName
@@ -52,6 +55,7 @@ from paperz.pipeline.reference_resolution import (
 )
 from paperz.queue.events import PgEventPublisher
 from paperz.queue.reference_search import (
+    REFERENCE_SEARCH_LOCK_KEY,
     KeyEdge,
     ReferenceSearchStats,
     StopRun,
@@ -314,14 +318,28 @@ async def _amain(args: argparse.Namespace) -> int:
                 async with engine.connect() as conn:
                     session = AsyncSession(bind=conn, expire_on_commit=False)
                     try:
-                        results = await apply_run(
-                            session,
-                            clients=clients,
-                            cache=cache_repo,
-                            paper_id=paper_uuid,
-                            limit=args.limit,
+                        print("waiting for the reference-search lock (a job run may hold it)…")
+                        await session.execute(
+                            text("SELECT pg_advisory_lock(hashtext(:key))"),
+                            {"key": REFERENCE_SEARCH_LOCK_KEY},
                         )
                         await session.commit()
+                        try:
+                            results = await apply_run(
+                                session,
+                                clients=clients,
+                                cache=cache_repo,
+                                paper_id=paper_uuid,
+                                limit=args.limit,
+                            )
+                            await session.commit()
+                        finally:
+                            await session.rollback()
+                            await session.execute(
+                                text("SELECT pg_advisory_unlock(hashtext(:key))"),
+                                {"key": REFERENCE_SEARCH_LOCK_KEY},
+                            )
+                            await session.commit()
                     finally:
                         await session.close()
             finally:
