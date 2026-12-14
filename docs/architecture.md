@@ -64,7 +64,7 @@ All under `backend/paperz/`.
 | `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
 | `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, display helpers | `references/*.py` |
 | `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue, library papers only), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
-| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
+| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), fixture recorders, hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `prune_labels`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
 | `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
 
 ## Paper lifecycle and pipeline
@@ -272,7 +272,9 @@ library papers.
   ranking and the dedup example titles all count/list library papers only — rows on references
   stay in the database but are hidden. A paper's labelling is current when its `paper_labelings`
   row matches the model, prompt version, `labels.labelling` version and basis (one row per paper;
-  a missing row is stale).
+  a missing row is stale). `python -m paperz.devtools.prune_labels --dry-run|--apply` removes the
+  LLM-created labels no library paper uses, with the labels merged into them; a label a person
+  created, added or removed on a paper, or wrote a review page for is kept.
 - **Review pages** (`reviews/`, `api/reviews.py`): one Markdown page per label, **built only on
   explicit request** ("Create review page" / "Update now" integrates papers labelled since
   `built_through` / "Full rebuild"); there is no scheduled build. Builds run as Procrastinate
