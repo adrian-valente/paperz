@@ -24,7 +24,7 @@ from tests.test_api_support import api_app as api_app  # fixture re-export
 from tests.test_api_support import authed as authed  # fixture re-export
 from tests.test_api_support import client as client  # fixture re-export
 from tests.test_api_support import db as db  # fixture re-export
-from tests.test_search_support import add_author, make_label, make_paper, make_pool
+from tests.test_search_support import add_author, make_label, make_paper
 
 pytestmark = pytest.mark.db
 
@@ -88,14 +88,8 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
     )
     for paper in (vaswani, sutton, paywalled, merged):
         await _mark_resolved(db, paper)
-
-    pool = await make_pool(db, "Topics")
-    transformers = await make_label(db, pool, "Transformers")
-    db.add(
-        LabelAlias(
-            id=uuid.uuid4(), label_id=transformers.id, pool_id=pool.id, alias="attention models"
-        )
-    )
+    transformers = await make_label(db, "Transformers")
+    db.add(LabelAlias(id=uuid.uuid4(), label_id=transformers.id, alias="attention models"))
     db.add(
         PaperLabel(
             id=uuid.uuid4(),
@@ -109,18 +103,13 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
     # an alias of the target (design §9.5).
     old = Label(
         id=uuid.uuid4(),
-        pool_id=pool.id,
         name="Self-attention",
         created_by=LabelCreatedBy.USER,
         merged_into=transformers.id,
     )
     db.add(old)
     await db.flush()
-    db.add(
-        LabelAlias(
-            id=uuid.uuid4(), label_id=transformers.id, pool_id=pool.id, alias="Self-attention"
-        )
-    )
+    db.add(LabelAlias(id=uuid.uuid4(), label_id=transformers.id, alias="Self-attention"))
     db.add(
         PaperLabel(
             id=uuid.uuid4(),
@@ -131,7 +120,7 @@ async def _seed(db: AsyncSession) -> dict[str, Paper]:
         )
     )
     # A label the user removed from the paywalled paper: not effective, never matched.
-    removed = await make_label(db, pool, "Removed label")
+    removed = await make_label(db, "Removed label")
     db.add(
         PaperLabel(
             id=uuid.uuid4(),

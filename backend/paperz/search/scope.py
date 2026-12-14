@@ -9,7 +9,7 @@ apart.
 
 :class:`SearchParams` carries the whole ``GET /search`` parameter set;
 :func:`paper_predicate` builds the SQL predicate on ``papers`` that **every ranked list applies
-before ranking** (so a filter never empties the page after fusion). The label / pool / type
+before ranking** (so a filter never empties the page after fusion). The label / type
 filters go through :mod:`paperz.labels.service` (the effective-label rule of
 :mod:`paperz.labels.effective`); ``cites`` + ``citation_type`` uses the effective citation type
 of the edge (a ``human`` classification row wins over the ``llm`` rows, like the citations API's
@@ -50,7 +50,6 @@ class SearchParams:
     scope: SearchScope = SearchScope.LIBRARY
     type: str | None = None
     label_id: UUID | None = None
-    pool_id: UUID | None = None
     year_from: int | None = None
     year_to: int | None = None
     status: PaperStatus | None = None
@@ -109,8 +108,6 @@ async def paper_predicate(session: AsyncSession, params: SearchParams) -> Column
         clauses.append(label_service.papers_type_filter(params.type))
     if params.label_id is not None:
         clauses.append(label_service.papers_label_filter(params.label_id))
-    if params.pool_id is not None:
-        clauses.append(label_service.papers_pool_filter(params.pool_id))
     if params.year_from is not None:
         clauses.append(Paper.year >= params.year_from)
     if params.year_to is not None:

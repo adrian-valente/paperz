@@ -5,7 +5,7 @@
  * - ego scope: the centred paper (its name opens it in the sheet, × leaves the ego graph), then
  *   1 hop / 2 hops / Library (links: the scope lives in the URL); library scope: "Library";
  * - the layout: Force (fcose) / By year;
- * - Highlight: pool → label: papers without the label are dimmed; Clear;
+ * - Highlight: one label of the vocabulary: papers without the label are dimmed; Clear;
  * - Legend: the per-citation-type edge switches (the edge filter, GR4) and the node legend.
  *
  * On a narrow canvas the capsule wraps to a second row.
@@ -17,16 +17,9 @@ import type { ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/primitives/segmented-control";
 import { LabelCombobox } from "@/components/papers/label-picker";
-import { useLabelPools, usePoolLabels } from "@/components/papers/use-paper-labels";
+import { useVocabulary } from "@/components/labels/use-labels";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { GRAPH_LAYOUTS, type GraphLayoutName } from "@/graph/adapter";
 import { paperTypeCssColor } from "@/graph/graph-palette";
 import { shortTitle, type EdgeTypeFilter, type GraphEdge, type GraphNode } from "@/graph/mapping";
@@ -114,42 +107,16 @@ function CenterChip({ node, onSelect }: { node: GraphNode; onSelect: () => void 
 }
 
 function HighlightPanel({
-  poolId,
   labelId,
-  onPoolChange,
   onLabelChange,
 }: {
-  poolId: string;
   labelId: string | null;
-  onPoolChange: (poolId: string) => void;
   onLabelChange: (labelId: string | null) => void;
 }) {
-  const poolsQuery = useLabelPools();
-  const activePools = (poolsQuery.data?.items ?? []).filter((pool) => pool.archived_at == null);
   return (
     <div role="group" aria-label="Highlight label" className="flex w-64 flex-col gap-2.5 p-1">
       <p className="caps">Highlight a label</p>
-      <div className="flex items-center gap-2">
-        <Select value={poolId} onValueChange={onPoolChange}>
-          <SelectTrigger aria-label="Highlight pool" className="h-8 w-32 text-xs">
-            <SelectValue placeholder="No highlight" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">No highlight</SelectItem>
-            {activePools.map((pool) => (
-              <SelectItem key={pool.id} value={pool.id}>
-                {pool.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <LabelCombobox
-          poolId={poolId === "all" ? null : poolId}
-          value={labelId}
-          onChange={onLabelChange}
-          ariaLabel="Highlight label"
-        />
-      </div>
+      <LabelCombobox value={labelId} onChange={onLabelChange} ariaLabel="Highlight label" />
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-ink-2">Papers without the label are dimmed.</p>
         {labelId != null && (
@@ -157,10 +124,7 @@ function HighlightPanel({
             type="button"
             variant="ghost"
             size="xs"
-            onClick={() => {
-              onPoolChange("all");
-              onLabelChange(null);
-            }}
+            onClick={() => onLabelChange(null)}
           >
             Clear
           </Button>
@@ -213,9 +177,7 @@ export function GraphControls({
   filter,
   onFilterChange,
   edges,
-  highlightPoolId,
   highlightLabelId,
-  onHighlightPoolChange,
   onHighlightLabelChange,
   className,
 }: {
@@ -232,11 +194,8 @@ export function GraphControls({
   onFilterChange: (filter: EdgeTypeFilter) => void;
   /** Every edge of the graph (unfiltered), for the legend's counts. */
   edges: readonly GraphEdge[];
-  /** The pool whose label is highlighted ("all" = no highlight). */
-  highlightPoolId: string;
-  /** The highlighted label id, or null. */
+  /** The highlighted label id, or null (no highlight). */
   highlightLabelId: string | null;
-  onHighlightPoolChange: (poolId: string) => void;
   onHighlightLabelChange: (labelId: string | null) => void;
   className?: string;
 }) {
@@ -244,8 +203,8 @@ export function GraphControls({
   const typesInGraph = new Set(edges.flatMap((edge) => edge.types ?? []));
   const hiddenCount =
     [...filter.hiddenTypes].filter((type) => typesInGraph.has(type)).length + (filter.showUnclassified ? 0 : 1);
-  const poolLabels = usePoolLabels(highlightPoolId === "all" ? null : highlightPoolId);
-  const highlightName = poolLabels.data?.items.find((label) => label.id === highlightLabelId)?.name ?? null;
+  const vocabulary = useVocabulary({ enabled: highlightLabelId != null });
+  const highlightName = vocabulary.data?.items.find((label) => label.id === highlightLabelId)?.name ?? null;
 
   return (
     <div
@@ -279,12 +238,7 @@ export function GraphControls({
           </>
         }
       >
-        <HighlightPanel
-          poolId={highlightPoolId}
-          labelId={highlightLabelId}
-          onPoolChange={onHighlightPoolChange}
-          onLabelChange={onHighlightLabelChange}
-        />
+        <HighlightPanel labelId={highlightLabelId} onLabelChange={onHighlightLabelChange} />
       </CapsulePopover>
       <CapsulePopover
         label={hiddenCount > 0 ? `Legend, ${hiddenCount} edge ${hiddenCount === 1 ? "type" : "types"} hidden` : "Legend"}

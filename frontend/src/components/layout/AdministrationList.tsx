@@ -49,8 +49,8 @@ const ADMIN_PAGES: ReadonlyArray<{
   },
   {
     to: "/admin/labels",
-    title: "Label pools",
-    description: "Pools, auto-labelling, label existing papers, review status",
+    title: "Labelling",
+    description: "Guidance and budget, label existing papers, labels, review status",
     icon: LayoutGrid,
   },
 ];

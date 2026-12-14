@@ -41,18 +41,15 @@ and :func:`expected_embedding_basis` is the single rule the EMBED entry below ex
 abstract-basis embedding is current for a parked paper and out of date (reason "embedded from
 abstract") once the paper is parsed, when the next ``analyze`` run re-embeds from the full text.
 
-**Labelling currency:** the LABEL entry is current when **every active
-auto-labelled pool** (``auto_label = true``; a manual pool is ignored — the LLM never labels it,
-so its labelling is always current) has a non-stale ``paper_pool_labelings`` row with the current
-``label_paper`` model, the current composite ``prompt_version`` (the basis part included —
-abstract only while the paper has no parsed text and no PDF, the same predicate
-:func:`expected_label_basis` implements), the pool's current ``version`` and the expected basis.
-:func:`label_pool_staleness` is the per-pool
-rule (with a reason per pool — ``"pool Topics v1 → v2"``, ``"labelled from abstract"``, ``"never
-labelled"``); the ``label`` sub-step uses it both for ``is_current`` (via this function) and to
-skip already-current pools inside a run, and the API's staleness markers read the same entry, so
-the two can never disagree. With no active pools the LABEL output is vacuously current (and the
-sub-step makes no LLM call at all).
+**Labelling currency:** there is **one labelling per paper** (follow-up round 2026-12-14, no
+label pools): the LABEL entry is current when the ``paper_labelings`` row exists, is not stale,
+and was produced with the current ``label_paper`` model, the current composite ``prompt_version``
+(the basis part included — abstract only while the paper has no parsed text and no PDF, the same
+predicate :func:`expected_label_basis` implements), the current ``labels.labelling`` setting
+version and the expected basis. A missing row is stale. :func:`labelling_staleness` is the rule
+(with a reason — ``"labelling v1 → v2"``, ``"labelled from abstract"``, ``"never labelled"``); the
+``label`` sub-step uses it for ``is_current`` (via this function), and the API's staleness markers
+and the backfill read the same entry, so they can never disagree.
 
 **Summary currency keyed on the paper's own types:** the ``summarize`` prompt renders only
 the paper's effective primary type's ``summary_instructions`` / ``summary_schema`` plus its
@@ -91,8 +88,8 @@ from paperz.contracts.domain import (
 )
 from paperz.contracts.llm import PromptTemplate as ContractPromptTemplate
 from paperz.contracts.parsing import ParsedSection
-from paperz.labels.candidates import load_auto_label_pools
-from paperz.llm.defaults import DEFAULT_TEMPLATES_BY_TASK
+from paperz.labels.settings import load_labelling
+from paperz.llm.defaults import ALL_DEFAULT_TEMPLATES_BY_TASK
 from paperz.llm.prompts import prompt_version
 from paperz.models.analysis import (
     Chunk,
@@ -102,7 +99,7 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
-from paperz.models.labels import LabelPool, PaperPoolLabeling
+from paperz.models.labels import PaperLabeling
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Artifact, Citation, Paper
 from paperz.models.references import ReferenceCheck
@@ -125,7 +122,7 @@ __all__ = [
     "AVAILABILITY_KINDS",
     "BASIS_PART_PREFIX",
     "PAPER_TYPES_ENTRY_PREFIX",
-    "LabelPoolStaleness",
+    "LabelStaleness",
     "OutputChange",
     "OutputStaleness",
     "PromptVersionFor",
@@ -135,7 +132,7 @@ __all__ = [
     "expected_classification_basis",
     "expected_embedding_basis",
     "expected_label_basis",
-    "label_pool_staleness",
+    "labelling_staleness",
     "prompt_version_entries",
     "prompt_version_template",
     "resolver_url",
@@ -202,7 +199,9 @@ async def session_active_template(session: AsyncSession, task: LlmTask) -> Contr
         return ContractPromptTemplate(
             task=row.task, version=row.version, system=row.system, user=row.user
         )
-    return DEFAULT_TEMPLATES_BY_TASK[task]
+    # every shipped task has a default (label/review tasks included), so a wiped table still
+    # resolves — the prompt-versions machinery keeps working
+    return ALL_DEFAULT_TEMPLATES_BY_TASK[task]
 
 
 async def session_prompt_version(
@@ -389,117 +388,94 @@ def split_embedding_model(value: str | None) -> tuple[str | None, Classification
 
 
 @dataclass(frozen=True)
-class LabelPoolStaleness:
-    """The read-side state of one active pool's labelling of a paper.
+class LabelStaleness:
+    """The read-side state of a paper's one labelling.
 
-    ``current`` is "this pool's ``paper_pool_labelings`` row exists, is not stale, and was
-    produced with the current ``label_paper`` model, the current composite ``prompt_version``
-    (basis part included), the pool's current ``version`` and the expected basis". ``reason``
-    names what moved (``"pool Topics v1 → v2"``, ``"labelled from abstract"``,
-    ``"never labelled"``, ...)."""
+    ``current`` is "the ``paper_labelings`` row exists, is not stale, and was produced with the
+    current ``label_paper`` model, the current composite ``prompt_version`` (basis part included),
+    the current ``labels.labelling`` version and the expected basis". ``reason`` names what moved
+    (``"labelling v1 → v2"``, ``"labelled from abstract"``, ``"never labelled"``, ...)."""
 
-    pool: LabelPool
     exists: bool
     current: bool
     changed: tuple[OutputChange, ...]
     reason: str | None
 
 
-async def label_pool_staleness(
+async def labelling_staleness(
     session: AsyncSession,
     paper: Paper,
     *,
     model: str,
     base_prompt_version: str,
-    pools: Sequence[LabelPool] | None = None,
-) -> list[LabelPoolStaleness]:
-    """Per-pool labelling staleness of ``paper`` — the rule behind the LABEL entry of
-    :func:`analysis_output_staleness` and behind the ``label`` sub-step's per-pool skip, so the
-    two always agree. ``base_prompt_version`` is the current composite ``prompt_version`` of
-    ``label_paper`` *without* the basis part; the expected version gets the basis from
-    :func:`expected_label_basis`. New labels created in a pool do not appear here — they do not
-    change the pool's ``version``, so other papers' labellings stay current.
-
-    ``pools`` defaults to the **auto-labelled** pools only — a manual pool
-    (``auto_label = false``) is never listed here, so its labelling is always current (it gets no
-    ``paper_pool_labelings`` row from the LLM at all)."""
+    labelling_version: int,
+) -> LabelStaleness:
+    """The labelling staleness of ``paper`` — the rule behind the LABEL entry of
+    :func:`analysis_output_staleness`, behind the ``label`` sub-step's ``is_current`` and behind
+    the labelling backfill, so the three always agree. ``base_prompt_version`` is the current
+    composite ``prompt_version`` of ``label_paper`` *without* the basis part; the expected version
+    gets the basis from :func:`expected_label_basis`. New labels created by a run do not appear
+    here — they do not change the ``labels.labelling`` version, so other papers' labellings stay
+    current."""
     expected = with_basis(base_prompt_version, await expected_label_basis(session, paper))
-    if pools is None:
-        pools = await load_auto_label_pools(session)
-    rows = list(
-        (
-            await session.execute(
-                select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper.id)
-            )
+    row = (
+        await session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
+    ).scalar_one_or_none()
+    if row is None:
+        # Pending labellings staged in this transaction (the step loop runs under no_autoflush)
+        # count too, so a re-run inside the same transaction sees them without an INSERT being
+        # emitted.
+        for obj in session.new:
+            if isinstance(obj, PaperLabeling) and obj.paper_id == paper.id:
+                row = obj
+                break
+    if row is None:
+        return LabelStaleness(
+            exists=False,
+            current=False,
+            changed=(OutputChange.MISSING,),
+            reason="never labelled",
         )
-        .scalars()
-        .all()
+    changed: list[OutputChange] = []
+    reasons: list[str] = []
+    if row.stale:
+        changed.append(OutputChange.TAXONOMY)
+        reasons.append("marked stale")
+    if row.model != model:
+        changed.append(OutputChange.MODEL)
+        reasons.append(f"model {row.model} → {model}")
+    if row.prompt_version != expected:
+        stored_template = prompt_version_template(row.prompt_version)
+        expected_template = prompt_version_template(expected)
+        row_basis = basis_of_prompt_version(row.prompt_version)
+        if stored_template != expected_template:
+            changed.append(OutputChange.PROMPT)
+            reasons.append(f"prompt v{stored_template} → v{expected_template}")
+        elif row_basis is not None and row_basis != basis_of_prompt_version(expected):
+            changed.append(OutputChange.INPUTS)
+            reasons.append(
+                "labelled from abstract"
+                if row_basis is ClassificationBasis.ABSTRACT
+                else "labelled from full text, but the paper has no text and no PDF"
+            )
+        else:
+            changed.append(OutputChange.PROMPT)
+            reasons.append(f"prompt version {row.prompt_version} → {expected}")
+    if row.labelling_version != labelling_version:
+        changed.append(OutputChange.TAXONOMY)
+        reasons.append(f"labelling v{row.labelling_version} → v{labelling_version}")
+    current = (
+        not row.stale
+        and row.model == model
+        and row.prompt_version == expected
+        and row.labelling_version == labelling_version
     )
-    # Pending labellings staged in this transaction (the step loop runs under no_autoflush) count
-    # too, so a re-run inside the same transaction sees them without an INSERT being emitted.
-    for obj in session.new:
-        if isinstance(obj, PaperPoolLabeling) and obj.paper_id == paper.id:
-            rows.append(obj)
-    by_pool = {row.pool_id: row for row in rows}
-    out: list[LabelPoolStaleness] = []
-    for pool in pools:
-        prefix = f"pool {pool.name}"
-        row = by_pool.get(pool.id)
-        if row is None:
-            out.append(
-                LabelPoolStaleness(
-                    pool,
-                    exists=False,
-                    current=False,
-                    changed=(OutputChange.MISSING,),
-                    reason=f"{prefix}: never labelled",
-                )
-            )
-            continue
-        changed: list[OutputChange] = []
-        reasons: list[str] = []
-        if row.stale:
-            changed.append(OutputChange.TAXONOMY)
-            reasons.append(f"{prefix}: marked stale")
-        if row.model != model:
-            changed.append(OutputChange.MODEL)
-            reasons.append(f"{prefix}: model {row.model} → {model}")
-        if row.prompt_version != expected:
-            stored_template = prompt_version_template(row.prompt_version)
-            expected_template = prompt_version_template(expected)
-            row_basis = basis_of_prompt_version(row.prompt_version)
-            if stored_template != expected_template:
-                changed.append(OutputChange.PROMPT)
-                reasons.append(f"{prefix}: prompt v{stored_template} → v{expected_template}")
-            elif row_basis is not None and row_basis != basis_of_prompt_version(expected):
-                changed.append(OutputChange.INPUTS)
-                reasons.append(
-                    f"{prefix}: labelled from abstract"
-                    if row_basis is ClassificationBasis.ABSTRACT
-                    else f"{prefix}: labelled from full text, but the paper has no text and no PDF"
-                )
-            else:
-                changed.append(OutputChange.PROMPT)
-                reasons.append(f"{prefix}: prompt version {row.prompt_version} → {expected}")
-        if row.pool_version != pool.version:
-            changed.append(OutputChange.TAXONOMY)
-            reasons.append(f"pool {pool.name} v{row.pool_version} → v{pool.version}")
-        current = (
-            not row.stale
-            and row.model == model
-            and row.prompt_version == expected
-            and row.pool_version == pool.version
-        )
-        out.append(
-            LabelPoolStaleness(
-                pool,
-                exists=True,
-                current=current,
-                changed=tuple(dict.fromkeys(changed)),
-                reason="; ".join(reasons) if reasons else None,
-            )
-        )
-    return out
+    return LabelStaleness(
+        exists=True,
+        current=current,
+        changed=tuple(dict.fromkeys(changed)),
+        reason="; ".join(reasons) if reasons else None,
+    )
 
 
 def _version_changes(
@@ -944,46 +920,36 @@ async def analysis_output_staleness(
             )
 
     # --- label ---------------------------------------------------------------------
-    # Current when every active **auto-labelled** pool has a non-stale labelling with the current
-    # label_paper model, the current composite prompt version (basis part included — abstract
-    # only while the paper has no text and no PDF), the pool's version and the
-    # expected basis. Manual pools (auto_label = false) are not listed at all: the LLM never
-    # labels them, so their labelling is always current and they never make this entry stale. No
-    # auto-labelled pools: vacuously current (the sub-step then makes no call at all), and the
-    # prompt version is not even computed. New labels created in a pool do not make other
-    # papers' labellings stale (the pool's version does not move).
+    # One labelling per paper (no pools): current when the paper's paper_labelings row exists,
+    # is not stale, and matches the current label_paper model, the current composite prompt
+    # version (basis part included — abstract only while the paper has no text and no PDF), the
+    # current labels.labelling version and the expected basis. A missing row is stale.
     if AnalysisSubstepName.LABEL in wanted:
-        label_pools = await load_auto_label_pools(session)
-        if not label_pools:
-            out.append(
-                OutputStaleness(
-                    AnalysisSubstepName.LABEL,
-                    exists=False,
-                    current=True,
-                    changed=(),
-                    reason=None,
-                )
+        label_base = await _pv(LlmTask.LABEL_PAPER, None)
+        label_model = models.get(LlmTask.LABEL_PAPER)
+        if label_model is None:
+            # a caller that passes a partial ``models`` map (only the tasks it tests): fall
+            # back to the full ``llm.models`` setting for the label model
+            from paperz.admin.models import get_llm_models
+
+            label_model = (await get_llm_models(session))[LlmTask.LABEL_PAPER]
+        labelling = await load_labelling(session)
+        state = await labelling_staleness(
+            session,
+            paper,
+            model=label_model,
+            base_prompt_version=label_base,
+            labelling_version=labelling.version,
+        )
+        out.append(
+            OutputStaleness(
+                AnalysisSubstepName.LABEL,
+                exists=state.exists,
+                current=state.current,
+                changed=state.changed,
+                reason=state.reason,
             )
-        else:
-            label_base = await _pv(LlmTask.LABEL_PAPER, None)
-            per_pool = await label_pool_staleness(
-                session,
-                paper,
-                model=models[LlmTask.LABEL_PAPER],
-                base_prompt_version=label_base,
-                pools=label_pools,
-            )
-            out.append(
-                OutputStaleness(
-                    AnalysisSubstepName.LABEL,
-                    exists=any(state.exists for state in per_pool),
-                    current=all(state.current for state in per_pool),
-                    changed=tuple(
-                        dict.fromkeys(change for state in per_pool for change in state.changed)
-                    ),
-                    reason="; ".join(state.reason for state in per_pool if state.reason) or None,
-                )
-            )
+        )
 
     # --- check_references -----------------------------------------------------------
     # Current when the paper has no pending reference_checks row (papers without a parse

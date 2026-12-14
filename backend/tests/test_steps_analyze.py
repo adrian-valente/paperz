@@ -43,7 +43,7 @@ from paperz.contracts.fakes import (
 )
 from paperz.contracts.llm import DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, EMBEDDING_DIM, LlmError
 from paperz.contracts.pipeline import StepContext, StepResult
-from paperz.llm.defaults import DEFAULT_PROMPT_TEMPLATES, ensure_defaults
+from paperz.llm.defaults import ALL_DEFAULT_TEMPLATES, ensure_defaults
 from paperz.llm.settings import LlmRuntimeSettings, SettingsReader
 from paperz.models.analysis import (
     Chunk,
@@ -75,10 +75,11 @@ from paperz.schemas.llm_outputs import (
     SectionNotes,
     SummarizeSectionNotesOutput,
 )
+from tests.test_label_substep import label_responder
 
 pytestmark = pytest.mark.db
 
-PROMPTS = InMemoryPromptRepo(list(DEFAULT_PROMPT_TEMPLATES))
+PROMPTS = InMemoryPromptRepo(list(ALL_DEFAULT_TEMPLATES))
 
 
 class StaticSettingsReader:
@@ -209,6 +210,8 @@ def make_llm(responders: dict[LlmTask, Any] | None = None) -> FakeLlmClient:
         LlmTask.CLASSIFY_TYPE: classify_responder(),
         LlmTask.SUMMARIZE: summarize_responder,
         LlmTask.SUMMARIZE_SECTION_NOTES: notes_responder,
+        # one label_paper call per paper since 0022: answer with zero labels
+        LlmTask.LABEL_PAPER: label_responder(),
     }
     base.update(responders or {})
     return FakeLlmClient(base)
@@ -239,8 +242,12 @@ async def test_analyze_runs_substeps_in_order_and_writes_all_outputs(
     result = await make_step(llm).run(make_ctx(db_session, paper.id, publisher))
 
     assert result == StepResult.proceed()
-    # LLM call order: classify_type then summarize (embed returns vectors, no chat call).
-    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.SUMMARIZE]
+    # LLM call order: classify_type, summarize, label (embed returns vectors, no chat call).
+    assert [call.task for call in llm.calls] == [
+        LlmTask.CLASSIFY_TYPE,
+        LlmTask.SUMMARIZE,
+        LlmTask.LABEL_PAPER,
+    ]
     # The summarize call went through the full-text path (short paper).
     summarize_call = llm.calls[1]
     assert "Full text of the paper:" in summarize_call.messages[-1]["content"]
@@ -275,9 +282,11 @@ async def test_analyze_runs_substeps_in_order_and_writes_all_outputs(
     # paper embedding text = title + abstract + tldr
     title = paper.title or ""
     abstract = paper.abstract or ""
+    # the label sub-step embeds title + abstract for its candidate ranking first; the embed
+    # sub-step's paper embedding carries the tldr
     assert title and title in llm.embedded[0]
     assert abstract and abstract in llm.embedded[0]
-    assert summary.tldr in llm.embedded[0]
+    assert any(summary.tldr in e for e in llm.embedded)
     chunk = (await db_session.execute(select(Chunk).where(Chunk.paper_id == paper.id))).scalar_one()
     assert chunk.embedding is not None and chunk.embedding_model == DEFAULT_EMBED_MODEL
     assert chunk.text in llm.embedded
@@ -286,6 +295,7 @@ async def test_analyze_runs_substeps_in_order_and_writes_all_outputs(
     assert [e.substep for e in events] == [
         AnalysisSubstepName.CLASSIFY_TYPE.value,
         AnalysisSubstepName.SUMMARIZE.value,
+        AnalysisSubstepName.LABEL.value,
         AnalysisSubstepName.EMBED.value,
     ]
     assert all(e.paper_id == paper.id for e in events)
@@ -331,6 +341,7 @@ async def test_resume_after_failure_mid_analyze_keeps_done_substeps(
     with pytest.raises(LlmError, match="summarize"):
         await step.run(make_ctx(db_session, paper.id))
     # classify_type finished before the failure and its row is still there (same transaction).
+    # the label sub-step never ran: summarize failed first
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.SUMMARIZE]
     assert await llm_classification(db_session, paper.id) is not None
     assert await latest_summary(db_session, paper.id) is None
@@ -339,11 +350,12 @@ async def test_resume_after_failure_mid_analyze_keeps_done_substeps(
 
     assert result == StepResult.proceed()
     tasks = [call.task for call in llm.calls]
-    # classify_type was current, so it did NOT run again; summarize re-ran and embed ran.
+    # classify_type was current, so it did NOT run again; summarize re-ran, then label ran.
     assert tasks == [
         LlmTask.CLASSIFY_TYPE,
         LlmTask.SUMMARIZE,
         LlmTask.SUMMARIZE,
+        LlmTask.LABEL_PAPER,
     ]
     assert tasks.count(LlmTask.CLASSIFY_TYPE) == 1
     summary = await latest_summary(db_session, paper.id)
@@ -490,7 +502,7 @@ async def test_stale_outputs_are_rerun_and_summary_version_bumps(
     llm = make_llm()
     step = make_step(llm)
     await step.run(make_ctx(db_session, paper.id))
-    assert len(llm.calls) == 2
+    assert len(llm.calls) == 3  # classify_type, summarize, label_paper
     # Mark the outputs stale (what T22's remark_stale does after a taxonomy/prompt edit).
     await db_session.execute(
         update(PaperClassification)
@@ -503,7 +515,11 @@ async def test_stale_outputs_are_rerun_and_summary_version_bumps(
     result = await make_step(llm2).run(make_ctx(db_session, paper.id))
 
     assert result == StepResult.proceed()
-    assert [call.task for call in llm2.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.SUMMARIZE]
+    # the stale classification/summary re-ran; the labelling was still current, so no label call
+    assert [call.task for call in llm2.calls] == [
+        LlmTask.CLASSIFY_TYPE,
+        LlmTask.SUMMARIZE,
+    ]
     summary = await latest_summary(db_session, paper.id)
     assert summary is not None and summary.version == 2
     row = await llm_classification(db_session, paper.id)
@@ -518,7 +534,7 @@ async def test_model_change_makes_classification_not_current(
     await seed_parsed(db_session, paper)
     llm = make_llm()
     await make_step(llm).run(make_ctx(db_session, paper.id))
-    assert len(llm.calls) == 2
+    assert len(llm.calls) == 3  # classify_type, summarize, label_paper
 
     # A different model configured for classify_type (llm.models setting): not current anymore.
     other_reader = make_reader({LlmTask.CLASSIFY_TYPE: "mistral/other-model"})
@@ -549,12 +565,15 @@ async def test_needs_pdf_and_unparsed_papers_are_skipped(db_session: AsyncSessio
 
     assert result1 == StepResult.proceed()
     assert result2 == StepResult.proceed()
-    # No chat call (no usable abstract), but the T44 abstract-basis paper embedding of the
-    # title ran for the no-text-no-PDF paper; the unparsed-with-PDF paper was skipped entirely.
-    assert llm.calls == [] and len(llm.embedded) == 1
+    # classify_type skips (no usable abstract), but the label sub-step runs from the title
+    # alone (one labelling per paper) and the T44 abstract-basis paper embedding of the title
+    # ran for the no-text-no-PDF paper; the unparsed-with-PDF paper was skipped entirely.
+    assert [call.task for call in llm.calls] == [LlmTask.LABEL_PAPER]
+    assert len(llm.embedded) == 2
     events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
     assert [e.substep for e in events] == [
         AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.LABEL.value,
         AnalysisSubstepName.EMBED.value,
     ]
     assert events[0].paper_id == needs_pdf.id
@@ -611,8 +630,9 @@ async def test_embed_refreshes_only_null_or_model_mismatched_chunks(
 
     await make_step(llm).run(make_ctx(db_session, paper.id))
 
-    # The paper plus exactly the two stale chunks were embedded, in that order.
-    assert llm.embedded[1:] == ["null chunk", "old model chunk"]
+    # embedded: the label sub-step's paper embedding (candidate ranking), the embed sub-step's
+    # paper embedding, then exactly the two stale chunks.
+    assert llm.embedded[2:] == ["null chunk", "old model chunk"]
     chunks = (
         (
             await db_session.execute(
@@ -719,8 +739,10 @@ async def test_paper_embedding_falls_back_to_the_abstract_section(
     await make_step(llm).run(make_ctx(db_session, paper.id))
 
     assert llm.embedded, "the embed sub-step ran"
-    assert abstract_text in llm.embedded[0]  # the section abstract is in the embedding text
-    assert (paper.title or "") in llm.embedded[0]
+    # the label sub-step embeds title + abstract first (candidate ranking); the embed sub-step's
+    # paper embedding carries the section abstract
+    assert any(abstract_text in e for e in llm.embedded)
+    assert any((paper.title or "") in e for e in llm.embedded)
 
 
 # --- taxonomy-enum output models (structured output cannot produce unknown keys) ---------------

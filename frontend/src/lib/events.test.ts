@@ -17,7 +17,7 @@ describe("parseEvent", () => {
       { type: "queue.state", paused: true, concurrency: 1, reason: "lunch" },
       { type: "paper.status", paper_id: "p", status: "ready" },
       { type: "source.paused", source: "s2", until: null },
-      { type: "label.created", label_id: "l", pool_id: "pool", name: "RNNs", created_by: "llm" },
+      { type: "label.created", label_id: "l", name: "RNNs", created_by: "llm" },
       { type: "review.updated", label_id: "l", revision_id: "r", author: "user" },
       { type: "review.build", run_id: "run", label_id: null, state: "running" },
       { type: "annotation.changed", paper_id: "p", annotation_id: "a", action: "created" },
@@ -69,7 +69,7 @@ describe("queryKeysForEvent", () => {
 describe("queryKeysForEvent: labels and reviews", () => {
   it("maps label.created to every labels query", () => {
     const event = parseEvent(
-      JSON.stringify({ type: "label.created", label_id: "l", pool_id: "p", name: "X", created_by: "user" }),
+      JSON.stringify({ type: "label.created", label_id: "l", name: "X", created_by: "user" }),
     )!;
     expect(queryKeysForEvent(event)).toEqual([queryKeys.labels.all]);
     expect(queryKeys.labels.detail("l").slice(0, 1)).toEqual(queryKeys.labels.all);

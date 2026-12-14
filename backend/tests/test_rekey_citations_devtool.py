@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.labels import LabelCreatedBy, ReviewAuthor, ReviewTrigger
 from paperz.core.settings import Settings
 from paperz.devtools.rekey_citations import format_report, rekey
-from paperz.models.labels import Label, LabelPool
+from paperz.models.labels import Label
 from paperz.models.papers import Author, Paper, PaperAuthor
 from paperz.models.reviews import ReviewPage, ReviewPageRevision
 
@@ -77,10 +77,7 @@ async def _seed(session: AsyncSession) -> dict[str, Paper]:
             arxiv_id="2501.00004",
         ),
     }
-    pool = LabelPool(name=f"R7 pool {uuid.uuid4().hex[:8]}")
-    session.add(pool)
-    await session.flush()
-    label = Label(pool_id=pool.id, name="R7 label", created_by=LabelCreatedBy.USER)
+    label = Label(name=f"R7 label {uuid.uuid4().hex[:8]}", created_by=LabelCreatedBy.USER)
     session.add(label)
     await session.flush()
     session.add(

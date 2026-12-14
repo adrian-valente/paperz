@@ -3,7 +3,7 @@
  * The LIBRARY section has two entries, All and Needs PDF. All is here on any `/library`
  * URL without a label (unknown params are ignored); a
  * label view (`/library?label_id=<id>`) highlights its label, and `/needs-pdf` Needs PDF. A
- * label's page highlights that label in its pool (slide 09), All labels the overview. On a paper
+ * label's page highlights that label in the Labels group (slide 09), All labels the overview. On a paper
  * (and in its reader) the entry is the list the paper was opened from (slide 04 keeps the library
  * raised), recorded by `rememberPaperList`; Library without one.
  */
@@ -40,7 +40,7 @@ export function shellLocation(pathname: string, search: Record<string, unknown>)
   }
   if (pathname === "/needs-pdf") return { place: "needs-pdf", labelId: null };
   if (pathname === "/labels") return { place: "labels", labelId: null };
-  // A label's page (slide 09): the label itself is here in the sidebar, in its pool.
+  // A label's page (slide 09): the label itself is here in the sidebar's Labels group.
   const labelPage = LABEL_PATH.exec(pathname);
   if (labelPage !== null) return { place: "labels", labelId: decodeURIComponent(labelPage[1] ?? "") };
   if (pathname === "/graph") return { place: "graph", labelId: null };

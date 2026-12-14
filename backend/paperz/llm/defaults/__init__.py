@@ -29,15 +29,16 @@ from paperz.llm.defaults.citation_types import (
     CitationTypeDefault,
 )
 from paperz.llm.defaults.labels import (
+    ACTIVE_LABEL_TEMPLATES,
     LABEL_DEDUP_TEMPLATE,
     LABEL_PAPER_TEMPLATE,
+    LABEL_PAPER_TEMPLATE_V2,
     LABEL_TEMPLATES,
     DedupLabelView,
     LabelCandidate,
     LabelDedupInput,
     LabelledPaperView,
     LabelPaperInput,
-    LabelPoolView,
     load_and_render_label_dedup,
     load_and_render_label_paper,
     render_label_dedup,
@@ -100,10 +101,10 @@ from paperz.llm.defaults.templates import (
 )
 
 ALL_DEFAULT_TEMPLATES: tuple[PromptTemplate, ...] = (
-    DEFAULT_PROMPT_TEMPLATES + LABEL_REVIEW_TEMPLATES + REFERENCE_TEMPLATES
+    DEFAULT_PROMPT_TEMPLATES + ACTIVE_LABEL_TEMPLATES + REVIEW_TEMPLATES + REFERENCE_TEMPLATES
 )
-"""All shipped chat-task templates at their seeded versions (0008's five, 0013's five, 0018's
-one)."""
+"""All shipped chat-task templates at their active versions (0008's five, the label tasks at
+their active versions since 0022, the review tasks of 0013, 0018's one)."""
 
 ALL_DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
     t.task: t for t in ALL_DEFAULT_TEMPLATES
@@ -112,6 +113,7 @@ ALL_DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
 (``check_references`` ships at version 2)."""
 
 __all__ = [
+    "ACTIVE_LABEL_TEMPLATES",
     "ALL_DEFAULT_TEMPLATES",
     "ALL_DEFAULT_TEMPLATES_BY_TASK",
     "CHECK_REFERENCES_TEMPLATE",
@@ -126,6 +128,7 @@ __all__ = [
     "EXPERIMENT",
     "LABEL_DEDUP_TEMPLATE",
     "LABEL_PAPER_TEMPLATE",
+    "LABEL_PAPER_TEMPLATE_V2",
     "LABEL_REVIEW_TEMPLATES",
     "LABEL_TEMPLATES",
     "LLM_TASK_ENUM",
@@ -144,7 +147,6 @@ __all__ = [
     "LabelCandidate",
     "LabelDedupInput",
     "LabelPaperInput",
-    "LabelPoolView",
     "LabelledPaperView",
     "PaperTypeDefault",
     "ReferenceView",

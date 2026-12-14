@@ -4,10 +4,11 @@
  * Kept separate from the filter components so those only export components.
  *
  * The filters are pills over the URL params; the API takes the same params except where noted
- * (the list is library-only, so there is no origin parameter any more):
+ * (the list is library-only, so there is no origin parameter any more; a legacy `pool` /
+ * `pool_id` param in an old URL is ignored, never an error):
  * - Type (`type`): a paper-type key. "Not classified" (`unanalyzed`) is filtered client-side
  *   instead, because the API's `type` parameter takes a type key.
- * - Label (`label_id`): one combobox over the labels of every active pool.
+ * - Label (`label_id`): one combobox over the whole label vocabulary.
  * - Year (`year_from` / `year_to`): only the years the API validates (1000–3000), so a
  *   half-typed year never reaches it.
  * The search box is the free-form `q` (title, author, year, label), sent as-is. The API sorts
@@ -66,7 +67,7 @@ export interface LibraryFilterState {
   q: string;
   /** Paper-type key, "unanalyzed", or "all". Sent server-side as `type` when it is a key. */
   type: string;
-  /** Label id (any active pool), or "all"; sent server-side as `label_id`. */
+  /** Label id (any label of the vocabulary), or "all"; sent server-side as `label_id`. */
   labelId: string;
   yearFrom: string;
   yearTo: string;
@@ -93,7 +94,7 @@ export function parseYear(value: string): number | undefined {
 /**
  * The `GET /api/v1/papers` query parameters the library sends: `LibraryFilters` plus `sort`
  * (omitted for the default); `usePaperList` sends every field it is given. The list is
- * library-only server-side. `status` / `pdf_status` / `pool_id` are for other callers (the
+ * library-only server-side. `status` / `pdf_status` are for other callers (the
  * Needs-PDF page uses `status=needs_pdf`).
  */
 export type LibraryQueryFilters = LibraryFilters & { sort?: LibrarySort };

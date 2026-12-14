@@ -40,7 +40,7 @@ import { LibraryFilterBar } from "@/routes/library/library-filters";
 import { PaperRow, PaperRowException, PaperTypeCell } from "@/routes/library/paper-row";
 import { ReadingList } from "@/routes/library/reading-list";
 import { papersCountLabel } from "@/routes/library/reading-list-entries";
-import { useAllPoolLabels } from "@/routes/library/use-all-pool-labels";
+import { useVocabulary } from "@/components/labels/use-labels";
 import { LiveSubstepFeed } from "@/routes/library/use-live-substeps";
 
 /** Debounce for the free-form filter, in ms. */
@@ -93,7 +93,7 @@ export function LibraryPage() {
   const query = usePaperList(filters, { keepPreviousData: true });
   const counts = useLibraryCounts();
   const labelFiltered = state.labelId !== LABEL_FILTER_ALL;
-  const labelsQuery = useAllPoolLabels({ enabled: labelFiltered });
+  const labelsQuery = useVocabulary({ enabled: labelFiltered });
 
   const items = useMemo(
     () =>
@@ -111,10 +111,10 @@ export function LibraryPage() {
   const viewKey = useMemo(() => JSON.stringify(filters), [filters]);
 
   const labelName = labelFiltered
-    ? (labelsQuery.data?.find((entry) => entry.label.id === state.labelId)?.label.name ??
+    ? (labelsQuery.data?.items.find((label) => label.id === state.labelId)?.name ??
       items
         .flatMap((item) => item.labels ?? [])
-        .find((chip) => chip.label_id === state.labelId)?.name ??
+        .find((chip) => chip.id === state.labelId)?.name ??
       null)
     : null;
 

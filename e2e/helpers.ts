@@ -23,9 +23,8 @@ export interface QueueOverview {
 }
 
 export interface PaperLabelChipView {
-  label_id: string;
+  id: string;
   name: string;
-  pool_id: string;
 }
 
 export interface PaperListItem {
@@ -154,19 +153,11 @@ export interface ArtifactView {
 export interface PaperLabelView {
   label_id: string;
   name: string;
-  pool_id: string;
-  pool_name: string | null;
   source: "llm" | "human";
   confidence: number | null;
   rationale: string | null;
   basis: "full_text" | "abstract" | null;
   rejected: boolean;
-}
-
-export interface PaperLabelPoolGroupView {
-  pool_id: string;
-  pool_name: string | null;
-  labels: PaperLabelView[];
 }
 
 export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
@@ -177,8 +168,8 @@ export interface PaperDetailView extends Omit<PaperListItem, "labels"> {
   artifacts_by_kind: Record<string, ArtifactView[]>;
   analysis_status: "not_started" | "running" | "done" | "stale" | "failed";
   queue: { item_id: string; state: string; current_step: string | null } | null;
-  /** The paper's labels grouped by pool. */
-  labels: PaperLabelPoolGroupView[];
+  /** The paper's labels (one flat list). */
+  labels: PaperLabelView[];
   /** The stored PDF the reader opens, when the paper has one. */
   reader: { artifact_id: string; mime: string; page_count: number | null } | null;
   /** The paper's annotation count (the paper page's "Annotations (N)"). */
@@ -276,24 +267,10 @@ export async function getModels(page: Page): Promise<Record<string, string>> {
   return ((await response.json()) as { models: Record<string, string> }).models;
 }
 
-// --- Label pools, labels, review pages --------------------------------------------------------
-
-export interface LabelPoolView {
-  id: string;
-  name: string;
-  description: string | null;
-  guidance: string | null;
-  max_labels_per_paper: number;
-  version: number;
-  archived_at: string | null;
-  label_count: number;
-  created_at: string;
-  updated_at: string;
-}
+// --- The label vocabulary, labelling settings, review pages ----------------------------------
 
 export interface LabelView {
   id: string;
-  pool_id: string;
   name: string;
   description: string | null;
   created_by: "llm" | "user";
@@ -305,20 +282,26 @@ export interface LabelView {
   updated_at: string;
 }
 
-/** `GET /api/v1/label-pools` (active pools first). */
-export async function listLabelPools(page: Page): Promise<LabelPoolView[]> {
-  const response = await page.request.get("/api/v1/label-pools");
-  if (!response.ok()) throw new Error(`GET /api/v1/label-pools -> HTTP ${response.status()}`);
-  return ((await response.json()) as { items: LabelPoolView[] }).items;
+export interface LabellingView {
+  guidance: string;
+  max_labels_per_paper: number;
+  version: number;
+  library_papers: number;
+  current_papers: number;
 }
 
-/** `GET /api/v1/label-pools/{pool_id}/labels` — one pool's labels (counts, creator, aliases). */
-export async function getPoolLabels(page: Page, poolId: string): Promise<LabelView[]> {
-  const response = await page.request.get(`/api/v1/label-pools/${poolId}/labels`);
-  if (!response.ok()) {
-    throw new Error(`GET /api/v1/label-pools/${poolId}/labels -> HTTP ${response.status()}`);
-  }
+/** `GET /api/v1/labels?limit=200[&q=…&sort=…]` — the whole vocabulary. */
+export async function listLabels(page: Page, extraQuery = ""): Promise<LabelView[]> {
+  const response = await page.request.get(`/api/v1/labels?limit=200${extraQuery}`);
+  if (!response.ok()) throw new Error(`GET /api/v1/labels -> HTTP ${response.status()}`);
   return ((await response.json()) as { items: LabelView[] }).items;
+}
+
+/** `GET /api/v1/labelling` — the guidance, budget, version and coverage. */
+export async function getLabelling(page: Page): Promise<LabellingView> {
+  const response = await page.request.get("/api/v1/labelling");
+  if (!response.ok()) throw new Error(`GET /api/v1/labelling -> HTTP ${response.status()}`);
+  return (await response.json()) as LabellingView;
 }
 
 /** `GET /api/v1/labels/recent?limit=100` — the recently-created-labels feed, newest first. */

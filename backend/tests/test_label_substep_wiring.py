@@ -1,12 +1,12 @@
 """Wiring tests: the ``analyze`` orchestrator and the ``pdf_search`` hook with the ``label``
-sub-step registered — planning T32 (design §6.5c, U2 branch).
+sub-step registered — planning T32 (design §6.5c, U2 branch; one label vocabulary since 0022).
 
 Covered: ``queue_items.analysis_substeps`` restricting a run to ``[label]`` (full-text and
 needs_pdf papers); the no-text/no-PDF branch running **classify_type and label** from the
 abstract; the ``pdf_search`` ``on_needs_pdf`` hook classifying then labelling from the abstract
 with LLM errors never blocking parking (U2 semantics); the full ``analyze`` run labelling with
 the summary written in the same run (and skipping everything on a second run); ``LlmUnavailable``
-deferring the item through the real runner when a pool exists. No live network, no real LLM.
+deferring the item through the real runner. No live network, no real LLM.
 """
 
 import uuid
@@ -35,7 +35,7 @@ from paperz.contracts.fakes import (
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
 from paperz.core.settings import Settings
 from paperz.llm.defaults import ensure_defaults
-from paperz.models.labels import LabelPool, PaperPoolLabeling
+from paperz.models.labels import PaperLabeling
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
 from paperz.pipeline.base import Pipeline
@@ -59,7 +59,6 @@ from tests.test_label_substep import (
     label_responder,
     make_fulltext_paper,
     make_label,
-    make_pool,
     seed_classification_and_summary,
     vec,
 )
@@ -104,10 +103,8 @@ async def add_queue_item(
     return item
 
 
-async def make_labelled_pool(db: AsyncSession) -> tuple[LabelPool, Any]:
-    pool = await make_pool(db)
-    label = await make_label(db, pool, "GNNs", "graph neural networks", embedding=vec(1.0))
-    return pool, label
+async def make_labelled_vocab(db: AsyncSession) -> Any:
+    return await make_label(db, "GNNs", "graph neural networks", embedding=vec(1.0))
 
 
 # --- analysis_substeps ---------------------------------------------------------------------------
@@ -119,7 +116,7 @@ async def test_analysis_substeps_label_only_runs_just_labelling_on_full_text_pap
     await ensure_defaults(db_session)
     paper = await make_fulltext_paper(db_session)
     await seed_classification_and_summary(db_session, paper)
-    await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     item = await add_queue_item(db_session, paper, [AnalysisSubstepName.LABEL])
     llm = ControlledEmbedLlm(
         {
@@ -145,7 +142,7 @@ async def test_analysis_substeps_label_only_on_needs_pdf_paper_labels_from_abstr
 ) -> None:
     await ensure_defaults(db_session)
     paper = await make_needs_pdf_paper(db_session)
-    await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     item = await add_queue_item(db_session, paper, [AnalysisSubstepName.LABEL])
     llm = ControlledEmbedLlm(
         {
@@ -166,9 +163,7 @@ async def test_analysis_substeps_label_only_on_needs_pdf_paper_labels_from_abstr
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
     assert events == [AnalysisSubstepName.LABEL.value]
     labelling = (
-        await db_session.execute(
-            select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper.id)
-        )
+        await db_session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
     ).scalar_one()
     assert basis_of_prompt_version(labelling.prompt_version) is ClassificationBasis.ABSTRACT
 
@@ -181,7 +176,7 @@ async def test_needs_pdf_branch_runs_abstract_basis_substeps(
 ) -> None:
     await ensure_defaults(db_session)
     paper = await make_needs_pdf_paper(db_session)
-    pool, _label = await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     item = await add_queue_item(db_session, paper, None)  # no restriction
     llm = ControlledEmbedLlm(
         {
@@ -199,7 +194,7 @@ async def test_needs_pdf_branch_runs_abstract_basis_substeps(
     assert llm.calls[1].prompt_version is not None
     assert llm.calls[1].prompt_version.endswith("|basis=abstract")
     # T44: the embed sub-step also ran on the abstract basis (title + abstract only).
-    assert len(llm.embedded) == 1
+    assert len(llm.embedded) == 2  # label candidate ranking + the abstract-basis embedding
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
     assert events == [
         AnalysisSubstepName.CLASSIFY_TYPE.value,
@@ -207,11 +202,7 @@ async def test_needs_pdf_branch_runs_abstract_basis_substeps(
         AnalysisSubstepName.EMBED.value,
     ]
     labelling = (
-        await db_session.execute(
-            select(PaperPoolLabeling).where(
-                PaperPoolLabeling.paper_id == paper.id, PaperPoolLabeling.pool_id == pool.id
-            )
-        )
+        await db_session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
     ).scalar_one()
     assert labelling.prompt_version == llm.calls[1].prompt_version
     # A second run with everything current does nothing.
@@ -235,7 +226,7 @@ async def test_pdf_search_hook_runs_abstract_basis_substeps(
 ) -> None:
     await ensure_defaults(db_session)
     paper = await make_needs_pdf_paper(db_session, status=PaperStatus.PDF_SEARCH)
-    await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     llm = ControlledEmbedLlm(
         {
             LlmTask.CLASSIFY_TYPE: classify_responder("opinion"),
@@ -250,7 +241,8 @@ async def test_pdf_search_hook_runs_abstract_basis_substeps(
     assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
     assert llm.calls[1].prompt_version is not None
     assert llm.calls[1].prompt_version.endswith("|basis=abstract")
-    assert len(llm.embedded) == 1  # T44: the hook also embeds from the title + abstract
+    # label candidate ranking + the abstract-basis embedding (T44 hook embed)
+    assert len(llm.embedded) == 2
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
     assert events == [
         AnalysisSubstepName.CLASSIFY_TYPE.value,
@@ -259,27 +251,36 @@ async def test_pdf_search_hook_runs_abstract_basis_substeps(
     ]
 
 
-async def test_pdf_search_hook_without_pools_classifies_and_embeds(
+async def test_pdf_search_hook_classifies_and_embeds(
     db_session: AsyncSession,
 ) -> None:
     await ensure_defaults(db_session)
     paper = await make_needs_pdf_paper(db_session, status=PaperStatus.PDF_SEARCH)
-    llm = ControlledEmbedLlm({LlmTask.CLASSIFY_TYPE: classify_responder("opinion")})
+    llm = ControlledEmbedLlm(
+        {
+            LlmTask.CLASSIFY_TYPE: classify_responder("opinion"),
+            LlmTask.LABEL_PAPER: label_responder(),
+        }
+    )
     publisher = RecordingPublisher()
     hook = _needs_pdf_classifier(llm, PROMPTS, READER)
 
     await hook(make_step_ctx(db_session, paper.id, publisher))
 
-    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
-    assert len(llm.embedded) == 1  # T44: the abstract-basis embedding runs even without pools
+    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
+    assert len(llm.embedded) == 2  # the label candidate ranking + the abstract-basis embedding
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert events == [AnalysisSubstepName.CLASSIFY_TYPE.value, AnalysisSubstepName.EMBED.value]
+    assert events == [
+        AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.LABEL.value,
+        AnalysisSubstepName.EMBED.value,
+    ]
 
 
 async def test_pdf_search_still_parks_when_the_hook_hits_llm_errors(
     db_session: AsyncSession, settings: Settings
 ) -> None:
-    """LLM errors never block parking (U2 semantics): with a pool present and the provider down,
+    """LLM errors never block parking (U2 semantics): with the provider down,
     the hook raises, ``pdf_search`` logs it, and the paper still parks as ``needs_pdf``."""
     await ensure_defaults(db_session)
     paper = Paper(
@@ -290,7 +291,7 @@ async def test_pdf_search_still_parks_when_the_hook_hits_llm_errors(
         pdf_status=PdfStatus.UNKNOWN,
     )
     db_session.add(paper)
-    await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     await db_session.flush()
     llm = ControlledEmbedLlm({LlmTask.CLASSIFY_TYPE: classify_responder("opinion")})
     llm.unavailable = 1  # the first LLM call (classify_type) raises LlmUnavailable
@@ -310,9 +311,7 @@ async def test_pdf_search_still_parks_when_the_hook_hits_llm_errors(
     # The labelling never ran (the hook aborted on the first sub-step), but nothing was written
     # half-way: no labelling row, and the classification was rolled into the same parked step.
     assert (
-        await db_session.execute(
-            select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper.id)
-        )
+        await db_session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
     ).scalar_one_or_none() is None
 
 
@@ -328,7 +327,7 @@ async def test_build_steps_wires_classify_and_label_into_the_pdf_search_hook(
         pdf_status=PdfStatus.UNKNOWN,
     )
     db_session.add(paper)
-    await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     await db_session.flush()
     llm = ControlledEmbedLlm(
         {
@@ -366,7 +365,7 @@ async def test_full_analyze_run_labels_with_the_summary_of_the_same_run(
     skips everything."""
     await ensure_defaults(db_session)
     paper = await make_fulltext_paper(db_session)
-    await make_labelled_pool(db_session)
+    await make_labelled_vocab(db_session)
     llm = ControlledEmbedLlm(
         {
             LlmTask.CLASSIFY_TYPE: classify_responder("method"),
@@ -416,24 +415,19 @@ async def test_full_analyze_run_labels_with_the_summary_of_the_same_run(
     assert llm2.calls == [] and publisher2.events == []
 
 
-async def test_runner_defers_on_llm_unavailable_when_a_pool_exists(
+async def test_runner_defers_on_llm_unavailable(
     db_sm: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Through the real runner: with a pool present, an ``LlmUnavailable`` in the labelling call
+    """Through the real runner: an ``LlmUnavailable`` in the labelling call
     defers the item (back to ``queued``, no attempt consumed, step rolled back)."""
     async with db_sm() as session, session.begin():
         paper = await make_queue_paper(session)
         await seed_parsed(session, paper)
         await ensure_defaults(session)
-        pool = LabelPool(name="Topics", description="d")
-        session.add(pool)
-        await session.flush()
         from paperz.contracts.labels import LabelCreatedBy
         from paperz.models.labels import Label
 
-        session.add(
-            Label(pool_id=pool.id, name="GNNs", description="d", created_by=LabelCreatedBy.USER)
-        )
+        session.add(Label(name="GNNs", description="d", created_by=LabelCreatedBy.USER))
         item = await make_item(session, paper, start_step=StepName.ANALYZE)
     llm = ControlledEmbedLlm(
         {
@@ -457,12 +451,10 @@ async def test_runner_defers_on_llm_unavailable_when_a_pool_exists(
         assert fresh.state is QueueItemState.QUEUED
         assert fresh.attempts == 0
         assert fresh.not_before is not None
-        from paperz.models.labels import PaperPoolLabeling
+        from paperz.models.labels import PaperLabeling
 
         assert (
-            await session.execute(
-                select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper.id)
-            )
+            await session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
         ).scalar_one_or_none() is None
 
 

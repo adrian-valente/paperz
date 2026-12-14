@@ -68,7 +68,7 @@ async def test_analyze_branch_is_runner_independent_of_status(
     result = await step.run(make_step_ctx(db_session, paper.id))
 
     assert result == StepResult.proceed()
-    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
+    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
     row = await llm_classification(db_session, paper.id)
     assert row is not None and row.prompt_version is not None
     assert row.prompt_version.endswith("|basis=abstract")
@@ -89,8 +89,8 @@ async def test_analyze_on_needs_pdf_runs_only_abstract_basis_substeps(
     assert result == StepResult.proceed()
     # Only the abstract-basis sub-steps ran — classify_type (chat call) and embed (the abstract
     # paper embedding, T44); no summarize calls.
-    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
-    assert len(llm.embedded) == 1
+    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
+    assert len(llm.embedded) == 2  # the label candidate ranking + the abstract-basis embedding
     call = llm.calls[0]
     assert call.prompt_version is not None and call.prompt_version.endswith("|basis=abstract")
     row = await llm_classification(db_session, paper.id)
@@ -103,6 +103,7 @@ async def test_analyze_on_needs_pdf_runs_only_abstract_basis_substeps(
     events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
     assert [e.substep for e in events] == [
         AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.LABEL.value,
         AnalysisSubstepName.EMBED.value,
     ]
     paper_row = (await db_session.execute(select(Paper).where(Paper.id == paper.id))).scalar_one()
@@ -119,7 +120,7 @@ async def test_analyze_on_needs_pdf_skips_when_abstract_row_is_current(
     llm = make_llm()
     step = await build_analyze_step(db_session, llm)
     await step.run(make_step_ctx(db_session, paper.id))
-    assert len(llm.calls) == 1
+    assert len(llm.calls) == 2  # classify_type + label_paper (one call per paper)
 
     llm2 = make_llm()
     publisher = RecordingPublisher()
@@ -148,7 +149,9 @@ async def test_analyze_on_needs_pdf_without_abstract_does_nothing(
     result = await step.run(make_step_ctx(db_session, paper.id))
 
     assert result == StepResult.proceed()
-    assert llm.calls == []
+    assert [call.task for call in llm.calls] == [
+        LlmTask.LABEL_PAPER
+    ]  # label runs from the title alone
     assert await llm_classification(db_session, paper.id) is None
 
 

@@ -2,8 +2,9 @@
 
 ``paperz.devtools.llm_eval.run_eval`` with ``labels_reviews=True`` runs the shipped label/review
 prompts over the eval papers with ``FakeLlmClient`` (never a real provider): ``label_paper`` per
-paper against a fixed fake pool, one ``label_dedup`` check, a ``review_update`` first build, and a
-one-cluster ``review_notes`` → ``review_rebuild`` rebuild — all written into the report. The
+paper against a fixed fake vocabulary, one ``label_dedup`` check, a ``review_update`` first
+build, and a one-cluster ``review_notes`` → ``review_rebuild`` rebuild — all written into the
+report. The
 review prompts sent to the fake must cite exactly the eval papers' citation keys.
 """
 
@@ -169,8 +170,8 @@ async def test_run_eval_labels_reviews_section(tmp_path: Path) -> None:
         labels_reviews=True,
     )
     text = report.read_text(encoding="utf-8")
-    assert "## Labels and reviews (sprint 3, T31)" in text
-    assert "fake pool: `Topics`" in text
+    assert "## Labels and reviews" in text
+    assert "fake vocabulary guidance:" in text
     assert "### label_paper — `toy2024graphs`" in text
     assert "existing `Graph Neural Networks` (confidence 0.85)" in text
     assert "NEW `Graph Transformers`" in text
@@ -195,7 +196,11 @@ async def test_run_eval_labels_reviews_section(tmp_path: Path) -> None:
             LlmTask.REVIEW_NOTES,
             LlmTask.REVIEW_REBUILD,
         ):
-            assert call.prompt_version == f"{call.task.value}@v1"
+            assert call.prompt_version == (
+                f"{call.task.value}@v2"
+                if call.task is LlmTask.LABEL_PAPER
+                else f"{call.task.value}@v1"
+            )
 
     # the review prompts cite exactly the eval papers' keys — no invented ones
     for task in (LlmTask.REVIEW_UPDATE, LlmTask.REVIEW_NOTES, LlmTask.REVIEW_REBUILD):

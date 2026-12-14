@@ -98,9 +98,6 @@ async def search(
     label_id: Annotated[
         UUID | None, Query(description="Only papers carrying this label effectively.")
     ] = None,
-    pool_id: Annotated[
-        UUID | None, Query(description="Only papers carrying a label of this pool.")
-    ] = None,
     year_from: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     year_to: Annotated[int | None, Query(ge=1000, le=3000)] = None,
     status: Annotated[PaperStatus | None, Query()] = None,
@@ -141,7 +138,6 @@ async def search(
         scope=scope,
         type=type,
         label_id=label_id,
-        pool_id=pool_id,
         year_from=year_from,
         year_to=year_to,
         status=status,

@@ -32,7 +32,7 @@ import { CitesFilter, SearchFilters } from "@/components/search/search-filters";
 import { readRecentQueries, rememberQuery } from "@/components/search/search-recent";
 import { useSearchResults } from "@/components/search/use-search";
 import { ApiRequestError, unwrap, type PaperDetail } from "@/components/papers/use-papers";
-import { useLabelPools, usePoolLabels } from "@/components/papers/use-paper-labels";
+import { useVocabulary } from "@/components/labels/use-labels";
 import { Button } from "@/components/ui/button";
 import { citationTypeLabel } from "@/graph/citation-type-colors";
 import { api } from "@/lib/api";
@@ -194,12 +194,10 @@ export function SearchPage() {
   });
 
   // Names for the summary line (the URL carries ids).
-  const pools = useLabelPools();
-  const poolLabels = usePoolLabels(search.pool ?? null);
+  const vocabulary = useVocabulary({ enabled: search.label != null });
   const summary = refineSummary(search, {
     type: search.type != null ? shortPaperTypeLabel(search.type) : null,
-    label: poolLabels.data?.items.find((label) => label.id === search.label)?.name ?? null,
-    pool: pools.data?.items.find((pool) => pool.id === search.pool)?.name ?? null,
+    label: vocabulary.data?.items.find((label) => label.id === search.label)?.name ?? null,
     citationType: search.citationType != null ? citationTypeLabel(search.citationType) : null,
   });
 

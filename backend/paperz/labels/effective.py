@@ -16,7 +16,7 @@ executes a query):
 - :func:`effective_label_pairs` — a ``SELECT (paper_id, label_id)`` of the effective pairs of the
   given papers, each label resolved to its merge target.
 
-Callers: :mod:`paperz.labels.service` (the library label/pool filters, chips and counts, also
+Callers: :mod:`paperz.labels.service` (the library label filters, chips and counts, also
 used by search), :mod:`paperz.library.query`, :mod:`paperz.reviews.queries` (the review build
 inputs) and :mod:`paperz.graph.local` (the graph node label ids).
 """

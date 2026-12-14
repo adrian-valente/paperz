@@ -19,9 +19,9 @@ type CitationEdge = components["schemas"]["CitationEdge"];
 type AuthorOut = components["schemas"]["AuthorOut"];
 type ArtifactOut = components["schemas"]["ArtifactOut"];
 type QueueOverview = components["schemas"]["QueueOverview"];
-type LabelPoolOut = components["schemas"]["LabelPoolOut"];
 type LabelOut = components["schemas"]["LabelOut"];
 type PaperLabelChip = components["schemas"]["PaperLabelChip"];
+type PaperLabelOut = components["schemas"]["PaperLabelOut"];
 
 /** An empty queue overview: what `GET /api/v1/queue` returns when nothing is queued or running. */
 export const EMPTY_QUEUE_OVERVIEW: QueueOverview = {
@@ -117,27 +117,9 @@ export function makeDetail(
   } as PaperDetail;
 }
 
-export function makePool(overrides: Partial<LabelPoolOut> = {}): LabelPoolOut {
-  return {
-    id: nextId("pool"),
-    name: "Topics",
-    description: null,
-    guidance: null,
-    auto_label: true,
-    max_labels_per_paper: 5,
-    version: 1,
-    archived_at: null,
-    label_count: 0,
-    created_at: "2026-11-20T09:30:00Z",
-    updated_at: "2026-11-20T09:30:00Z",
-    ...overrides,
-  };
-}
-
 export function makeLabel(overrides: Partial<LabelOut> = {}): LabelOut {
   return {
     id: nextId("label"),
-    pool_id: "pool-1",
     name: "Graph neural networks",
     description: null,
     created_by: "llm",
@@ -192,10 +174,8 @@ interface FakeBackendOptions {
   citations?: Array<[string, string | null, Partial<CitationEdge>?]>;
   /** Served for `GET /api/v1/queue` (the paper page's Run next reads it); default: empty. */
   queueOverview?: QueueOverview;
-  /** Served for `GET /api/v1/label-pools` (default: no pools). */
-  pools?: LabelPoolOut[];
-  /** Served for `GET /api/v1/label-pools/{pool_id}/labels` (filtered by pool). */
-  poolLabels?: LabelOut[];
+  /** Served for `GET /api/v1/labels` (the vocabulary; default: empty). */
+  labels?: LabelOut[];
   /** When given, `GET /api/v1/papers/{paper_id}/notes` serves these notes (by paper id;
    * no entry = no note) and `GET /api/v1/papers/{paper_id}/annotations` an empty list. */
   notes?: Record<string, string>;
@@ -203,7 +183,7 @@ interface FakeBackendOptions {
 
 interface CallOptions {
   params?: {
-    path?: { paper_id?: string; pool_id?: string; label_id?: string };
+    path?: { paper_id?: string; label_id?: string };
     query?: Record<string, unknown>;
   };
 }
@@ -216,8 +196,7 @@ export function installFakeBackend({
   papers,
   citations = [],
   queueOverview,
-  pools = [],
-  poolLabels = [],
+  labels = [],
   notes,
 }: FakeBackendOptions): void {
   const listItems = new Map(papers.map((paper) => [paper.id, paper]));
@@ -225,14 +204,11 @@ export function installFakeBackend({
   const byId = (id: string | null | undefined): PaperListItem | null =>
     id == null ? null : ((listItems.get(id) ?? null) as PaperListItem | null);
 
-  // The detail's `labels` are grouped by pool; the list rows carry flat chips,
-  // without the human-removed ones.
+  // The list rows carry flat chips, without the human-removed ones.
   const toChips = (paper: PaperDetail): PaperLabelChip[] =>
-    (paper.labels ?? []).flatMap((group) =>
-      (group.labels ?? [])
-        .filter((label) => !label.rejected)
-        .map((label) => ({ label_id: label.label_id, name: label.name, pool_id: group.pool_id })),
-    );
+    (paper.labels ?? [])
+      .filter((label): label is PaperLabelOut => !label.rejected)
+      .map((label) => ({ id: label.label_id, name: label.name }));
 
   mockApi.GET.mockImplementation((path: string, options?: CallOptions) => {
     if (path === "/api/v1/queue") {
@@ -262,13 +238,11 @@ export function installFakeBackend({
           (paper) => paper.title != null && paper.title.toLowerCase().includes(needle),
         );
       }
-      // Server-side filters: label, pool and effective primary type.
+      // Server-side filters: label and effective primary type.
       if (typeof query.label_id === "string")
         items = items.filter((paper) =>
-          toChips(paper).some((chip) => chip.label_id === query.label_id),
+          toChips(paper).some((chip) => chip.id === query.label_id),
         );
-      if (typeof query.pool_id === "string")
-        items = items.filter((paper) => toChips(paper).some((chip) => chip.pool_id === query.pool_id));
       if (typeof query.type === "string") {
         const asListItem = (paper: PaperDetail) => paper as unknown as PaperListItem;
         items = items.filter((paper) => asListItem(paper).primary_type?.key === query.type);
@@ -288,13 +262,31 @@ export function installFakeBackend({
         }),
       );
     }
-    if (path === "/api/v1/label-pools") {
-      return Promise.resolve(ok({ items: pools }));
-    }
-    if (path === "/api/v1/label-pools/{pool_id}/labels") {
-      const poolId = options?.params?.path?.pool_id;
+    if (path === "/api/v1/labels") {
+      const query = options?.params?.query ?? {};
+      const q = typeof query.q === "string" ? query.q.toLowerCase() : null;
+      const sort = query.sort === "usage" ? "usage" : "name";
+      let items = labels.filter((label) => label.merged_into == null);
+      if (q !== null && q !== "") {
+        items = items.filter(
+          (label) =>
+            label.name.toLowerCase().includes(q) ||
+            (label.aliases ?? []).some((alias) => alias.toLowerCase().includes(q)),
+        );
+      }
+      if (sort === "usage") {
+        items = [...items].sort((a, b) => b.paper_count - a.paper_count || a.name.localeCompare(b.name));
+      } else {
+        items = [...items].sort((a, b) => a.name.localeCompare(b.name));
+      }
+      const limit = typeof query.limit === "number" ? query.limit : 50;
+      const offset = typeof query.offset === "number" ? query.offset : 0;
       return Promise.resolve(
-        ok({ items: poolLabels.filter((label) => label.pool_id === poolId), next_cursor: null }),
+        ok({
+          items: items.slice(offset, offset + limit),
+          total: items.length,
+          next_cursor: null,
+        }),
       );
     }
     if (path === "/api/v1/papers/{paper_id}") {

@@ -1,7 +1,7 @@
 /**
- * Label pools and labels (Topics, Methods, My labels), the label pages and review status.
- * Labels come from the real sample; their ids are stable so library rows and papers can point
- * at them (`labelByName`).
+ * The label vocabulary (one flat list) and the label pages, review status and labelling
+ * settings. Labels come from the real sample; their ids are stable so library rows and papers
+ * can point at them (`labelByName`).
  *
  * The label pages (slide 09): "Explicit Dynamics" (the slide's label, its five real
  * sample papers) has a long review (six sections, illustrative prose) citing them by key, two
@@ -16,10 +16,10 @@
 import type { components } from "../../../src/api/schema.d.ts";
 import type { Action } from "../lib/actions.ts";
 import { daysAgo, get, NOW, post, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
-import { LABEL_POOLS, LIBRARY_ROWS, PAPER_TYPES } from "./sample-data.ts";
+import { LABEL_NAMES, LIBRARY_ROWS, PAPER_TYPES } from "./sample-data.ts";
 
 type LabelOut = components["schemas"]["LabelOut"];
-type LabelPoolOut = components["schemas"]["LabelPoolOut"];
+type LabellingStatus = components["schemas"]["LabellingStatus"];
 type LabeledPaperOut = components["schemas"]["LabeledPaperOut"];
 type PaperListItem = components["schemas"]["PaperListItem"];
 type PaperStatus = components["schemas"]["PaperStatus"];
@@ -27,37 +27,23 @@ type PdfStatus = components["schemas"]["PdfStatus"];
 type ReviewPageOut = components["schemas"]["ReviewPageOut"];
 type ReviewRevisionOut = components["schemas"]["ReviewRevisionOut"];
 
-const POOLS: LabelPoolOut[] = LABEL_POOLS.map(({ pool, labels }, index) => ({
-  id: uuid(0x1a, index + 1),
-  name: pool,
-  description: pool === "My labels" ? "Labels you add by hand." : `${pool} found across the library.`,
-  auto_label: pool !== "My labels",
-  max_labels_per_paper: 3,
-  label_count: labels.length,
-  created_at: daysAgo(40),
-  updated_at: daysAgo(2),
-  version: 1,
-}));
-
-/** Every label name of the sample and of the library rows, assigned to a pool. */
+/** Every label name of the sample and of the library rows, in the vocabulary. */
 function buildLabels(): LabelOut[] {
   const byName = new Map<string, LabelOut>();
-  const add = (name: string, poolIndex: number): void => {
+  const add = (name: string): void => {
     if (byName.has(name)) return;
-    const pool = POOLS[poolIndex] ?? POOLS[0]!;
     byName.set(name, {
       id: uuid(0x1b, byName.size + 1),
       name,
-      pool_id: pool.id,
       aliases: [],
-      created_by: pool.name === "My labels" ? "user" : "llm",
+      created_by: name === "AI Benchmark" ? "user" : "llm",
       created_at: daysAgo(30 - (byName.size % 20)),
       updated_at: daysAgo(1),
       paper_count: 0,
     });
   };
-  LABEL_POOLS.forEach(({ labels }, poolIndex) => labels.forEach((name) => add(name, poolIndex)));
-  for (const row of LIBRARY_ROWS) for (const name of row[9]) add(name, 0);
+  LABEL_NAMES.forEach(add);
+  for (const row of LIBRARY_ROWS) for (const name of row[9]) add(name);
   for (const row of LIBRARY_ROWS) {
     for (const name of row[9]) {
       const label = byName.get(name);
@@ -73,10 +59,6 @@ export function labelByName(name: string): LabelOut {
   const label = LABELS.find((candidate) => candidate.name === name);
   if (label === undefined) throw new Error(`fixture label not found: ${name}`);
   return label;
-}
-
-export function poolOf(label: LabelOut): LabelPoolOut {
-  return POOLS.find((pool) => pool.id === label.pool_id) ?? POOLS[0]!;
 }
 
 // --------------------------------------------------------------------------- label pages
@@ -117,7 +99,7 @@ function rowItem(index: number): PaperListItem {
     pdf_searched_at: status === "needs_pdf" ? daysAgo(2.2) : null,
     labels: labels.flatMap((name) => {
       const label = LABELS.find((candidate) => candidate.name === name);
-      return label === undefined ? [] : [{ label_id: label.id, name: label.name, pool_id: label.pool_id }];
+      return label === undefined ? [] : [{ id: label.id, name: label.name }];
     }),
   };
 }
@@ -342,14 +324,52 @@ function recentLabels(): LabelOut[] {
   return [...first, ...rest];
 }
 
+/** The labelling settings (`GET/PATCH /api/v1/labelling`). */
+export const LABELLING: LabellingStatus = {
+  guidance:
+    "Short, reusable names in Title Case (1-3 words) for a paper's main topics, methods, systems or resources. Prefer an existing label over proposing a new one; never name a specific paper, author, dataset or venue.",
+  max_labels_per_paper: 10,
+  version: 4,
+  library_papers: 30,
+  current_papers: 12,
+};
+
 export const routes: FixtureRoute[] = [
-  get("/api/v1/label-pools", () => ({ items: POOLS })),
-  get("/api/v1/label-pools/{pool_id}/labels", ({ params }) => ({
-    items: LABELS.filter((label) => label.pool_id === params.pool_id),
-    next_cursor: null,
-  })),
+  get("/api/v1/labels", ({ query }) => {
+    const needle = (query.get("q") ?? "").trim().toLowerCase();
+    const sort = query.get("sort") ?? "name";
+    let items = LABELS.filter((label) => label.merged_into == null);
+    if (needle !== "") {
+      items = items.filter(
+        (label) =>
+          label.name.toLowerCase().includes(needle) ||
+          (label.aliases ?? []).some((alias) => alias.toLowerCase().includes(needle)),
+      );
+    }
+    if (sort === "usage") {
+      items = [...items].sort((a, b) => b.paper_count - a.paper_count || a.name.localeCompare(b.name));
+    } else {
+      items = [...items].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    const limit = Number(query.get("limit") ?? 50);
+    const offset = Number(query.get("offset") ?? 0);
+    return { items: items.slice(offset, offset + limit), total: items.length, next_cursor: null };
+  }),
+  get("/api/v1/labelling", () => LABELLING),
+  post("/api/v1/labelling/label-papers", ({ body }) => {
+    const request = body as { estimate_only: boolean };
+    return {
+      estimate_only: request.estimate_only,
+      papers: 18,
+      estimated_calls: 18,
+      estimated_cost_usd: 0.09,
+      basis: "18 papers x 0.005 USD per paper",
+      enqueued: request.estimate_only ? null : 18,
+    };
+  }),
   get("/api/v1/labels/recent", ({ query }) => ({
     items: recentLabels().slice(0, Number(query.get("limit") ?? 10)),
+    total: recentLabels().length,
     next_cursor: null,
   })),
   get("/api/v1/labels/{label_id}", ({ params }) => {

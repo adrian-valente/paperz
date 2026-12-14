@@ -1,10 +1,12 @@
-"""Tests for the seed rows and migration ``0013_T31_label_review_prompts`` .
+"""Tests for the seed rows and migration ``0013_T31_label_review_prompts`` (plus 0022's
+``label_paper`` v2 activation).
 
 Database tests (``@pytest.mark.db``, run against this worktree's migrated test database inside a
 rolled-back transaction):
 
-- at head, the five label/review template rows exist, version 1, active, with exactly the shipped
- text;
+- at head, the label/review template rows exist with exactly the shipped text — ``label_paper``
+  at version 2 active (0022) with version 1 kept inactive, the other four tasks at version 1
+  active;
 - :func:`paperz.llm.defaults.ensure_defaults` re-inserts them when missing, is idempotent, never
  re-activates a deactivated row and never overwrites a user-edited row;
 - migration 0013's ``upgrade``/``downgrade`` run up/down/up cleanly (driven in-process through
@@ -29,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from paperz.contracts.domain import LlmTask
 from paperz.llm.defaults import LABEL_REVIEW_TEMPLATES, ensure_defaults
+from paperz.llm.defaults.labels import LABEL_PAPER_TEMPLATE_V2
 from paperz.llm.defaults.seed import label_review_seed_rows, prompt_templates_table
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -58,6 +61,8 @@ async def _run_migration(db_session: AsyncSession, fn: Callable[[], None]) -> No
 
 
 async def _template_rows(db_session: AsyncSession) -> dict[str, tuple[int, bool, str, str]]:
+    """``{task: (version, active, system, user)}`` — with several rows per task (label_paper
+    carries v1 + v2 at head), the highest version wins."""
     rows = (
         await db_session.execute(
             sa.text(
@@ -66,10 +71,23 @@ async def _template_rows(db_session: AsyncSession) -> dict[str, tuple[int, bool,
             )
         )
     ).all()
-    return {
-        str(task): (int(version), bool(active), str(system), str(user))
-        for task, version, active, system, user in rows
-    }
+    out: dict[str, tuple[int, bool, str, str]] = {}
+    for task, version, active, system, user in rows:
+        out[str(task)] = (int(version), bool(active), str(system), str(user))
+    return out
+
+
+async def _template_row(db_session: AsyncSession, task: str, version: int) -> tuple[bool, str, str]:
+    row = (
+        await db_session.execute(
+            sa.text(
+                'SELECT active, system, "user" FROM prompt_templates '
+                "WHERE task::text = :task AND version = :version"
+            ),
+            {"task": task, "version": version},
+        )
+    ).one()
+    return bool(row[0]), str(row[1]), str(row[2])
 
 
 async def _count(db_session: AsyncSession) -> int:
@@ -80,19 +98,33 @@ async def _count(db_session: AsyncSession) -> int:
 
 
 @pytest.mark.db
-async def test_head_seeds_the_five_label_review_templates(db_session: AsyncSession) -> None:
-    """``make test`` runs ``alembic upgrade head`` (chain ... -> 0011 -> 0013), so the five
-    version-1 active label/review rows with the shipped text must be present."""
+async def test_head_seeds_the_label_review_templates(db_session: AsyncSession) -> None:
+    """``make test`` runs ``alembic upgrade head``, so the label/review rows with the shipped
+    text must be present: ``label_paper`` at v2 active (0022) with v1 kept inactive, the other
+    four tasks at v1 active."""
     rows = await _template_rows(db_session)
-    # 12 rows over 11 tasks (classify_type carries 0011's v2 next to the v1):
-    # 0008's five + 0011's classify_type v2 + 0013's five + 0018's check_references
-    assert await _count(db_session) == 12
+    # 13 rows over 11 tasks (classify_type carries 0011's v2, label_paper carries 0022's v2):
+    # 0008's five + 0011's classify_type v2 + 0013's five + 0022's label_paper v2 + 0018's one
+    assert await _count(db_session) == 13
     assert len(rows) == 11
     for template in LABEL_REVIEW_TEMPLATES:
-        version, active, system, user = rows[template.task.value]
-        assert (version, active) == (1, True)
-        assert system == template.system
-        assert user == template.user
+        if template.task is LlmTask.LABEL_PAPER:
+            # v1 kept inactive, v2 active with the shipped v2 text
+            assert await _template_row(db_session, "label_paper", 1) == (
+                False,
+                template.system,
+                template.user,
+            )
+            assert await _template_row(db_session, "label_paper", 2) == (
+                True,
+                LABEL_PAPER_TEMPLATE_V2.system,
+                LABEL_PAPER_TEMPLATE_V2.user,
+            )
+        else:
+            version, active, system, user = rows[template.task.value]
+            assert (version, active) == (1, True)
+            assert system == template.system
+            assert user == template.user
 
 
 @pytest.mark.db
@@ -100,29 +132,42 @@ async def test_ensure_defaults_seeds_the_label_review_rows_idempotently(
     db_session: AsyncSession,
 ) -> None:
     table = prompt_templates_table
+    # delete every row of the five label/review tasks (label_paper carries v1 + v2 at head)
     await db_session.execute(table.delete().where(table.c.task.in_(NEW_TASKS)))
     assert await _count(db_session) == 7
 
     await ensure_defaults(db_session)
-    assert await _count(db_session) == 12
+    assert await _count(db_session) == 13
     rows = await _template_rows(db_session)
     for template in LABEL_REVIEW_TEMPLATES:
-        assert rows[template.task.value] == (1, True, template.system, template.user)
+        if template.task is not LlmTask.LABEL_PAPER:
+            assert rows[template.task.value] == (1, True, template.system, template.user)
+    # label_paper: v1 inactive, v2 active with the shipped v2 text
+    assert await _template_row(db_session, "label_paper", 1) == (
+        False,
+        LABEL_REVIEW_TEMPLATES[0].system,
+        LABEL_REVIEW_TEMPLATES[0].user,
+    )
+    assert await _template_row(db_session, "label_paper", 2) == (
+        True,
+        LABEL_PAPER_TEMPLATE_V2.system,
+        LABEL_PAPER_TEMPLATE_V2.user,
+    )
 
     # second run: no duplicates
     await ensure_defaults(db_session)
-    assert await _count(db_session) == 12
+    assert await _count(db_session) == 13
 
-    # a deactivated row stays deactivated
+    # a user-deactivated v1 stays deactivated (v2 stays active; nothing is re-activated)
     await db_session.execute(
         table.update()
         .where(table.c.task == LlmTask.LABEL_PAPER, table.c.version == 1)
         .values(active=False)
     )
     await ensure_defaults(db_session)
-    rows = await _template_rows(db_session)
-    assert rows["label_paper"][0:2] == (1, False)
-    assert await _count(db_session) == 12
+    assert (await _template_row(db_session, "label_paper", 1))[0] is False
+    assert (await _template_row(db_session, "label_paper", 2))[0] is True
+    assert await _count(db_session) == 13
 
     # a user-edited row is never overwritten (the (task, version) pair exists, so nothing is
     # re-inserted and the text stays)
@@ -147,7 +192,7 @@ async def test_ensure_defaults_seeds_the_label_review_rows_idempotently(
         LABEL_REVIEW_TEMPLATES[1].system,
         LABEL_REVIEW_TEMPLATES[1].user,
     )
-    assert await _count(db_session) == 12
+    assert await _count(db_session) == 13
 
 
 @pytest.mark.db
@@ -159,8 +204,15 @@ async def test_migration_0013_up_down_up(db_session: AsyncSession) -> None:
     # run at all (a dangling down_revision crashes every alembic command).
     assert mig.down_revision in ("0011", "0012")
 
-    # at head the rows exist; downgrade removes exactly the five shipped rows
+    # Simulate a pre-0022 database (no label_paper v2 row): 0013 runs alone there.
+    await db_session.execute(
+        prompt_templates_table.delete().where(
+            prompt_templates_table.c.task == LlmTask.LABEL_PAPER,
+            prompt_templates_table.c.version == 2,
+        )
+    )
     assert await _count(db_session) == 12
+    # at head the rows exist; downgrade removes exactly the five shipped v1 rows
     await _run_migration(db_session, mig.downgrade)
     assert await _count(db_session) == 7
     rows = await _template_rows(db_session)
@@ -191,6 +243,13 @@ async def test_migration_0013_never_touches_existing_rows(db_session: AsyncSessi
     mig = _load_migration_0013()
     table = prompt_templates_table
 
+    # pre-0022 state again (no v2 row), so 0013's active-v1 re-insert does not collide with it
+    await db_session.execute(
+        prompt_templates_table.delete().where(
+            prompt_templates_table.c.task == LlmTask.LABEL_PAPER,
+            prompt_templates_table.c.version == 2,
+        )
+    )
     await _run_migration(db_session, mig.downgrade)
     assert await _count(db_session) == 7
     # simulate a user's own version-1 row for label_paper (edited, inactive)
@@ -207,12 +266,15 @@ async def test_migration_0013_never_touches_existing_rows(db_session: AsyncSessi
     assert (
         await _count(db_session) == 12
     )  # the other rows were inserted, label_paper not duplicated
-    rows = await _template_rows(db_session)
-    assert rows["label_paper"] == (1, False, "USER EDITED", LABEL_REVIEW_TEMPLATES[0].user)
+    assert await _template_row(db_session, "label_paper", 1) == (
+        False,
+        "USER EDITED",
+        LABEL_REVIEW_TEMPLATES[0].user,
+    )
 
     # downgrade does not delete the user-edited row (system text differs from the shipped one)
     await _run_migration(db_session, mig.downgrade)
     assert await _count(db_session) == 8
+    assert (await _template_row(db_session, "label_paper", 1))[1] == "USER EDITED"
     rows = await _template_rows(db_session)
-    assert rows["label_paper"][2] == "USER EDITED"
     assert not ({"label_dedup", "review_update", "review_notes", "review_rebuild"} & set(rows))

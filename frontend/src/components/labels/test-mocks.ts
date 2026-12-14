@@ -1,8 +1,8 @@
 /**
  * Shared test doubles for the labels/reviews UI tests: a mock of the `@/lib/api` client
  * (`api`) plus fixture factories and a small stateful in-memory implementation of the
- * labels/pools/reviews endpoints (pools CRUD, labels list/detail/create/rename/merge, the
- * recent feed, the review page + revisions + rebuild, the backfill and the status,
+ * labels/labelling/reviews endpoints (the vocabulary list/detail/create/rename/merge, the
+ * labelling settings + backfill, the recent feed, the review page + revisions + rebuild,
  * and `GET /papers/{id}` for the recent feed's creating paper). Every test file wires the mock:
  *
  *   vi.mock("@/lib/api", async () => {
@@ -16,8 +16,8 @@
 import type { components } from "@/api/schema";
 import type { User } from "@/api/auth-api";
 
-type LabelPoolOut = components["schemas"]["LabelPoolOut"];
 type LabelOut = components["schemas"]["LabelOut"];
+type LabellingStatus = components["schemas"]["LabellingStatus"];
 type LabelDetail = components["schemas"]["LabelDetail"];
 type LabeledPaperOut = components["schemas"]["LabeledPaperOut"];
 type PaperListItem = components["schemas"]["PaperListItem"];
@@ -81,27 +81,9 @@ function nextId(prefix: string): string {
 
 // --------------------------------------------------------------------------- fixtures
 
-export function makePool(overrides: Partial<LabelPoolOut> = {}): LabelPoolOut {
-  return {
-    id: nextId("pool"),
-    name: "Topics",
-    description: "Research topics.",
-    guidance: "Short, reusable names.",
-    auto_label: true,
-    max_labels_per_paper: 5,
-    version: 1,
-    label_count: 0,
-    archived_at: null,
-    created_at: "2026-11-30T09:00:00Z",
-    updated_at: "2026-11-30T09:00:00Z",
-    ...overrides,
-  };
-}
-
 export function makeLabel(overrides: Partial<LabelOut> = {}): LabelOut {
   return {
     id: nextId("label"),
-    pool_id: overrides.pool_id ?? "pool-0001",
     name: "Transformers",
     description: "Attention-based models.",
     aliases: [],
@@ -146,6 +128,17 @@ export function makeDetail(overrides: Partial<PaperDetail> & Partial<PaperListIt
     updated_at: "2026-11-25T17:45:00Z",
     ...overrides,
   } as PaperDetail;
+}
+
+export function makeLabelling(overrides: Partial<LabellingStatus> = {}): LabellingStatus {
+  return {
+    guidance: "Short, reusable names in Title Case (1-3 words).",
+    max_labels_per_paper: 10,
+    version: 1,
+    library_papers: 17,
+    current_papers: 17,
+    ...overrides,
+  };
 }
 
 export function makeLabeledPaper(
@@ -220,7 +213,6 @@ export function makeReviewStatus(overrides: Partial<ReviewStatusOut> = {}): Revi
 // --------------------------------------------------------------------------- fake backend
 
 export interface LabelsDb {
-  pools: LabelPoolOut[];
   labels: LabelOut[];
   papers: PaperDetail[];
   /** label id -> its labelled papers (what `GET /labels/{id}` returns). */
@@ -229,7 +221,10 @@ export interface LabelsDb {
   /** label id -> revisions, oldest first (the API lists them newest first). */
   revisions: Record<string, ReviewRevisionOut[]>;
   status: ReviewStatusOut;
-  /** What `POST /label-pools/{id}/label-papers` estimates/enqueues. */
+  /** `GET/PATCH /labelling`; `version` bumps when a saved value really changes. Optional: a
+   * default is installed when the fake is set up. */
+  labelling?: LabellingStatus;
+  /** What `POST /labelling/label-papers` estimates/enqueues. */
   backfill: { papers: number; calls: number; cost: number | null };
   /** What `POST /labels/{id}/review/rebuild?estimate_only=true` returns. */
   rebuildEstimate: { papers: number; calls: number; cost: number | null };
@@ -309,24 +304,34 @@ function paginate<T>(items: T[], query: Record<string, unknown> | undefined) {
 }
 
 /**
- * Install the stateful fake of the labels/pools/reviews endpoints on `mockApi`. Unknown paths
+ * Install the stateful fake of the labels/labelling/reviews endpoints on `mockApi`. Unknown paths
  * answer 404 so tests notice missing fakes.
  */
 export function installLabelsApi(db: LabelsDb): void {
+  const labelling = (db.labelling ??= makeLabelling());
   mockApi.GET.mockImplementation((path: string, options?: CallOptions) => {
     const p = options?.params?.path ?? {};
     const q = options?.params?.query ?? {};
-    if (path === "/api/v1/label-pools") {
-      let pools = [...db.pools].sort((a, b) => a.name.localeCompare(b.name));
-      pools = pools.sort((a, b) => Number(b.archived_at == null) - Number(a.archived_at == null));
-      if (!q.include_archived) pools = pools.filter((pool) => pool.archived_at == null);
-      return Promise.resolve(ok({ items: pools.map((pool) => ({ ...pool })) }));
+    if (path === "/api/v1/labels") {
+      const needle = typeof q.q === "string" ? q.q.trim().toLowerCase() : "";
+      let labels = db.labels.filter((label) => label.merged_into == null);
+      if (needle !== "") {
+        labels = labels.filter(
+          (label) =>
+            label.name.toLowerCase().includes(needle) ||
+            (label.aliases ?? []).some((alias) => alias.toLowerCase().includes(needle)),
+        );
+      }
+      if (q.sort === "usage") {
+        labels = [...labels].sort((a, b) => b.paper_count - a.paper_count || a.name.localeCompare(b.name));
+      } else {
+        labels = [...labels].sort((a, b) => a.name.localeCompare(b.name));
+      }
+      const page = paginate(labels.map((l) => ({ ...l })), q);
+      return Promise.resolve(ok({ ...page, total: labels.length }));
     }
-    if (path === "/api/v1/label-pools/{pool_id}/labels") {
-      let labels = db.labels.filter((label) => label.pool_id === p.pool_id);
-      if (!q.include_merged) labels = labels.filter((label) => label.merged_into == null);
-      labels = [...labels].sort((a, b) => a.name.localeCompare(b.name));
-      return Promise.resolve(ok(paginate(labels.map((l) => ({ ...l })), q)));
+    if (path === "/api/v1/labelling") {
+      return Promise.resolve(ok({ ...labelling }));
     }
     if (path === "/api/v1/labels/recent") {
       const recent = [...db.labels].sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -378,39 +383,7 @@ export function installLabelsApi(db: LabelsDb): void {
   mockApi.POST.mockImplementation((path: string, options?: CallOptions) => {
     const p = options?.params?.path ?? {};
     const body = options?.body ?? {};
-    if (path === "/api/v1/label-pools") {
-      const name = String(body.name ?? "");
-      if (db.pools.some((pool) => pool.archived_at == null && pool.name.toLowerCase() === name.toLowerCase())) {
-        return Promise.resolve(fail(409, "a pool with that name already exists"));
-      }
-      const pool = makePool({
-        id: nextId("pool"),
-        name,
-        description: (body.description as string | null) ?? null,
-        guidance: (body.guidance as string | null) ?? null,
-        auto_label: (body.auto_label as boolean | undefined) ?? true,
-        max_labels_per_paper: Number(body.max_labels_per_paper ?? 5),
-        version: 1,
-        created_at: "2026-12-02T09:00:00Z",
-        updated_at: "2026-12-02T09:00:00Z",
-      });
-      db.pools.push(pool);
-      return Promise.resolve(ok({ ...pool }));
-    }
-    if (path === "/api/v1/label-pools/{pool_id}/archive") {
-      const pool = db.pools.find((item) => item.id === p.pool_id);
-      if (pool == null) return Promise.resolve(fail(404, "pool not found"));
-      pool.archived_at = "2026-12-02T09:00:00Z";
-      return Promise.resolve(ok({ ...pool }));
-    }
-    if (path === "/api/v1/label-pools/{pool_id}/label-papers") {
-      const pool = db.pools.find((item) => item.id === p.pool_id);
-      if (pool == null) return Promise.resolve(fail(404, "pool not found"));
-      if (pool.auto_label === false) {
-        return Promise.resolve(
-          fail(409, `pool ${JSON.stringify(pool.name)} is manual (not labelled by the LLM); its labels are only put on papers by hand`),
-        );
-      }
+    if (path === "/api/v1/labelling/label-papers") {
       const estimateOnly = body.estimate_only === true;
       return Promise.resolve(
         ok({
@@ -418,27 +391,22 @@ export function installLabelsApi(db: LabelsDb): void {
           papers: db.backfill.papers,
           estimated_calls: db.backfill.calls,
           estimated_cost_usd: db.backfill.cost,
-          basis: `${db.backfill.papers} papers x 0.005 USD per paper per pool`,
+          basis: `${db.backfill.papers} papers x 0.005 USD per paper`,
           enqueued: estimateOnly ? null : db.backfill.papers,
         }),
       );
     }
     if (path === "/api/v1/labels") {
-      const poolId = String(body.pool_id ?? "");
       const name = String(body.name ?? "").trim();
-      const pool = db.pools.find((item) => item.id === poolId);
-      if (pool == null) return Promise.resolve(fail(404, "pool not found"));
       const collision = db.labels.some(
         (label) =>
-          label.pool_id === poolId &&
           label.merged_into == null &&
           (label.name.toLowerCase() === name.toLowerCase() ||
             (label.aliases ?? []).some((alias) => alias.toLowerCase() === name.toLowerCase())),
       );
-      if (collision) return Promise.resolve(fail(409, "the pool already has a label or alias with that name"));
+      if (collision) return Promise.resolve(fail(409, "the vocabulary already has a label or alias with that name"));
       const label = makeLabel({
         id: nextId("label"),
-        pool_id: poolId,
         name,
         description: (body.description as string | null) ?? null,
         created_by: "user",
@@ -446,7 +414,6 @@ export function installLabelsApi(db: LabelsDb): void {
         updated_at: "2026-12-02T09:00:00Z",
       });
       db.labels.push(label);
-      pool.label_count += 1;
       return Promise.resolve(ok({ ...label }));
     }
     if (path === "/api/v1/labels/{label_id}/merge") {
@@ -501,12 +468,11 @@ export function installLabelsApi(db: LabelsDb): void {
         const collision = db.labels.some(
           (other) =>
             other.id !== label.id &&
-            other.pool_id === label.pool_id &&
             other.merged_into == null &&
             (other.name.toLowerCase() === newName.toLowerCase() ||
               (other.aliases ?? []).some((alias) => alias.toLowerCase() === newName.toLowerCase())),
         );
-        if (collision) return Promise.resolve(fail(409, "name collision in the pool"));
+        if (collision) return Promise.resolve(fail(409, "name collision in the vocabulary"));
         label.aliases = [...new Set([...(label.aliases ?? []), label.name])];
         label.name = newName;
       }
@@ -514,25 +480,19 @@ export function installLabelsApi(db: LabelsDb): void {
       label.updated_at = "2026-12-02T09:00:00Z";
       return Promise.resolve(ok({ ...label }));
     }
-    if (path === "/api/v1/label-pools/{pool_id}") {
-      const pool = db.pools.find((item) => item.id === p.pool_id);
-      if (pool == null) return Promise.resolve(fail(404, "pool not found"));
-      const newName = typeof body.name === "string" ? body.name.trim() : null;
-      if (newName != null && newName !== "" && newName !== pool.name) {
-        if (db.pools.some((other) => other.id !== pool.id && other.archived_at == null && other.name.toLowerCase() === newName.toLowerCase())) {
-          return Promise.resolve(fail(409, "name collision"));
-        }
-        pool.name = newName;
+    if (path === "/api/v1/labelling") {
+      const guidance = body.guidance !== undefined ? (body.guidance as string | null) : labelling.guidance;
+      const maxLabels =
+        typeof body.max_labels_per_paper === "number"
+          ? body.max_labels_per_paper
+          : labelling.max_labels_per_paper;
+      if (guidance !== labelling.guidance || maxLabels !== labelling.max_labels_per_paper) {
+        labelling.version += 1;
+        labelling.current_papers = 0; // every labelling went stale
       }
-      const description = body.description !== undefined ? (body.description as string | null) : pool.description;
-      const guidance = body.guidance !== undefined ? (body.guidance as string | null) : pool.guidance;
-      if (description !== pool.description || guidance !== pool.guidance) pool.version += 1;
-      pool.description = description;
-      pool.guidance = guidance;
-      if (typeof body.auto_label === "boolean") pool.auto_label = body.auto_label;
-      if (typeof body.max_labels_per_paper === "number") pool.max_labels_per_paper = body.max_labels_per_paper;
-      pool.updated_at = "2026-12-02T09:00:00Z";
-      return Promise.resolve(ok({ ...pool }));
+      labelling.guidance = guidance ?? "";
+      labelling.max_labels_per_paper = maxLabels;
+      return Promise.resolve(ok({ ...labelling }));
     }
     return Promise.resolve(fail(404, `no fake for PATCH ${path}`));
   });

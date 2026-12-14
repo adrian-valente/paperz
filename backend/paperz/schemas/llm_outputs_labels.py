@@ -6,7 +6,7 @@ never an omitted key. Consumers: the LLM client (sends ``model_json_schema()`` a
 format), the labelling sub-step, the review engine and the eval harness; dispatched by
 :func:`paperz.schemas.llm_outputs.output_model_for`.
 
-The models are static (no per-call enum): label names are validated against the pool's
+The models are static (no per-call enum): label names are validated against the vocabulary's
 candidates by the caller (the labelling sub-step resolves them through aliases and
 ``merged_into``), and citation keys in the review Markdown are validated against the label's
 papers by the review engine (unknown keys are stripped and logged) — the prompts forbid
@@ -33,12 +33,12 @@ class _StrictModel(BaseModel):
 
 
 class ExistingLabelAssignment(_StrictModel):
-    """One existing pool label assigned to the paper (``label_paper``)."""
+    """One existing label of the vocabulary assigned to the paper (``label_paper``)."""
 
     name: str = Field(
         min_length=1,
         description=(
-            "A candidate label name or alias of the pool, exactly as given in the prompt. "
+            "A candidate label name or alias of the vocabulary, exactly as given in the prompt. "
             "Resolved through aliases and merges by the caller."
         ),
     )
@@ -72,7 +72,7 @@ class ProposedNewLabel(_StrictModel):
 
 
 class LabelPaperOutput(_StrictModel):
-    """``label_paper`` (design §6.5c): the labels of one pool that apply to one paper."""
+    """``label_paper`` (design §6.5c): the labels of the vocabulary that apply to one paper."""
 
     existing_labels: list[ExistingLabelAssignment] = Field(
         description=(
@@ -86,7 +86,7 @@ class LabelPaperOutput(_StrictModel):
 
 
 class LabelDedupOutput(_StrictModel):
-    """``label_dedup``: are two labels of a pool the same concept (design §6.5c tie-break)."""
+    """``label_dedup``: are two labels of the vocabulary the same concept (§6.5c tie-break)."""
 
     same: bool = Field(description="True when both labels denote the same concept.")
     rationale: str = Field(

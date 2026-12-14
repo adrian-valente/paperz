@@ -1,6 +1,6 @@
 /**
  * Test doubles for the shell tests: a mock of the `@/lib/api` client answering the endpoints the
- * sidebar reads (library counts, label pools and their labels, the queue), and a `matchMedia`
+ * sidebar reads (library counts, the label vocabulary, the queue), and a `matchMedia`
  * stub for the drawer and rail layouts. Wire the mock in with:
  *
  *   vi.mock("@/lib/api", async () => {
@@ -17,7 +17,6 @@ import type { components } from "@/api/schema";
 import type { User } from "@/api/auth-api";
 import { resetSidebarStateCache } from "@/components/layout/sidebar-state";
 
-type LabelPoolOut = components["schemas"]["LabelPoolOut"];
 type LabelOut = components["schemas"]["LabelOut"];
 type LibraryCounts = components["schemas"]["LibraryCounts"];
 type QueueOverview = components["schemas"]["QueueOverview"];
@@ -46,27 +45,9 @@ export const SHELL_MEMBER: User = {
   created_at: "2026-11-26T11:00:00Z",
 };
 
-export function pool(id: string, name: string, overrides: Partial<LabelPoolOut> = {}): LabelPoolOut {
+export function label(id: string, name: string, overrides: Partial<LabelOut> = {}): LabelOut {
   return {
     id,
-    name,
-    description: null,
-    guidance: null,
-    auto_label: true,
-    max_labels_per_paper: 3,
-    version: 1,
-    archived_at: null,
-    label_count: 0,
-    created_at: "2026-11-20T09:30:00Z",
-    updated_at: "2026-11-20T09:30:00Z",
-    ...overrides,
-  };
-}
-
-export function label(id: string, poolId: string, name: string, overrides: Partial<LabelOut> = {}): LabelOut {
-  return {
-    id,
-    pool_id: poolId,
     name,
     description: null,
     created_by: "llm",
@@ -107,7 +88,6 @@ function fail(status: number, detail = "not in the shell test backend") {
 export interface ShellBackend {
   /** `undefined`: the counts request never answers (loading). */
   counts?: LibraryCounts | Promise<never>;
-  pools?: LabelPoolOut[];
   labels?: LabelOut[];
   queue?: QueueOverview;
 }
@@ -116,17 +96,21 @@ interface CallOptions {
   params?: { path?: Record<string, string>; query?: Record<string, unknown> };
 }
 
-export function installShellBackend({ counts, pools = [], labels = [], queue = IDLE_QUEUE }: ShellBackend = {}) {
+export function installShellBackend({ counts, labels = [], queue = IDLE_QUEUE }: ShellBackend = {}) {
   shellApi.GET.mockImplementation((path: string, options?: CallOptions) => {
     switch (path) {
       case "/api/v1/papers/counts":
         if (counts instanceof Promise) return counts;
         return Promise.resolve(counts === undefined ? fail(500, "no counts") : ok(counts));
-      case "/api/v1/label-pools":
-        return Promise.resolve(ok({ items: pools }));
-      case "/api/v1/label-pools/{pool_id}/labels": {
-        const poolId = options?.params?.path?.pool_id;
-        return Promise.resolve(ok({ items: labels.filter((item) => item.pool_id === poolId), next_cursor: null }));
+      case "/api/v1/labels": {
+        const query = options?.params?.query ?? {};
+        let items = labels.filter((item) => item.merged_into == null);
+        if (query.sort === "usage") {
+          items = [...items].sort((a, b) => b.paper_count - a.paper_count || a.name.localeCompare(b.name));
+        } else {
+          items = [...items].sort((a, b) => a.name.localeCompare(b.name));
+        }
+        return Promise.resolve(ok({ items, total: items.length, next_cursor: null }));
       }
       case "/api/v1/queue":
         return Promise.resolve(ok(queue));

@@ -98,7 +98,7 @@ type PaperDeletionImpactBody = {
   annotations_by_others: number;
   has_own_note: boolean;
   other_notes: string[];
-  labels: { label_id: string; name: string; pool_id: string }[];
+  labels: { id: string; name: string }[];
   citing_library_papers: string[];
   processing: boolean;
 };
@@ -168,8 +168,8 @@ describe("DeletePaperDialog — content", () => {
         annotations_by_others: 2,
         has_own_note: true,
         labels: [
-          { label_id: "l1", name: "Transformers", pool_id: "pool1" },
-          { label_id: "l2", name: "Attention", pool_id: "pool1" },
+          { id: "l1", name: "Transformers" },
+          { id: "l2", name: "Attention" },
         ],
         citing_library_papers: ["c1", "c2"],
       }),
@@ -336,7 +336,7 @@ describe("PaperPage — the deleted state from SSE", () => {
       if (path === "/api/v1/papers") return Promise.resolve(ok({ items: [PAPER], next_cursor: null }));
       if (path === "/api/v1/papers/counts") return Promise.resolve(ok({ all: 1, needs_pdf: 0, labels: {} }));
       if (path === "/api/v1/queue") return Promise.resolve(ok(EMPTY_QUEUE_OVERVIEW));
-      if (path === "/api/v1/label-pools") return Promise.resolve(ok([]));
+      if (path === "/api/v1/labels") return Promise.resolve(ok({ items: [], total: 0, next_cursor: null }));
       return Promise.resolve(ok({}));
     });
     render(

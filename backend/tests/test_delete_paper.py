@@ -33,7 +33,7 @@ from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.core.blob_gc import referenced_blob_keys
 from paperz.models.analysis import PaperSection, PaperText, PaperType, Summary
 from paperz.models.annotations import Annotation
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAuthor
 from paperz.models.queue import QueueItem, StepTiming
@@ -133,19 +133,15 @@ async def _queue_item(db: AsyncSession, paper: Paper, state: QueueItemState) -> 
     return item
 
 
-async def _pool_label(db: AsyncSession, name: str) -> tuple[LabelPool, Label]:
-    pool = LabelPool(name=f"Pool {name}", description="pool")
-    db.add(pool)
-    await db.flush()
+async def _make_label(db: AsyncSession, name: str) -> Label:
     label = Label(
-        pool_id=pool.id,
         name=name,
         description=name,
         created_by=LabelCreatedBy.LLM,
     )
     db.add(label)
     await db.flush()
-    return pool, label
+    return label
 
 
 async def _assign(
@@ -272,9 +268,9 @@ async def test_deletion_impact_counts(
     await _annotation(db, paper, pdf, OTHER_USER)
     await _note(db, paper, TEST_USER.id, "my note")
     await _note(db, paper, OTHER_USER, "their note")
-    _, label_a = await _pool_label(db, "alpha")
-    _, label_b = await _pool_label(db, "beta")
-    _, label_c = await _pool_label(db, "gamma")
+    label_a = await _make_label(db, "alpha")
+    label_b = await _make_label(db, "beta")
+    label_c = await _make_label(db, "gamma")
     await _assign(db, paper, label_a)
     await _assign(db, paper, label_b, source=PaperLabelSource.HUMAN)
     await _assign(db, paper, label_c, rejected=True)  # rejected: not effective
@@ -349,7 +345,7 @@ async def test_deletion_impact_query_count(
         await _annotation(db, paper, pdf, OTHER_USER if i % 2 else TEST_USER.id)
     await _note(db, paper, TEST_USER.id, "note")
     await _note(db, paper, OTHER_USER, "note")
-    _, label = await _pool_label(db, "alpha")
+    label = await _make_label(db, "alpha")
     await _assign(db, paper, label)
     citer = await _paper(db, "citer")
     await _cite(db, citer, paper)
@@ -427,10 +423,9 @@ async def test_delete_cascades_artifacts_and_sets_null(
     db.add(PaperAuthor(paper_id=paper.id, author_id=author.id, position=0))
     await _annotation(db, paper, pdf, TEST_USER.id)
     await _note(db, paper, TEST_USER.id, "note")
-    _, label = await _pool_label(db, "alpha")
+    label = await _make_label(db, "alpha")
     db.add(
         Label(
-            pool_id=label.pool_id,
             name="from-paper",
             description="d",
             created_by=LabelCreatedBy.LLM,
@@ -656,10 +651,7 @@ async def test_review_page_citing_deleted_paper_still_renders(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     paper = await _paper(db, "Cited in a review", citation_key="cited2024paper")
-    pool = LabelPool(name="Topics", description="pool")
-    db.add(pool)
-    await db.flush()
-    label = Label(pool_id=pool.id, name="diffusion", description="d", created_by=LabelCreatedBy.LLM)
+    label = Label(name="diffusion", description="d", created_by=LabelCreatedBy.LLM)
     db.add(label)
     await db.flush()
     db.add(ReviewPage(label_id=label.id, content_md="As shown before [@cited2024paper], ..."))

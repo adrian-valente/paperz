@@ -45,8 +45,10 @@ References), the queue with ETA and estimated LLM cost, and per-source API usage
   TL;DR, citation-type classification, artifact extraction (datasets, code, accessions). Human
   overrides always win; outputs carry model + prompt/taxonomy versions and are marked stale when
   those change (bulk reprocess from the admin).
-- **Labels and review pages**: label pools (auto-labelled by the LLM with embedding + LLM dedup,
-  or manual), merge/rename, and an on-demand LLM review page per label with revisions.
+- **Labels and review pages**: one label vocabulary, assigned by the LLM as papers are analyzed
+  (embedding + LLM dedup for new names) and editable by hand (add, remove, rename, merge) —
+  human choices always win and a removed label is never re-added. Each label has an on-demand
+  LLM review page with revisions.
 - **Reading**: in-app PDF reader with team-shared highlights and margin notes, private per-paper
   notes.
 - **Search**: hybrid full-text + vector search over papers, PDF passages and annotations, with

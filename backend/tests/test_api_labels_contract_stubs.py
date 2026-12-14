@@ -1,6 +1,6 @@
 """Contract-level tests for the label and review routes: every route exists, requires auth
 (``CurrentUser``), the admin ones reject members (``AdminUser`` 403), and none of them is a 501
-stub. The label routes and the ``GET /papers`` label/pool/type filters are tested in depth in
+stub. The label routes and the ``GET /papers`` label/type filters are tested in depth in
 ``test_labels_api.py``, the review routes in ``test_reviews_api.py``. Same fixtures as
 ``test_api_analysis_contract_stubs.py`` (the app's lifespan needs the per-worktree Postgres).
 """
@@ -25,7 +25,6 @@ from tests.test_api_support import db as db  # fixture re-export
 
 pytestmark = pytest.mark.db
 
-POOL_ID = UUID("10000000-0000-4000-8000-000000000001")
 LABEL_ID = UUID("20000000-0000-4000-8000-000000000002")
 PAPER_ID = UUID("30000000-0000-4000-8000-000000000003")
 REVISION_ID = UUID("40000000-0000-4000-8000-000000000004")
@@ -48,17 +47,15 @@ def member(api_app: FastAPI) -> Iterator[None]:
 
 #: Every label route: (method, path, json body). Bodies are schema-valid minimal requests.
 LABEL_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
-    ("get", "/api/v1/label-pools", None),
-    ("post", "/api/v1/label-pools", {"name": "Topics"}),
-    ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
-    ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
-    ("post", f"/api/v1/label-pools/{POOL_ID}/label-papers", {"estimate_only": True}),
-    ("get", f"/api/v1/label-pools/{POOL_ID}/labels", None),
+    ("get", "/api/v1/labels", None),
     ("get", "/api/v1/labels/recent", None),
-    ("post", "/api/v1/labels", {"pool_id": str(POOL_ID), "name": "diffusion"}),
+    ("post", "/api/v1/labels", {"name": "diffusion"}),
     ("get", f"/api/v1/labels/{LABEL_ID}", None),
     ("patch", f"/api/v1/labels/{LABEL_ID}", {"name": "renamed"}),
-    ("post", f"/api/v1/labels/{LABEL_ID}/merge", {"into": str(POOL_ID)}),
+    ("post", f"/api/v1/labels/{LABEL_ID}/merge", {"into": str(LABEL_ID)}),
+    ("get", "/api/v1/labelling", None),
+    ("patch", "/api/v1/labelling", {"guidance": "g"}),
+    ("post", "/api/v1/labelling/label-papers", {"estimate_only": True}),
     ("post", f"/api/v1/papers/{PAPER_ID}/labels", {"label_id": str(LABEL_ID)}),
     ("delete", f"/api/v1/papers/{PAPER_ID}/labels/{LABEL_ID}", None),
 ]
@@ -73,13 +70,6 @@ REVIEW_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
     ("get", "/api/v1/reviews/status", None),
 ]
 
-#: The admin-only routes (pools create/update/archive).
-ADMIN_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
-    ("post", "/api/v1/label-pools", {"name": "Topics"}),
-    ("patch", f"/api/v1/label-pools/{POOL_ID}", {"description": "d"}),
-    ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
-]
-
 ALL_ROUTES = LABEL_ROUTES + REVIEW_ROUTES
 
 
@@ -91,12 +81,6 @@ async def test_t30_routes_require_auth(client: httpx.AsyncClient) -> None:
     for method, path, body in ALL_ROUTES:
         response = await client.request(method, path, json=body)
         assert response.status_code == 401, f"{method.upper()} {path}: {response.status_code}"
-
-
-async def test_t30_admin_routes_reject_members(client: httpx.AsyncClient, member: None) -> None:
-    for method, path, body in ADMIN_ROUTES:
-        response = await client.request(method, path, json=body)
-        assert response.status_code == 403, f"{method.upper()} {path}: {response.status_code}"
 
 
 # --------------------------------------------------------------------------- no 501 stubs
@@ -127,8 +111,8 @@ async def test_t30_review_routes_are_implemented_by_t34(
 async def test_t30_label_routes_are_implemented(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    """The label routes (the admin pool routes included, called as an admin) are implemented:
-    none answers 501 (unknown ids answer 404). The ``db`` fixture rolls the writes back."""
+    """The label routes are implemented: none answers 501 (unknown ids answer 404).
+    The ``db`` fixture rolls the writes back."""
     for method, path, body in LABEL_ROUTES:
         response = await client.request(method, path, json=body)
         assert response.status_code != 501, f"{method.upper()} {path}: {response.status_code}"
@@ -138,8 +122,11 @@ async def test_t30_stubs_reject_invalid_bodies_with_422(
     client: httpx.AsyncClient, authed: None
 ) -> None:
     """The request models are enforced: invalid bodies are 422."""
-    assert (await client.post("/api/v1/label-pools", json={"name": ""})).status_code == 422
-    assert (await client.post("/api/v1/labels", json={"pool_id": str(POOL_ID)})).status_code == 422
+    assert (await client.post("/api/v1/labels", json={"name": ""})).status_code == 422
+    assert (await client.post("/api/v1/labels", json={})).status_code == 422
+    assert (
+        await client.patch("/api/v1/labelling", json={"max_labels_per_paper": 99})
+    ).status_code == 422
     assert (await client.post(f"/api/v1/papers/{PAPER_ID}/labels", json={})).status_code == 422
     assert (
         await client.put(f"/api/v1/labels/{LABEL_ID}/review", json={"content_md": ""})
@@ -172,16 +159,15 @@ async def test_papers_list_without_the_s3_filters_still_works(
     assert response.json()["items"][0]["labels"] == []
 
 
-async def test_papers_list_s3_filters_work_now(
+async def test_papers_list_label_and_type_filters_work(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    """The label/pool/type filters filter server-side; unknown ids match nothing (200 with an
+    """The label/type filters filter server-side; unknown ids match nothing (200 with an
     empty page)."""
     db.add(Paper(title="A paper", status=PaperStatus.READY, in_library=True))
     await db.flush()
     for params in (
         {"label_id": str(LABEL_ID)},
-        {"pool_id": str(POOL_ID)},
         {"type": "method"},
         {"label_id": str(LABEL_ID), "q": "diffusion"},
     ):

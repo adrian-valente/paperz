@@ -25,7 +25,6 @@ from tests.test_reviews_support import (
     add_paper_label,
     make_label,
     make_paper,
-    make_pool,
     make_run,
     make_summary,
     make_user,
@@ -71,8 +70,7 @@ async def test_human_save_during_build_with_existing_page_is_always_discarded(
     user_id = await make_user(db_session)
     overwritten = 0
     for i in range(ITERATIONS):
-        pool = await make_pool(db_session, f"Pool{i}")
-        label = await make_label(db_session, pool, f"label{i}")
+        label = await make_label(db_session, f"label{i}")
         paper = await make_paper(db_session, f"race{i}", title=f"Race paper {i}")
         await make_summary(db_session, paper)
         await add_paper_label(db_session, paper, label, at=FROZEN_NOW)

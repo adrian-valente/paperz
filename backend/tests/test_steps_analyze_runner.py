@@ -60,6 +60,7 @@ pytestmark = pytest.mark.db
 CHAT_TASKS_IN_ORDER = [
     LlmTask.CLASSIFY_TYPE,
     LlmTask.SUMMARIZE,
+    LlmTask.LABEL_PAPER,
     LlmTask.CLASSIFY_CITATIONS,
     LlmTask.EXTRACT_ARTIFACTS,
 ]

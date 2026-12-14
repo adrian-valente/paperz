@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 
 import { LabelChips } from "@/components/papers/label-chips";
 
-const chip = (label_id: string, name: string) => ({ label_id, name, pool_id: "pool" });
+const chip = (id: string, name: string) => ({ id, name });
 
 const CHIPS = [
   chip("a", "Attention"),

@@ -31,7 +31,7 @@ beforeEach(() => {
   installDomStubs();
 });
 
-const LABEL = makeLabel({ id: "label-0001", pool_id: "pool-0001" });
+const LABEL = makeLabel({ id: "label-0001" });
 
 const CURRENT = makeReviewPage(LABEL.id, {
   content_md: "# Review\n\nCurrent line A.\nCurrent line B.",
@@ -40,7 +40,6 @@ const CURRENT = makeReviewPage(LABEL.id, {
 
 function makeDb(): LabelsDb {
   return {
-    pools: [],
     labels: [LABEL],
     papers: [],
     paperLabels: {},

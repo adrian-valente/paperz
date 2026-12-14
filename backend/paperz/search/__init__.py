@@ -5,7 +5,7 @@ The package behind ``GET /search`` (:mod:`paperz.api.search`):
 - :mod:`paperz.search.query` — query parsing: ``websearch_to_tsquery('english', q)`` semantics
   with prefix matching on the last term while typing, never raising on odd input;
 - :mod:`paperz.search.scope` — the search scope (the Library list's resolved-only predicate,
-  shared with ``GET /papers``) and the filter predicate (type, label, pool, year range, status,
+  shared with ``GET /papers``) and the filter predicate (type, label, year range, status,
   cites + citation type) applied to every ranked list **before** ranking;
 - :mod:`paperz.search.engine` — the five ranked lists (paper full text, chunk full text, annotation
   full text, paper vectors, chunk vectors), their reciprocal-rank-fusion at the paper level, the

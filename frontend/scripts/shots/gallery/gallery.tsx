@@ -294,10 +294,10 @@ export function Gallery() {
           <PaperTypeBadge type={{ key: "method", name: "Method / tool / algorithm" }} />
           <LabelChips
             chips={[
-              { label_id: "a", name: "Agent Harness", pool_id: "topics" },
-              { label_id: "b", name: "Minimal Agent Harnesses", pool_id: "methods" },
-              { label_id: "c", name: "Scaling Laws", pool_id: "topics" },
-              { label_id: "d", name: "World Model", pool_id: "topics" },
+              { id: "a", name: "Agent Harness" },
+              { id: "b", name: "Minimal Agent Harnesses" },
+              { id: "c", name: "Scaling Laws" },
+              { id: "d", name: "World Model" },
             ]}
           />
         </div>

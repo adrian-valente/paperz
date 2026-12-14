@@ -1,13 +1,14 @@
 /**
- * Label dialogs (design §9.5): create a label by hand in a pool, rename/describe a label (a
- * rename keeps the old name as an alias), and merge label X into Y within the same pool
- * (repoints papers, adds X's names as aliases of Y, moves X's review page into Y's history and
- * marks Y for a full rebuild). All three are controlled dialogs so pages and tests drive them
- * through `open` / `onOpenChange`.
+ * Label dialogs (design §9.5): create a label by hand in the vocabulary, rename/describe a
+ * label (a rename keeps the old name as an alias), and merge label X into any other label Y of
+ * the vocabulary (repoints papers, adds X's names as aliases of Y, moves X's review page into Y's
+ * history and marks Y for a full rebuild). All three are controlled dialogs so pages and tests
+ * drive them through `open` / `onOpenChange`.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import { labelMatches } from "@/components/papers/label-utils";
 import { Field, TextArea } from "@/components/admin/fields";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,19 +21,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   useCreateLabel,
   useMergeLabel,
-  usePoolLabels,
   useUpdateLabel,
+  useVocabulary,
   type LabelOut,
-  type LabelPoolOut,
 } from "@/components/labels/use-labels";
 
 function MutationError({ error, fallback }: { error: unknown; fallback: string }) {
@@ -43,29 +36,23 @@ function MutationError({ error, fallback }: { error: unknown; fallback: string }
   );
 }
 
-/** `POST /api/v1/labels` — create a label by hand (`created_by = user`). */
+/** `POST /api/v1/labels` — create a label by hand in the vocabulary (`created_by = user`). */
 export function CreateLabelDialog({
   open,
   onOpenChange,
-  pools,
-  defaultPoolId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  pools: LabelPoolOut[];
-  defaultPoolId?: string;
 }) {
   const create = useCreateLabel();
-  const [poolId, setPoolId] = useState<string>(defaultPoolId ?? "");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
 
-  const activePools = pools.filter((pool) => pool.archived_at == null);
-  const valid = poolId !== "" && name.trim() !== "";
+  const valid = name.trim() !== "";
 
   const onSubmit = () => {
     create.mutate(
-      { pool_id: poolId, name: name.trim(), description: description.trim() === "" ? null : description.trim() },
+      { name: name.trim(), description: description.trim() === "" ? null : description.trim() },
       {
         onSuccess: () => {
           onOpenChange(false);
@@ -83,25 +70,11 @@ export function CreateLabelDialog({
           <DialogTitle>Create label</DialogTitle>
           <DialogDescription>
             A label created by hand is never removed by (re)labelling. Its name must not already be a
-            label or an alias in the pool.
+            label or an alias in the vocabulary.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           {create.isError && <MutationError error={create.error} fallback="Could not create the label." />}
-          <Field label="Pool" htmlFor="create-label-pool">
-            <Select value={poolId} onValueChange={setPoolId}>
-              <SelectTrigger id="create-label-pool" className="w-full">
-                <SelectValue placeholder="Choose a pool" />
-              </SelectTrigger>
-              <SelectContent>
-                {activePools.map((pool) => (
-                  <SelectItem key={pool.id} value={pool.id}>
-                    {pool.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
           <Field label="Name" htmlFor="create-label-name">
             <Input id="create-label-name" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -200,8 +173,77 @@ export function RenameLabelDialog({
 }
 
 /**
- * `POST /api/v1/labels/{label_id}/merge` — merge X into Y. The target picker only offers the
- * other non-merged labels of the same pool. The confirm text spells out what a merge does
+ * A searchable picker over the whole vocabulary (names and aliases), for the merge dialog's
+ * target: any other non-merged label.
+ */
+function MergeTargetPicker({
+  excludeLabelId,
+  value,
+  onChange,
+}: {
+  excludeLabelId: string;
+  value: string;
+  onChange: (labelId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const vocabulary = useVocabulary();
+  const items = useMemo(() => vocabulary.data?.items ?? [], [vocabulary.data?.items]);
+  const candidates = useMemo(
+    () =>
+      items.filter(
+        (label) => label.id !== excludeLabelId && label.merged_into == null && labelMatches(label, query),
+      ),
+    [items, excludeLabelId, query],
+  );
+  const target = items.find((label) => label.id === value) ?? null;
+  return (
+    <div className="flex flex-col gap-2">
+      <Input
+        id="merge-label-target"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={vocabulary.isPending ? "Loading labels…" : "Search labels…"}
+        aria-label="Search the label to merge into"
+        className="h-8"
+      />
+      <div role="listbox" aria-label="Merge target" className="flex max-h-52 flex-col overflow-auto">
+        {candidates.map((label) => (
+          <button
+            key={label.id}
+            type="button"
+            role="option"
+            aria-selected={label.id === value}
+            className="flex items-center justify-between rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none data-[selected=true]:bg-accent-soft"
+            data-selected={label.id === value || undefined}
+            onClick={() => {
+              onChange(label.id);
+              setQuery("");
+            }}
+          >
+            <span className="truncate">{label.name}</span>
+            <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+              {label.paper_count} paper{label.paper_count === 1 ? "" : "s"}
+            </span>
+          </button>
+        ))}
+        {!vocabulary.isPending && candidates.length === 0 && (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">
+            {query.trim() === "" ? "No other label in the vocabulary." : "No label matches."}
+          </p>
+        )}
+      </div>
+      {target !== null && (
+        <p className="text-xs text-muted-foreground">
+          {target.name} — {target.paper_count} paper{target.paper_count === 1 ? "" : "s"} carry it.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * `POST /api/v1/labels/{label_id}/merge` — merge X into Y. The target picker searches the whole
+ * vocabulary (any label but X itself). The confirm text spells out what a merge does
  * (design §9.5). `onMerged` receives Y (e.g. to navigate to Y's page).
  */
 export function MergeLabelDialog({
@@ -216,7 +258,7 @@ export function MergeLabelDialog({
   onMerged?: (target: LabelOut) => void;
 }) {
   const merge = useMergeLabel(label.id);
-  const poolLabels = usePoolLabels(label.pool_id);
+  const vocabulary = useVocabulary();
   const [targetId, setTargetId] = useState<string>("");
 
   const onOpenChangeBoth = (next: boolean) => {
@@ -224,10 +266,9 @@ export function MergeLabelDialog({
     onOpenChange(next);
   };
 
-  const candidates = (poolLabels.data ?? []).filter(
-    (candidate) => candidate.id !== label.id && candidate.merged_into == null,
+  const target = (vocabulary.data?.items ?? []).find(
+    (candidate) => candidate.id === targetId && candidate.merged_into == null,
   );
-  const target = candidates.find((candidate) => candidate.id === targetId) ?? null;
 
   const onSubmit = () => {
     if (target == null) return;
@@ -247,34 +288,16 @@ export function MergeLabelDialog({
           <DialogDescription>
             Merging repoints all of “{label.name}”&apos;s papers to the target, adds its name and
             aliases to the target, appends its review page to the target&apos;s revision history and
-            marks the target for a full rebuild. “{label.name}” itself disappears from the pool.
+            marks the target for a full rebuild. “{label.name}” itself disappears from the vocabulary.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           {merge.isError && <MutationError error={merge.error} fallback="Could not merge the labels." />}
-          <Field label="Merge into (same pool)" htmlFor="merge-label-target">
-            <Select value={targetId} onValueChange={setTargetId}>
-              <SelectTrigger id="merge-label-target" className="w-full">
-                <SelectValue
-                  placeholder={
-                    poolLabels.isPending
-                      ? "Loading labels…"
-                      : candidates.length === 0
-                        ? "No other label in this pool"
-                        : "Choose a label"
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {candidates.map((candidate) => (
-                  <SelectItem key={candidate.id} value={candidate.id}>
-                    {candidate.name} ({candidate.paper_count} paper{candidate.paper_count === 1 ? "" : "s"})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {target && (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-ink">Merge into</span>
+            <MergeTargetPicker excludeLabelId={label.id} value={targetId} onChange={setTargetId} />
+          </div>
+          {target != null && (
             <p className="text-xs text-muted-foreground">
               {label.paper_count} paper{label.paper_count === 1 ? "" : "s"} will move from “{label.name}”
               to “{target.name}”.
@@ -291,7 +314,7 @@ export function MergeLabelDialog({
             onClick={onSubmit}
             disabled={target == null || merge.isPending}
           >
-            {merge.isPending ? "Merging…" : target ? `Merge into ${target.name}` : "Merge"}
+            {merge.isPending ? "Merging…" : target != null ? `Merge into ${target.name}` : "Merge"}
           </Button>
         </DialogFooter>
       </DialogContent>

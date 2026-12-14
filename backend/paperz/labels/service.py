@@ -1,5 +1,9 @@
-"""Labels service: pools, labels, merges, paper labels, library filters and the labelling
-backfill (design §4.5, §6.5c, §9.5, §11).
+"""Labels service: the one label vocabulary, merges, paper labels, library filters and the
+labelling backfill (design §4.5, §6.5c, §9.5, §11; follow-up round 2026-12-14: pools removed).
+
+Labels form **one library-wide vocabulary**: there is no pool concept anymore (migration 0022
+removed it), one ``label_paper`` call per paper labels it against the whole vocabulary, and the
+shared configuration lives in the ``labels.labelling`` setting (guidance, budget, version).
 
 All functions run in the caller's transaction and never commit — the API routes commit (so the
 ``paperz_events`` NOTIFY payloads of published events are delivered on commit). Read functions
@@ -13,19 +17,9 @@ Semantics implemented here (binding; see the models' docstrings too):
   rejected = true`` next to the kept LLM row, so the UI can show "LLM suggested, you removed" and
   the LLM never re-adds the label. The rule is implemented once, in :mod:`paperz.labels.effective`,
   which this module (and the review queries and the graph) build on.
-- **Pool edits**: changing ``description``/``guidance`` bumps the pool ``version`` and marks its
-  ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
-  not. Archived pools stop receiving labellings; their labels stay readable.
-- **Manual pools (``auto_label = false``, e.g. the seeded "My labels")**: the LLM never labels
-  them — only humans put their labels on papers. The ``label`` sub-step and the ``pdf_search``
-  abstract hook skip them (no ``label_paper`` call, no ``paper_pool_labelings`` row), their
-  labelling is always current (the currency rule ignores them), their labels are never candidates
-  in any prompt, and "Label existing papers" refuses them with 409. Human add/remove/create/
-  rename/merge work as for any pool. Switching auto → manual stops future labelling but keeps the
-  existing rows; switching back resumes labelling through the usual currency rule.
-- **Name collisions** are case-insensitive within a pool, against non-merged label names *and*
-  aliases.
-- **Merge X into Y** (same pool, neither merged): repoints X's ``paper_labels`` to Y per
+- **Name collisions** are case-insensitive across the whole vocabulary, against non-merged label
+  names *and* aliases.
+- **Merge X into Y** (any two labels, neither merged): repoints X's ``paper_labels`` to Y per
   (paper, source) — on a conflict Y's row is kept, but the higher confidence wins for LLM rows
   and a human non-rejected row wins over a rejected one; moves X's aliases to Y and adds X's name
   as an alias of Y; repoints labels previously merged into X; sets ``X.merged_into = Y``; review
@@ -34,10 +28,11 @@ Semantics implemented here (binding; see the models' docstrings too):
   rebuild on its next manual update; when Y already has a page, X's page is appended to Y's
   revision history (``trigger = merge``) and Y is flagged. X's revisions are never deleted. All
   in one transaction.
-- **Labelling backfill**: eligible papers are parsed papers (they carry a PDF) plus parked
-  ``needs_pdf`` papers with a usable abstract (the ``ABSTRACT_MIN_CHARS`` threshold), whose
-  labelling for the pool is not current (missing, stale, or an older pool/prompt version). Papers
-  with a queued/running item are skipped; parked items are reused by the enqueuer.
+- **Labelling backfill** (``POST /labelling/label-papers``): eligible papers are parsed papers
+  (they carry a PDF) plus parked ``needs_pdf`` papers with a usable abstract (the
+  ``ABSTRACT_MIN_CHARS`` threshold), whose labelling is not current (missing, stale, or an older
+  model / prompt version / labelling version / basis). Papers with a queued/running item are
+  skipped; parked items are reused by the enqueuer.
 """
 
 from collections import defaultdict
@@ -50,7 +45,6 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from paperz.admin.outputs import attach_primary_types, library_citing_counts
 from paperz.admin.reprocess import enqueue_reprocess
-from paperz.admin.staleness import parse_prompt_version
 from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.domain import (
     ClassificationSource,
@@ -68,8 +62,9 @@ from paperz.contracts.labels import (
 )
 from paperz.contracts.pipeline import EventPublisher, StepName
 from paperz.labels import effective
+from paperz.labels.settings import load_labelling
 from paperz.models.analysis import PaperClassification, PaperType
-from paperz.models.labels import Label, LabelAlias, LabelPool, PaperLabel, PaperPoolLabeling
+from paperz.models.labels import Label, LabelAlias, PaperLabel
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
@@ -79,12 +74,10 @@ from paperz.schemas.analysis import ClassificationBasis
 from paperz.schemas.labels import (
     LabelCreate,
     LabelDetail,
+    LabellingStatus,
     LabelListResponse,
     LabelOut,
     LabelPapersResponse,
-    LabelPoolCreate,
-    LabelPoolOut,
-    LabelPoolUpdate,
     LabelUpdate,
     PaperLabelAddRequest,
 )
@@ -92,34 +85,29 @@ from paperz.schemas.papers import (
     LabeledPaperOut,
     PaperLabelChip,
     PaperLabelOut,
-    PaperLabelPoolOut,
     PaperListItem,
 )
 
 __all__ = [
     "LabelsError",
     "add_paper_label",
-    "archive_pool",
     "attach_label_chips",
-    "backfill_pool_papers",
+    "backfill_labelling_papers",
     "create_label",
-    "create_pool",
     "enqueue_label_backfill",
     "estimate_label_backfill",
     "get_label",
-    "get_pool",
-    "label_pool_papers",
-    "list_pool_labels",
-    "list_pools",
+    "get_labelling_status",
+    "label_papers",
+    "list_labels",
     "list_recent_labels",
     "merge_label",
-    "paper_label_pools_out",
+    "paper_labels_out",
     "papers_label_filter",
-    "papers_pool_filter",
     "papers_type_filter",
     "remove_paper_label",
     "update_label",
-    "update_pool",
+    "update_labelling",
 ]
 
 #: How many of the most recent ``llm_usage`` rows feed the backfill's average cost per call.
@@ -163,17 +151,6 @@ def papers_label_filter(label_id: UUID) -> ColumnElement[bool]:
     return effective.papers_with_label(label_id)
 
 
-def papers_pool_filter(pool_id: UUID) -> ColumnElement[bool]:
-    """``GET /papers?pool_id=…``: papers carrying an effective label of the pool."""
-    return (
-        select(1)
-        .select_from(PaperLabel)
-        .join(Label, Label.id == PaperLabel.label_id)
-        .where(PaperLabel.paper_id == Paper.id, Label.pool_id == pool_id, effective.effective_row())
-        .exists()
-    )
-
-
 def papers_type_filter(key: str) -> ColumnElement[bool]:
     """``GET /papers?type=…``: papers whose *effective* primary type has this key (the human
     override wins over the LLM row)."""
@@ -209,13 +186,6 @@ def papers_type_filter(key: str) -> ColumnElement[bool]:
 # ---------------------------------------------------------------------------
 
 
-async def get_pool(session: AsyncSession, pool_id: UUID) -> LabelPool:
-    pool = await session.get(LabelPool, pool_id)
-    if pool is None:
-        raise _not_found("label pool not found")
-    return pool
-
-
 async def _get_label(session: AsyncSession, label_id: UUID) -> Label:
     label = await session.get(Label, label_id)
     if label is None:
@@ -244,32 +214,16 @@ async def _resolve_merged(session: AsyncSession, label: Label) -> Label:
     return current
 
 
-async def _pool_name_taken(
-    session: AsyncSession, name: str, *, exclude_pool_id: UUID | None = None
-) -> bool:
-    """Case-insensitive collision against the *active* pools (an archived pool frees its name,
-    like the partial unique index)."""
-    stmt = select(LabelPool.id).where(
-        func.lower(LabelPool.name) == name.lower(), LabelPool.archived_at.is_(None)
-    )
-    if exclude_pool_id is not None:
-        stmt = stmt.where(LabelPool.id != exclude_pool_id)
-    return (await session.execute(stmt.limit(1))).first() is not None
-
-
 async def _label_name_taken(
-    session: AsyncSession, pool_id: UUID, name: str, *, exclude_label_id: UUID | None = None
+    session: AsyncSession, name: str, *, exclude_label_id: UUID | None = None
 ) -> bool:
-    """Case-insensitive collision within the pool, against non-merged label names *and* aliases
-    (aliases are unique per pool on ``lower(alias)``)."""
+    """Case-insensitive collision across the vocabulary, against non-merged label names *and*
+    aliases (aliases are unique on ``lower(alias)``)."""
     stmt = select(Label.id).where(
-        Label.pool_id == pool_id,
         Label.merged_into.is_(None),
         func.lower(Label.name) == name.lower(),
     )
-    alias_stmt = select(LabelAlias.id).where(
-        LabelAlias.pool_id == pool_id, func.lower(LabelAlias.alias) == name.lower()
-    )
+    alias_stmt = select(LabelAlias.id).where(func.lower(LabelAlias.alias) == name.lower())
     if exclude_label_id is not None:
         stmt = stmt.where(Label.id != exclude_label_id)
         alias_stmt = alias_stmt.where(LabelAlias.label_id != exclude_label_id)
@@ -326,7 +280,6 @@ async def _labels_out(session: AsyncSession, labels: list[Label]) -> list[LabelO
     return [
         LabelOut(
             id=label.id,
-            pool_id=label.pool_id,
             name=label.name,
             description=label.description,
             created_by=label.created_by,
@@ -345,36 +298,6 @@ async def _label_out(session: AsyncSession, label: Label) -> LabelOut:
     return (await _labels_out(session, [label]))[0]
 
 
-async def _pools_out(session: AsyncSession, pools: list[LabelPool]) -> list[LabelPoolOut]:
-    """Render ``pools`` as :class:`LabelPoolOut` (non-merged label counts batched)."""
-    if not pools:
-        return []
-    rows = (
-        await session.execute(
-            select(Label.pool_id, func.count())
-            .where(Label.pool_id.in_([p.id for p in pools]), Label.merged_into.is_(None))
-            .group_by(Label.pool_id)
-        )
-    ).all()
-    counts = {row.pool_id: int(row[1]) for row in rows}
-    return [
-        LabelPoolOut(
-            id=pool.id,
-            name=pool.name,
-            description=pool.description,
-            guidance=pool.guidance,
-            auto_label=pool.auto_label,
-            max_labels_per_paper=pool.max_labels_per_paper,
-            version=pool.version,
-            archived_at=pool.archived_at,
-            label_count=counts.get(pool.id, 0),
-            created_at=pool.created_at,
-            updated_at=pool.updated_at,
-        )
-        for pool in pools
-    ]
-
-
 def _basis_of_prompt_version(prompt_version: str | None) -> ClassificationBasis | None:
     """Lazy import: the analyze package pulls in litellm, which the API process does not import
     at startup (the same pattern as :func:`paperz.api.papers._classification_basis`)."""
@@ -383,99 +306,45 @@ def _basis_of_prompt_version(prompt_version: str | None) -> ClassificationBasis 
     return basis_of_prompt_version(prompt_version)
 
 
-# --------------------------------------------------------------------------- pools
-# ---------------------------------------------------------------------------
-
-
-async def list_pools(session: AsyncSession, *, include_archived: bool) -> list[LabelPoolOut]:
-    """All pools, active first then archived (when included), ordered by name."""
-    stmt = select(LabelPool)
-    if not include_archived:
-        stmt = stmt.where(LabelPool.archived_at.is_(None))
-    pools = list((await session.execute(stmt)).scalars().all())
-    pools.sort(key=lambda p: (p.archived_at is not None, p.name.lower(), p.id))
-    return await _pools_out(session, pools)
-
-
-async def create_pool(session: AsyncSession, body: LabelPoolCreate) -> LabelPoolOut:
-    """Create a pool (starts empty at version 1); 409 on a name collision with an active pool.
-    ``auto_label = false`` creates a **manual pool**: the LLM never labels it."""
-    if await _pool_name_taken(session, body.name):
-        raise _conflict(f"a pool named {body.name!r} already exists")
-    pool = LabelPool(
-        name=body.name,
-        description=body.description,
-        guidance=body.guidance,
-        auto_label=body.auto_label,
-        max_labels_per_paper=body.max_labels_per_paper,
-    )
-    session.add(pool)
-    await session.flush()
-    return (await _pools_out(session, [pool]))[0]
-
-
-async def update_pool(session: AsyncSession, pool_id: UUID, body: LabelPoolUpdate) -> LabelPoolOut:
-    """Edit a pool. Changing ``description``/``guidance`` bumps the pool ``version`` and marks its
-    ``paper_pool_labelings`` stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does
-    not (switching ``auto_label`` stops or resumes LLM labelling but keeps the existing rows).
-    404 for an unknown pool, 409 on a name collision or when the pool is archived."""
-    pool = await get_pool(session, pool_id)
-    if pool.archived_at is not None:
-        raise _conflict("label pool is archived")
-    if body.name is not None and body.name != pool.name:
-        if await _pool_name_taken(session, body.name, exclude_pool_id=pool.id):
-            raise _conflict(f"a pool named {body.name!r} already exists")
-        pool.name = body.name
-    # Only a real change of description/guidance bumps the version (and marks labellings stale).
-    description_changed = body.description is not None and body.description != pool.description
-    guidance_changed = body.guidance is not None and body.guidance != pool.guidance
-    if description_changed:
-        pool.description = body.description
-    if guidance_changed:
-        pool.guidance = body.guidance
-    if body.auto_label is not None:
-        pool.auto_label = body.auto_label
-    if body.max_labels_per_paper is not None:
-        pool.max_labels_per_paper = body.max_labels_per_paper
-    if description_changed or guidance_changed:
-        pool.version += 1
-        await session.execute(
-            update(PaperPoolLabeling).where(PaperPoolLabeling.pool_id == pool.id).values(stale=True)
-        )
-    await session.flush()
-    # The UPDATE expired the server-side ``updated_at``: reload before rendering.
-    await session.refresh(pool)
-    return (await _pools_out(session, [pool]))[0]
-
-
-async def archive_pool(session: AsyncSession, pool_id: UUID) -> LabelPoolOut:
-    """Archive a pool: ``archived_at`` is set, the pool stops receiving labellings, its labels
-    and review pages stay. 404 for an unknown pool."""
-    pool = await get_pool(session, pool_id)
-    if pool.archived_at is None:
-        pool.archived_at = datetime.now(UTC)
-    await session.flush()
-    await session.refresh(pool)  # the UPDATE expired the server-side ``updated_at``
-    return (await _pools_out(session, [pool]))[0]
-
-
 # --------------------------------------------------------------------------- labels
 # ---------------------------------------------------------------------------
 
 
-async def list_pool_labels(
-    session: AsyncSession, pool_id: UUID, *, include_merged: bool
-) -> list[LabelOut]:
-    """The labels of one pool (ordered by name), with paper counts, creator and aliases.
-    404 for an unknown pool."""
-    pool = await get_pool(session, pool_id)
-    stmt = select(Label).where(Label.pool_id == pool.id)
-    if not include_merged:
-        stmt = stmt.where(Label.merged_into.is_(None))
-    labels = list(
-        (await session.execute(stmt.order_by(func.lower(Label.name), Label.id))).scalars().all()
+async def list_labels(
+    session: AsyncSession,
+    *,
+    q: str | None,
+    sort: str,
+    offset: int,
+    limit: int,
+) -> LabelListResponse:
+    """``GET /labels``: the non-merged labels of the vocabulary with paper counts, creator and
+    aliases. ``q`` filters by a case-insensitive substring of the name or an alias; ``sort`` is
+    ``usage`` (paper count desc, then name) or ``name`` (A to Z, case-insensitive); offset-paginated
+    with the total in ``total``."""
+    labels: list[Label] = list(
+        (await session.execute(select(Label).where(Label.merged_into.is_(None)))).scalars().all()
     )
-    return await _labels_out(session, labels)
+    aliases: list[LabelAlias] = list((await session.execute(select(LabelAlias))).scalars().all())
+    aliases_by_id: dict[UUID, list[str]] = defaultdict(list)
+    for alias in aliases:
+        aliases_by_id[alias.label_id].append(alias.alias)
+    needle = (q or "").strip().lower()
+    if needle:
+        labels = [
+            label
+            for label in labels
+            if needle in label.name.lower()
+            or any(needle in alias.lower() for alias in aliases_by_id.get(label.id, ()))
+        ]
+    counts = await _label_counts(session, [label.id for label in labels])
+    if sort == "usage":
+        labels.sort(key=lambda label: (-counts.get(label.id, 0), label.name.lower(), label.id))
+    else:
+        labels.sort(key=lambda label: (label.name.lower(), label.id))
+    total = len(labels)
+    page = labels[offset : offset + limit]
+    return LabelListResponse(items=await _labels_out(session, page), total=total)
 
 
 async def list_recent_labels(
@@ -496,8 +365,11 @@ async def list_recent_labels(
     )
     has_more = len(rows) > limit
     labels = rows[:limit]
+    total = (await session.execute(select(func.count()).select_from(Label))).scalar_one()
     items = await _labels_out(session, labels)
-    return LabelListResponse(items=items, next_cursor=str(offset + limit) if has_more else None)
+    return LabelListResponse(
+        items=items, total=int(total), next_cursor=str(offset + limit) if has_more else None
+    )
 
 
 async def create_label(
@@ -508,16 +380,11 @@ async def create_label(
     publish: EventPublisher | None = None,
 ) -> LabelOut:
     """Create a label by hand (``created_by = user``, embedding NULL: the labelling sub-step
-    embeds it lazily).
-    404 for an unknown pool, 409 when the pool is archived or already has the name (label or
-    alias, case-insensitive)."""
-    pool = await get_pool(session, body.pool_id)
-    if pool.archived_at is not None:
-        raise _conflict("label pool is archived")
-    if await _label_name_taken(session, pool.id, body.name):
-        raise _conflict(f"pool {pool.name!r} already has a label or alias named {body.name!r}")
+    embeds it lazily — every label is a candidate, including hand-made ones).
+    409 when the vocabulary already has the name (label or alias, case-insensitive)."""
+    if await _label_name_taken(session, body.name):
+        raise _conflict(f"a label or alias named {body.name!r} already exists")
     label = Label(
-        pool_id=pool.id,
         name=body.name,
         description=body.description,
         created_by=LabelCreatedBy.USER,
@@ -528,7 +395,6 @@ async def create_label(
         await publish(
             LabelCreated(
                 label_id=label.id,
-                pool_id=pool.id,
                 name=label.name,
                 created_by=LabelCreatedBy.USER,
             )
@@ -597,13 +463,13 @@ async def update_label(session: AsyncSession, label_id: UUID, body: LabelUpdate)
     """Rename (the old name becomes an alias; the label is re-embedded lazily) and/or describe a
     label. A rename does not touch the review page (its title comes from the label; a paid full
     rebuild for a cosmetic change is not worth it). 404 for an unknown label,
-    409 when the label is merged or the new name collides in the pool."""
+    409 when the label is merged or the new name collides in the vocabulary."""
     label = await _get_label(session, label_id)
     if label.merged_into is not None:
         raise _conflict("label is merged into another label")
     if body.name is not None and body.name != label.name:
-        if await _label_name_taken(session, label.pool_id, body.name, exclude_label_id=label.id):
-            raise _conflict(f"pool already has a label or alias named {body.name!r}")
+        if await _label_name_taken(session, body.name, exclude_label_id=label.id):
+            raise _conflict(f"a label or alias named {body.name!r} already exists")
         old_name = label.name
         label.name = body.name
         # The old name becomes an alias (unless the label already carries it).
@@ -613,7 +479,7 @@ async def update_label(session: AsyncSession, label_id: UUID, body: LabelUpdate)
             .all()
         )
         if not any(a.alias.lower() == old_name.lower() for a in own_aliases):
-            session.add(LabelAlias(label_id=label.id, pool_id=label.pool_id, alias=old_name))
+            session.add(LabelAlias(label_id=label.id, alias=old_name))
         # The name feeds the embedding: drop it so the labelling sub-step re-embeds it lazily.
         label.embedding = None
         label.embedding_model = None
@@ -635,10 +501,11 @@ async def merge_label(
     *,
     publish: EventPublisher | None = None,
 ) -> LabelOut:
-    """Merge label X into Y (design §9.5), all in the caller's transaction. Returns Y.
+    """Merge label X into Y (design §9.5), all in the caller's transaction. Any two labels can be
+    merged. Returns Y.
 
-    404 for unknown labels (or a merged target), 422 when ``into`` is X, 409 when the labels are
-    in different pools or X is already merged."""
+    404 for unknown labels (or a merged target), 422 when ``into`` is X, 409 when X is already
+    merged."""
     x = await _get_label(session, label_id)
     if into == x.id:
         raise _unprocessable("cannot merge a label into itself")
@@ -647,8 +514,6 @@ async def merge_label(
         raise _not_found("target label is merged into another label")
     if x.merged_into is not None:
         raise _conflict("label is already merged into another label")
-    if x.pool_id != y.pool_id:
-        raise _conflict("labels belong to different pools")
 
     # 1. Repoint X's paper_labels to Y, per (paper, source) — on **library papers only**: rows
     #    on references stay untouched (hidden, not rewritten). On a conflict Y's row is kept,
@@ -711,7 +576,7 @@ async def merge_label(
             alias_row.label_id = y.id
             y_alias_lowers.add(alias_row.alias.lower())
     if x.name.lower() not in y_alias_lowers:
-        session.add(LabelAlias(label_id=y.id, pool_id=y.pool_id, alias=x.name))
+        session.add(LabelAlias(label_id=y.id, alias=x.name))
 
     # 3. Labels previously merged into X now point at Y (chained merges), then X itself.
     await session.execute(update(Label).where(Label.merged_into == x.id).values(merged_into=y.id))
@@ -772,20 +637,17 @@ async def add_paper_label(
 ) -> PaperLabelOut:
     """Put a label on a paper as a human (``source = human``, ``rejected = false``; reprocessing
     never removes it — a rejected human row is flipped back instead). The body references an
-    existing ``label_id`` or creates a label from ``pool_id`` + ``name``. 404 for an unknown
-    paper/label/pool, 409 when the paper already carries the label (as a human)."""
+    existing ``label_id`` or creates a label from ``name`` (optionally with a ``description``).
+    404 for an unknown paper/label, 409 when the name is taken or the paper already carries the
+    label (as a human)."""
     paper = await _get_paper(session, paper_id)
     if body.label_id is not None:
         label = await _resolve_merged(session, await _get_label(session, body.label_id))
     else:
-        assert body.pool_id is not None and body.name is not None  # schema validator
-        pool = await get_pool(session, body.pool_id)
-        if pool.archived_at is not None:
-            raise _conflict("label pool is archived")
-        if await _label_name_taken(session, pool.id, body.name):
-            raise _conflict(f"pool {pool.name!r} already has a label or alias named {body.name!r}")
+        assert body.name is not None  # schema validator
+        if await _label_name_taken(session, body.name):
+            raise _conflict(f"a label or alias named {body.name!r} already exists")
         label = Label(
-            pool_id=pool.id,
             name=body.name,
             description=body.description,
             created_by=LabelCreatedBy.USER,
@@ -796,7 +658,6 @@ async def add_paper_label(
             await publish(
                 LabelCreated(
                     label_id=label.id,
-                    pool_id=pool.id,
                     name=label.name,
                     created_by=LabelCreatedBy.USER,
                 )
@@ -821,12 +682,9 @@ async def add_paper_label(
         session.add(human)
     human.rejected = False
     await session.flush()
-    pool = await get_pool(session, label.pool_id)
     return PaperLabelOut(
         label_id=label.id,
         name=label.name,
-        pool_id=pool.id,
-        pool_name=pool.name,
         source=PaperLabelSource.HUMAN,
         rejected=False,
     )
@@ -867,94 +725,73 @@ async def remove_paper_label(session: AsyncSession, paper_id: UUID, label_id: UU
     await session.flush()
 
 
-async def paper_label_pools_out(session: AsyncSession, paper_id: UUID) -> list[PaperLabelPoolOut]:
-    """``PaperDetail.labels``: the paper's labels grouped by pool. Effective labels appear once
+async def paper_labels_out(session: AsyncSession, paper_id: UUID) -> list[PaperLabelOut]:
+    """``PaperDetail.labels``: the paper's labels as a flat list. Effective labels appear once
     (a human non-rejected row wins over the LLM row); a label a human removed appears with
     ``rejected = true``, carrying the stored LLM suggestion (source/confidence/rationale/basis)
     when there is one, so the UI can offer "re-add"."""
     rows = (
         await session.execute(
-            select(PaperLabel, Label, LabelPool)
+            select(PaperLabel, Label)
             .join(Label, Label.id == PaperLabel.label_id)
-            .join(LabelPool, LabelPool.id == Label.pool_id)
             .where(PaperLabel.paper_id == paper_id)
-            .order_by(
-                func.lower(LabelPool.name),
-                LabelPool.id,
-                func.lower(Label.name),
-                Label.id,
-            )
+            .order_by(func.lower(Label.name), Label.id)
         )
     ).all()
-    by_pool: dict[UUID, tuple[LabelPool, list[tuple[PaperLabel, Label]]]] = {}
-    for pl, label, pool in rows:
-        entry = by_pool.setdefault(pool.id, (pool, []))
-        entry[1].append((pl, label))
-    out: list[PaperLabelPoolOut] = []
-    for _pool_id, (pool, entries) in by_pool.items():
-        by_label: dict[UUID, dict[PaperLabelSource, PaperLabel]] = {}
-        label_by_id: dict[UUID, Label] = {}
-        for pl, label in entries:
-            by_label.setdefault(label.id, {})[pl.source] = pl
-            label_by_id[label.id] = label
-        labels_out: list[PaperLabelOut] = []
-        for label_id, sources in by_label.items():
-            label = label_by_id[label_id]
-            human = sources.get(PaperLabelSource.HUMAN)
-            llm = sources.get(PaperLabelSource.LLM)
-            if human is not None and not human.rejected:
-                labels_out.append(
-                    PaperLabelOut(
-                        label_id=label.id,
-                        name=label.name,
-                        pool_id=pool.id,
-                        pool_name=pool.name,
-                        source=PaperLabelSource.HUMAN,
-                        rejected=False,
-                    )
+    by_label: dict[UUID, dict[PaperLabelSource, PaperLabel]] = {}
+    label_by_id: dict[UUID, Label] = {}
+    for pl, label in rows:
+        by_label.setdefault(label.id, {})[pl.source] = pl
+        label_by_id[label.id] = label
+    out: list[PaperLabelOut] = []
+    for label_id, sources in by_label.items():
+        label = label_by_id[label_id]
+        human = sources.get(PaperLabelSource.HUMAN)
+        llm = sources.get(PaperLabelSource.LLM)
+        if human is not None and not human.rejected:
+            out.append(
+                PaperLabelOut(
+                    label_id=label.id,
+                    name=label.name,
+                    source=PaperLabelSource.HUMAN,
+                    rejected=False,
                 )
-            elif human is not None and human.rejected:
-                # Removed by a human: carry the stored LLM suggestion when there is one.
-                if llm is not None:
-                    labels_out.append(
-                        PaperLabelOut(
-                            label_id=label.id,
-                            name=label.name,
-                            pool_id=pool.id,
-                            pool_name=pool.name,
-                            source=PaperLabelSource.LLM,
-                            rejected=True,
-                            confidence=llm.confidence,
-                            rationale=llm.rationale,
-                            basis=_basis_of_prompt_version(llm.prompt_version),
-                        )
-                    )
-                else:
-                    labels_out.append(
-                        PaperLabelOut(
-                            label_id=label.id,
-                            name=label.name,
-                            pool_id=pool.id,
-                            pool_name=pool.name,
-                            source=PaperLabelSource.HUMAN,
-                            rejected=True,
-                        )
-                    )
-            elif llm is not None:
-                labels_out.append(
+            )
+        elif human is not None and human.rejected:
+            # Removed by a human: carry the stored LLM suggestion when there is one.
+            if llm is not None:
+                out.append(
                     PaperLabelOut(
                         label_id=label.id,
                         name=label.name,
-                        pool_id=pool.id,
-                        pool_name=pool.name,
                         source=PaperLabelSource.LLM,
-                        rejected=False,
+                        rejected=True,
                         confidence=llm.confidence,
                         rationale=llm.rationale,
                         basis=_basis_of_prompt_version(llm.prompt_version),
                     )
                 )
-        out.append(PaperLabelPoolOut(pool_id=pool.id, pool_name=pool.name, labels=labels_out))
+            else:
+                out.append(
+                    PaperLabelOut(
+                        label_id=label.id,
+                        name=label.name,
+                        source=PaperLabelSource.HUMAN,
+                        rejected=True,
+                    )
+                )
+        elif llm is not None:
+            out.append(
+                PaperLabelOut(
+                    label_id=label.id,
+                    name=label.name,
+                    source=PaperLabelSource.LLM,
+                    rejected=False,
+                    confidence=llm.confidence,
+                    rationale=llm.rationale,
+                    basis=_basis_of_prompt_version(llm.prompt_version),
+                )
+            )
     return out
 
 
@@ -972,34 +809,98 @@ async def attach_label_chips(
     pairs = effective.effective_label_pairs(paper_ids).subquery("chip_pairs")
     rows = (
         await session.execute(
-            select(pairs.c.paper_id, Label.id, Label.name, Label.pool_id)
+            select(pairs.c.paper_id, Label.id, Label.name)
             .join(Label, Label.id == pairs.c.label_id)
             .order_by(func.lower(Label.name), Label.id)
         )
     ).all()
     chips: dict[UUID, list[PaperLabelChip]] = defaultdict(list)
-    for paper_id, label_id, name, pool_id in rows:
-        chips[paper_id].append(PaperLabelChip(label_id=label_id, name=name, pool_id=pool_id))
+    for paper_id, label_id, name in rows:
+        chips[paper_id].append(PaperLabelChip(id=label_id, name=name))
     for item in items:
         item.labels = chips.get(item.id, [])
     return items
+
+
+# --------------------------------------------------------------------------- labelling status
+# ---------------------------------------------------------------------------
+
+
+async def get_labelling_status(session: AsyncSession) -> LabellingStatus:
+    """``GET /labelling``: the ``labels.labelling`` settings plus ``library_papers`` /
+    ``current_papers`` — every library paper, and how many of them have a current labelling (the
+    shared currency rule of :mod:`paperz.pipeline.steps.analyze.currency`)."""
+    # Lazy imports: the analyze package pulls in litellm (see _basis_of_prompt_version).
+    from paperz.admin.models import get_llm_models
+    from paperz.pipeline.steps.analyze.currency import (
+        labelling_staleness,
+        session_prompt_version,
+    )
+
+    settings = await load_labelling(session)
+    papers = (
+        (
+            await session.execute(
+                select(Paper).where(Paper.in_library.is_(True)).order_by(Paper.created_at, Paper.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    models = await get_llm_models(session)
+    base_version = await session_prompt_version(session, LlmTask.LABEL_PAPER)
+    current = 0
+    for paper in papers:
+        state = await labelling_staleness(
+            session,
+            paper,
+            model=models[LlmTask.LABEL_PAPER],
+            base_prompt_version=base_version,
+            labelling_version=settings.version,
+        )
+        if state.current:
+            current += 1
+    return LabellingStatus(
+        guidance=settings.guidance,
+        max_labels_per_paper=settings.max_labels_per_paper,
+        version=settings.version,
+        library_papers=len(papers),
+        current_papers=current,
+    )
+
+
+async def update_labelling(
+    session: AsyncSession, *, guidance: str | None, max_labels_per_paper: int | None
+) -> LabellingStatus:
+    """``PATCH /labelling``: edit the guidance and/or the budget. The ``version`` bumps only when
+    a value really changed (and every ``paper_labelings`` row is marked stale, so the backfill
+    re-runs them)."""
+    from paperz.labels.settings import save_labelling
+
+    await save_labelling(
+        session,
+        guidance=guidance,
+        max_labels_per_paper=max_labels_per_paper,
+    )
+    await session.flush()
+    return await get_labelling_status(session)
 
 
 # --------------------------------------------------------------------------- labelling backfill
 # ---------------------------------------------------------------------------
 
 
-async def backfill_pool_papers(session: AsyncSession, pool: LabelPool) -> list[Paper]:
-    """The **library** papers the labelling backfill of ``pool`` covers: parsed papers (they
-    carry a PDF) plus parked ``needs_pdf`` papers with a usable abstract (the
-    ``ABSTRACT_MIN_CHARS`` threshold), whose labelling for this pool is not current (missing,
-    stale, or an older pool version / prompt version / basis), and that do not have a
-    queued/running item (parked items are reused by the enqueuer). References are never
-    labelled."""
+async def backfill_labelling_papers(session: AsyncSession) -> list[Paper]:
+    """The **library** papers the labelling backfill covers: parsed papers (they carry a PDF)
+    plus parked ``needs_pdf`` papers with a usable abstract (the ``ABSTRACT_MIN_CHARS``
+    threshold), whose labelling is not current (missing, stale, or an older model / prompt
+    version / labelling version / basis), and that do not have a queued/running item (parked
+    items are reused by the enqueuer). References are never labelled."""
     # Lazy imports: the analyze package pulls in litellm (see _basis_of_prompt_version).
+    from paperz.admin.models import get_llm_models
     from paperz.pipeline.steps.analyze.classify_type import ABSTRACT_MIN_CHARS
     from paperz.pipeline.steps.analyze.currency import (
-        basis_of_prompt_version,
+        labelling_staleness,
         session_prompt_version,
     )
 
@@ -1023,37 +924,9 @@ async def backfill_pool_papers(session: AsyncSession, pool: LabelPool) -> list[P
         return []
     paper_ids = [p.id for p in papers]
 
-    labelling_rows = (
-        (
-            await session.execute(
-                select(PaperPoolLabeling).where(
-                    PaperPoolLabeling.pool_id == pool.id,
-                    PaperPoolLabeling.paper_id.in_(paper_ids),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    labelling_by_paper = {row.paper_id: row for row in labelling_rows}
-    expected_template = parse_prompt_version(
-        await session_prompt_version(session, LlmTask.LABEL_PAPER)
-    )
-
-    def is_current(paper: Paper) -> bool:
-        row = labelling_by_paper.get(paper.id)
-        if row is None or row.stale:
-            return False
-        if row.pool_version != pool.version:
-            return False
-        if parse_prompt_version(row.prompt_version) != expected_template:
-            return False
-        expected_basis = (
-            ClassificationBasis.ABSTRACT
-            if paper.status == PaperStatus.NEEDS_PDF
-            else ClassificationBasis.FULL_TEXT
-        )
-        return basis_of_prompt_version(row.prompt_version) == expected_basis
+    models = await get_llm_models(session)
+    base_version = await session_prompt_version(session, LlmTask.LABEL_PAPER)
+    labelling = await load_labelling(session)
 
     # Papers with a queued/running item are skipped (re-claiming a running item would corrupt its
     # run); parked needs_pdf items are reused by the enqueuer's ON CONFLICT path.
@@ -1068,7 +941,20 @@ async def backfill_pool_papers(session: AsyncSession, pool: LabelPool) -> list[P
             )
         ).all()
     }
-    return [p for p in papers if not is_current(p) and p.id not in busy_ids]
+    out: list[Paper] = []
+    for paper in papers:
+        if paper.id in busy_ids:
+            continue
+        state = await labelling_staleness(
+            session,
+            paper,
+            model=models[LlmTask.LABEL_PAPER],
+            base_prompt_version=base_version,
+            labelling_version=labelling.version,
+        )
+        if not state.current:
+            out.append(paper)
+    return out
 
 
 async def _avg_recent_cost(session: AsyncSession, task: LlmTask) -> tuple[float | None, int]:
@@ -1092,15 +978,6 @@ async def _avg_recent_cost(session: AsyncSession, task: LlmTask) -> tuple[float 
     return sum(costs) / len(costs), len(costs)
 
 
-#: Appended to every backfill ``basis``: a run restricted to the ``label`` sub-step still labels
-#: every *active auto-labelled* pool whose labelling is not current (the ``label`` sub-step runs
-#: one call per such pool; manual pools are skipped).
-BACKFILL_NOTE = (
-    "; one run labels every active auto-labelled pool whose labelling is not current, "
-    "not only this pool"
-)
-
-
 async def estimate_label_backfill(session: AsyncSession, papers: int) -> tuple[float | None, str]:
     """``(estimated_cost_usd, basis)`` for the backfill of ``papers`` papers: one ``label_paper``
     call per paper, priced at the average of the recent ``label_paper`` ``llm_usage`` rows, else of
@@ -1115,12 +992,12 @@ async def estimate_label_backfill(session: AsyncSession, papers: int) -> tuple[f
             f"{papers} papers x 1 label_paper call each; no label_paper or classify_type cost "
             f"data in llm_usage yet, cost not estimated"
         )
-        return None, basis + BACKFILL_NOTE
+        return None, basis
     basis = (
         f"{papers} papers x 1 call x {avg:.4f} USD average cost per {task.value} call "
         f"(n={n} recent calls in llm_usage)"
     )
-    return papers * avg, basis + BACKFILL_NOTE
+    return papers * avg, basis
 
 
 async def enqueue_label_backfill(
@@ -1142,26 +1019,14 @@ async def enqueue_label_backfill(
     return enqueued
 
 
-async def label_pool_papers(
+async def label_papers(
     session: AsyncSession,
-    pool_id: UUID,
     *,
     estimate_only: bool,
     user_id: UUID,
 ) -> LabelPapersResponse:
-    """``POST /label-pools/{id}/label-papers``: estimate the backfill, or enqueue it.
-    404 for an unknown pool, 409 when the pool is archived or **manual** (``auto_label =
-    false``): the LLM never labels a manual pool, so there is nothing to backfill — its labels
-    are put on papers by hand."""
-    pool = await get_pool(session, pool_id)
-    if pool.archived_at is not None:
-        raise _conflict("label pool is archived")
-    if not pool.auto_label:
-        raise _conflict(
-            f"pool {pool.name!r} is manual (not labelled by the LLM); "
-            "its labels are only put on papers by hand"
-        )
-    papers = await backfill_pool_papers(session, pool)
+    """``POST /labelling/label-papers``: estimate the backfill, or enqueue it."""
+    papers = await backfill_labelling_papers(session)
     cost, basis = await estimate_label_backfill(session, len(papers))
     enqueued: int | None = None
     if not estimate_only:

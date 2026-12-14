@@ -1,6 +1,7 @@
-"""Labels API tests: the labels routes implemented on top of :mod:`paperz.labels.service`, the label
-parts of :mod:`paperz.api.papers` (``PaperDetail.labels``, the ``GET /papers`` label/pool/type
-filters, the label chips, the reprocess ``substeps`` passthrough) and the labelling backfill.
+"""Labels API tests: the labels routes implemented on top of :mod:`paperz.labels.service`, the
+label parts of :mod:`paperz.api.papers` (``PaperDetail.labels``, the ``GET /papers`` label/type
+filters, the label chips, the reprocess ``substeps`` passthrough), the ``/labelling`` routes and
+the labelling backfill.
 
 Same fixtures as ``test_api_labels_contract_stubs.py`` (the app's lifespan needs the per-worktree
 Postgres; the ``db`` fixture is the savepoint-wrapped session the routes also use).
@@ -15,7 +16,7 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.auth.deps import current_user
@@ -32,7 +33,7 @@ from paperz.contracts.domain import (
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.contracts.pipeline import Priority, StepName
 from paperz.models.analysis import PaperClassification, PaperType
-from paperz.models.labels import Label, LabelPool, PaperLabel, PaperPoolLabeling
+from paperz.models.labels import Label, PaperLabel, PaperLabeling
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
@@ -44,7 +45,6 @@ from tests.test_api_support import db as db  # fixture re-export
 
 pytestmark = pytest.mark.db
 
-POOL_ID = UUID("10000000-0000-4000-8000-000000000001")
 LABEL_ID = UUID("20000000-0000-4000-8000-000000000002")
 PAPER_ID = UUID("30000000-0000-4000-8000-000000000003")
 
@@ -65,16 +65,9 @@ async def make_paper(db: AsyncSession, title: str = "A paper", **kwargs: Any) ->
     return paper
 
 
-async def make_pool(db: AsyncSession, name: str = "Topics", **kwargs: Any) -> LabelPool:
-    pool = LabelPool(name=name, **kwargs)
-    db.add(pool)
-    await db.flush()
-    return pool
-
-
-async def make_label(db: AsyncSession, pool: LabelPool, name: str, **kwargs: Any) -> Label:
+async def make_label(db: AsyncSession, name: str, **kwargs: Any) -> Label:
     kwargs.setdefault("created_by", LabelCreatedBy.LLM)
-    label = Label(pool_id=pool.id, name=name, **kwargs)
+    label = Label(name=name, **kwargs)
     db.add(label)
     await db.flush()
     return label
@@ -137,93 +130,6 @@ def member(api_app: FastAPI) -> Any:
     api_app.dependency_overrides.pop(current_user, None)
 
 
-# --------------------------------------------------------------------------- pools
-# ---------------------------------------------------------------------------
-
-
-async def test_pool_crud_round_trip(
-    client: httpx.AsyncClient, authed: None, db: AsyncSession
-) -> None:
-    # Migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
-    # this test's rolled-back transaction so the exact-list assertions below stay meaningful.
-    await db.execute(delete(LabelPool).where(LabelPool.name == "My labels"))
-    await db.flush()
-    response = await client.get("/api/v1/label-pools")
-    assert response.status_code == 200
-    assert response.json()["items"] == []
-
-    response = await client.post(
-        "/api/v1/label-pools",
-        json={"name": "Topics", "description": "d", "guidance": "g", "max_labels_per_paper": 4},
-    )
-    assert response.status_code == 200
-    pool = response.json()
-    assert pool["version"] == 1 and pool["label_count"] == 0 and pool["max_labels_per_paper"] == 4
-    pool_id = pool["id"]
-
-    # duplicate name (case-insensitive) -> 409
-    response = await client.post("/api/v1/label-pools", json={"name": "TOPICS"})
-    assert response.status_code == 409
-
-    # description change bumps the version and marks labellings stale
-    paper = await make_paper(db)
-    db.add(
-        PaperPoolLabeling(
-            paper_id=paper.id,
-            pool_id=UUID(pool_id),
-            pool_version=1,
-            prompt_version="label_paper@v1",
-        )
-    )
-    await db.flush()
-    response = await client.patch(f"/api/v1/label-pools/{pool_id}", json={"description": "d2"})
-    assert response.status_code == 200
-    assert response.json()["version"] == 2
-    labelling = (
-        await db.execute(
-            select(PaperPoolLabeling)
-            .where(PaperPoolLabeling.paper_id == paper.id)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-    assert labelling.stale is True
-
-    # name-only change does not bump
-    response = await client.patch(f"/api/v1/label-pools/{pool_id}", json={"name": "Renamed"})
-    assert response.json()["version"] == 2 and response.json()["name"] == "Renamed"
-
-    # list shows it; archive hides it unless asked
-    response = await client.get("/api/v1/label-pools")
-    assert [p["name"] for p in response.json()["items"]] == ["Renamed"]
-    response = await client.post(f"/api/v1/label-pools/{pool_id}/archive")
-    assert response.status_code == 200
-    assert response.json()["archived_at"] is not None
-    response = await client.get("/api/v1/label-pools")
-    assert response.json()["items"] == []
-    response = await client.get("/api/v1/label-pools", params={"include_archived": True})
-    assert [p["name"] for p in response.json()["items"]] == ["Renamed"]
-
-    # unknown pool -> 404 on every pool route
-    for method, path, body in (
-        ("patch", f"/api/v1/label-pools/{POOL_ID}", {"name": "x"}),
-        ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
-        ("post", f"/api/v1/label-pools/{POOL_ID}/label-papers", {"estimate_only": True}),
-        ("get", f"/api/v1/label-pools/{POOL_ID}/labels", None),
-    ):
-        response = await client.request(method, path, json=body)
-        assert response.status_code == 404, f"{method} {path}: {response.status_code}"
-
-
-async def test_pool_admin_routes_reject_members(client: httpx.AsyncClient, member: None) -> None:
-    for method, path, body in (
-        ("post", "/api/v1/label-pools", {"name": "x"}),
-        ("patch", f"/api/v1/label-pools/{POOL_ID}", {"name": "x"}),
-        ("post", f"/api/v1/label-pools/{POOL_ID}/archive", None),
-    ):
-        response = await client.request(method, path, json=body)
-        assert response.status_code == 403, f"{method} {path}: {response.status_code}"
-
-
 # --------------------------------------------------------------------------- labels
 # ---------------------------------------------------------------------------
 
@@ -231,13 +137,10 @@ async def test_pool_admin_routes_reject_members(client: httpx.AsyncClient, membe
 async def test_label_create_list_recent_and_detail(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    pool = await make_pool(db)
     paper = await make_paper(db)
     base = datetime(2027, 1, 1, tzinfo=UTC)  # after now(): the feed ordering stays deterministic
 
-    response = await client.post(
-        "/api/v1/labels", json={"pool_id": str(pool.id), "name": "Diffusion"}
-    )
+    response = await client.post("/api/v1/labels", json={"name": "Diffusion"})
     assert response.status_code == 200
     created = response.json()
     assert (
@@ -245,24 +148,33 @@ async def test_label_create_list_recent_and_detail(
     )
     label_id = created["id"]
 
-    # collision with a name and with an alias -> 409; unknown pool -> 404
-    response = await client.post(
-        "/api/v1/labels", json={"pool_id": str(pool.id), "name": "diffusion"}
-    )
+    # collision with a name (case-insensitive) -> 409
+    response = await client.post("/api/v1/labels", json={"name": "diffusion"})
     assert response.status_code == 409
-    response = await client.post("/api/v1/labels", json={"pool_id": str(POOL_ID), "name": "x"})
-    assert response.status_code == 404
+    # too long a name -> 422
+    response = await client.post("/api/v1/labels", json={"name": "x" * 201})
+    assert response.status_code == 422
 
-    llm_label = await make_label(db, pool, "GNN", created_from_paper_id=paper.id)
+    llm_label = await make_label(db, "GNN", created_from_paper_id=paper.id)
     llm_label.created_at = base + timedelta(seconds=5)
     await db.flush()
 
-    # pool label list
-    response = await client.get(f"/api/v1/label-pools/{pool.id}/labels")
+    # the vocabulary list (name sort), with total
+    response = await client.get("/api/v1/labels")
     assert response.status_code == 200
     assert [i["name"] for i in response.json()["items"]] == ["Diffusion", "GNN"]
+    assert response.json()["total"] == 2
     gnn = response.json()["items"][1]
     assert gnn["created_by"] == "llm" and gnn["created_from_paper_id"] == str(paper.id)
+    # q / sort / pagination
+    response = await client.get("/api/v1/labels", params={"q": "gnn", "sort": "usage"})
+    assert [i["name"] for i in response.json()["items"]] == ["GNN"]
+    assert response.json()["total"] == 1
+    response = await client.get("/api/v1/labels", params={"limit": 1, "offset": 1})
+    assert [i["name"] for i in response.json()["items"]] == ["GNN"]
+    assert response.json()["total"] == 2
+    response = await client.get("/api/v1/labels", params={"sort": "bogus"})
+    assert response.status_code == 422
 
     # recent feed: newest first, paginated
     response = await client.get("/api/v1/labels/recent", params={"limit": 1})
@@ -299,9 +211,8 @@ async def test_label_create_list_recent_and_detail(
 async def test_label_rename_and_merge_via_api(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    pool = await make_pool(db)
-    x = await make_label(db, pool, "X label")
-    y = await make_label(db, pool, "Y label")
+    x = await make_label(db, "X label")
+    y = await make_label(db, "Y label")
     paper = await make_paper(db)
     await make_paper_label(db, paper, x, confidence=0.9)
     db.add(ReviewPage(label_id=x.id, content_md="# X page"))
@@ -351,16 +262,16 @@ async def test_label_rename_and_merge_via_api(
     # merge errors
     response = await client.post(f"/api/v1/labels/{y.id}/merge", json={"into": str(y.id)})
     assert response.status_code == 422
-    other_pool = await make_pool(db, name="Other")
-    foreign = await make_label(db, other_pool, "F")
-    response = await client.post(f"/api/v1/labels/{y.id}/merge", json={"into": str(foreign.id)})
-    assert response.status_code == 409
     response = await client.post(f"/api/v1/labels/{x.id}/merge", json={"into": str(y.id)})
     assert response.status_code == 409  # X is already merged
     response = await client.post(f"/api/v1/labels/{y.id}/merge", json={"into": str(x.id)})
     assert response.status_code == 404  # target is merged itself
     response = await client.post(f"/api/v1/labels/{y.id}/merge", json={"into": str(LABEL_ID)})
     assert response.status_code == 404
+    # any two labels can be merged (no pool scoping anymore)
+    foreign = await make_label(db, "F")
+    response = await client.post(f"/api/v1/labels/{y.id}/merge", json={"into": str(foreign.id)})
+    assert response.status_code == 200
 
 
 # --------------------------------------------------------------------------- paper labels
@@ -370,8 +281,7 @@ async def test_label_rename_and_merge_via_api(
 async def test_paper_label_add_and_remove_via_api(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    pool = await make_pool(db)
-    label = await make_label(db, pool, "L")
+    label = await make_label(db, "L")
     paper = await make_paper(db)
 
     response = await client.post(
@@ -380,7 +290,7 @@ async def test_paper_label_add_and_remove_via_api(
     assert response.status_code == 200
     body = response.json()
     assert body["source"] == "human" and body["rejected"] is False
-    assert body["label_id"] == str(label.id) and body["pool_name"] == "Topics"
+    assert body["label_id"] == str(label.id) and body["name"] == "L"
 
     # adding again -> 409
     response = await client.post(
@@ -391,7 +301,7 @@ async def test_paper_label_add_and_remove_via_api(
     # create-and-add
     response = await client.post(
         f"/api/v1/papers/{paper.id}/labels",
-        json={"pool_id": str(pool.id), "name": "Brand new", "description": "d"},
+        json={"name": "Brand new", "description": "d"},
     )
     assert response.status_code == 200
     assert response.json()["name"] == "Brand new"
@@ -454,12 +364,11 @@ async def test_paper_label_add_and_remove_via_api(
     response = await client.delete(f"/api/v1/papers/{paper.id}/labels/{LABEL_ID}")
     assert response.status_code == 404
 
-    # PaperDetail.labels: grouped by pool, removed-with-suggestion
+    # PaperDetail.labels: flat, removed-with-suggestion
     response = await client.get(f"/api/v1/papers/{paper.id}")
     assert response.status_code == 200
-    groups = response.json()["labels"]
-    assert len(groups) == 1 and groups[0]["pool_id"] == str(pool.id)
-    by_name = {lab["name"]: lab for lab in groups[0]["labels"]}
+    labels_out = response.json()["labels"]
+    by_name = {lab["name"]: lab for lab in labels_out}
     assert by_name["L"]["source"] == "human" and by_name["L"]["rejected"] is False
     assert by_name["Brand new"]["source"] == "human"
 
@@ -467,8 +376,7 @@ async def test_paper_label_add_and_remove_via_api(
 async def test_paper_detail_labels_shows_removed_with_suggestion(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    pool = await make_pool(db)
-    label = await make_label(db, pool, "L")
+    label = await make_label(db, "L")
     paper = await make_paper(db)
     await make_paper_label(
         db,
@@ -476,12 +384,12 @@ async def test_paper_detail_labels_shows_removed_with_suggestion(
         label,
         confidence=0.6,
         rationale="sug",
-        prompt_version="label_paper@v1|basis=abstract",
+        prompt_version="label_paper@v2|basis=abstract",
     )
     await make_paper_label(db, paper, label, source=PaperLabelSource.HUMAN, rejected=True)
     response = await client.get(f"/api/v1/papers/{paper.id}")
-    groups = response.json()["labels"]
-    entry = groups[0]["labels"][0]
+    labels_out = response.json()["labels"]
+    entry = labels_out[0]
     assert entry["rejected"] is True
     assert entry["source"] == "llm"  # the stored suggestion
     assert entry["confidence"] == 0.6
@@ -496,11 +404,9 @@ async def test_paper_detail_labels_shows_removed_with_suggestion(
 async def test_papers_list_filters_and_chips(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    pool = await make_pool(db, name="P1")
-    other_pool = await make_pool(db, name="P2")
-    la = await make_label(db, pool, "la")
-    lb = await make_label(db, other_pool, "lb")
-    merged = await make_label(db, pool, "merged")
+    la = await make_label(db, "la")
+    lb = await make_label(db, "lb")
+    merged = await make_label(db, "merged")
     merged.merged_into = la.id
     method = await make_paper_type(db, "mtype")
     review = await make_paper_type(db, "rtype")
@@ -572,11 +478,6 @@ async def test_papers_list_filters_and_chips(
     # label_id filter: effective, includes labels merged into it
     response = await client.get("/api/v1/papers", params={"label_id": str(la.id)})
     assert titles(response) == {"alpha one", "beta two", "gamma three"}
-    # pool filter
-    response = await client.get("/api/v1/papers", params={"pool_id": str(pool.id)})
-    assert titles(response) == {"alpha one", "beta two", "gamma three"}
-    response = await client.get("/api/v1/papers", params={"pool_id": str(other_pool.id)})
-    assert titles(response) == {"gamma three"}
     # type filter: human override wins (p2 is effectively `review`)
     response = await client.get("/api/v1/papers", params={"type": "mtype"})
     assert titles(response) == {"alpha one", "gamma three"}
@@ -644,10 +545,9 @@ async def test_reprocess_passthrough_substeps_to_analysis_substeps(
 # ---------------------------------------------------------------------------
 
 
-async def test_label_pool_papers_estimate_then_enqueue(
+async def test_labelling_routes_and_label_papers_estimate_then_enqueue(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
-    pool = await make_pool(db)
     p1 = await make_paper(db, title="p1")
     p2 = await make_paper(db, title="p2")
     await make_paper(
@@ -686,9 +586,7 @@ async def test_label_pool_papers_estimate_then_enqueue(
     )
     await db.flush()
 
-    response = await client.post(
-        f"/api/v1/label-pools/{pool.id}/label-papers", json={"estimate_only": True}
-    )
+    response = await client.post("/api/v1/labelling/label-papers", json={"estimate_only": True})
     assert response.status_code == 200
     estimate = response.json()
     assert estimate["estimate_only"] is True
@@ -705,9 +603,7 @@ async def test_label_pool_papers_estimate_then_enqueue(
         )
     ).scalar_one_or_none() is None
 
-    response = await client.post(
-        f"/api/v1/label-pools/{pool.id}/label-papers", json={"estimate_only": False}
-    )
+    response = await client.post("/api/v1/labelling/label-papers", json={"estimate_only": False})
     assert response.status_code == 200
     run = response.json()
     assert run["estimate_only"] is False
@@ -726,15 +622,60 @@ async def test_label_pool_papers_estimate_then_enqueue(
         assert item.priority == Priority.MANUAL_REPROCESS
 
     # a second run has nothing left to do (labellings still missing, but items are open -> skipped)
-    response = await client.post(
-        f"/api/v1/label-pools/{pool.id}/label-papers", json={"estimate_only": True}
-    )
+    response = await client.post("/api/v1/labelling/label-papers", json={"estimate_only": True})
     assert response.json()["papers"] == 0
     assert response.json()["estimated_calls"] == 0
 
-    # archived pool -> 409
-    await client.post(f"/api/v1/label-pools/{pool.id}/archive")
-    response = await client.post(
-        f"/api/v1/label-pools/{pool.id}/label-papers", json={"estimate_only": True}
+
+# --------------------------------------------------------------------------- /labelling settings
+# ---------------------------------------------------------------------------
+
+
+async def test_labelling_get_and_patch_version_bump_only_on_change(
+    client: httpx.AsyncClient, authed: None, db: AsyncSession
+) -> None:
+    paper = await make_paper(db)
+    response = await client.get("/api/v1/labelling")
+    assert response.status_code == 200
+    status = response.json()
+    assert status["version"] == 1
+    assert status["max_labels_per_paper"] == 10
+    assert status["library_papers"] == 1
+    assert status["current_papers"] == 0  # never labelled
+    assert "Title Case" in status["guidance"]
+
+    # a no-op PATCH does not bump the version
+    response = await client.patch(
+        "/api/v1/labelling",
+        json={"guidance": status["guidance"], "max_labels_per_paper": 10},
     )
-    assert response.status_code == 409
+    assert response.status_code == 200
+    assert response.json()["version"] == 1
+
+    # a real change bumps the version (and marks labellings stale)
+    db.add(
+        PaperLabeling(
+            paper_id=paper.id,
+            model="mistral/mistral-large-4",
+            prompt_version="label_paper@v2",
+            labelling_version=1,
+        )
+    )
+    await db.flush()
+    response = await client.patch("/api/v1/labelling", json={"guidance": "New guidance."})
+    assert response.status_code == 200
+    patched = response.json()
+    assert patched["version"] == 2 and patched["guidance"] == "New guidance."
+    assert patched["current_papers"] == 0
+    labelling = (
+        await db.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
+    ).scalar_one()
+    assert labelling.stale is True
+
+    # validation: guidance too long / budget out of range -> 422
+    response = await client.patch("/api/v1/labelling", json={"guidance": "x" * 2001})
+    assert response.status_code == 422
+    response = await client.patch("/api/v1/labelling", json={"max_labels_per_paper": 0})
+    assert response.status_code == 422
+    response = await client.patch("/api/v1/labelling", json={"max_labels_per_paper": 21})
+    assert response.status_code == 422

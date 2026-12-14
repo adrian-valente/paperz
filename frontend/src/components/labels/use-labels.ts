@@ -1,11 +1,15 @@
 /**
- * Data hooks for label pools, labels and the recently-created feed (design §4.5/§9.5). Every
+ * Data hooks for the label vocabulary and the recently-created feed (design §4.5/§9.5). Every
  * HTTP call goes through `api` from `@/lib/api` and every cache entry uses a key from
  * `@/lib/query-keys`, so the SSE stream (`label.created` invalidates `["labels"]`) refreshes
  * these views live.
+ *
+ * The vocabulary is one flat list: `GET /labels?q=&sort=usage|name` (offset-paginated, `total`
+ * is the whole filtered set). The pickers and the sidebar share `useVocabulary` (one page of 200,
+ * busiest first); the overview pages through `useLabels`.
  */
 
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 
 import type { components } from "@/api/schema";
@@ -13,75 +17,91 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 import { unwrap } from "@/components/papers/use-papers";
 
-export type LabelPoolOut = components["schemas"]["LabelPoolOut"];
-type LabelPoolCreate = components["schemas"]["LabelPoolCreate"];
-type LabelPoolUpdate = components["schemas"]["LabelPoolUpdate"];
 export type LabelOut = components["schemas"]["LabelOut"];
 type LabelCreate = components["schemas"]["LabelCreate"];
 type LabelUpdate = components["schemas"]["LabelUpdate"];
 type LabelDetail = components["schemas"]["LabelDetail"];
 type LabeledPaperOut = components["schemas"]["LabeledPaperOut"];
 type LabelListResponse = components["schemas"]["LabelListResponse"];
-type LabelPoolListResponse = components["schemas"]["LabelPoolListResponse"];
 type LabelPapersRequest = components["schemas"]["LabelPapersRequest"];
 export type LabelPapersResponse = components["schemas"]["LabelPapersResponse"];
+type LabellingStatus = components["schemas"]["LabellingStatus"];
+type LabellingUpdate = components["schemas"]["LabellingUpdate"];
 type PaperListItem = components["schemas"]["PaperListItem"];
 
+export type LabelSort = "usage" | "name";
+
+/** The overview's page size for `GET /labels` (the API's default `limit`). */
+const LABELS_PAGE_SIZE = 50;
+/** The pickers' and sidebar's one page of the vocabulary (the API's maximum `limit`). */
+const VOCABULARY_PAGE_SIZE = 200;
 /** Page size for the label detail's papers (the API's maximum) and the recent feed. */
 const LABEL_PAPERS_PAGE_SIZE = 200;
 const RECENT_LABELS_PAGE_SIZE = 20;
 /** The label page loads at most this many pages of papers on its own (2,000 papers). */
 const LABEL_PAPERS_MAX_PAGES = 10;
 
-/** `GET /api/v1/label-pools` — all pools, active first then archived, each with its label count. */
-export function useLabelPools(includeArchived = false) {
-  return useQuery({
-    // The shared `queryKeys.labels.pools()` is the prefix; the flag is part of the key so the
-    // labels view and the admin view cache their own variant.
-    queryKey: [...queryKeys.labels.pools(), { includeArchived }],
-    queryFn: () =>
-      unwrap<LabelPoolListResponse>(
-        api.GET("/api/v1/label-pools", {
-          params: { query: includeArchived ? { include_archived: true } : {} },
+export interface LabelsListParams {
+  /** Case-insensitive substring of a label name or alias. */
+  q?: string;
+  /** `usage` (paper count desc, then name) or `name` (A to Z). */
+  sort?: LabelSort;
+}
+
+/** The list params as a query-key record (the key must be a plain object). */
+function listKey(params: LabelsListParams): Record<string, unknown> {
+  return { q: params.q ?? "", sort: params.sort ?? "name" };
+}
+
+/**
+ * `GET /api/v1/labels` — the whole vocabulary, filtered by `q` and ordered by `sort`,
+ * offset-paginated (an infinite query: `pageParam` is the offset). Used by the labels overview,
+ * which loads more pages as the windowed list scrolls.
+ */
+export function useLabels(params: LabelsListParams) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.labels.list(listKey(params)),
+    queryFn: ({ pageParam }) =>
+      unwrap<LabelListResponse>(
+        api.GET("/api/v1/labels", {
+          params: {
+            query: {
+              q: params.q === "" ? undefined : params.q,
+              sort: params.sort,
+              limit: LABELS_PAGE_SIZE,
+              offset: pageParam,
+            },
+          },
         }),
-      ).then((r) => r.items),
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) =>
+      lastPageParam + LABELS_PAGE_SIZE < lastPage.total ? lastPageParam + LABELS_PAGE_SIZE : undefined,
   });
 }
 
+/** Every label of the loaded pages of `useLabels`, flattened. */
+export function useLabelsItems(query: ReturnType<typeof useLabels>): LabelOut[] {
+  const pages = query.data?.pages;
+  return useMemo(() => (pages ?? []).flatMap((page) => page.items), [pages]);
+}
+
 /**
- * The query of one pool's labels, shared by `usePoolLabels` and `usePoolsLabels`. Its own key
- * under `["labels"]` (so `label.created` refreshes it): it caches the `items` array, while the
- * paper page's pickers cache the whole response under `labels.list(poolId)`.
+ * `GET /api/v1/labels?sort=usage&limit=200` — the whole vocabulary (one page, busiest first, plus
+ * `total`), for the sidebar and the pickers, which filter it client-side by name and alias.
+ * Cached under `["labels"]` (with its own suffix), so `label.created` refreshes it.
  */
-function poolLabelsQuery(poolId: string, includeMerged: boolean) {
-  return {
-    queryKey: [...queryKeys.labels.all, "pool-labels", poolId, { includeMerged }] as const,
+export function useVocabulary({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: [...queryKeys.labels.all, "vocabulary"] as const,
     queryFn: () =>
       unwrap<LabelListResponse>(
-        api.GET("/api/v1/label-pools/{pool_id}/labels", {
-          params: { path: { pool_id: poolId }, query: includeMerged ? { include_merged: true } : {} },
+        api.GET("/api/v1/labels", {
+          params: { query: { sort: "usage", limit: VOCABULARY_PAGE_SIZE } },
         }),
-      ).then((r) => r.items),
-  };
-}
-
-/**
- * `GET /api/v1/label-pools/{pool_id}/labels` — one pool's labels (counts, creator, aliases).
- * `includeMerged` also returns the labels merged into another one (the overview's "Show archived").
- */
-export function usePoolLabels(
-  poolId: string,
-  { includeMerged = false, enabled = true }: { includeMerged?: boolean; enabled?: boolean } = {},
-) {
-  return useQuery({ ...poolLabelsQuery(poolId, includeMerged), enabled });
-}
-
-/**
- * The labels of several pools at once (the labels overview): one `usePoolLabels` query per pool,
- * sharing its cache entries, in the order of `poolIds`.
- */
-export function usePoolsLabels(poolIds: readonly string[], { includeMerged = false }: { includeMerged?: boolean } = {}) {
-  return useQueries({ queries: poolIds.map((poolId) => poolLabelsQuery(poolId, includeMerged)) });
+      ).then((r) => ({ ...r, items: r.items.filter((label) => label.merged_into == null) })),
+    enabled,
+  });
 }
 
 /** `GET /api/v1/labels/recent` — the "recently created labels" feed, newest first (cursor). */
@@ -169,7 +189,7 @@ export function isRemoved(entry: LabelPaperEntry): boolean {
   return entry.human?.rejected === true;
 }
 
-/** `POST /api/v1/labels` — create a label by hand in a pool (`created_by = user`). */
+/** `POST /api/v1/labels` — create a label by hand in the vocabulary (`created_by = user`). */
 export function useCreateLabel() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -195,8 +215,9 @@ export function useUpdateLabel(labelId: string) {
 }
 
 /**
- * `POST /api/v1/labels/{label_id}/merge` — merge X into Y. Returns Y; the caller can navigate
- * to Y's page. Invalidates every labels query (X disappears, Y's counts/aliases change).
+ * `POST /api/v1/labels/{label_id}/merge` — merge X into Y (any two labels of the vocabulary).
+ * Returns Y; the caller can navigate to Y's page. Invalidates every labels query (X disappears,
+ * Y's counts/aliases change).
  */
 export function useMergeLabel(labelId: string) {
   const queryClient = useQueryClient();
@@ -214,67 +235,43 @@ export function useMergeLabel(labelId: string) {
   });
 }
 
-/** `POST /api/v1/label-pools` — create a pool (admin); starts empty at version 1. */
-export function useCreateLabelPool() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: LabelPoolCreate) => unwrap<LabelPoolOut>(api.POST("/api/v1/label-pools", { body })),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.labels.all });
-    },
+/** `GET /api/v1/labelling` — the guidance, the per-paper budget, the version and the library's labelling coverage. */
+export function useLabelling() {
+  return useQuery({
+    queryKey: queryKeys.labelling(),
+    queryFn: () => unwrap<LabellingStatus>(api.GET("/api/v1/labelling")),
   });
 }
 
 /**
- * `PATCH /api/v1/label-pools/{pool_id}` — edit a pool (admin). Changing description/guidance bumps
- * the pool version and marks its labellings stale (the UI warns about that before saving).
+ * `PATCH /api/v1/labelling` — edit the guidance and/or the budget. `version` bumps only when a
+ * value really changed (which marks every labelling stale).
  */
-export function useUpdateLabelPool(poolId: string) {
+export function useUpdateLabelling() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: LabelPoolUpdate) =>
-      unwrap<LabelPoolOut>(
-        api.PATCH("/api/v1/label-pools/{pool_id}", { params: { path: { pool_id: poolId } }, body }),
-      ),
+    mutationFn: (body: LabellingUpdate) => unwrap<LabellingStatus>(api.PATCH("/api/v1/labelling", { body })),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.labels.all });
-    },
-  });
-}
-
-/** `POST /api/v1/label-pools/{pool_id}/archive` — archive a pool; labels and pages stay. */
-export function useArchiveLabelPool(poolId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      unwrap<LabelPoolOut>(
-        api.POST("/api/v1/label-pools/{pool_id}/archive", { params: { path: { pool_id: poolId } } }),
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.labels.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.labelling() });
     },
   });
 }
 
 /**
- * `POST /api/v1/label-pools/{pool_id}/label-papers` — the labelling backfill (design §6.5c).
+ * `POST /api/v1/labelling/label-papers` — the labelling backfill (design §6.5c).
  * `estimate_only=true` returns the paper count + cost estimate; `estimate_only=false` enqueues
  * one `reprocess` queue item per paper restricted to the `label` sub-step.
  */
-export function useLabelPoolPapers(poolId: string) {
+export function useLabelPapers() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: LabelPapersRequest) =>
-      unwrap<LabelPapersResponse>(
-        api.POST("/api/v1/label-pools/{pool_id}/label-papers", {
-          params: { path: { pool_id: poolId } },
-          body,
-        }),
-      ),
+      unwrap<LabelPapersResponse>(api.POST("/api/v1/labelling/label-papers", { body })),
     onSuccess: (response) => {
       if (!response.estimate_only) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.queue() });
         void queryClient.invalidateQueries({ queryKey: queryKeys.papers.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.labelling() });
       }
     },
   });

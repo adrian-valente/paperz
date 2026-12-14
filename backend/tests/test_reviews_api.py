@@ -27,7 +27,6 @@ from tests.test_reviews_support import (
     add_paper_label,
     make_label,
     make_paper,
-    make_pool,
     make_summary,
     review_prompts,
 )
@@ -46,8 +45,7 @@ def fake_deferrer(api_app: FastAPI) -> Iterator[FakeDeferrer]:
 
 
 async def _label_with_papers(db: AsyncSession, n: int = 2) -> Label:
-    pool = await make_pool(db)
-    label = await make_label(db, pool, "diffusion", description="Diffusion models")
+    label = await make_label(db, "diffusion", description="Diffusion models")
     for i in range(1, n + 1):
         paper = await make_paper(db, f"api-p{i}", title=f"Paper {i}")
         await make_summary(db, paper)

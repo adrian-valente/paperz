@@ -1,8 +1,9 @@
-"""Label pools, labels, aliases and per-paper labellings (design §4.5, §6.5c, §9.5; migration
-0012).
+"""Labels, aliases and per-paper labellings (design §4.5, §6.5c, §9.5; migrations 0012 and 0022).
 
-Producers: the ``label`` analysis sub-step writes ``labels`` (proposed new labels, with
-embedding), ``paper_labels`` and ``paper_pool_labelings``; the labels service
+Labels form **one library-wide vocabulary** (follow-up round 2026-12-14, migration 0022): the
+pools of migration 0012 are gone, and one ``label_paper`` call per paper labels it against the
+whole vocabulary. Producers: the ``label`` analysis sub-step writes ``labels`` (proposed new
+labels, with embedding), ``paper_labels`` and ``paper_labelings``; the labels service
 (:mod:`paperz.labels`) writes human rows, renames (aliases) and merges. Consumers: the labels API
 and library filters, the review engine (selects labels with new papers since
 ``review_pages.built_through``) and the frontend.
@@ -11,22 +12,22 @@ Representation choices (design §3 "human overrides win", §9.5):
 
 - **Human and LLM rows coexist on ``paper_labels``** because ``source``
   (``paper_label_source``: ``llm`` | ``human``) is part of the uniqueness key
-  ``(paper_id, label_id, source)``. (Re)labelling replaces the ``llm`` rows of a pool and never
+  ``(paper_id, label_id, source)``. (Re)labelling replaces the paper's ``llm`` rows and never
   touches ``human`` rows; a human removal is a ``source = human, rejected = true`` row — the LLM
   row is kept next to it, so the UI can show "LLM suggested, you removed", and the LLM never
   re-adds the label.
-- **``paper_pool_labelings``** is one row per ``(paper_id, pool_id)``: the record that makes a
-  labelling "current" even when it produced no label. ``prompt_version`` carries the basis
-  (``|basis=full_text`` / ``|basis=abstract``, like the abstract-based type classification), so a
-  paper parked at ``needs_pdf`` is labelled from title + abstract and relabelled from the full
-  text once parsed. ``pool_version`` + ``stale`` implement "editing a pool bumps its version and
-  marks its labellings stale" (relabel is a manual bulk action).
-- **``labels``** are unique per ``(pool_id, lower(name))`` among non-merged labels (partial unique
-  index): a merged label keeps its row (``merged_into`` points at the target) and its name becomes
-  free again. ``label_aliases`` (from renames and merges) are unique per pool on ``lower(alias)``;
-  ``pool_id`` is stored on the alias row so the index does not need a join. ``embedding`` is the
-  label's pgvector embedding (name + description, ``mistral-embed``, ``EMBEDDING_DIM``) with an
-  HNSW index using ``vector_cosine_ops`` — the dedup thresholds in
+- **``paper_labelings``** is one row per paper: the record that makes a labelling "current" even
+  when it produced no label. ``prompt_version`` carries the basis (``|basis=full_text`` /
+  ``|basis=abstract``, like the abstract-based type classification), so a paper parked at
+  ``needs_pdf`` is labelled from title + abstract and relabelled from the full text once parsed.
+  ``labelling_version`` is the ``labels.labelling`` setting version the run saw; editing the
+  guidance or the budget bumps it and marks the labellings stale (relabel is the manual bulk
+  action, ``POST /labelling/label-papers``).
+- **``labels``** are unique on ``lower(name)`` among non-merged labels (partial unique index): a
+  merged label keeps its row (``merged_into`` points at the target) and its name becomes free
+  again. ``label_aliases`` (from renames and merges) are unique on ``lower(alias)``.
+  ``embedding`` is the label's pgvector embedding (name + description, ``mistral-embed``,
+  ``EMBEDDING_DIM``) with an HNSW index using ``vector_cosine_ops`` — the dedup thresholds in
   ``settings['labels.dedup']`` act on cosine similarity over it (design §6.5c).
 """
 
@@ -47,83 +48,28 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from paperz.contracts.labels import (
-    DEFAULT_MAX_LABELS_PER_PAPER,
-    LabelCreatedBy,
-    PaperLabelSource,
-)
+from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.contracts.llm import EMBEDDING_DIM
 from paperz.models import Base
 from paperz.models.enums import label_created_by, paper_label_source
 
 
-class LabelPool(Base):
-    """design §4.5 ``label_pools``: a user-defined label pool ("Topics", "Organisms / systems").
-
-    Apart from the seeded manual "My labels" pool (migration 0015), paperz starts with no pools;
-    the user creates them in the UI. Editing ``description`` or ``guidance`` bumps ``version`` and
-    marks that pool's ``paper_pool_labelings`` stale. Archiving sets ``archived_at`` instead of
-    deleting, and frees the name: the partial unique index on ``lower(name)`` covers only
-    non-archived pools.
-
-    ``auto_label = false`` is a **manual pool** (e.g. the seeded "My labels"): the LLM never
-    labels it — the ``label`` sub-step and the ``pdf_search`` abstract hook skip it, its labelling
-    is always current (no ``paper_pool_labelings`` row is needed), and "Label existing papers"
-    refuses it. Only humans put its labels on papers. Changing ``auto_label`` does not bump
-    ``version``: switching a pool from auto to manual stops future labelling but keeps the
-    existing rows.
-    """
-
-    __tablename__ = "label_pools"
-    __table_args__ = (
-        Index(
-            "uq_label_pools_name",
-            func.lower(text("name")).label("name_lower"),
-            unique=True,
-            postgresql_where=text("archived_at IS NULL"),
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
-    name: Mapped[str] = mapped_column(Text)
-    description: Mapped[str | None] = mapped_column(Text)
-    # Free-form guidance rendered into the ``label_paper`` prompt (design §6.5c).
-    guidance: Mapped[str | None] = mapped_column(Text)
-    # False = manual pool, never labelled by the LLM (migration 0015).
-    auto_label: Mapped[bool] = mapped_column(Boolean, server_default="true")
-    max_labels_per_paper: Mapped[int] = mapped_column(
-        Integer, server_default=str(DEFAULT_MAX_LABELS_PER_PAPER)
-    )
-    # Bumped whenever description/guidance changes; stored on ``paper_pool_labelings``.
-    version: Mapped[int] = mapped_column(Integer, server_default="1")
-    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
-
-
 class Label(Base):
-    """design §4.5 ``labels``: one label of a pool (migration 0012 extends the design sketch with
-    ``description``, ``embedding``/``embedding_model``, ``merged_into`` and
-    ``created_from_paper_id``).
-
-    Unique per ``(pool_id, lower(name))`` among **non-merged** labels (partial unique index), so
-    merging X into Y frees X's name. ``embedding`` (name + description, HNSW + cosine ops) drives
-    both the top-K candidate selection for large pools (``settings['labels.top_k']``) and the
-    new-label dedup thresholds (design §6.5c).
-    """
+    """design §4.5 ``labels``: one label of the library-wide vocabulary (migration 0012 created
+    it pool-scoped; migration 0022 drops ``pool_id`` and makes the name unique on ``lower(name)``
+    among **non-merged** labels — partial unique index — so merging X into Y frees X's name.
+    ``embedding`` (name + description, HNSW + cosine ops) drives both the top-K candidate selection
+    for large vocabularies (``settings['labels.top_k']``) and the new-label dedup thresholds
+    (design §6.5c)."""
 
     __tablename__ = "labels"
     __table_args__ = (
         Index(
-            "uq_labels_pool_name",
-            "pool_id",
+            "uq_labels_name",
             func.lower(text("name")).label("name_lower"),
             unique=True,
             postgresql_where=text("merged_into IS NULL"),
         ),
-        Index("ix_labels_pool_id", "pool_id"),
         Index("ix_labels_merged_into", "merged_into"),
         Index(
             "ix_labels_embedding",
@@ -134,7 +80,6 @@ class Label(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
-    pool_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("label_pools.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
@@ -159,15 +104,13 @@ class LabelAlias(Base):
     """design §4.5 ``label_aliases``: old names kept after a rename or a merge, so the LLM (and
     search) still resolves them to the label.
 
-    Unique per pool on ``lower(alias)`` — ``pool_id`` is stored on the alias row precisely so this
-    index needs no join (a merge repoints the alias rows to the target label, keeping the pool).
-    """
+    Unique on ``lower(alias)`` across the whole vocabulary (migration 0022 dropped the per-pool
+    ``pool_id`` column when the pools went away)."""
 
     __tablename__ = "label_aliases"
     __table_args__ = (
         Index(
-            "uq_label_aliases_pool_alias",
-            "pool_id",
+            "uq_label_aliases_alias",
             func.lower(text("alias")).label("alias_lower"),
             unique=True,
         ),
@@ -176,7 +119,6 @@ class LabelAlias(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
     label_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("labels.id", ondelete="CASCADE"))
-    pool_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("label_pools.id", ondelete="CASCADE"))
     alias: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -189,10 +131,10 @@ class PaperLabel(Base):
     ``rejected``, ``model`` and ``prompt_version`` to the design sketch.
 
     **Human overrides** (design §3): ``source`` is part of the uniqueness key, so one ``llm`` and
-    one ``human`` row coexist per (paper, label). (Re)labelling replaces the ``llm`` rows of a
-    pool and never touches ``human`` rows; a human removal writes
-    ``source = human, rejected = true`` and the LLM never re-adds that label to the paper. The
-    kept ``llm`` row lets the UI show "LLM suggested, you removed".
+    one ``human`` row coexist per (paper, label). (Re)labelling replaces the paper's ``llm`` rows
+    and never touches ``human`` rows; a human removal writes ``source = human, rejected = true``
+    and the LLM never re-adds that label to the paper. The kept ``llm`` row lets the UI show
+    "LLM suggested, you removed".
     """
 
     __tablename__ = "paper_labels"
@@ -222,31 +164,26 @@ class PaperLabel(Base):
     )
 
 
-class PaperPoolLabeling(Base):
-    """Migration 0012: one row per ``(paper_id, pool_id)`` — the record that
-    makes a labelling "current" even when it produced no label (the LLM may assign zero labels).
+class PaperLabeling(Base):
+    """Migration 0022: one row per paper — the record that makes the paper's labelling
+    "current" even when it produced no label (the LLM may assign zero labels).
 
-    ``pool_version`` is the ``label_pools.version`` the run saw and ``stale`` is set when the
-    pool is edited (version bump); ``prompt_version`` carries the basis, so an abstract-basis
-    labelling is redone from the full text once the paper is parsed (like the abstract-based type
-    classification). Currency (``pipeline/steps/analyze/currency.py``): model, prompt version,
-    pool version and basis match and not stale.
+    ``labelling_version`` is the ``labels.labelling`` setting version the run saw and ``stale`` is
+    set when the setting is edited (version bump); ``prompt_version`` carries the basis, so an
+    abstract-basis labelling is redone from the full text once the paper is parsed (like the
+    abstract-based type classification). Currency (``pipeline/steps/analyze/currency.py``):
+    model, prompt version, labelling version and basis match and not stale.
     """
 
-    __tablename__ = "paper_pool_labelings"
-    __table_args__ = (
-        Index("uq_paper_pool_labelings_paper_pool", "paper_id", "pool_id", unique=True),
-        # A version bump marks a whole pool's labellings stale.
-        Index("ix_paper_pool_labelings_pool_id", "pool_id"),
-    )
+    __tablename__ = "paper_labelings"
+    __table_args__ = (Index("uq_paper_labelings_paper", "paper_id", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
     paper_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
-    pool_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("label_pools.id", ondelete="CASCADE"))
     model: Mapped[str | None] = mapped_column(Text)
     # Composite prompt version incl. the basis (``|basis=...``).
     prompt_version: Mapped[str | None] = mapped_column(Text)
-    pool_version: Mapped[int | None] = mapped_column(Integer)
+    labelling_version: Mapped[int | None] = mapped_column(Integer)
     stale: Mapped[bool] = mapped_column(Boolean, server_default="false")
     labelled_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

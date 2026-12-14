@@ -112,7 +112,11 @@ class SettingKey(StrEnum):
     LABELS_DEDUP = "labels.dedup"
     """:class:`~paperz.contracts.labels.LabelDedupThresholds`: new-label dedup thresholds."""
     LABELS_TOP_K = "labels.top_k"
-    """Pools with more labels than this send only the top-K candidates to the LLM (design §6.5c)."""
+    """Vocabularies larger than this send only the top-K candidates by embedding similarity, plus
+    the whole-word text matches and the top-K most used labels (follow-up 2026-12-14)."""
+    LABELS_LABELLING = "labels.labelling"
+    """:class:`~paperz.contracts.labels.LabellingSettings`: the shared labelling configuration of
+    the one label vocabulary (seeded by migration 0022)."""
     # Seeded by migration 0017; shape in :mod:`paperz.contracts.sources`.
     PDF_RESEARCH = "pdf.research"
     """:class:`~paperz.contracts.sources.PdfResearchSchedule`: optional periodic open-access PDF
@@ -156,7 +160,7 @@ class LlmTask(StrEnum):
     EMBED = "embed"
     # Labels and review pages (design §6.5c, §6.8).
     LABEL_PAPER = "label_paper"
-    """Assign a paper labels from one pool and propose new labels."""
+    """Assign a paper labels from the library-wide vocabulary and propose new labels."""
     LABEL_DEDUP = "label_dedup"
     """Decide whether a proposed label is the same as an existing one (0.80-0.92 similarity)."""
     REVIEW_UPDATE = "review_update"

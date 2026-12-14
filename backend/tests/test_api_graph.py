@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.domain import PaperStatus, QueueItemState
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.graph.local import local_graph
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.schemas.graph import GRAPH_NODE_CAP, GraphScope, LocalGraphResponse
 from tests.test_api_analysis_support import (
@@ -206,10 +206,7 @@ async def test_reference_node_carries_no_analysis_outputs(
     # give the reference D a classification and a label (as the old exploration left behind)
     d_type = await make_paper_type(db, "survey")
     await make_classification(db, d, d_type)
-    pool = LabelPool(name="Topics", description="pool")
-    db.add(pool)
-    await db.flush()
-    label = Label(pool_id=pool.id, name="alpha", created_by=LabelCreatedBy.LLM)
+    label = Label(name="alpha", created_by=LabelCreatedBy.LLM)
     db.add(label)
     await db.flush()
     db.add(PaperLabel(paper_id=d.id, label_id=label.id, source=PaperLabelSource.LLM))

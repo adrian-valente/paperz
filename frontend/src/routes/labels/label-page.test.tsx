@@ -1,5 +1,5 @@
 /**
- * Label page tests (`/labels/$labelId`, A7, slide 09): the header (pool, creator, serif
+ * Label page tests (`/labels/$labelId`, A7, slide 09): the header (creator, serif
  * title, aliases, the quiet meta line), the build action that follows the review (Write review,
  * Rebuild review, Update now · N pending, nothing when up to date) and the More menu with every
  * other tool; the review as an article (author–year citations, unknown keys as plain text, the
@@ -18,7 +18,6 @@ import {
   makeLabel,
   makeLabeledPaper,
   makePaper,
-  makePool,
   makeReviewPage,
   makeRevision,
   mockApi,
@@ -54,10 +53,8 @@ beforeEach(() => {
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
 });
 
-const POOL = makePool({ id: "pool-0001", name: "Topics" });
 const LABEL = makeLabel({
   id: "label-0001",
-  pool_id: POOL.id,
   name: "Transformers",
   created_by: "llm",
   aliases: ["Attention models"],
@@ -75,7 +72,6 @@ const PAPER_B = makePaper({
 
 function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
   return {
-    pools: [POOL],
     labels: [LABEL],
     papers: [],
     paperLabels: {
@@ -111,13 +107,12 @@ async function openMore(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("LabelPage", () => {
-  it("renders the header: pool, creator, serif title, aliases, the quiet meta line", async () => {
+  it("renders the header: creator, serif title, aliases, the quiet meta line", async () => {
     installLabelsApi(makeDb());
     renderAt(`/labels/${LABEL.id}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Transformers" })).toBeInTheDocument();
     const main = screen.getByRole("main");
-    expect(await within(main).findByRole("link", { name: "Topics" })).toHaveAttribute("href", "/labels");
     expect(within(main).getByText(/created by LLM on/)).toBeInTheDocument();
     expect(within(main).getByText("Also called Attention models")).toBeInTheDocument();
     const meta = await screen.findByTestId("label-meta");
@@ -313,7 +308,7 @@ describe("LabelHeader — a build followed live", () => {
       baseUpdatedAt: page.updated_at,
     });
     const { queryClient } = renderWithProviders(
-      <LabelHeader label={LABEL} pool={POOL} mergedInto={null} onEditReview={() => {}} onShowHistory={() => {}} />,
+      <LabelHeader label={LABEL} mergedInto={null} onEditReview={() => {}} onShowHistory={() => {}} />,
     );
     const line = await screen.findByTestId("review-status-line");
     await waitFor(() => expect(line).toHaveTextContent("Updating the review · queued, step 1 of 3"));
@@ -359,7 +354,7 @@ describe("LabelHeader — a build followed live", () => {
       baseUpdatedAt: db.reviewPages[LABEL.id]!.updated_at,
     });
     renderWithProviders(
-      <LabelHeader label={LABEL} pool={POOL} mergedInto={null} onEditReview={() => {}} onShowHistory={() => {}} />,
+      <LabelHeader label={LABEL} mergedInto={null} onEditReview={() => {}} onShowHistory={() => {}} />,
     );
     const user = userEvent.setup();
     await waitFor(() => expect(screen.getByTestId("review-status-line")).toHaveTextContent(/Rebuilding the review/));

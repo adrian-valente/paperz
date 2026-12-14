@@ -89,10 +89,14 @@ def notes_responder(messages: Any, output_model: Any) -> BaseModel:
 
 
 def make_llm(responders: dict[LlmTask, Any] | None = None) -> FakeLlmClient:
+    from tests.test_label_substep import label_responder
+
     base: dict[LlmTask, Any] = {
         LlmTask.CLASSIFY_TYPE: classify_responder(),
         LlmTask.SUMMARIZE: summarize_responder,
         LlmTask.SUMMARIZE_SECTION_NOTES: notes_responder,
+        # one label_paper call per paper since 0022: answer with zero labels
+        LlmTask.LABEL_PAPER: label_responder(),
     }
     base.update(responders or {})
     return FakeLlmClient(base)

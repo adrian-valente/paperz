@@ -37,7 +37,6 @@ from paperz.contracts.labels import LabelCreatedBy
 from paperz.contracts.llm import DEFAULT_EMBED_MODEL
 from paperz.contracts.pipeline import StepContext, StepName
 from paperz.core.settings import Settings
-from paperz.models.labels import Label, LabelPool
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
 from paperz.pipeline.steps import _needs_pdf_classifier
@@ -109,25 +108,18 @@ async def test_papers_row_locked_across_the_label_llm_call_of_the_needs_pdf_hook
             .scalar_one()
             .id
         )
-        pool = LabelPool(name=f"Topics {uuid.uuid4().hex[:6]}", description="d")
-        session.add(pool)
-        await session.flush()
-        pool_id = pool.id
-        session.add(
-            Label(
-                pool_id=pool.id,
-                name="GNNs",
-                description="d",
-                embedding=vec(1.0),
-                embedding_model=DEFAULT_EMBED_MODEL,
-                created_by=LabelCreatedBy.USER,
-            )
+        label = await committed_db.new_label(
+            name=f"GNNs {uuid.uuid4().hex[:6]}",
+            description="d",
+            embedding=vec(1.0),
+            embedding_model=DEFAULT_EMBED_MODEL,
+            created_by=LabelCreatedBy.USER,
         )
 
     llm = BlockingLabelLlm(
         {
             LlmTask.CLASSIFY_TYPE: classify_responder("opinion"),
-            LlmTask.LABEL_PAPER: label_responder(existing=[("GNNs", 0.9, "r")]),
+            LlmTask.LABEL_PAPER: label_responder(existing=[(label.name, 0.9, "r")]),
         }
     )
     hook = _needs_pdf_classifier(llm, PROMPTS, READER)
@@ -175,9 +167,3 @@ async def test_papers_row_locked_across_the_label_llm_call_of_the_needs_pdf_hook
     finally:
         llm.release.set()
         await asyncio.wait_for(task, timeout=15)
-        # The pool was created in a committed transaction: remove it again (the fixture only
-        # cleans up papers/queue items).
-        from sqlalchemy import delete
-
-        async with committed_db.sm() as session, session.begin():
-            await session.execute(delete(LabelPool).where(LabelPool.id == pool_id))

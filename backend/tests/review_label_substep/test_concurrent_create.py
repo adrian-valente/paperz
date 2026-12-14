@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, text
 from paperz.contracts.labels import LabelCreatedBy
 from paperz.contracts.llm import DEFAULT_EMBED_MODEL
 from paperz.labels.dedup import create_label
-from paperz.models.labels import Label, LabelPool
+from paperz.models.labels import Label
 from tests.test_label_substep import vec
 from tests.test_queue_support import CommittedDB
 from tests.test_queue_support import committed_db as committed_db  # fixture re-export
@@ -56,21 +56,12 @@ async def test_create_label_conflict_across_two_real_transactions(
         abstract="x " * 80,
     )
     sm = committed_db.sm
-    async with sm() as session, session.begin():
-        pool = LabelPool(name=f"Topics {uuid.uuid4().hex[:6]}", description="d")
-        session.add(pool)
-        await session.flush()
-        pool_id = pool.id
     try:
         # Worker A: open transaction, insert the label (uncommitted).
         session_a = sm()
         await session_a.begin()
-        pool_a = (
-            await session_a.execute(select(LabelPool).where(LabelPool.id == pool_id))
-        ).scalar_one()
         row_a, created_a = await create_label(
             session_a,
-            pool=pool_a,
             name="Diffusion Models",
             description="winner",
             embedding=vec(1.0),
@@ -85,12 +76,8 @@ async def test_create_label_conflict_across_two_real_transactions(
             session_b = sm()
             await session_b.begin()
             try:
-                pool_b = (
-                    await session_b.execute(select(LabelPool).where(LabelPool.id == pool_id))
-                ).scalar_one()
                 row_b, created_b = await create_label(
                     session_b,
-                    pool=pool_b,
                     name="diffusion   models",
                     description="loser",
                     embedding=vec(0.0),
@@ -116,7 +103,7 @@ async def test_create_label_conflict_across_two_real_transactions(
 
         async with sm() as session, session.begin():
             labels = (
-                (await session.execute(select(Label).where(Label.pool_id == pool_id)))
+                (await session.execute(select(Label).where(Label.name == "Diffusion Models")))
                 .scalars()
                 .all()
             )
@@ -124,4 +111,4 @@ async def test_create_label_conflict_across_two_real_transactions(
             assert labels[0].created_by is LabelCreatedBy.LLM
     finally:
         async with sm() as session, session.begin():
-            await session.execute(delete(LabelPool).where(LabelPool.id == pool_id))
+            await session.execute(delete(Label).where(Label.name == "Diffusion Models"))

@@ -31,7 +31,7 @@ from sqlalchemy.pool import NullPool
 from paperz.contracts.domain import PaperStatus
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource, ReviewBuildMode, ReviewTrigger
 from paperz.core.settings import Settings
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.models.reviews import ReviewBuildRun, ReviewPage, ReviewPageRevision
 from paperz.models.users import User
@@ -55,7 +55,6 @@ class RealDbs:
             async_sessionmaker(e, expire_on_commit=False) for e in self.engines
         ]
         self.user_id = uuid4()
-        self.pool_id = uuid4()
         self.label_id = uuid4()
         self.paper_id = uuid4()
 
@@ -70,7 +69,6 @@ class RealDbs:
             await s.execute(delete(PaperLabel).where(PaperLabel.paper_id == self.paper_id))
             await s.execute(delete(Paper).where(Paper.id == self.paper_id))
             await s.execute(delete(Label).where(Label.id == self.label_id))
-            await s.execute(delete(LabelPool).where(LabelPool.id == self.pool_id))
             await s.execute(delete(User).where(User.id == self.user_id))
         for e in self.engines:
             await e.dispose()
@@ -87,12 +85,9 @@ class RealDbs:
                     role="admin",
                 )
             )
-            s.add(LabelPool(id=self.pool_id, name=f"pool-{self.pool_id}"))
-            await s.flush()
             s.add(
                 Label(
                     id=self.label_id,
-                    pool_id=self.pool_id,
                     name="race-label",
                     created_by=LabelCreatedBy.USER,
                 )

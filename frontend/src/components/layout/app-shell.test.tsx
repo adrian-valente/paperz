@@ -11,7 +11,7 @@ import * as authApi from "@/api/auth-api";
 import {
   installShellBackend,
   installShellDomStubs,
-  pool,
+  label,
   resetShellState,
   SHELL_ADMIN,
   stubWindowWidth,
@@ -45,7 +45,7 @@ beforeEach(() => {
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installShellBackend({
     counts: { all: 3, needs_pdf: 0, labels: {} },
-    pools: [pool("pool-topics", "Topics")],
+    labels: [label("label-topics", "Topics")],
   });
 });
 

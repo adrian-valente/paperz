@@ -21,7 +21,6 @@ from tests.test_reviews_support import (
     make_label,
     make_page,
     make_paper,
-    make_pool,
     make_run,
     make_summary,
     review_prompts,
@@ -46,8 +45,7 @@ pytestmark = pytest.mark.db
 
 
 async def _label_with_papers(db_session: AsyncSession, n: int) -> Label:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "diffusion")
+    label = await make_label(db_session, "diffusion")
     for i in range(1, n + 1):
         paper = await make_paper(db_session, f"d{i}", title=f"Paper {i}")
         await make_summary(db_session, paper)

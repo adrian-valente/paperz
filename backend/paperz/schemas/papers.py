@@ -6,10 +6,10 @@ IDs are reused from ``paperz.contracts`` so the API, the pipeline and the fronte
 client all share one definition.
 
 The paper-side label projections live here too — :class:`PaperLabelChip` (library rows),
-:class:`PaperLabelOut` / :class:`PaperLabelPoolOut` (``PaperDetail.labels`` grouped by pool) and
-:class:`LabeledPaperOut` (a label's papers) — so :mod:`paperz.schemas.labels` can import them
-without a circular import (the same direction as :mod:`paperz.schemas.queue`). The
-pool/label/backfill models are in :mod:`paperz.schemas.labels`.
+:class:`PaperLabelOut` (``PaperDetail.labels``, flat) and :class:`LabeledPaperOut` (a label's
+papers) — so :mod:`paperz.schemas.labels` can import them without a circular import (the same
+direction as :mod:`paperz.schemas.queue`). The label/settings/backfill models are in
+:mod:`paperz.schemas.labels`.
 """
 
 from datetime import date, datetime
@@ -65,22 +65,17 @@ class ArtifactOut(BaseModel):
 
 class PaperLabelChip(BaseModel):
     """One label chip on a library row (``PaperListItem.labels``) —
-    deliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is
-    included so the chip can be colored per pool without a second fetch."""
+    deliberately compact (id, name) so a 50-row page stays small."""
 
-    label_id: UUID
+    id: UUID
     name: str
-    pool_id: UUID
 
 
 class PaperLabelOut(BaseModel):
-    """One label assignment of a paper, inside its pool group
-    (``PaperDetail.labels``)."""
+    """One label assignment of a paper (``PaperDetail.labels``, a flat list)."""
 
     label_id: UUID
     name: str
-    pool_id: UUID
-    pool_name: str | None = None
     source: PaperLabelSource
     """Who put the label on the paper: ``human`` for a user add, ``llm`` for the labelling
     sub-step. Human rows are never modified by (re)labelling."""
@@ -96,15 +91,6 @@ class PaperLabelOut(BaseModel):
     """True when a human removed the label from the paper: the row is then shown as removed,
     with ``source``/``confidence``/``rationale``/``basis`` carrying the stored LLM suggestion so
     the UI can offer "re-add" (the LLM never re-adds a human-removed label)."""
-
-
-class PaperLabelPoolOut(BaseModel):
-    """The paper's labels of one pool — ``PaperDetail.labels`` is
-    grouped by pool so the paper page can render one section per pool."""
-
-    pool_id: UUID
-    pool_name: str | None = None
-    labels: list[PaperLabelOut] = Field(default_factory=list)
 
 
 class PaperListItem(BaseModel):
@@ -273,8 +259,8 @@ class PaperDetail(BaseModel):
     changed (prompt version / taxonomy version / model / inputs) — computed with the same rules
     the analyze sub-steps use for ``is_current``. The paper page marks each output individually
     instead of one global stale banner."""
-    labels: list[PaperLabelPoolOut] = Field(default_factory=list)
-    """The paper's labels grouped by pool (empty for a reference), each with
+    labels: list[PaperLabelOut] = Field(default_factory=list)
+    """The paper's labels (flat; empty for a reference), each with
     source (llm/human), confidence, rationale, basis and the removed marker for labels a human
     removed (shown with the LLM suggestion, so the UI can offer "re-add")."""
     queue: PaperQueueStatus | None = None

@@ -44,7 +44,7 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
-from paperz.models.labels import PaperPoolLabeling
+from paperz.models.labels import PaperLabeling
 from paperz.models.llm import PromptTemplate
 from paperz.models.papers import Citation, Paper
 
@@ -167,8 +167,8 @@ async def remark_stale(session: AsyncSession) -> None:
 async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
     """**Library** papers that have at least one stale analysis output (any table) — the
     ``stale`` reprocess filter's core predicate. Citation classifications hang off
-    ``citations``, so the paper is the edge's ``citing_id``. A labelling marked stale (its
-    pool's description or guidance changed) counts too. Stale rows on references stay in the
+    ``citations``, so the paper is the edge's ``citing_id``. A labelling marked stale (the
+    ``labels.labelling`` setting changed) counts too. Stale rows on references stay in the
     database but never count (admin staleness is library-only, sprint 6 library model)."""
     library_ids = select(Paper.id).where(Paper.in_library.is_(True))
     ids: set[UUID] = set()
@@ -184,9 +184,9 @@ async def stale_paper_ids(session: AsyncSession) -> set[UUID]:
             CitationClassification.stale.is_(True),
             Citation.citing_id.in_(library_ids),
         ),
-        select(PaperPoolLabeling.paper_id).where(
-            PaperPoolLabeling.stale.is_(True),
-            PaperPoolLabeling.paper_id.in_(library_ids),
+        select(PaperLabeling.paper_id).where(
+            PaperLabeling.stale.is_(True),
+            PaperLabeling.paper_id.in_(library_ids),
         ),
     ):
         ids.update((await session.execute(stmt)).scalars().all())

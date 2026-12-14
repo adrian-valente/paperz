@@ -4,7 +4,7 @@
  * The other buttons come from `components/papers/paper-ui.ts`.
  */
 
-/** The outlined small tag (`rr-tag`): pool names, "LLM" / "you", "manual", "archived". */
+/** The outlined small tag (`rr-tag`): "LLM" / "you" on label rows. */
 export const TAG =
   "inline-flex h-5 shrink-0 items-center rounded-xs px-[7px] text-[0.6875rem] font-semibold tracking-[0.02em] whitespace-nowrap text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]";
 

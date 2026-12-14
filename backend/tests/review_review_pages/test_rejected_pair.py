@@ -33,7 +33,6 @@ from tests.test_reviews_support import (
     make_label,
     make_page,
     make_paper,
-    make_pool,
     make_run,
     make_summary,
     prompt_texts,
@@ -62,8 +61,7 @@ async def _removed_paper_setup(
 ) -> tuple[Label, Paper]:
     """One label, one paper in the post-removal state: llm row (kept, rejected=false) + human
     rejected row, both at FROZEN_NOW."""
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "removed-paper")
+    label = await make_label(db_session, "removed-paper")
     paper = await make_paper(db_session, "gone1", title="Removed paper")
     await make_summary(db_session, paper)
     await add_paper_label(db_session, paper, label, at=FROZEN_NOW)  # the kept llm row

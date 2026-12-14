@@ -117,7 +117,7 @@ function mockApi(overview: QueueOverview) {
       const counts = { all: 3, needs_pdf: 0, labels: {} };
       return Promise.resolve({ data: counts, error: undefined, response: new Response("{}") });
     }
-    if (path === "/api/v1/label-pools") {
+    if (path === "/api/v1/labels") {
       return Promise.resolve({ data: { items: [] }, error: undefined, response: new Response("{}") });
     }
     return Promise.reject(new Error(`unexpected GET ${path}`));

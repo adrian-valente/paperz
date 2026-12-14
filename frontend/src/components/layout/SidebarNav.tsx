@@ -2,7 +2,7 @@
  * The source list (A1, slide 02): places, not features. Top: the app name and the collapse
  * button, then the search field (`/` focuses it). LIBRARY: All (every library paper, its
  * default view) and Needs PDF with their counts (`GET /papers/counts`). LABELS: one disclosure
- * group per active pool, then All labels. VIEWS: Graph, and Activity with a live ring while
+ * group over the whole vocabulary (the busiest labels first), then All labels. VIEWS: Graph, and Activity with a live ring while
  * the queue works. Foot: Settings, the user menu and the attribution. The active place follows
  * the URL. The routes are defined in `src/router.tsx`; this only links to them.
  *

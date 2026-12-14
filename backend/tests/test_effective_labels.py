@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.graph.local import _effective_label_ids
 from paperz.labels import service as label_service
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.queue.service import list_item
 from paperz.reviews.queries import label_paper_rows, pending_label_count, pending_labels
@@ -34,18 +34,8 @@ from tests.test_api_analysis_support import make_paper
 pytestmark = pytest.mark.db
 
 
-async def _pool(db: AsyncSession) -> LabelPool:
-    pool = LabelPool(name="Topics", description="Agreement pool")
-    db.add(pool)
-    await db.flush()
-    return pool
-
-
-async def _label(
-    db: AsyncSession, pool: LabelPool, name: str, *, merged_into: UUID | None = None
-) -> Label:
+async def _label(db: AsyncSession, name: str, *, merged_into: UUID | None = None) -> Label:
     label = Label(
-        pool_id=pool.id,
         name=name,
         description=name,
         created_by=LabelCreatedBy.LLM,
@@ -90,13 +80,12 @@ async def _fixture(db: AsyncSession) -> tuple[dict[str, Paper], dict[str, Label]
     - ``chained``: an LLM row on ``D`` (``D`` -> ``F``) — reported under ``F``;
     - ``rejected_only``: a rejected human row on ``A`` alone — not effective.
     """
-    pool = await _pool(db)
-    label_a = await _label(db, pool, "alpha")
-    label_c = await _label(db, pool, "gamma")
-    label_b = await _label(db, pool, "beta", merged_into=label_c.id)
-    label_f = await _label(db, pool, "zeta")
-    label_e = await _label(db, pool, "epsilon", merged_into=label_f.id)
-    label_d = await _label(db, pool, "delta", merged_into=label_f.id)
+    label_a = await _label(db, "alpha")
+    label_c = await _label(db, "gamma")
+    label_b = await _label(db, "beta", merged_into=label_c.id)
+    label_f = await _label(db, "zeta")
+    label_e = await _label(db, "epsilon", merged_into=label_f.id)
+    label_d = await _label(db, "delta", merged_into=label_f.id)
 
     papers = {
         name: await make_paper(db, title=name)
@@ -136,9 +125,7 @@ async def _chips(db: AsyncSession, papers: dict[str, Paper]) -> dict[str, set[UU
     items = [list_item(paper, []) for paper in papers.values()]
     items = await label_service.attach_label_chips(db, items)
     by_id = {item.id: item for item in items}
-    return {
-        name: {chip.label_id for chip in by_id[paper.id].labels} for name, paper in papers.items()
-    }
+    return {name: {chip.id for chip in by_id[paper.id].labels} for name, paper in papers.items()}
 
 
 async def _review_rows(db: AsyncSession, label_id: UUID) -> set[UUID]:

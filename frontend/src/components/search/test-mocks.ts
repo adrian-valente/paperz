@@ -51,7 +51,7 @@ export function makeResult(overrides: Partial<SearchResult> = {}): SearchResult 
       year: 2017,
       venue: "NeurIPS",
       primary_type: { key: "method", name: "Method / tool / algorithm" },
-      labels: [{ label_id: "label-1", name: "Transformers", pool_id: "pool-1" }],
+      labels: [{ id: "label-1", name: "Transformers" }],
     }),
     score: 0.0328,
     matched_by: ["fulltext", "semantic"],

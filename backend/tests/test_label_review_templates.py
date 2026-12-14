@@ -33,7 +33,6 @@ from paperz.llm.defaults import (
     LabelDedupInput,
     LabelledPaperView,
     LabelPaperInput,
-    LabelPoolView,
     ReviewEdgeView,
     ReviewNotesInput,
     ReviewPaperView,
@@ -63,13 +62,12 @@ NEW_TASKS = [
 CITATION_RE = re.compile(r"\[@([^\]]+)\]")
 
 
+GUIDANCE = "Prefer broad, reusable labels; no label for a single paper."
+
+
 def _label_paper_input(*, abstract_basis: bool = False) -> LabelPaperInput:
     return LabelPaperInput(
-        pool=LabelPoolView(
-            name="Topics",
-            description="The main research topics of the library.",
-            guidance="Prefer broad, reusable labels; no label for a single paper.",
-        ),
+        guidance=GUIDANCE,
         paper=LabelledPaperView(
             title="Attention Is All You Need",
             abstract="We propose the Transformer, a model based on attention.",
@@ -226,9 +224,10 @@ def test_label_paper_renders_from_typed_input() -> None:
     messages = render_label_paper(ALL_DEFAULT_TEMPLATES_BY_TASK[LlmTask.LABEL_PAPER], inp)
     assert [m["role"] for m in messages] == ["system", "user"]
     system, user = messages[0]["content"], messages[1]["content"]
-    assert "### Topics" in system
-    assert "Prefer broad, reusable labels" in system  # pool guidance rendered
+    assert "ONE label vocabulary" in system
+    assert "Prefer broad, reusable labels" in system  # guidance rendered
     assert "at most 3 labels" in system  # max_labels rendered
+    assert "3 to 6" in system  # the "usually 3 to 6" hint
     assert "### Graph Neural Networks" in system and "Aliases: GNNs" in system
     assert "Attention Is All You Need" in user
     assert "tldr: A sequence model based only on attention." in user
@@ -243,7 +242,7 @@ def test_label_paper_renders_from_typed_input() -> None:
 def test_label_paper_abstract_basis_renders_title_and_abstract_only() -> None:
     inp = _label_paper_input(abstract_basis=True)
     inp = LabelPaperInput(
-        pool=inp.pool,
+        guidance=inp.guidance,
         paper=LabelledPaperView(title=inp.paper.title, abstract=inp.paper.abstract),
         candidates=inp.candidates,
         max_labels=inp.max_labels,
@@ -257,28 +256,28 @@ def test_label_paper_abstract_basis_renders_title_and_abstract_only() -> None:
     assert "We propose the Transformer" in user
 
 
-def test_label_paper_empty_pool_renders_the_no_candidates_branch() -> None:
+def test_label_paper_empty_vocabulary_renders_the_no_candidates_branch() -> None:
     inp = LabelPaperInput(
-        pool=LabelPoolView(name="Empty", description="d"),
+        guidance=GUIDANCE,
         paper=LabelledPaperView(title="T", abstract="A"),
         candidates=(),
         max_labels=5,
     )
     messages = render_label_paper(ALL_DEFAULT_TEMPLATES_BY_TASK[LlmTask.LABEL_PAPER], inp)
-    assert "no labels in this pool yet" in messages[0]["content"]
+    assert "no labels in the vocabulary yet" in messages[0]["content"]
 
 
 def test_label_paper_input_validates() -> None:
     with pytest.raises(ValueError):
         LabelPaperInput(
-            pool=LabelPoolView(name="P", description="d"),
+            guidance=GUIDANCE,
             paper=LabelledPaperView(title="T", abstract="A"),
             candidates=(),
             max_labels=0,
         )
     with pytest.raises(ValueError):
         LabelPaperInput(
-            pool=LabelPoolView(name="P", description="d"),
+            guidance=GUIDANCE,
             paper=LabelledPaperView(title="T", abstract="A"),
             candidates=(LabelCandidate(name=" ", description="d"),),
             max_labels=1,
@@ -459,8 +458,8 @@ def test_templates_render_strictly_a_missing_variable_is_a_loud_error(
 async def test_load_and_render_helpers_use_the_active_repo_row() -> None:
     repo = InMemoryPromptRepo(list(ALL_DEFAULT_TEMPLATES))
     messages, version = await load_and_render_label_paper(repo, _label_paper_input())
-    assert version == "label_paper@v1"
-    assert "### Topics" in messages[0]["content"]
+    assert version == "label_paper@v2"
+    assert "Existing labels of the vocabulary" in messages[0]["content"]
     messages, version = await load_and_render_label_dedup(repo, _label_dedup_input())
     assert version == "label_dedup@v1"
     assert "### Graph Transformers" in messages[1]["content"]
@@ -470,8 +469,8 @@ async def test_load_and_render_helpers_use_the_active_repo_row() -> None:
     assert version == "review_notes@v1"
     messages, version = await load_and_render_review_rebuild(repo, _review_rebuild_input())
     assert version == "review_rebuild@v1"
-    # taxonomy versions (e.g. the pool version) join the composite prompt_version
+    # taxonomy versions join the composite prompt_version
     _, version = await load_and_render_label_paper(
-        repo, _label_paper_input(), taxonomy_versions={"label_pools": 3}
+        repo, _label_paper_input(), taxonomy_versions={"paper_types": 3}
     )
-    assert version == "label_paper@v1|label_pools@v3"
+    assert version == "label_paper@v2|paper_types@v3"

@@ -23,7 +23,6 @@ from tests.test_labels_service import (
     make_label,
     make_paper,
     make_paper_label,
-    make_pool,
     make_review_page,
     make_user,
 )
@@ -35,9 +34,8 @@ async def test_merge_without_source_page_creates_no_page_row(
     db_session: AsyncSession,
 ) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
+    x = await make_label(db_session, "X")
+    y = await make_label(db_session, "Y")
     paper = await make_paper(db_session)
     await make_paper_label(db_session, paper, x, confidence=0.9)
     publisher = FakePublisher()
@@ -56,9 +54,8 @@ async def test_merge_with_both_pages_keeps_target_content_appends_history_and_fl
     db_session: AsyncSession,
 ) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
+    x = await make_label(db_session, "X")
+    y = await make_label(db_session, "Y")
     await make_review_page(db_session, x, content_md="# X review")
     await make_review_page(db_session, y, content_md="# Y review", needs_full_rebuild=False)
     publisher = FakePublisher()

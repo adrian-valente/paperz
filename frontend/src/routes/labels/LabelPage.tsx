@@ -1,7 +1,7 @@
 /**
  * Label page (`/labels/$labelId`; A7, slide 09): a page you read.
  *
- * - The header (`LabelHeader`): pool and creator, the serif title, aliases and description, one
+ * - The header (`LabelHeader`): the creator, the serif title, aliases and description, one
  *   quiet meta line, one action row (the build action and the More menu with every other tool),
  *   the live status line of a build.
  * - The review as an article (`ReviewSection`): the essay with author–year citations and their
@@ -29,9 +29,8 @@ import {
   labelPaperEntries,
   useLabelDetail,
   useLabelDetailPapers,
-  useLabelPools,
   useLoadAllLabelPapers,
-  usePoolLabels,
+  useVocabulary,
   type LabelOut,
 } from "@/components/labels/use-labels";
 import { ApiRequestError } from "@/components/papers/use-papers";
@@ -137,10 +136,10 @@ function LabelStack({ label, detail }: { label: LabelOut; detail: ReturnType<typ
 }
 
 function LabelContent({ label, detail }: { label: LabelOut; detail: ReturnType<typeof useLabelDetail> }) {
-  const pools = useLabelPools(true);
-  const pool = pools.data?.find((candidate) => candidate.id === label.pool_id);
-  const poolLabels = usePoolLabels(label.pool_id, { enabled: label.merged_into != null });
-  const mergedInto = poolLabels.data?.find((candidate) => candidate.id === label.merged_into) ?? null;
+  const vocabulary = useVocabulary({ enabled: label.merged_into != null });
+  const mergedInto =
+    (vocabulary.data?.items.find((candidate) => candidate.id === label.merged_into) ??
+      null) as LabelOut | null;
   const [editing, setEditing] = useState(false);
   const rows = useLabelDetailPapers(detail);
   const citationLookup = useMemo(() => papersByCitationKey(rows.map((row) => row.paper)), [rows]);
@@ -149,7 +148,6 @@ function LabelContent({ label, detail }: { label: LabelOut; detail: ReturnType<t
     <>
       <LabelHeader
         label={label}
-        pool={pool}
         mergedInto={mergedInto}
         onEditReview={() => {
           setEditing(true);

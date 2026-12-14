@@ -7,8 +7,8 @@ model's JSON schema as ``response_format``, and the model class name as ``json_s
 The answers must validate against the Pydantic output models and behave as documented:
 
 - ``label_paper`` proposes new Title-Case labels from the title's content words on an empty
- pool, prefers existing candidates (matched through names *and* aliases) that share a word
- with the title/tldr, respects the prompt's ``max_labels`` cap, and reports confidence in
+ vocabulary, prefers existing candidates (matched through names *and* aliases) that share a
+ word with the title/tldr, respects the prompt's ``max_labels`` cap, and reports confidence in
  [0.5, 0.95];
 - ``label_dedup`` answers ``same`` exactly when the two names share their first word;
 - ``review_update`` / ``review_rebuild`` write the default Markdown sections citing only the
@@ -34,13 +34,12 @@ from paperz.devtools.mock_llm import (
 from paperz.devtools.mock_sources import create_app
 from paperz.llm.defaults.labels import (
     LABEL_DEDUP_TEMPLATE,
-    LABEL_PAPER_TEMPLATE,
+    LABEL_PAPER_TEMPLATE_V2,
     DedupLabelView,
     LabelCandidate,
     LabelDedupInput,
     LabelledPaperView,
     LabelPaperInput,
-    LabelPoolView,
     render_label_dedup,
     render_label_paper,
 )
@@ -93,20 +92,15 @@ def _complete(body: dict[str, Any]) -> dict[str, Any]:
     return content
 
 
+GUIDANCE = "Short, reusable names; prefer existing labels."
+
+
 def _label_paper_body(
     inp: LabelPaperInput,
     *,
     model_cls: type[Any] = LabelPaperOutput,
 ) -> dict[str, Any]:
-    return _chat_body(render_label_paper(LABEL_PAPER_TEMPLATE, inp), model_cls)
-
-
-def _pool() -> LabelPoolView:
-    return LabelPoolView(
-        name="Topics",
-        description="Main topics of the library.",
-        guidance="Short, reusable names; prefer existing labels.",
-    )
+    return _chat_body(render_label_paper(LABEL_PAPER_TEMPLATE_V2, inp), model_cls)
 
 
 def _paper(title: str = SEED_TITLE) -> LabelledPaperView:
@@ -123,9 +117,9 @@ def _paper(title: str = SEED_TITLE) -> LabelledPaperView:
 # --- label_paper ---------------------------------------------------------------------------
 
 
-def test_label_paper_proposes_new_labels_from_title_words_on_an_empty_pool() -> None:
+def test_label_paper_proposes_new_labels_from_title_words_on_an_empty_vocabulary() -> None:
     body = _label_paper_body(
-        LabelPaperInput(pool=_pool(), paper=_paper(), candidates=(), max_labels=5)
+        LabelPaperInput(guidance=GUIDANCE, paper=_paper(), candidates=(), max_labels=5)
     )
     content = _complete(body)
     output = LabelPaperOutput.model_validate(content)
@@ -146,7 +140,7 @@ def test_label_paper_prefers_candidates_sharing_a_word_with_title_or_tldr() -> N
         LabelCandidate(name="Quantum Computing", description="Quantum stuff."),
     )
     body = _label_paper_body(
-        LabelPaperInput(pool=_pool(), paper=_paper(), candidates=candidates, max_labels=5)
+        LabelPaperInput(guidance=GUIDANCE, paper=_paper(), candidates=candidates, max_labels=5)
     )
     output = LabelPaperOutput.model_validate(_complete(body))
     # "Federated" is an alias of "Federated Learning": the canonical name is returned.
@@ -162,7 +156,7 @@ def test_label_paper_matches_on_tldr_words_when_the_title_shares_nothing() -> No
     # tldr mentions "contrastive"; the candidate is "Contrastive Learning".
     candidates = (LabelCandidate(name="Contrastive Learning", description="Contrastive stuff."),)
     body = _label_paper_body(
-        LabelPaperInput(pool=_pool(), paper=paper, candidates=candidates, max_labels=5)
+        LabelPaperInput(guidance=GUIDANCE, paper=paper, candidates=candidates, max_labels=5)
     )
     output = LabelPaperOutput.model_validate(_complete(body))
     assert [label.name for label in output.existing_labels] == ["Contrastive Learning"]
@@ -176,14 +170,14 @@ def test_label_paper_respects_the_max_labels_cap() -> None:
         LabelCandidate(name="Contrastive", description="y"),
     )
     body = _label_paper_body(
-        LabelPaperInput(pool=_pool(), paper=_paper(), candidates=candidates, max_labels=1)
+        LabelPaperInput(guidance=GUIDANCE, paper=_paper(), candidates=candidates, max_labels=1)
     )
     output = LabelPaperOutput.model_validate(_complete(body))
     assert len(output.existing_labels) + len(output.new_labels) == 1
 
-    # Empty pool with max_labels = 1: exactly one new label is proposed.
+    # Empty vocabulary with max_labels = 1: exactly one new label is proposed.
     body = _label_paper_body(
-        LabelPaperInput(pool=_pool(), paper=_paper(), candidates=(), max_labels=1)
+        LabelPaperInput(guidance=GUIDANCE, paper=_paper(), candidates=(), max_labels=1)
     )
     output = LabelPaperOutput.model_validate(_complete(body))
     assert len(output.new_labels) == 1
@@ -199,7 +193,7 @@ def test_label_paper_never_duplicates_candidate_names_or_aliases() -> None:
         ),
     )
     body = _label_paper_body(
-        LabelPaperInput(pool=_pool(), paper=_paper(), candidates=candidates, max_labels=5)
+        LabelPaperInput(guidance=GUIDANCE, paper=_paper(), candidates=candidates, max_labels=5)
     )
     output = LabelPaperOutput.model_validate(_complete(body))
     names = [label.name for label in output.existing_labels] + [
@@ -360,7 +354,7 @@ async def test_sprint3_answer_served_over_http() -> None:
         transport=httpx.ASGITransport(app=app), base_url="http://mock.test"
     ) as client:
         body = _label_paper_body(
-            LabelPaperInput(pool=_pool(), paper=_paper(), candidates=(), max_labels=3)
+            LabelPaperInput(guidance=GUIDANCE, paper=_paper(), candidates=(), max_labels=3)
         )
         response = await client.post("/llm/v1/chat/completions", json=body)
         assert response.status_code == 200

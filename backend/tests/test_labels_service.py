@@ -1,5 +1,5 @@
-"""Labels service tests: label pools, labels, merges, paper labels, library filters and the
-labelling backfill.
+"""Labels service tests: the one label vocabulary, merges, paper labels, library filters, the
+labelling settings and the labelling backfill.
 
 Each test runs inside the ``db_session`` fixture's transaction, rolled back after the test.
 """
@@ -30,11 +30,12 @@ from paperz.contracts.labels import (
     ReviewAuthor,
     ReviewTrigger,
 )
+from paperz.contracts.llm import DEFAULT_LLM_MODEL
 from paperz.contracts.pipeline import Priority, StepName
 from paperz.labels import service
 from paperz.labels.service import LabelsError
 from paperz.models.analysis import PaperClassification, PaperType
-from paperz.models.labels import Label, LabelAlias, LabelPool, PaperLabel, PaperPoolLabeling
+from paperz.models.labels import Label, LabelAlias, PaperLabel, PaperLabeling
 from paperz.models.llm import LlmUsage
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
@@ -43,8 +44,6 @@ from paperz.models.users import User
 from paperz.schemas.analysis import ClassificationBasis
 from paperz.schemas.labels import (
     LabelCreate,
-    LabelPoolCreate,
-    LabelPoolUpdate,
     LabelUpdate,
     PaperLabelAddRequest,
 )
@@ -84,17 +83,9 @@ async def make_paper(db_session: AsyncSession, title: str = "A paper", **kwargs:
     return paper
 
 
-async def make_pool(db_session: AsyncSession, name: str = "Topics", **kwargs: Any) -> LabelPool:
-    kwargs.setdefault("description", f"{name} pool")
-    pool = LabelPool(name=name, **kwargs)
-    db_session.add(pool)
-    await db_session.flush()
-    return pool
-
-
-async def make_label(db_session: AsyncSession, pool: LabelPool, name: str, **kwargs: Any) -> Label:
+async def make_label(db_session: AsyncSession, name: str, **kwargs: Any) -> Label:
     kwargs.setdefault("created_by", LabelCreatedBy.LLM)
-    label = Label(pool_id=pool.id, name=name, **kwargs)
+    label = Label(name=name, **kwargs)
     db_session.add(label)
     await db_session.flush()
     return label
@@ -109,7 +100,7 @@ async def make_paper_label(
     rejected: bool = False,
     confidence: float | None = None,
     rationale: str | None = None,
-    prompt_version: str | None = "label_paper@v1",
+    prompt_version: str | None = "label_paper@v2",
     **kwargs: Any,
 ) -> PaperLabel:
     row = PaperLabel(
@@ -130,19 +121,17 @@ async def make_paper_label(
 async def make_labelling(
     db_session: AsyncSession,
     paper: Paper,
-    pool: LabelPool,
     *,
     stale: bool = False,
-    pool_version: int | None = 1,
-    prompt_version: str | None = "label_paper@v1",
-    model: str = "mistral-large-4",
-) -> PaperPoolLabeling:
-    row = PaperPoolLabeling(
+    labelling_version: int | None = 1,
+    prompt_version: str | None = "label_paper@v2",
+    model: str = DEFAULT_LLM_MODEL,
+) -> PaperLabeling:
+    row = PaperLabeling(
         paper_id=paper.id,
-        pool_id=pool.id,
         model=model,
         prompt_version=prompt_version,
-        pool_version=pool_version,
+        labelling_version=labelling_version,
         stale=stale,
     )
     db_session.add(row)
@@ -213,101 +202,6 @@ async def _paper_ids(db_session: AsyncSession, fragment: Any) -> set[UUID]:
     }
 
 
-# --------------------------------------------------------------------------- pools
-# ---------------------------------------------------------------------------
-
-
-async def test_create_pool_starts_empty_at_version_1(db_session: AsyncSession) -> None:
-    pool = await service.create_pool(
-        db_session,
-        LabelPoolCreate(name="Topics", description="d", guidance="g", max_labels_per_paper=3),
-    )
-    assert pool.version == 1
-    assert pool.label_count == 0
-    assert pool.archived_at is None
-    assert pool.max_labels_per_paper == 3
-
-
-async def test_create_pool_name_collision_is_case_insensitive(
-    db_session: AsyncSession,
-) -> None:
-    await make_pool(db_session, name="Topics")
-    with pytest.raises(LabelsError) as exc:
-        await service.create_pool(db_session, LabelPoolCreate(name="TOPICS"))
-    assert exc.value.status_code == 409
-
-
-async def test_archived_pool_frees_its_name(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session, name="Topics")
-    archived = await service.archive_pool(db_session, pool.id)
-    assert archived.archived_at is not None
-    again = await service.create_pool(db_session, LabelPoolCreate(name="topics"))
-    assert again.name == "topics"
-
-
-async def test_list_pools_active_first_then_archived_by_name(db_session: AsyncSession) -> None:
-    # Migration 0015 seeds a "My labels" pool into the migrated test database; drop it inside
-    # this test's rolled-back transaction so the exact-list assertions below stay meaningful.
-    await db_session.execute(delete(LabelPool).where(LabelPool.name == "My labels"))
-    zeta = await make_pool(db_session, name="Zeta")
-    await make_pool(db_session, name="alpha")
-    old = await make_pool(db_session, name="Old")
-    await service.archive_pool(db_session, old.id)
-    await make_label(db_session, zeta, "L1")
-
-    active = await service.list_pools(db_session, include_archived=False)
-    assert [p.name for p in active] == ["alpha", "Zeta"]
-    assert active[1].label_count == 1
-    all_pools = await service.list_pools(db_session, include_archived=True)
-    assert [p.name for p in all_pools] == ["alpha", "Zeta", "Old"]
-    assert all_pools[2].archived_at is not None
-
-
-async def test_update_pool_description_bumps_version_and_marks_labellings_stale(
-    db_session: AsyncSession,
-) -> None:
-    pool = await make_pool(db_session, name="Topics", description="old")
-    paper = await make_paper(db_session)
-    await make_labelling(db_session, paper, pool, pool_version=1)
-
-    updated = await service.update_pool(
-        db_session, pool.id, LabelPoolUpdate(description="new", max_labels_per_paper=7)
-    )
-    assert updated.version == 2
-    assert updated.max_labels_per_paper == 7
-    labelling = (
-        await db_session.execute(
-            select(PaperPoolLabeling)
-            .where(PaperPoolLabeling.paper_id == paper.id)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-    assert labelling.stale is True
-
-    # A name-only change does not bump the version.
-    updated = await service.update_pool(db_session, pool.id, LabelPoolUpdate(name="Renamed"))
-    assert updated.version == 2
-    assert updated.name == "Renamed"
-    # Setting the same description again does not bump either.
-    updated = await service.update_pool(db_session, pool.id, LabelPoolUpdate(description="new"))
-    assert updated.version == 2
-
-
-async def test_update_pool_404_and_409(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session, name="Topics")
-    other = await make_pool(db_session, name="Other")
-    with pytest.raises(LabelsError) as exc:
-        await service.update_pool(db_session, UUID(int=42), LabelPoolUpdate(name="x"))
-    assert exc.value.status_code == 404
-    with pytest.raises(LabelsError) as exc:
-        await service.update_pool(db_session, pool.id, LabelPoolUpdate(name="OTHER"))
-    assert exc.value.status_code == 409
-    await service.archive_pool(db_session, other.id)
-    with pytest.raises(LabelsError) as exc:
-        await service.update_pool(db_session, other.id, LabelPoolUpdate(name="x"))
-    assert exc.value.status_code == 409
-
-
 # ------------------------------------------------------------------ labels: create/list/rename
 # ---------------------------------------------------------------------------
 
@@ -316,11 +210,10 @@ async def test_create_label_human_embedding_null_and_event(
     db_session: AsyncSession,
 ) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
     publisher = FakePublisher()
     label = await service.create_label(
         db_session,
-        LabelCreate(pool_id=pool.id, name="Diffusion", description="d"),
+        LabelCreate(name="Diffusion", description="d"),
         user.id,
         publish=publisher,
     )
@@ -340,33 +233,31 @@ async def test_create_label_collisions_against_names_and_aliases(
     db_session: AsyncSession,
 ) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    await make_label(db_session, pool, "GNN")
-    aliased = await make_label(db_session, pool, "Graph nets")
-    db_session.add(LabelAlias(label_id=aliased.id, pool_id=pool.id, alias="graph neural"))
+    await make_label(db_session, "GNN")
+    aliased = await make_label(db_session, "Graph nets")
+    db_session.add(LabelAlias(label_id=aliased.id, alias="graph neural"))
     await db_session.flush()
     for name in ("gnn", "Graph Neural"):
         with pytest.raises(LabelsError) as exc:
-            await service.create_label(db_session, LabelCreate(pool_id=pool.id, name=name), user.id)
+            await service.create_label(db_session, LabelCreate(name=name), user.id)
         assert exc.value.status_code == 409
-    with pytest.raises(LabelsError) as exc:
-        await service.create_label(db_session, LabelCreate(pool_id=UUID(int=7), name="x"), user.id)
-    assert exc.value.status_code == 404
-    archived = await make_pool(db_session, name="Old")
-    await service.archive_pool(db_session, archived.id)
-    with pytest.raises(LabelsError) as exc:
-        await service.create_label(db_session, LabelCreate(pool_id=archived.id, name="x"), user.id)
-    assert exc.value.status_code == 409
+    # A merged label frees its name: creating it again is allowed.
+    merged = await make_label(db_session, "Free")
+    target = await make_label(db_session, "Target")
+    merged.merged_into = target.id
+    await db_session.flush()
+    ok = await service.create_label(db_session, LabelCreate(name="free"), user.id)
+    assert ok.name == "free"
 
 
-async def test_list_pool_labels_counts_aliases_and_merged(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    other_pool = await make_pool(db_session, name="Other")
-    a = await make_label(db_session, pool, "Alpha")
-    b = await make_label(db_session, pool, "Beta")
-    merged = await make_label(db_session, pool, "Merged")
-    merged.merged_into = a.id
-    db_session.add(LabelAlias(label_id=a.id, pool_id=pool.id, alias="old alpha"))
+async def test_list_labels_counts_aliases_sorts_filters_and_paginates(
+    db_session: AsyncSession,
+) -> None:
+    a = await make_label(db_session, "Alpha")
+    b = await make_label(db_session, "Beta")
+    merged = await make_label(db_session, "Merged")
+    merged.merged_into = a.id  # merged labels are hidden
+    db_session.add(LabelAlias(label_id=a.id, alias="old alpha"))
     paper = await make_paper(db_session)
     await make_paper_label(db_session, paper, a, confidence=0.9)
     await make_paper_label(db_session, paper, b, source=PaperLabelSource.HUMAN)
@@ -377,33 +268,41 @@ async def test_list_pool_labels_counts_aliases_and_merged(db_session: AsyncSessi
         db_session, rejected_paper, a, source=PaperLabelSource.HUMAN, rejected=True
     )
     await make_paper_label(db_session, rejected_paper, b)
-    await make_paper_label(db_session, await make_paper(db_session), merged)
-    await make_label(db_session, other_pool, "Elsewhere")
+    await make_label(db_session, "Elsewhere")
     await db_session.flush()
 
-    items = await service.list_pool_labels(db_session, pool.id, include_merged=False)
-    assert [i.name for i in items] == ["Alpha", "Beta"]
-    alpha_out = items[0]
+    # name sort, merged hidden, total counts the whole filtered set
+    page = await service.list_labels(db_session, q=None, sort="name", offset=0, limit=10)
+    assert [i.name for i in page.items] == ["Alpha", "Beta", "Elsewhere"]
+    assert page.total == 3
+    alpha_out = page.items[0]
     assert alpha_out.aliases == ["old alpha"]
     assert alpha_out.paper_count == 1  # the rejected paper does not count
-    assert items[1].paper_count == 2  # llm row + human row on different papers
-    with_merged = await service.list_pool_labels(db_session, pool.id, include_merged=True)
-    assert [i.name for i in with_merged] == ["Alpha", "Beta", "Merged"]
-    with pytest.raises(LabelsError) as exc:
-        await service.list_pool_labels(db_session, UUID(int=9), include_merged=False)
-    assert exc.value.status_code == 404
+    assert page.items[1].paper_count == 2  # llm row + human row on different papers
+    # usage sort: Beta (2) before Alpha (1)
+    by_usage = await service.list_labels(db_session, q=None, sort="usage", offset=0, limit=10)
+    assert [i.name for i in by_usage.items] == ["Beta", "Alpha", "Elsewhere"]
+    # q filters by a case-insensitive substring of the name or an alias
+    filtered = await service.list_labels(db_session, q="OLD", sort="name", offset=0, limit=10)
+    assert [i.name for i in filtered.items] == ["Alpha"]
+    assert filtered.total == 1
+    # pagination
+    page1 = await service.list_labels(db_session, q=None, sort="name", offset=0, limit=2)
+    assert [i.name for i in page1.items] == ["Alpha", "Beta"] and page1.total == 3
+    page2 = await service.list_labels(db_session, q=None, sort="name", offset=2, limit=2)
+    assert [i.name for i in page2.items] == ["Elsewhere"]
 
 
 async def test_list_recent_labels_newest_first_paginated(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
     base = datetime(2026, 1, 1, tzinfo=UTC)
     for i in range(5):
-        label = await make_label(db_session, pool, f"L{i:02d}")
+        label = await make_label(db_session, f"L{i:02d}")
         label.created_at = base + timedelta(seconds=i)
     await db_session.flush()
     page1 = await service.list_recent_labels(db_session, offset=0, limit=2)
     assert [i.name for i in page1.items] == ["L04", "L03"]
     assert page1.next_cursor == "2"
+    assert page1.total == 5
     page2 = await service.list_recent_labels(db_session, offset=2, limit=2)
     assert [i.name for i in page2.items] == ["L02", "L01"]
     assert page2.next_cursor == "4"
@@ -417,9 +316,8 @@ async def test_list_recent_labels_newest_first_paginated(db_session: AsyncSessio
 async def test_update_label_rename_keeps_alias_and_drops_embedding(
     db_session: AsyncSession,
 ) -> None:
-    pool = await make_pool(db_session)
     label = await make_label(
-        db_session, pool, "Old name", embedding=[0.1] * 1024, embedding_model="mistral-embed"
+        db_session, "Old name", embedding=[0.1] * 1024, embedding_model="mistral-embed"
     )
     page = await make_review_page(db_session, label, content_md="# old")
     updated = await service.update_label(db_session, label.id, LabelUpdate(name="New name"))
@@ -439,9 +337,8 @@ async def test_update_label_rename_keeps_alias_and_drops_embedding(
 
 
 async def test_update_label_describe_and_collisions(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "A", embedding=[0.1] * 1024)
-    await make_label(db_session, pool, "B")
+    label = await make_label(db_session, "A", embedding=[0.1] * 1024)
+    await make_label(db_session, "B")
     updated = await service.update_label(db_session, label.id, LabelUpdate(description="new desc"))
     assert updated.description == "new desc"
     row = await db_session.get(Label, label.id)
@@ -454,8 +351,8 @@ async def test_update_label_describe_and_collisions(db_session: AsyncSession) ->
     with pytest.raises(LabelsError) as exc:
         await service.update_label(db_session, UUID(int=3), LabelUpdate(name="x"))
     assert exc.value.status_code == 404
-    merged = await make_label(db_session, pool, "C")
-    target = await make_label(db_session, pool, "D")
+    merged = await make_label(db_session, "C")
+    target = await make_label(db_session, "D")
     merged.merged_into = target.id
     await db_session.flush()
     await db_session.refresh(merged)
@@ -465,8 +362,7 @@ async def test_update_label_describe_and_collisions(db_session: AsyncSession) ->
 
 
 async def test_get_label_detail_papers_paginated(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "L")
+    label = await make_label(db_session, "L")
     papers = [await make_paper(db_session, title=f"P{i}") for i in range(3)]
     base = datetime(2026, 1, 1, tzinfo=UTC)
     await make_paper_label(
@@ -475,7 +371,7 @@ async def test_get_label_detail_papers_paginated(db_session: AsyncSession) -> No
         label,
         confidence=0.9,
         rationale="r",
-        prompt_version="label_paper@v1|basis=abstract",
+        prompt_version="label_paper@v2|basis=abstract",
         created_at=base,
     )
     await make_paper_label(
@@ -517,13 +413,12 @@ async def test_get_label_detail_papers_paginated(db_session: AsyncSession) -> No
 
 async def test_merge_repoints_rows_aliases_and_merged_into(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
-    z = await make_label(db_session, pool, "Z")
+    x = await make_label(db_session, "X")
+    y = await make_label(db_session, "Y")
+    z = await make_label(db_session, "Z")
     z.merged_into = x.id  # previously merged into X
-    db_session.add(LabelAlias(label_id=x.id, pool_id=pool.id, alias="x-old"))
-    db_session.add(LabelAlias(label_id=y.id, pool_id=pool.id, alias="y-alias"))
+    db_session.add(LabelAlias(label_id=x.id, alias="x-old"))
+    db_session.add(LabelAlias(label_id=y.id, alias="y-alias"))
     paper = await make_paper(db_session)
     # Both labels on one paper: X llm conf 0.95, Y llm conf 0.5 -> Y keeps the higher confidence.
     await make_paper_label(db_session, paper, x, confidence=0.95, rationale="from x")
@@ -578,9 +473,8 @@ async def test_merge_repoints_rows_aliases_and_merged_into(db_session: AsyncSess
 
 async def test_merge_human_rows_win_over_rejected(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
+    x = await make_label(db_session, "X")
+    y = await make_label(db_session, "Y")
     p1 = await make_paper(db_session, title="p1")
     p2 = await make_paper(db_session, title="p2")
     # p1: X human non-rejected, Y human rejected -> Y becomes non-rejected.
@@ -610,9 +504,8 @@ async def test_merge_source_page_becomes_target_page_when_target_has_none(
     """When X had a review page and Y has none, the merge gives Y X's content as its page via
     a `merge` revision, flagged for a full rebuild on Y's next manual update."""
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
+    x = await make_label(db_session, "X")
+    y = await make_label(db_session, "Y")
     x_page = await make_review_page(db_session, x, content_md="# X review")
     db_session.add(
         ReviewPageRevision(
@@ -669,10 +562,9 @@ async def test_merge_source_page_becomes_target_page_when_target_has_none(
 
 async def test_merge_chained(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    a = await make_label(db_session, pool, "A")
-    b = await make_label(db_session, pool, "B")
-    c = await make_label(db_session, pool, "C")
+    a = await make_label(db_session, "A")
+    b = await make_label(db_session, "B")
+    c = await make_label(db_session, "C")
     paper = await make_paper(db_session)
     await make_paper_label(db_session, paper, a, confidence=0.9)
     await service.merge_label(db_session, a.id, b.id, user.id)
@@ -707,12 +599,9 @@ async def test_merge_chained(db_session: AsyncSession) -> None:
 
 async def test_merge_errors(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    other_pool = await make_pool(db_session, name="Other")
-    x = await make_label(db_session, pool, "X")
-    y = await make_label(db_session, pool, "Y")
-    foreign = await make_label(db_session, other_pool, "F")
-    merged = await make_label(db_session, pool, "M")
+    x = await make_label(db_session, "X")
+    y = await make_label(db_session, "Y")
+    merged = await make_label(db_session, "M")
     merged.merged_into = y.id
     await db_session.flush()
     await db_session.refresh(merged)
@@ -723,9 +612,6 @@ async def test_merge_errors(db_session: AsyncSession) -> None:
     with pytest.raises(LabelsError) as exc:
         await service.merge_label(db_session, x.id, UUID(int=1), user.id)
     assert exc.value.status_code == 404
-    with pytest.raises(LabelsError) as exc:
-        await service.merge_label(db_session, x.id, foreign.id, user.id)
-    assert exc.value.status_code == 409  # different pools
     with pytest.raises(LabelsError) as exc:
         await service.merge_label(db_session, x.id, merged.id, user.id)
     assert exc.value.status_code == 404  # target is itself merged
@@ -740,8 +626,7 @@ async def test_merge_errors(db_session: AsyncSession) -> None:
 
 async def test_add_paper_label_existing_and_conflict(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "L")
+    label = await make_label(db_session, "L")
     paper = await make_paper(db_session)
     out = await service.add_paper_label(
         db_session, paper.id, PaperLabelAddRequest(label_id=label.id), user.id
@@ -777,17 +662,16 @@ async def test_add_paper_label_creates_label_and_flips_rejected_row(
     db_session: AsyncSession,
 ) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
     paper = await make_paper(db_session)
     publisher = FakePublisher()
     out = await service.add_paper_label(
         db_session,
         paper.id,
-        PaperLabelAddRequest(pool_id=pool.id, name="New", description="d"),
+        PaperLabelAddRequest(name="New", description="d"),
         user.id,
         publish=publisher,
     )
-    assert out.name == "New" and out.pool_id == pool.id
+    assert out.name == "New" and out.label_id is not None
     assert any(isinstance(e, LabelCreated) for e in publisher.events)
 
     # A rejected human row (with the LLM suggestion kept) is flipped back to non-rejected.
@@ -816,30 +700,25 @@ async def test_add_paper_label_creates_label_and_flips_rejected_row(
 
 async def test_add_paper_label_create_conflicts(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    pool = await make_pool(db_session)
-    await make_label(db_session, pool, "Taken")
+    await make_label(db_session, "Taken")
     paper = await make_paper(db_session)
     with pytest.raises(LabelsError) as exc:
         await service.add_paper_label(
             db_session,
             paper.id,
-            PaperLabelAddRequest(pool_id=pool.id, name="taken"),
+            PaperLabelAddRequest(name="taken"),
             user.id,
         )
     assert exc.value.status_code == 409
     with pytest.raises(LabelsError) as exc:
         await service.add_paper_label(
-            db_session,
-            paper.id,
-            PaperLabelAddRequest(pool_id=UUID(int=6), name="x"),
-            user.id,
+            db_session, paper.id, PaperLabelAddRequest(label_id=UUID(int=6)), user.id
         )
     assert exc.value.status_code == 404
 
 
 async def test_remove_paper_label_semantics(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "L")
+    label = await make_label(db_session, "L")
     p1 = await make_paper(db_session, title="p1")
     p2 = await make_paper(db_session, title="p2")
     p3 = await make_paper(db_session, title="p3")
@@ -902,14 +781,12 @@ async def test_remove_paper_label_semantics(db_session: AsyncSession) -> None:
     assert exc.value.status_code == 404
 
 
-async def test_paper_label_pools_out_grouping_and_removed_with_suggestion(
+async def test_paper_labels_out_flat_and_removed_with_suggestion(
     db_session: AsyncSession,
 ) -> None:
-    pool_a = await make_pool(db_session, name="A pool")
-    pool_b = await make_pool(db_session, name="B pool")
-    la = await make_label(db_session, pool_a, "la")
-    lb = await make_label(db_session, pool_b, "lb")
-    lc = await make_label(db_session, pool_a, "lc")
+    la = await make_label(db_session, "la")
+    lb = await make_label(db_session, "lb")
+    lc = await make_label(db_session, "lc")
     paper = await make_paper(db_session)
     await make_paper_label(
         db_session,
@@ -917,27 +794,26 @@ async def test_paper_label_pools_out_grouping_and_removed_with_suggestion(
         la,
         confidence=0.9,
         rationale="r",
-        prompt_version="label_paper@v1|basis=abstract",
+        prompt_version="label_paper@v2|basis=abstract",
     )
     await make_paper_label(db_session, paper, lb, source=PaperLabelSource.HUMAN)
     # lc: llm suggestion + human removal
     await make_paper_label(db_session, paper, lc, confidence=0.5, rationale="sug")
     await make_paper_label(db_session, paper, lc, source=PaperLabelSource.HUMAN, rejected=True)
 
-    groups = await service.paper_label_pools_out(db_session, paper.id)
-    assert [g.pool_name for g in groups] == ["A pool", "B pool"]
-    a_labels = {lab.name: lab for lab in groups[0].labels}
-    assert a_labels["la"].source == PaperLabelSource.LLM
-    assert a_labels["la"].confidence == 0.9
-    assert a_labels["la"].basis == ClassificationBasis.ABSTRACT
-    assert a_labels["la"].rejected is False
-    removed = a_labels["lc"]
+    labels_out = await service.paper_labels_out(db_session, paper.id)
+    by_name = {lab.name: lab for lab in labels_out}
+    assert set(by_name) == {"la", "lb", "lc"}
+    assert by_name["la"].source == PaperLabelSource.LLM
+    assert by_name["la"].confidence == 0.9
+    assert by_name["la"].basis == ClassificationBasis.ABSTRACT
+    assert by_name["la"].rejected is False
+    removed = by_name["lc"]
     assert removed.rejected is True
     assert removed.source == PaperLabelSource.LLM  # the stored suggestion
     assert removed.confidence == 0.5 and removed.rationale == "sug"
-    b_labels = groups[1].labels
-    assert b_labels[0].source == PaperLabelSource.HUMAN
-    assert b_labels[0].rejected is False and b_labels[0].confidence is None
+    assert by_name["lb"].source == PaperLabelSource.HUMAN
+    assert by_name["lb"].rejected is False and by_name["lb"].confidence is None
 
 
 # ------------------------------------------------------------- library filters and chips
@@ -947,11 +823,10 @@ async def test_paper_label_pools_out_grouping_and_removed_with_suggestion(
 async def test_papers_label_filter_includes_merged_labels_and_skips_rejected(
     db_session: AsyncSession,
 ) -> None:
-    pool = await make_pool(db_session)
-    target = await make_label(db_session, pool, "Target")
-    merged = await make_label(db_session, pool, "Merged")
+    target = await make_label(db_session, "Target")
+    merged = await make_label(db_session, "Merged")
     merged.merged_into = target.id
-    other = await make_label(db_session, pool, "Other")
+    other = await make_label(db_session, "Other")
     p_direct = await make_paper(db_session, title="direct")
     p_merged = await make_paper(db_session, title="via merged")
     p_rejected = await make_paper(db_session, title="rejected")
@@ -973,20 +848,6 @@ async def test_papers_label_filter_includes_merged_labels_and_skips_rejected(
     assert ids == {p_merged.id}
 
 
-async def test_papers_pool_filter(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session, name="P1")
-    other = await make_pool(db_session, name="P2")
-    la = await make_label(db_session, pool, "la")
-    lb = await make_label(db_session, other, "lb")
-    p1 = await make_paper(db_session, title="p1")
-    p2 = await make_paper(db_session, title="p2")
-    await make_paper_label(db_session, p1, la)
-    await make_paper_label(db_session, p2, lb)
-    await db_session.flush()
-    ids = await _paper_ids(db_session, service.papers_pool_filter(pool.id))
-    assert ids == {p1.id}
-
-
 async def test_papers_type_filter_human_override_wins(db_session: AsyncSession) -> None:
     method = await make_paper_type(db_session, "mtype")
     review = await make_paper_type(db_session, "rtype")
@@ -1004,9 +865,8 @@ async def test_papers_type_filter_human_override_wins(db_session: AsyncSession) 
 
 
 async def test_attach_label_chips_one_query_effective_only(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    la = await make_label(db_session, pool, "la")
-    lb = await make_label(db_session, pool, "lb")
+    la = await make_label(db_session, "la")
+    lb = await make_label(db_session, "lb")
     p1 = await make_paper(db_session, title="p1")
     p2 = await make_paper(db_session, title="p2")
     await make_paper_label(db_session, p1, la)
@@ -1020,7 +880,7 @@ async def test_attach_label_chips_one_query_effective_only(db_session: AsyncSess
     chips2 = {c.name for c in items[1].labels}
     assert chips1 == {"la", "lb"}
     assert chips2 == {"la"}  # rejected human row hides the llm one
-    assert all(c.pool_id == pool.id for c in items[0].labels)
+    assert all(c.id in {la.id, lb.id} for c in items[0].labels)
 
 
 # --------------------------------------------------------------------------- backfill
@@ -1028,7 +888,6 @@ async def test_attach_label_chips_one_query_effective_only(db_session: AsyncSess
 
 
 async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
     current_version = await current_label_prompt_version(db_session)
 
     parsed = await make_paper(db_session, title="parsed")  # pdf FOUND
@@ -1058,20 +917,18 @@ async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
     )
     # current labelling -> excluded
     current = await make_paper(db_session, title="current")
-    await make_labelling(
-        db_session, current, pool, pool_version=pool.version, prompt_version=current_version
-    )
+    await make_labelling(db_session, current, labelling_version=1, prompt_version=current_version)
     # stale -> included
     stale_paper = await make_paper(db_session, title="stale")
-    await make_labelling(db_session, stale_paper, pool, stale=True, prompt_version=current_version)
-    # older pool version -> included
-    old_pool = await make_paper(db_session, title="old pool version")
+    await make_labelling(db_session, stale_paper, stale=True, prompt_version=current_version)
+    # older labelling version -> included
+    old_version_paper = await make_paper(db_session, title="old labelling version")
     await make_labelling(
-        db_session, old_pool, pool, pool_version=pool.version - 1, prompt_version=current_version
+        db_session, old_version_paper, labelling_version=0, prompt_version=current_version
     )
     # older prompt version -> included
     old_prompt = await make_paper(db_session, title="old prompt")
-    await make_labelling(db_session, old_prompt, pool, prompt_version="label_paper@v0")
+    await make_labelling(db_session, old_prompt, prompt_version="label_paper@v0")
     # needs_pdf with current abstract-basis labelling -> excluded
     parked_current = await make_paper(
         db_session,
@@ -1081,10 +938,7 @@ async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
         abstract="y" * 150,
     )
     await make_labelling(
-        db_session,
-        parked_current,
-        pool,
-        prompt_version=f"{current_version}|basis=abstract",
+        db_session, parked_current, prompt_version=f"{current_version}|basis=abstract"
     )
     # needs_pdf with a full-text-basis labelling -> included (basis mismatch)
     parked_wrong_basis = await make_paper(
@@ -1094,7 +948,7 @@ async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
         pdf_status=PdfStatus.NOT_FOUND,
         abstract="z" * 150,
     )
-    await make_labelling(db_session, parked_wrong_basis, pool, prompt_version=current_version)
+    await make_labelling(db_session, parked_wrong_basis, prompt_version=current_version)
     # queued item -> skipped; parked item -> kept (reused by the enqueuer)
     busy = await make_paper(db_session, title="busy")
     db_session.add(
@@ -1121,13 +975,13 @@ async def test_backfill_eligible_papers(db_session: AsyncSession) -> None:
     db_session.add(parked_item)
     await db_session.flush()
 
-    papers = await service.backfill_pool_papers(db_session, pool)
+    papers = await service.backfill_labelling_papers(db_session)
     ids = {p.id for p in papers}
     assert ids == {
         parsed.id,
         needs_pdf_ok.id,
         stale_paper.id,
-        old_pool.id,
+        old_version_paper.id,
         old_prompt.id,
         parked_wrong_basis.id,
         parked.id,
@@ -1198,7 +1052,6 @@ async def test_enqueue_label_backfill_restricts_to_label_substep_and_reuses_park
     db_session: AsyncSession,
 ) -> None:
     user = await make_user(db_session)
-    await make_pool(db_session)
     paper = await make_paper(db_session, title="p")
     parked = await make_paper(
         db_session,
@@ -1242,37 +1095,54 @@ async def test_enqueue_label_backfill_restricts_to_label_substep_and_reuses_park
     assert items[parked.id].state == QueueItemState.QUEUED
 
 
-async def test_label_pool_papers_404_and_archived_409(db_session: AsyncSession) -> None:
+async def test_label_papers_estimate_matches_enqueued(db_session: AsyncSession) -> None:
     user = await make_user(db_session)
-    await make_pool(db_session)
-    archived = await make_pool(db_session, name="Old")
-    await service.archive_pool(db_session, archived.id)
-    with pytest.raises(LabelsError) as exc:
-        await service.label_pool_papers(
-            db_session, UUID(int=11), estimate_only=True, user_id=user.id
-        )
-    assert exc.value.status_code == 404
-    with pytest.raises(LabelsError) as exc:
-        await service.label_pool_papers(
-            db_session, archived.id, estimate_only=True, user_id=user.id
-        )
-    assert exc.value.status_code == 409
-
-
-async def test_label_pool_papers_estimate_matches_enqueued(db_session: AsyncSession) -> None:
-    user = await make_user(db_session)
-    pool = await make_pool(db_session)
     await make_paper(db_session, title="p1")
     await make_paper(db_session, title="p2")
-    estimate = await service.label_pool_papers(
-        db_session, pool.id, estimate_only=True, user_id=user.id
-    )
+    estimate = await service.label_papers(db_session, estimate_only=True, user_id=user.id)
     assert estimate.papers == 2
     assert estimate.estimated_calls == 2
     assert estimate.enqueued is None
-    run = await service.label_pool_papers(db_session, pool.id, estimate_only=False, user_id=user.id)
+    run = await service.label_papers(db_session, estimate_only=False, user_id=user.id)
     assert run.papers == 2
     assert run.enqueued == 2  # the estimate matches what is enqueued
     items = (await db_session.execute(select(QueueItem))).scalars().all()
     assert len(items) == 2
     assert all(i.analysis_substeps == [AnalysisSubstepName.LABEL] for i in items)
+
+
+async def test_labelling_status_and_update(db_session: AsyncSession) -> None:
+    """``GET /labelling``'s service side: the settings plus library/current paper counts, and a
+    PATCH that bumps the version only on a real change (marking the labellings stale)."""
+    paper = await make_paper(db_session, title="p1")
+    current_version = await current_label_prompt_version(db_session)
+    await make_labelling(db_session, paper, labelling_version=1, prompt_version=current_version)
+    await make_paper(db_session, title="p2")  # never labelled
+
+    status = await service.get_labelling_status(db_session)
+    assert status.version == 1
+    assert status.max_labels_per_paper == 10
+    assert status.library_papers == 2
+    assert status.current_papers == 1
+    assert status.guidance  # the seeded default guidance
+
+    # A no-op PATCH does not bump the version.
+    same = await service.update_labelling(
+        db_session, guidance=status.guidance, max_labels_per_paper=10
+    )
+    assert same.version == 1
+    # A real change bumps it and marks the labelling stale.
+    changed = await service.update_labelling(
+        db_session, guidance="New guidance.", max_labels_per_paper=6
+    )
+    assert (
+        changed.version == 2
+        and changed.guidance == "New guidance."
+        and changed.max_labels_per_paper == 6
+    )
+    labelling = (
+        await db_session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper.id))
+    ).scalar_one()
+    assert labelling.stale is True
+    status2 = await service.get_labelling_status(db_session)
+    assert status2.current_papers == 0

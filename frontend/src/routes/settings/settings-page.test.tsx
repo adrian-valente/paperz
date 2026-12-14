@@ -223,7 +223,7 @@ describe("SettingsPage — administration list", () => {
       ["Prompts", "/admin/prompts"],
       ["Models", "/admin/models"],
       ["Usage", "/queue?view=usage"],
-      ["Label pools", "/admin/labels"],
+      ["Labelling", "/admin/labels"],
     ] as const) {
       const link = within(list).getByRole("link", { name });
       expect(link).toHaveAttribute("href", href);

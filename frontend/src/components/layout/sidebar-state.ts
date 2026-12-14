@@ -8,13 +8,13 @@
  * At 900 px and wider, the collapse button's choice is remembered per browser
  * (`localStorage["paperz.sidebar"]`); without a choice, the sidebar is expanded from 1200 px and a
  * rail between 900 and 1200 px (slide 13). The reader folds it to the rail too (slide 08), without
- * touching the remembered choice. The label pools' open state is remembered here as well.
+ * touching the remembered choice. The Labels group's open state is remembered here as well.
  */
 
 import { useSyncExternalStore } from "react";
 
 export const SIDEBAR_STORAGE_KEY = "paperz.sidebar";
-export const POOLS_STORAGE_KEY = "paperz.sidebar.pools";
+export const LABELS_STORAGE_KEY = "paperz.sidebar.labels";
 
 /** Under this width the sidebar is a drawer. */
 export const DRAWER_QUERY = "(max-width: 899.98px)";
@@ -71,7 +71,7 @@ export function setSidebarPreference(preference: SidebarPreference): void {
 /** Forget the cached values (tests that clear `localStorage`). */
 export function resetSidebarStateCache(): void {
   preferenceCache = undefined;
-  poolsCache = undefined;
+  labelsOpenCache = undefined;
 }
 
 function subscribePreference(listener: () => void): () => void {
@@ -101,39 +101,31 @@ export function resolveShellMode({ narrow, medium, preference, screenOverride }:
   return medium ? "rail" : "expanded";
 }
 
-// --- the label pools' open state --------------------------------------------------------------
+// --- the Labels group's open state ------------------------------------------------------------
 
-const poolListeners = new Set<() => void>();
-let poolsCache: Readonly<Record<string, boolean>> | undefined;
+const labelsListeners = new Set<() => void>();
+let labelsOpenCache: boolean | undefined;
 
-function readPools(): Readonly<Record<string, boolean>> {
-  if (poolsCache === undefined) {
-    const raw = readJson(POOLS_STORAGE_KEY);
-    const pools: Record<string, boolean> = {};
-    if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
-      for (const [id, open] of Object.entries(raw as Record<string, unknown>)) {
-        if (typeof open === "boolean") pools[id] = open;
-      }
-    }
-    poolsCache = pools;
+function readLabelsOpen(): boolean {
+  if (labelsOpenCache === undefined) {
+    const raw = readJson(LABELS_STORAGE_KEY);
+    labelsOpenCache = typeof raw === "boolean" ? raw : true;
   }
-  return poolsCache;
+  return labelsOpenCache;
 }
 
-function subscribePools(listener: () => void): () => void {
-  poolListeners.add(listener);
-  return () => poolListeners.delete(listener);
+function subscribeLabels(listener: () => void): () => void {
+  labelsListeners.add(listener);
+  return () => labelsListeners.delete(listener);
 }
 
-const NO_POOLS: Readonly<Record<string, boolean>> = {};
-
-/** Pool id → open, for the pools the user opened or closed by hand. */
-export function useRememberedPools(): Readonly<Record<string, boolean>> {
-  return useSyncExternalStore(subscribePools, readPools, () => NO_POOLS);
+/** Whether the sidebar's Labels group is open (open by default; remembered per browser). */
+export function useRememberedLabelsOpen(): boolean {
+  return useSyncExternalStore(subscribeLabels, readLabelsOpen, () => true);
 }
 
-export function rememberPoolOpen(poolId: string, open: boolean): void {
-  poolsCache = { ...readPools(), [poolId]: open };
-  write(POOLS_STORAGE_KEY, JSON.stringify(poolsCache));
-  for (const listener of [...poolListeners]) listener();
+export function rememberLabelsOpen(open: boolean): void {
+  labelsOpenCache = open;
+  write(LABELS_STORAGE_KEY, JSON.stringify(open));
+  for (const listener of [...labelsListeners]) listener();
 }

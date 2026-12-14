@@ -20,7 +20,6 @@ describe("validateSearchPageSearch", () => {
       scope: "all",
       type: "method",
       label: "label-1",
-      pool: "pool-1",
       yearFrom: "2016",
       yearTo: 2020,
       status: "ready",
@@ -34,7 +33,6 @@ describe("validateSearchPageSearch", () => {
       scope: "all",
       type: "method",
       label: "label-1",
-      pool: "pool-1",
       yearFrom: 2016,
       yearTo: 2020,
       status: "ready",
@@ -60,7 +58,6 @@ describe("validateSearchPageSearch", () => {
       scope: undefined,
       type: undefined,
       label: undefined,
-      pool: undefined,
       yearFrom: undefined,
       yearTo: undefined,
       status: undefined,
@@ -68,6 +65,13 @@ describe("validateSearchPageSearch", () => {
       citationType: undefined,
       page: undefined,
     });
+  });
+
+  it("ignores a legacy pool/pool_id URL param (never an error)", () => {
+    const state = validateSearchPageSearch({ q: "x", label: "label-1", pool: "pool-1", pool_id: "pool-1" });
+    expect(state).toEqual({ q: "x", label: "label-1" });
+    expect(searchToApiParams(state)).not.toHaveProperty("pool_id");
+    expect(searchToUrlParams(state)).toEqual({ q: "x", label: "label-1" });
   });
 });
 
@@ -79,7 +83,6 @@ describe("URL round-trip (searchToUrlParams → validateSearchPageSearch)", () =
       scope: "all",
       type: "review",
       label: "label-7",
-      pool: "pool-2",
       yearFrom: 2018,
       yearTo: 2024,
       status: "needs_pdf",
@@ -114,7 +117,6 @@ describe("searchToApiParams (URL state → GET /api/v1/search query)", () => {
       scope: "all",
       type: "method",
       label: "label-1",
-      pool: "pool-1",
       yearFrom: 2016,
       yearTo: 2020,
       status: "ready",
@@ -128,7 +130,6 @@ describe("searchToApiParams (URL state → GET /api/v1/search query)", () => {
       scope: "all",
       type: "method",
       label_id: "label-1",
-      pool_id: "pool-1",
       year_from: 2016,
       year_to: 2020,
       status: "ready",

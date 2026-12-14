@@ -38,7 +38,7 @@ from paperz.models.analysis import (
     PaperType,
     Summary,
 )
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Citation, Paper
 from paperz.models.reviews import ReviewBuildRun, ReviewPage
 from paperz.reviews.engine import ReviewEngine
@@ -161,16 +161,8 @@ async def make_user(session: AsyncSession, user_id: UUID | None = None) -> UUID:
     return user_id
 
 
-async def make_pool(session: AsyncSession, name: str = "Topics", **kwargs: object) -> LabelPool:
-    pool = LabelPool(name=name, **kwargs)
-    session.add(pool)
-    await session.flush()
-    return pool
-
-
 async def make_label(
     session: AsyncSession,
-    pool: LabelPool,
     name: str,
     *,
     created_by: LabelCreatedBy = LabelCreatedBy.LLM,
@@ -178,7 +170,6 @@ async def make_label(
     description: str | None = None,
 ) -> Label:
     label = Label(
-        pool_id=pool.id,
         name=name,
         description=description,
         created_by=created_by,

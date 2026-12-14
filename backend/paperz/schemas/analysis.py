@@ -136,7 +136,7 @@ class AnalysisOutputName(StrEnum):
     SUMMARY = "summary"
     """The type-directed summary (``summarize``)."""
     LABELS = "labels"
-    """The paper's labels in every active label pool (``label``)."""
+    """The paper's one labelling against the label vocabulary (``label``)."""
     REFERENCE_CHECKS = "reference_checks"
     """The ambiguous reference checks decided by the LLM (``check_references``)."""
     CITATION_TYPES = "citation_types"

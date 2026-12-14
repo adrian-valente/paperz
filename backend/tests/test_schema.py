@@ -50,12 +50,11 @@ EXPECTED_TABLES = {
     "prompt_templates",
     "llm_cache",
     "llm_usage",
-    # 0012: labels and review pages
-    "label_pools",
+    # 0012 + 0022: labels and review pages (pools removed by 0022)
     "labels",
     "label_aliases",
     "paper_labels",
-    "paper_pool_labelings",
+    "paper_labelings",
     "review_pages",
     "review_page_revisions",
     "review_build_runs",
@@ -171,6 +170,7 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
     from paperz.contracts.labels import (
         DEFAULT_LABELS_TOP_K,
         LabelDedupThresholds,
+        LabellingSettings,
         ReviewSchedule,
     )
     from paperz.contracts.sources import PdfResearchSchedule
@@ -196,6 +196,8 @@ async def test_seed_rows(db_session: AsyncSession) -> None:
         SettingKey.REVIEWS_SCHEDULE: ReviewSchedule().model_dump(),
         SettingKey.LABELS_DEDUP: LabelDedupThresholds().model_dump(),
         SettingKey.LABELS_TOP_K: DEFAULT_LABELS_TOP_K,
+        # 0022: the shared labelling configuration of the one label vocabulary
+        SettingKey.LABELS_LABELLING: LabellingSettings().model_dump(),
         # 0017: the optional periodic PDF re-search, off by default
         SettingKey.PDF_RESEARCH: PdfResearchSchedule().model_dump(),
     }

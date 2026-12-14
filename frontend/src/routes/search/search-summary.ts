@@ -27,7 +27,6 @@ export function resultCountText(total: number): string {
 interface SummaryNames {
   type?: string | null;
   label?: string | null;
-  pool?: string | null;
   citationType?: string | null;
 }
 
@@ -41,7 +40,6 @@ export function refineSummary(search: SearchPageSearch, names: SummaryNames = {}
   ];
   if (search.type != null) parts.push(names.type ?? search.type);
   if (search.label != null) parts.push(names.label ?? "one label");
-  else if (search.pool != null) parts.push(`any label in ${names.pool ?? "a pool"}`);
   if (search.status != null) parts.push(SEARCH_STATUS_LABELS[search.status]);
   if (search.citationType != null) parts.push(`cited as ${names.citationType ?? search.citationType}`);
   return parts;
@@ -54,7 +52,6 @@ export function hasRefinements(search: SearchPageSearch): boolean {
     search.scope === "all" ||
     search.type != null ||
     search.label != null ||
-    search.pool != null ||
     search.yearFrom != null ||
     search.yearTo != null ||
     search.status != null ||

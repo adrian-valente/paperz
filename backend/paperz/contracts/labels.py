@@ -5,10 +5,14 @@ the review engine and the frontend. The PG enum types that store these values ar
 migration 0012 from the members below (like every other contract enum, via
 ``paperz.models.enums.PG_ENUMS``).
 
-Settings shapes (:class:`ReviewSchedule`, :class:`LabelDedupThresholds`) are the values of the
-``reviews.schedule`` and ``labels.dedup`` rows of the runtime ``settings`` table; readers validate
-the stored JSON with these models and fall back to the defaults below when the row is missing or
-invalid.
+Labels form **one library-wide vocabulary** (follow-up round 2026-12-14, migration 0022): there
+are no pools, one ``label_paper`` call per paper labels it against the whole vocabulary, and the
+``labels.labelling`` setting row holds the shared labelling configuration.
+
+Settings shapes (:class:`ReviewSchedule`, :class:`LabelDedupThresholds`, :class:`LabellingSettings`)
+are the values of the ``reviews.schedule``, ``labels.dedup`` and ``labels.labelling`` rows of the
+runtime ``settings`` table; readers validate the stored JSON with these models and fall back to
+the defaults below when the row is missing or invalid.
 """
 
 from enum import StrEnum
@@ -17,11 +21,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 __all__ = [
+    "DEFAULT_LABELLING_GUIDANCE",
     "DEFAULT_LABELS_TOP_K",
     "DEFAULT_MAX_LABELS_PER_PAPER",
+    "LABELLING_GUIDANCE_MAX_CHARS",
+    "LABELLING_MAX_LABELS_MAX",
+    "LABELLING_MAX_LABELS_MIN",
     "REVIEW_CLUSTER_MAX_PAPERS",
     "LabelCreatedBy",
     "LabelDedupThresholds",
+    "LabellingSettings",
     "PaperLabelSource",
     "ReviewAuthor",
     "ReviewBuildMode",
@@ -89,12 +98,47 @@ class ReviewBuildState(StrEnum):
     FAILED = "failed"
 
 
-DEFAULT_MAX_LABELS_PER_PAPER = 5
-"""Default ``label_pools.max_labels_per_paper``."""
+DEFAULT_MAX_LABELS_PER_PAPER = 10
+"""Default ``labels.labelling.max_labels_per_paper``: the budget of one labelling call."""
 
 DEFAULT_LABELS_TOP_K = 150
-"""Default ``labels.top_k``: above this many labels a pool sends only the top-K candidates by
-embedding similarity, plus the most used labels (design §6.5c)."""
+"""Default ``labels.top_k``: above this many labels the ``label_paper`` call sends only the
+top-K candidates by embedding similarity, plus the whole-word text matches and the top-K most
+used labels (follow-up round 2026-12-14)."""
+
+#: Maximum length of the ``labels.labelling`` guidance text.
+LABELLING_GUIDANCE_MAX_CHARS = 2000
+
+#: Bounds of ``labels.labelling.max_labels_per_paper``.
+LABELLING_MAX_LABELS_MIN = 1
+LABELLING_MAX_LABELS_MAX = 20
+
+DEFAULT_LABELLING_GUIDANCE = (
+    "Short, reusable names in Title Case (1-3 words) for a paper's main topics, methods, systems "
+    "or resources. Prefer an existing label over proposing a new one; never name a specific paper, "
+    "author, dataset or venue."
+)
+"""The default ``labels.labelling.guidance`` (seeded by migration 0022)."""
+
+
+class LabellingSettings(BaseModel):
+    """``settings['labels.labelling']``: the shared labelling configuration of the one
+    library-wide label vocabulary (follow-up round 2026-12-14, seeded by migration 0022).
+
+    ``version`` bumps whenever ``guidance`` or ``max_labels_per_paper`` really changes; it is
+    stored on every ``paper_labelings`` row, so a bump makes every labelling out of date (the
+    "Label existing papers" backfill re-runs them)."""
+
+    guidance: str = Field(
+        default=DEFAULT_LABELLING_GUIDANCE, max_length=LABELLING_GUIDANCE_MAX_CHARS
+    )
+    max_labels_per_paper: int = Field(
+        default=DEFAULT_MAX_LABELS_PER_PAPER,
+        ge=LABELLING_MAX_LABELS_MIN,
+        le=LABELLING_MAX_LABELS_MAX,
+    )
+    version: int = Field(default=1, ge=1)
+
 
 REVIEW_CLUSTER_MAX_PAPERS = 20
 """Full rebuilds of labels larger than this group papers into clusters of at most this size
@@ -125,7 +169,8 @@ class ReviewSchedule(BaseModel):
 
 class LabelDedupThresholds(BaseModel):
     """``settings['labels.dedup']``: cosine-similarity thresholds for a proposed new label
-    against existing labels and aliases of the same pool (design §6.5c).
+    against the **whole vocabulary** (every non-merged label and alias, follow-up round
+    2026-12-14).
 
     ``>= auto_merge`` maps to the existing label; ``>= ask_llm`` asks the ``label_dedup`` task;
     below ``ask_llm`` the label is created.

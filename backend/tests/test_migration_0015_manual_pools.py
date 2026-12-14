@@ -111,7 +111,7 @@ async def test_migration_0015_adds_column_and_seeds_my_labels_once(settings: Set
             "INSERT INTO label_pools (name, description) VALUES ('Topics', 'pre-existing')"
         )
 
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
 
         # Column added, NOT NULL, default true; the pre-existing pool got auto_label = true.
         assert (
@@ -147,7 +147,7 @@ async def test_migration_0015_adds_column_and_seeds_my_labels_once(settings: Set
             )
             == []
         )
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
         assert (
             len(
                 await tmp.rows(
@@ -176,7 +176,7 @@ async def test_migration_0015_does_not_duplicate_or_convert_an_existing_my_label
         await tmp.execute(
             "INSERT INTO label_pools (name, description) VALUES ('my labels', 'user-made pool')"
         )
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
         rows = await tmp.rows(
             "SELECT name, description, auto_label FROM label_pools WHERE lower(name) = :name",
             {"name": SEEDED_NAME.lower()},
@@ -205,7 +205,7 @@ async def test_migration_0015_downgrade_keeps_a_filled_seeded_pool(settings: Set
     tmp = TempDb(settings)
     await tmp.create()
     try:
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
         seeded_id = await tmp.scalar(
             "SELECT id FROM label_pools WHERE lower(name) = :name", {"name": SEEDED_NAME.lower()}
         )
@@ -242,7 +242,7 @@ async def test_migration_0015_downgrade_keeps_a_filled_seeded_pool(settings: Set
             == 1
         )
         # And upgrading again does not duplicate it (name exists → no seed).
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
         assert (
             await tmp.scalar(
                 "SELECT count(*) FROM label_pools WHERE lower(name) = :name",
@@ -268,7 +268,7 @@ async def test_migration_0015_up_down_up_on_empty_db(settings: Settings) -> None
     tmp = TempDb(settings)
     await tmp.create()
     try:
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
         assert (
             await tmp.scalar(
                 "SELECT count(*) FROM label_pools WHERE lower(name) = :name AND auto_label = false",
@@ -278,7 +278,7 @@ async def test_migration_0015_up_down_up_on_empty_db(settings: Settings) -> None
         )
         await tmp.alembic("downgrade", "0014")
         assert await tmp.rows("SELECT 1 FROM label_pools") == []
-        await tmp.alembic("upgrade", "head")
+        await tmp.alembic("upgrade", "0021")  # last revision before 0022 drops label_pools
         assert (
             await tmp.scalar(
                 "SELECT count(*) FROM label_pools WHERE lower(name) = :name AND auto_label = false",

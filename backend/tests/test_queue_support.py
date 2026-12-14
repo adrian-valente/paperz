@@ -27,6 +27,7 @@ from sqlalchemy.pool import NullPool
 from paperz.contracts.domain import PaperStatus, QueueItemKind, QueueItemState
 from paperz.contracts.pipeline import StepName
 from paperz.core.settings import Settings
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem, StepTiming
 from paperz.queue.dispatcher import DispatcherConfig
@@ -61,9 +62,9 @@ async def db_sm(settings: Settings) -> AsyncIterator[async_sessionmaker[AsyncSes
 async def committed_db(settings: Settings) -> AsyncIterator["CommittedDB"]:
     """Real engine with real commits, for multi-process and LISTEN/NOTIFY tests.
 
-    Every paper created through :meth:`CommittedDB.new_paper` is registered and deleted again
-    (with its queue items) after the test, so committed tests never leave
-    data behind.
+    Every paper created through :meth:`CommittedDB.new_paper` (and every label created
+    through :meth:`CommittedDB.new_label`) is registered and deleted again after the test,
+    so committed tests never leave data behind.
     """
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     sm = async_sessionmaker(engine, expire_on_commit=False)
@@ -77,6 +78,8 @@ async def committed_db(settings: Settings) -> AsyncIterator["CommittedDB"]:
             await session.execute(delete(StepTiming).where(StepTiming.paper_id.in_(db.paper_ids)))
             await session.execute(delete(QueueItem).where(QueueItem.paper_id.in_(db.paper_ids)))
             await session.execute(delete(Paper).where(Paper.id.in_(db.paper_ids)))
+            await session.execute(delete(PaperLabel).where(PaperLabel.label_id.in_(db.label_ids)))
+            await session.execute(delete(Label).where(Label.id.in_(db.label_ids)))
             # restore the singleton so committed tests cannot leak state into others
             await session.execute(
                 text(
@@ -93,6 +96,7 @@ class CommittedDB:
     def __init__(self, *, sm: async_sessionmaker[AsyncSession]) -> None:
         self.sm = sm
         self.paper_ids: list[UUID] = []
+        self.label_ids: list[UUID] = []
 
     async def new_paper(self, **kwargs: object) -> Paper:
         """Insert a committed paper (tracked for cleanup) and return it."""
@@ -102,6 +106,15 @@ class CommittedDB:
             await session.flush()
             self.paper_ids.append(paper.id)
             return paper
+
+    async def new_label(self, **kwargs: object) -> Label:
+        """Insert a committed label (tracked for cleanup) and return it."""
+        async with self.sm() as session, session.begin():
+            label = Label(**kwargs)
+            session.add(label)
+            await session.flush()
+            self.label_ids.append(label.id)
+            return label
 
 
 async def make_paper(session: AsyncSession, title: str = "A paper", **kwargs: object) -> Paper:

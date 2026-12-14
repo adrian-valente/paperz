@@ -28,14 +28,15 @@ export const queryKeys = {
   queue: () => ["queue"] as const,
   /** Source circuit-breaker state (events of type `source.paused`). */
   sources: () => ["sources"] as const,
-  /** Label pools, labels and the recently-created feed (design §4.5, §9.5). */
+  /** The label vocabulary and the recently-created feed (design §4.5, §9.5). */
   labels: {
     all: ["labels"] as const,
-    pools: () => ["labels", "pools"] as const,
-    list: (poolId: string) => ["labels", "list", poolId] as const,
+    list: (params: Record<string, unknown>) => ["labels", "list", params] as const,
     detail: (labelId: string) => ["labels", "detail", labelId] as const,
     recent: () => ["labels", "recent"] as const,
   },
+  /** The labelling settings (`GET/PATCH /labelling`): guidance, budget, version, coverage. */
+  labelling: () => ["labelling"] as const,
   /** Live review pages, their revisions and the review build status (design §6.8). */
   reviews: {
     page: (labelId: string) => ["reviews", "page", labelId] as const,

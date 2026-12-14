@@ -1,9 +1,9 @@
 /**
- * Tests for the labels line of the paper header (`labels-section.tsx`, A2): labels grouped by
- * pool with the LLM marker and the tooltip (confidence + rationale + "from abstract" hint), remove
- * (×) with the undo toast, re-add of a human-removed label, and "+ Add": the pool, then the search
- * by name or alias (pick existing, or create a new label), which posts to
- * `POST /papers/{id}/labels`. The API client is mocked; mutations hit `mockApi`.
+ * Tests for the labels line of the paper header (`labels-section.tsx`, A2): one flat row of
+ * chips with the LLM marker and the tooltip (confidence + rationale + "from abstract" hint),
+ * remove (×) with the undo toast, re-add of a human-removed label, and "+ Add": the search over
+ * the whole vocabulary by name or alias (pick existing, or create a new label by name), which
+ * posts to `POST /papers/{id}/labels`. The API client is mocked; mutations hit `mockApi`.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,7 +16,6 @@ import {
   installFakeBackend,
   makeDetail,
   makeLabel,
-  makePool,
   mockApi,
   ok,
 } from "@/components/papers/test-mocks";
@@ -29,33 +28,24 @@ vi.mock("@/lib/api", async () => {
 type PaperDetail = components["schemas"]["PaperDetail"];
 type PaperLabelOut = components["schemas"]["PaperLabelOut"];
 
-const POOL_TOPICS = makePool({ id: "pool-topics", name: "Topics" });
-const POOL_ORGANISMS = makePool({ id: "pool-organisms", name: "Organisms" });
-const POOL_METHODS = makePool({ id: "pool-methods", name: "Methods" });
-const POOLS = [POOL_TOPICS, POOL_ORGANISMS, POOL_METHODS];
-
 const L_GNN = makeLabel({
   id: "label-gnn",
-  pool_id: POOL_TOPICS.id,
   name: "GNNs",
   aliases: ["graph neural networks"],
 });
-const L_TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL_TOPICS.id, name: "Transformers" });
-const L_ECOLI = makeLabel({ id: "label-ecoli", pool_id: POOL_ORGANISMS.id, name: "E. coli" });
+const L_TRANSFORMERS = makeLabel({ id: "label-transformers", name: "Transformers" });
+const L_ECOLI = makeLabel({ id: "label-ecoli", name: "E. coli" });
 const L_DIFFUSION = makeLabel({
   id: "label-diffusion",
-  pool_id: POOL_METHODS.id,
   name: "Diffusion",
   aliases: ["diffusion models"],
 });
-const POOL_LABELS = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_DIFFUSION];
+const VOCABULARY = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_DIFFUSION];
 
 function paperLabel(overrides: Partial<PaperLabelOut>): PaperLabelOut {
   return {
     label_id: "label-x",
     name: "X",
-    pool_id: POOL_TOPICS.id,
-    pool_name: POOL_TOPICS.name,
     source: "llm",
     confidence: null,
     rationale: null,
@@ -65,47 +55,31 @@ function paperLabel(overrides: Partial<PaperLabelOut>): PaperLabelOut {
   };
 }
 
-// `makeDetail`'s `labels` override collides with `PaperListItem.labels` (chips), so the pool
-// groups are assigned after building the detail.
 const PAPER: PaperDetail = {
   ...makeDetail({ id: "paper-1", title: "A paper about GNNs" }),
   labels: [
-    {
-      pool_id: POOL_TOPICS.id,
-      pool_name: POOL_TOPICS.name,
-      labels: [
-        paperLabel({
-          label_id: L_GNN.id,
-          name: L_GNN.name,
-          source: "llm",
-          confidence: 0.9,
-          rationale: "The paper proposes a new GNN architecture.",
-          basis: "full_text",
-        }),
-        paperLabel({
-          label_id: L_TRANSFORMERS.id,
-          name: L_TRANSFORMERS.name,
-          source: "llm",
-          confidence: 0.7,
-          rationale: "Uses a transformer encoder.",
-          rejected: true,
-        }),
-      ],
-    },
-    {
-      pool_id: POOL_ORGANISMS.id,
-      pool_name: POOL_ORGANISMS.name,
-      labels: [
-        paperLabel({
-          label_id: L_ECOLI.id,
-          name: L_ECOLI.name,
-          pool_id: POOL_ORGANISMS.id,
-          pool_name: POOL_ORGANISMS.name,
-          source: "human",
-          basis: "abstract",
-        }),
-      ],
-    },
+    paperLabel({
+      label_id: L_GNN.id,
+      name: L_GNN.name,
+      source: "llm",
+      confidence: 0.9,
+      rationale: "The paper proposes a new GNN architecture.",
+      basis: "full_text",
+    }),
+    paperLabel({
+      label_id: L_TRANSFORMERS.id,
+      name: L_TRANSFORMERS.name,
+      source: "llm",
+      confidence: 0.7,
+      rationale: "Uses a transformer encoder.",
+      rejected: true,
+    }),
+    paperLabel({
+      label_id: L_ECOLI.id,
+      name: L_ECOLI.name,
+      source: "human",
+      basis: "abstract",
+    }),
   ],
 };
 
@@ -113,12 +87,10 @@ function renderSection(paper = PAPER, stale: string | false = false) {
   return renderInRouter(<PaperLabelsRow paper={paper} stale={stale} />);
 }
 
-/** Opens "+ Add" on a pool and returns the popover. */
-async function openAdd(user: ReturnType<typeof userEvent.setup>, poolName: string): Promise<HTMLElement> {
+/** Opens "+ Add" and returns the popover. */
+async function openAdd(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   await user.click(await screen.findByRole("button", { name: "Add label" }));
-  const popover = await screen.findByRole("dialog");
-  await user.click(await within(popover).findByRole("radio", { name: poolName }));
-  return popover;
+  return await screen.findByRole("dialog");
 }
 
 /** A successful 204 for `DELETE /papers/{id}/labels/{label_id}`. */
@@ -136,27 +108,21 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  installFakeBackend({ papers: [PAPER], pools: POOLS, poolLabels: POOL_LABELS });
+  installFakeBackend({ papers: [PAPER], labels: VOCABULARY });
   mockApi.POST.mockResolvedValue(ok(paperLabel({})));
   mockApi.DELETE.mockResolvedValue(noContent());
 });
 
-describe("PaperLabelsRow — grouping and chips", () => {
-  it("groups the paper's labels by pool, with the LLM marker on LLM suggestions", async () => {
+describe("PaperLabelsRow — the flat chip row", () => {
+  it("lists the paper's labels as one flat row, with the LLM marker on LLM suggestions only", async () => {
     await renderSection();
-    const topicsRow = await screen.findByTestId(`pool-row-${POOL_TOPICS.id}`);
-    expect(within(topicsRow).getByText("Topics")).toBeInTheDocument();
-    expect(within(topicsRow).getByText("GNNs")).toBeInTheDocument();
-    expect(within(topicsRow).getByText("(suggested by the LLM)")).toBeInTheDocument();
-
-    const organismsRow = screen.getByTestId(`pool-row-${POOL_ORGANISMS.id}`);
-    expect(within(organismsRow).getByText("E. coli")).toBeInTheDocument();
-    expect(within(organismsRow).queryByText("(suggested by the LLM)")).not.toBeInTheDocument();
-
-    // A pool without labels on this paper has no group, but "+ Add" offers it.
-    expect(screen.queryByTestId(`pool-row-${POOL_METHODS.id}`)).not.toBeInTheDocument();
-    const popover = await openAdd(userEvent.setup(), POOL_METHODS.name);
-    expect(within(popover).getByLabelText(`Search labels in ${POOL_METHODS.name}`)).toBeInTheDocument();
+    const row = await screen.findByTestId("paper-labels");
+    expect(within(row).getByText("GNNs")).toBeInTheDocument();
+    expect(within(row).getByText("E. coli")).toBeInTheDocument();
+    expect(within(row).getByText("(suggested by the LLM)")).toBeInTheDocument();
+    expect(within(row).getAllByText("(suggested by the LLM)").length).toBe(1); // GNNs; Transformers is removed
+    const ecoliChip = screen.getByText("E. coli").closest("[data-label-id]") as HTMLElement;
+    expect(ecoliChip).toHaveAttribute("data-source", "human");
   });
 
   it("says None yet when the paper has no labels", async () => {
@@ -178,20 +144,12 @@ describe("PaperLabelsRow — grouping and chips", () => {
     expect(ecoliChip.title).toContain("title and abstract only");
   });
 
-  it("points to the Labels view when there are no pools", async () => {
-    installFakeBackend({ papers: [PAPER], pools: [], poolLabels: [] });
-    await renderSection(makeDetail({ id: "paper-2", labels: [] }));
-    await userEvent.click(screen.getByRole("button", { name: "Add label" }));
-    expect(await screen.findByText(/No label pools yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Create a pool in Labels/ })).toHaveAttribute("href", "/labels");
-  });
-
   it("marks an out-of-date labelling with one amber dot", async () => {
     const view = await renderSection(PAPER);
     expect(screen.queryByRole("img", { name: /out of date/ })).not.toBeInTheDocument();
     view.unmount();
-    await renderSection(PAPER, "Labels out of date: the pool changed");
-    expect(screen.getByRole("img", { name: "Labels out of date: the pool changed" })).toBeInTheDocument();
+    await renderSection(PAPER, "Labels out of date: the labelling changed");
+    expect(screen.getByRole("img", { name: "Labels out of date: the labelling changed" })).toBeInTheDocument();
   });
 });
 
@@ -238,12 +196,12 @@ describe("PaperLabelsRow — removed (LLM suggested) with re-add", () => {
   });
 });
 
-describe("PaperLabelsRow — + Add", () => {
+describe("PaperLabelsRow — + Add over the whole vocabulary", () => {
   it("searches by alias and adds an existing label", async () => {
     const user = userEvent.setup();
     await renderSection();
-    const popover = await openAdd(user, POOL_METHODS.name);
-    await user.type(within(popover).getByLabelText(`Search labels in ${POOL_METHODS.name}`), "diffusion models");
+    const popover = await openAdd(user);
+    await user.type(within(popover).getByLabelText("Search labels"), "diffusion models");
     await user.click(await within(popover).findByRole("button", { name: /Diffusion/ }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/labels", {
@@ -253,16 +211,16 @@ describe("PaperLabelsRow — + Add", () => {
     );
   });
 
-  it("creates a new label in the pool when the search matches nothing", async () => {
+  it("creates a new label when the search matches nothing", async () => {
     const user = userEvent.setup();
     await renderSection();
-    const popover = await openAdd(user, POOL_METHODS.name);
-    await user.type(within(popover).getByLabelText(`Search labels in ${POOL_METHODS.name}`), "Graph transformers");
+    const popover = await openAdd(user);
+    await user.type(within(popover).getByLabelText("Search labels"), "Graph transformers");
     await user.click(await within(popover).findByRole("button", { name: /Create “Graph transformers”/ }));
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/papers/{paper_id}/labels", {
         params: { path: { paper_id: "paper-1" } },
-        body: { pool_id: POOL_METHODS.id, name: "Graph transformers" },
+        body: { name: "Graph transformers" },
       }),
     );
   });
@@ -270,10 +228,13 @@ describe("PaperLabelsRow — + Add", () => {
   it("hides labels the paper already carries", async () => {
     const user = userEvent.setup();
     await renderSection();
-    const popover = await openAdd(user, POOL_TOPICS.name);
+    const popover = await openAdd(user);
     await waitFor(() => expect(within(popover).queryByText(/Loading labels/)).not.toBeInTheDocument());
-    // GNNs (on the paper) and Transformers (removed) are both excluded from the list.
+    // GNNs and E. coli (on the paper) and Transformers (removed) are all excluded from the list.
     expect(within(popover).queryByRole("button", { name: /GNNs/ })).not.toBeInTheDocument();
+    expect(within(popover).queryByRole("button", { name: /E\. coli/ })).not.toBeInTheDocument();
     expect(within(popover).queryByRole("button", { name: /Transformers/ })).not.toBeInTheDocument();
+    // The rest of the vocabulary is there.
+    expect(within(popover).getByRole("button", { name: /Diffusion/ })).toBeInTheDocument();
   });
 });

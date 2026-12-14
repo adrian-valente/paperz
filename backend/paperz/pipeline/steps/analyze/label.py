@@ -1,79 +1,74 @@
-"""The ``label`` analysis sub-step (design §6.5c, §4.5).
+""" "The ``label`` analysis sub-step (design §6.5c, §4.5; follow-up round 2026-12-14: one label
+vocabulary, no pools).
 
-For each **active, auto-labelled (non-archived, ``auto_label = true``) pool** the sub-step makes
-one ``label_paper`` call: the prompt
-carries the pool (name/description/guidance), the paper (title, year, effective type, and — on the
-full-text basis — the latest summary's tldr and contributions, written by the ``summarize``
-sub-step earlier in the same ``analyze`` run) plus the abstract, and the pool's candidate labels
-(:func:`paperz.labels.candidates.select_candidates`: all labels, or top-K by embedding similarity
-plus the most used ones for pools larger than ``labels.top_k``). The output
-(:class:`~paperz.schemas.llm_outputs_labels.LabelPaperOutput`) is resolved against the pool:
+The sub-step makes **one ``label_paper`` call per paper**: the prompt (v2) carries the labelling
+``guidance`` (the ``labels.labelling`` setting), the budget (``max_labels_per_paper``), the paper
+(title, year, effective type, and — on the full-text basis — the latest summary's tldr and
+contributions, written by the ``summarize`` sub-step earlier in the same ``analyze`` run) plus the
+abstract, and the vocabulary's candidate labels
+(:func:`paperz.labels.candidates.select_candidates`: all labels while the vocabulary has at most
+``labels.top_k`` of them, closest first; above that, the union of the top-K by embedding
+similarity, the whole-word text matches and the top-K most used labels). Every label is a
+candidate, including labels created by hand. The output
+(:class:`~paperz.schemas.llm_outputs_labels.LabelPaperOutput`) is resolved against the **whole
+vocabulary**:
 
 - existing-label names map through aliases and ``merged_into`` chains
   (:func:`paperz.labels.dedup.resolve_label_name`); an unknown "existing" name is treated as a
   proposed new label, never silently dropped;
 - proposed new labels go through the dedup thresholds
-  (:func:`paperz.labels.dedup.resolve_proposed_label`): exact name/alias match, then cosine
-  ``>= auto_merge`` → existing, ``>= ask_llm`` → ``label_dedup`` call, else created
-  (``created_by = llm``, embedding stored, ``LabelCreated`` published).
+  (:func:`paperz.labels.dedup.resolve_proposed_label`): exact name/alias match against every
+  non-merged label, then cosine ``>= auto_merge`` → existing, ``>= ask_llm`` → ``label_dedup``
+  call, else created (``created_by = llm``, embedding stored, ``LabelCreated`` published). A
+  duplicate can no longer be created.
 
-Writes (per pool, via :func:`paperz.labels.apply.apply_pool_labelling`): the paper's LLM
-``paper_labels`` rows of the pool are replaced (human rows never touched; human-``rejected``
-labels never re-added; capped at ``max_labels_per_paper``, highest confidence first) and the
-``paper_pool_labelings`` row is upserted (model, composite ``prompt_version`` incl. the basis,
-pool version, ``stale = false``).
-
-**Manual pools** (``auto_label = false``, e.g. the seeded "My labels") are never labelled by
-the LLM:** both paths (full-text and abstract — the latter also runs from the ``pdf_search``
-hook before parking) load only the auto-labelled pools, so a manual pool gets no ``label_paper``
-call and no ``paper_pool_labelings`` row, and its labels are never candidates in any prompt.
-Its labelling is always current (see
-:func:`paperz.pipeline.steps.analyze.currency.label_pool_staleness`).
+Writes (via :func:`paperz.labels.apply.apply_paper_labelling`): the paper's LLM ``paper_labels``
+rows are replaced (all of them — human rows never touched; human-``rejected`` labels never
+re-added; capped at ``max_labels_per_paper``, highest confidence first) and the
+``paper_labelings`` row is upserted (model, composite ``prompt_version`` incl. the basis, the
+``labels.labelling`` version, ``stale = false``).
 
 **Basis (same predicate as the type classification):** the full-text path
 (:meth:`LabelSubstep.run`) records the plain composite ``prompt_version``; the abstract path
 (:meth:`LabelSubstep.run_from_abstract` — the ``analyze`` step's no-text/no-PDF branch and the
 ``pdf_search`` hook before parking) sends title + abstract only (no tldr/contributions) and
 appends ``|basis=abstract``. Currency (see
-:func:`paperz.pipeline.steps.analyze.currency.label_pool_staleness`): current when every active
-pool's labelling matches the current model, prompt version, pool version and the expected basis —
-abstract only while the paper has no text and no PDF — so an abstract-basis labelling is redone
-from the full text after a PDF upload + parse. **No pools → the sub-step is current and makes no
-call.**
+:func:`paperz.pipeline.steps.analyze.currency.labelling_staleness`): one labelling per paper,
+current when the model, prompt version, ``labels.labelling`` version and basis match; a missing
+row is stale — so an abstract-basis labelling is redone from the full text after a PDF upload +
+parse.
 
 ``LlmUnavailable`` propagates (the runner defers the item); a permanent ``LlmError`` fails the
 item like the other sub-steps (the orchestrator wraps it with the sub-step name).
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.analysis import AnalysisContext, AnalysisSubstepName
 from paperz.contracts.domain import LlmTask
 from paperz.contracts.events import LabelCreated
-from paperz.contracts.labels import LabelCreatedBy, LabelDedupThresholds
+from paperz.contracts.labels import LabelCreatedBy
 from paperz.contracts.llm import PromptRepo
-from paperz.labels.apply import LabelAssignment, apply_pool_labelling
+from paperz.labels.apply import LabelAssignment, apply_paper_labelling
 from paperz.labels.candidates import (
     build_name_index,
-    load_auto_label_pools,
-    load_pool_aliases,
-    load_pool_labels,
+    load_aliases,
+    load_labels,
     paper_text_for_embedding,
     resolve_label_name,
     select_candidates,
 )
 from paperz.labels.dedup import load_dedup_thresholds, load_labels_top_k, resolve_proposed_label
+from paperz.labels.settings import load_labelling
 from paperz.llm.defaults.labels import (
     LabelledPaperView,
     LabelPaperInput,
-    LabelPoolView,
     load_and_render_label_paper,
 )
 from paperz.llm.settings import SettingsReader
 from paperz.models.analysis import PaperType, Summary
-from paperz.models.labels import LabelPool
 from paperz.models.papers import Paper
 from paperz.pipeline.steps.analyze.common import (
     current_model,
@@ -86,7 +81,7 @@ from paperz.pipeline.steps.analyze.common import (
 )
 from paperz.pipeline.steps.analyze.currency import (
     analysis_output_staleness,
-    label_pool_staleness,
+    labelling_staleness,
     split_embedding_model,
     with_basis,
 )
@@ -97,7 +92,7 @@ __all__ = ["LabelSubstep"]
 
 
 class LabelSubstep:
-    """Labels the paper into every active pool (one ``label_paper`` call per pool)."""
+    """Labels the paper against the whole vocabulary (one ``label_paper`` call)."""
 
     name = AnalysisSubstepName.LABEL
 
@@ -114,11 +109,9 @@ class LabelSubstep:
     async def is_current(self, ctx: AnalysisContext) -> bool:
         """Delegates to the shared currency rule (:mod:`paperz.pipeline.steps.analyze.currency`)
         — the single implementation of "is this output current", which the API's per-output
-        staleness markers also read. Current when every active **auto-labelled** pool (
-        manual pools are ignored — their labelling is always current) has a non-stale labelling
-        with the current ``label_paper`` model, the current composite ``prompt_version`` (basis
-        part included) and the pool's current version; with no auto-labelled pools, vacuously
-        current."""
+        staleness markers also read. Current when the paper's ``paper_labelings`` row is
+        non-stale with the current ``label_paper`` model, the current composite
+        ``prompt_version`` (basis part included) and the current ``labels.labelling`` version."""
         states = await analysis_output_staleness(
             ctx.session,
             ctx.paper_id,
@@ -176,34 +169,35 @@ class LabelSubstep:
     async def _run(self, ctx: AnalysisContext, basis: ClassificationBasis) -> None:
         session = ctx.session
         paper = await load_paper(session, ctx.paper_id)
-        # Only pools the LLM may label (``auto_label = true``). Manual pools are skipped
-        # entirely: no ``label_paper`` call, no ``paper_pool_labelings`` row — only humans put
-        # their labels on papers (the ``pdf_search`` abstract hook runs this same method).
-        pools = await load_auto_label_pools(session)
-        if not pools:
-            return  # no auto-label pools: current, no call
         model = await current_model(self._settings_reader, LlmTask.LABEL_PAPER)
         embed_model = await current_model(self._settings_reader, LlmTask.EMBED)
         base_version = await current_prompt_version(self._prompts, LlmTask.LABEL_PAPER)
-        # Per-pool currency (the shared rule): only pools whose labelling is not current are
-        # (re)labelled in this run.
-        per_pool = await label_pool_staleness(
-            session, paper, model=model, base_prompt_version=base_version, pools=pools
+        labelling = await load_labelling(session)
+        # One labelling per paper: the shared currency rule decides whether this run is needed.
+        state = await labelling_staleness(
+            session,
+            paper,
+            model=model,
+            base_prompt_version=base_version,
+            labelling_version=labelling.version,
         )
-        todo = [state for state in per_pool if not state.current]
-        if not todo:
+        if state.current:
             return
         thresholds = await load_dedup_thresholds(session)
         top_k = await load_labels_top_k(session)
         sections = await load_sections(session, paper.id)
         abstract = paper_abstract(paper, sections)
         paper_view = await self._paper_view(session, paper, abstract, basis)
+        labels = await load_labels(session)
+        all_labels = await load_labels(session, include_merged=True)
+        aliases = await load_aliases(session)
+        name_index, by_id = build_name_index(all_labels, aliases)
         embedding_loaded = False
         paper_embedding: list[float] | None = None
 
         async def get_paper_embedding() -> list[float] | None:
             # The paper embedding when it was produced by the current embed model, else a fresh
-            # embedding of title + abstract (lazily — only large pools need it).
+            # embedding of title + abstract (lazily — only the candidate ranking needs it).
             nonlocal embedding_loaded, paper_embedding
             if not embedding_loaded:
                 embedding_loaded = True
@@ -217,38 +211,6 @@ class LabelSubstep:
                         paper_embedding = result.vectors[0]
             return paper_embedding
 
-        for state in todo:
-            await self._label_pool(
-                ctx,
-                paper,
-                state.pool,
-                paper_view,
-                get_paper_embedding,
-                basis,
-                embed_model,
-                thresholds,
-                top_k,
-            )
-
-    async def _label_pool(
-        self,
-        ctx: AnalysisContext,
-        paper: Paper,
-        pool: LabelPool,
-        paper_view: LabelledPaperView,
-        get_paper_embedding: Callable[[], Awaitable[list[float] | None]],
-        basis: ClassificationBasis,
-        embed_model: str,
-        thresholds: LabelDedupThresholds,
-        top_k: int,
-    ) -> None:
-        """One ``label_paper`` call for ``pool`` plus the dedup of its proposed new labels and
-        the write of the pool's rows."""
-        session = ctx.session
-        labels = await load_pool_labels(session, pool.id)
-        all_labels = await load_pool_labels(session, pool.id, include_merged=True)
-        aliases = await load_pool_aliases(session, pool.id)
-        name_index, by_id = build_name_index(all_labels, aliases)
         candidates = await select_candidates(
             session,
             labels=labels,
@@ -257,16 +219,18 @@ class LabelSubstep:
             embed_model=embed_model,
             paper_embedding=get_paper_embedding,
             top_k=top_k,
+            paper_texts=(
+                paper_view.title,
+                paper_view.abstract,
+                paper_view.tldr,
+                *paper_view.contributions,
+            ),
         )
         labelling_input = LabelPaperInput(
-            pool=LabelPoolView(
-                name=pool.name,
-                description=pool.description or "",
-                guidance=pool.guidance or "",
-            ),
+            guidance=labelling.guidance,
             paper=paper_view,
             candidates=candidates,
-            max_labels=max(1, pool.max_labels_per_paper),
+            max_labels=max(1, labelling.max_labels_per_paper),
             abstract_basis=basis is ClassificationBasis.ABSTRACT,
         )
         messages, version = await load_and_render_label_paper(self._prompts, labelling_input)
@@ -302,7 +266,6 @@ class LabelSubstep:
                 session,
                 llm=ctx.llm,
                 prompts=self._prompts,
-                pool=pool,
                 name=proposal.name,
                 description=proposal.description,
                 labels=labels,
@@ -323,16 +286,16 @@ class LabelSubstep:
                 await ctx.publish(
                     LabelCreated(
                         label_id=label.id,
-                        pool_id=pool.id,
                         name=label.name,
                         created_by=LabelCreatedBy.LLM,
                     )
                 )
-        await apply_pool_labelling(
+        await apply_paper_labelling(
             session,
             paper_id=paper.id,
-            pool=pool,
             assignments=assignments,
+            max_labels=labelling.max_labels_per_paper,
             model=result.usage.model,
             prompt_version=version,
+            labelling_version=labelling.version,
         )

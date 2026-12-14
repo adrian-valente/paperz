@@ -25,15 +25,13 @@ from paperz.schemas.analysis import ClassificationBasis, ReprocessRequest
 from paperz.schemas.labels import (
     LabelCreate,
     LabelDetail,
+    LabellingStatus,
+    LabellingUpdate,
     LabelListResponse,
     LabelMergeRequest,
     LabelOut,
     LabelPapersRequest,
     LabelPapersResponse,
-    LabelPoolCreate,
-    LabelPoolListResponse,
-    LabelPoolOut,
-    LabelPoolUpdate,
     LabelUpdate,
     PaperLabelAddRequest,
 )
@@ -42,7 +40,6 @@ from paperz.schemas.papers import (
     PaperDetail,
     PaperLabelChip,
     PaperLabelOut,
-    PaperLabelPoolOut,
     PaperListItem,
 )
 from paperz.schemas.reviews import (
@@ -60,7 +57,6 @@ from paperz.schemas.reviews import (
 
 OPENAPI_PATH = Path(__file__).resolve().parent.parent / "openapi.json"
 
-POOL_ID = UUID("10000000-0000-4000-8000-000000000001")
 LABEL_ID = UUID("20000000-0000-4000-8000-000000000002")
 PAPER_ID = UUID("30000000-0000-4000-8000-000000000003")
 REVISION_ID = UUID("40000000-0000-4000-8000-000000000004")
@@ -68,19 +64,17 @@ RUN_ID = UUID("50000000-0000-4000-8000-000000000005")
 NOW = datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
 
 EXPECTED_T30_ENDPOINTS: set[tuple[str, str]] = {
-    # pools
-    ("/api/v1/label-pools", "get"),
-    ("/api/v1/label-pools", "post"),
-    ("/api/v1/label-pools/{pool_id}", "patch"),
-    ("/api/v1/label-pools/{pool_id}/archive", "post"),
-    ("/api/v1/label-pools/{pool_id}/label-papers", "post"),
-    ("/api/v1/label-pools/{pool_id}/labels", "get"),
     # labels
+    ("/api/v1/labels", "get"),
     ("/api/v1/labels", "post"),
     ("/api/v1/labels/recent", "get"),
     ("/api/v1/labels/{label_id}", "get"),
     ("/api/v1/labels/{label_id}", "patch"),
     ("/api/v1/labels/{label_id}/merge", "post"),
+    # labelling settings + backfill
+    ("/api/v1/labelling", "get"),
+    ("/api/v1/labelling", "patch"),
+    ("/api/v1/labelling/label-papers", "post"),
     # paper labels
     ("/api/v1/papers/{paper_id}/labels", "post"),
     ("/api/v1/papers/{paper_id}/labels/{label_id}", "delete"),
@@ -97,10 +91,6 @@ EXPECTED_T30_ENDPOINTS: set[tuple[str, str]] = {
 
 EXPECTED_T30_SCHEMAS = {
     # labels
-    "LabelPoolOut",
-    "LabelPoolListResponse",
-    "LabelPoolCreate",
-    "LabelPoolUpdate",
     "LabelOut",
     "LabelListResponse",
     "LabelDetail",
@@ -110,10 +100,11 @@ EXPECTED_T30_SCHEMAS = {
     "PaperLabelAddRequest",
     "LabelPapersRequest",
     "LabelPapersResponse",
+    "LabellingStatus",
+    "LabellingUpdate",
     # paper-side label projections
     "PaperLabelChip",
     "PaperLabelOut",
-    "PaperLabelPoolOut",
     "LabeledPaperOut",
     # reviews
     "ReviewPageOut",
@@ -150,10 +141,10 @@ def test_committed_openapi_contains_t30_schemas() -> None:
     assert not missing, f"missing schemas in openapi.json: {sorted(missing)}"
 
 
-def test_get_papers_declares_the_sprint3_filters() -> None:
+def test_get_papers_declares_the_label_and_type_filters() -> None:
     schema = create_app().openapi()
     params = {p["name"]: p for p in schema["paths"]["/api/v1/papers"]["get"]["parameters"]}
-    for name in ("label_id", "pool_id", "type"):
+    for name in ("label_id", "type"):
         assert name in params, f"missing query parameter {name} on GET /papers"
         assert params[name]["in"] == "query"
         assert params[name].get("description"), f"{name} must be documented"
@@ -176,25 +167,9 @@ def test_t30_stub_routes_are_documented() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _pool_out() -> LabelPoolOut:
-    return LabelPoolOut(
-        id=POOL_ID,
-        name="Topics",
-        description="Research topics",
-        guidance="Prefer existing labels",
-        max_labels_per_paper=5,
-        version=2,
-        archived_at=None,
-        label_count=7,
-        created_at=NOW,
-        updated_at=NOW,
-    )
-
-
 def _label_out() -> LabelOut:
     return LabelOut(
         id=LABEL_ID,
-        pool_id=POOL_ID,
         name="diffusion models",
         description="Papers about diffusion",
         created_by=LabelCreatedBy.LLM,
@@ -207,43 +182,47 @@ def _label_out() -> LabelOut:
     )
 
 
-def test_label_pool_schemas_round_trip() -> None:
-    pool = _pool_out()
-    assert LabelPoolOut.model_validate(pool.model_dump()) == pool
-    assert LabelPoolListResponse(items=[pool]).items[0].name == "Topics"
-    create = LabelPoolCreate(name="Organisms")
-    assert create.max_labels_per_paper == 5  # DEFAULT_MAX_LABELS_PER_PAPER
-    with pytest.raises(ValidationError):
-        LabelPoolCreate(name="")
-    with pytest.raises(ValidationError):
-        LabelPoolCreate(name="x", max_labels_per_paper=0)
-    update = LabelPoolUpdate.model_validate({})
-    assert update.name is None and update.description is None
-    # a full round trip of the update body keeps the omitted fields None
-    assert LabelPoolUpdate.model_validate(update.model_dump()) == update
-
-
 def test_label_schemas_round_trip() -> None:
     label = _label_out()
     assert LabelOut.model_validate(label.model_dump()) == label
     detail = LabelDetail(label=label, papers=[], next_cursor=None)
     assert LabelDetail.model_validate(detail.model_dump()) == detail
-    assert LabelListResponse(items=[label]).items[0].paper_count == 12
-    assert LabelCreate(pool_id=POOL_ID, name="new").name == "new"
+    listing = LabelListResponse(items=[label], total=1)
+    assert LabelListResponse.model_validate(listing.model_dump()) == listing
+    assert listing.items[0].paper_count == 12
+    assert LabelCreate(name="new").name == "new"
     assert LabelUpdate.model_validate({"name": "renamed"}).name == "renamed"
     assert LabelMergeRequest(into=LABEL_ID).into == LABEL_ID
 
 
-def test_paper_label_add_request_requires_exactly_one_of_label_id_or_pool_and_name() -> None:
+def test_labelling_schemas_round_trip() -> None:
+    status = LabellingStatus(
+        guidance="g",
+        max_labels_per_paper=10,
+        version=2,
+        library_papers=17,
+        current_papers=3,
+    )
+    assert LabellingStatus.model_validate(status.model_dump()) == status
+    update = LabellingUpdate.model_validate({})
+    assert update.guidance is None and update.max_labels_per_paper is None
+    assert LabellingUpdate.model_validate(update.model_dump()) == update
+    with pytest.raises(ValidationError):
+        LabellingUpdate(guidance="x" * 2001)
+    with pytest.raises(ValidationError):
+        LabellingUpdate(max_labels_per_paper=0)
+    with pytest.raises(ValidationError):
+        LabellingUpdate(max_labels_per_paper=21)
+
+
+def test_paper_label_add_request_requires_label_id_or_name() -> None:
     assert PaperLabelAddRequest(label_id=LABEL_ID).label_id == LABEL_ID
-    ok = PaperLabelAddRequest(pool_id=POOL_ID, name="new label", description="d")
+    ok = PaperLabelAddRequest(name="new label", description="d")
     assert ok.name == "new label"
     with pytest.raises(ValidationError):
         PaperLabelAddRequest()
     with pytest.raises(ValidationError):
-        PaperLabelAddRequest(pool_id=POOL_ID)  # name missing
-    with pytest.raises(ValidationError):
-        PaperLabelAddRequest(label_id=LABEL_ID, pool_id=POOL_ID, name="x")  # both
+        PaperLabelAddRequest(label_id=LABEL_ID, name="x")  # both
 
 
 def test_label_papers_backfill_schemas_round_trip() -> None:
@@ -263,13 +242,11 @@ def test_label_papers_backfill_schemas_round_trip() -> None:
 
 
 def test_paper_side_label_schemas_round_trip() -> None:
-    chip = PaperLabelChip(label_id=LABEL_ID, name="diffusion models", pool_id=POOL_ID)
+    chip = PaperLabelChip(id=LABEL_ID, name="diffusion models")
     assert PaperLabelChip.model_validate(chip.model_dump()) == chip
     entry = PaperLabelOut(
         label_id=LABEL_ID,
         name="diffusion models",
-        pool_id=POOL_ID,
-        pool_name="Topics",
         source=PaperLabelSource.LLM,
         confidence=0.9,
         rationale="uses a diffusion objective",
@@ -280,7 +257,6 @@ def test_paper_side_label_schemas_round_trip() -> None:
     removed = PaperLabelOut(
         label_id=LABEL_ID,
         name="diffusion models",
-        pool_id=POOL_ID,
         source=PaperLabelSource.HUMAN,
         rejected=True,
         confidence=0.9,
@@ -288,8 +264,21 @@ def test_paper_side_label_schemas_round_trip() -> None:
         basis=ClassificationBasis.ABSTRACT,
     )
     assert removed.rejected is True
-    group = PaperLabelPoolOut(pool_id=POOL_ID, pool_name="Topics", labels=[entry, removed])
-    assert PaperLabelPoolOut.model_validate(group.model_dump()) == group
+    # PaperDetail.labels is a flat PaperLabelOut[] and PaperListItem.labels carries {id, name} chips
+    item = PaperListItem(
+        id=PAPER_ID,
+        title="A paper",
+        authors=[],
+        year=2026,
+        venue=None,
+        status="ready",
+        pdf_status="found",
+        in_library=True,
+        citation_key="doe2026paper",
+        labels=[chip],
+        created_at=NOW,
+    )
+    assert PaperListItem.model_validate(item.model_dump()).labels[0].id == LABEL_ID
 
 
 def test_labeled_paper_out_round_trip() -> None:

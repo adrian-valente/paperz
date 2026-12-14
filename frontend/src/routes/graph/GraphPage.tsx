@@ -12,8 +12,8 @@
  * fcose and "by year" (a non-overlapping lane layout, one column per year, see
  * `src/graph/lane-layout.ts`). Colours come from the theme tokens and follow the theme without a
  * new layout. In ego mode the center paper is unmistakable (larger node with an accent halo and
- * the only serif label) and the initial viewport centers on it. "Highlight" (pool → label) dims
- * every node that does not carry the label, in both layouts. The Cytoscape
+ * the only serif label) and the initial viewport centers on it. "Highlight" (one label of the
+ * vocabulary) dims every node that does not carry the label, in both layouts. The Cytoscape
  * instance lives behind `src/graph/adapter.ts` (loaded lazily) so the mapping and filters are
  * unit-testable without a canvas.
  */
@@ -125,12 +125,9 @@ export function GraphPage() {
 
   const [layout, setLayout] = useState<GraphLayoutName>("fcose");
   const [filter, setFilter] = useState<EdgeTypeFilter>(defaultEdgeTypeFilter());
-  // The highlighted label (pool → label in the controls); nodes carrying it keep
-  // full opacity, the others are dimmed (in both layouts — it is element data, not layout state).
-  const [highlight, setHighlight] = useState<{ poolId: string; labelId: string | null }>({
-    poolId: "all",
-    labelId: null,
-  });
+  // The highlighted label (in the controls); nodes carrying it keep full opacity, the others
+  // are dimmed (in both layouts — it is element data, not layout state).
+  const [highlightLabelId, setHighlightLabelId] = useState<string | null>(null);
   // Selection is keyed by the graph params: switching center/hops loads a different graph, so the
   // old selection is simply not carried over (no effect needed).
   const [selection, setSelection] = useState<{ params: LocalGraphParams; id: string } | null>(null);
@@ -148,10 +145,10 @@ export function GraphPage() {
         ? toElements(filtered.nodes, filtered.edges, {
             showLabels: true,
             centerId: center ?? null,
-            highlightLabelId: highlight.labelId,
+            highlightLabelId,
           })
         : [],
-    [filtered, center, highlight.labelId],
+    [filtered, center, highlightLabelId],
   );
   const nodeCount = filtered?.nodes.length ?? 0;
   const animate = nodeCount <= ANIMATE_NODE_THRESHOLD && !reducedMotion;
@@ -200,10 +197,8 @@ export function GraphPage() {
           filter={filter}
           onFilterChange={setFilter}
           edges={allEdges}
-          highlightPoolId={highlight.poolId}
-          highlightLabelId={highlight.labelId}
-          onHighlightPoolChange={(poolId) => setHighlight({ poolId, labelId: null })}
-          onHighlightLabelChange={(labelId) => setHighlight((current) => ({ ...current, labelId }))}
+          highlightLabelId={highlightLabelId}
+          onHighlightLabelChange={setHighlightLabelId}
           className="max-w-full"
         />
         {query.data?.truncated && (

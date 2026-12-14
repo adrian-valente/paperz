@@ -32,7 +32,7 @@ from paperz.labels.dedup import label_embedding_text
 from paperz.llm.defaults import ensure_defaults
 from paperz.llm.pg_repos import PgPromptRepo
 from paperz.llm.settings import DbSettingsReader
-from paperz.models.labels import Label, LabelPool, PaperLabel, PaperPoolLabeling
+from paperz.models.labels import Label, PaperLabel, PaperLabeling
 from paperz.models.papers import Paper
 from paperz.pipeline.base import NoopStep, Pipeline
 from paperz.pipeline.steps import _needs_pdf_classifier
@@ -50,22 +50,17 @@ from tests.test_steps_analyze import seed_parsed
 pytestmark = pytest.mark.db
 
 
-async def seed_pool(session: AsyncSession, *, label_name: str = "GNNs") -> LabelPool:
-    pool = LabelPool(name=f"Topics {uuid.uuid4().hex[:6]}", description="d")
-    session.add(pool)
-    await session.flush()
-    session.add(
-        Label(
-            pool_id=pool.id,
-            name=label_name,
-            description="d",
-            embedding=vec(1.0),
-            embedding_model=DEFAULT_EMBED_MODEL,
-            created_by=LabelCreatedBy.USER,
-        )
+async def seed_label(session: AsyncSession, *, label_name: str | None = None) -> Label:
+    label = Label(
+        name=label_name or f"GNNs {uuid.uuid4().hex[:6]}",
+        description="d",
+        embedding=vec(1.0),
+        embedding_model=DEFAULT_EMBED_MODEL,
+        created_by=LabelCreatedBy.USER,
     )
+    session.add(label)
     await session.flush()
-    return pool
+    return label
 
 
 def make_pipeline(
@@ -110,7 +105,7 @@ async def test_runner_honours_analysis_substeps_label_only(
         session.add(paper)
         await session.flush()
         await seed_parsed(session, paper)
-        await seed_pool(session)
+        label = await seed_label(session)
         item = await make_item(
             session,
             paper,
@@ -122,7 +117,9 @@ async def test_runner_honours_analysis_substeps_label_only(
         await session.flush()
         paper_id, item_id = paper.id, item.id
 
-    llm = ControlledEmbedLlm({LlmTask.LABEL_PAPER: label_responder(existing=[("GNNs", 0.9, "r")])})
+    llm = ControlledEmbedLlm(
+        {LlmTask.LABEL_PAPER: label_responder(existing=[(label.name, 0.9, "r")])}
+    )
     _, result = await claim_and_run(
         db_sm, make_pipeline(db_sm, {StepName.ANALYZE: make_analyze(db_sm, llm)})
     )
@@ -158,7 +155,7 @@ async def test_runner_needs_pdf_backfill_labels_from_abstract(
         )
         session.add(paper)
         await session.flush()
-        await seed_pool(session)
+        label = await seed_label(session)
         await make_item(
             session,
             paper,
@@ -172,7 +169,7 @@ async def test_runner_needs_pdf_backfill_labels_from_abstract(
     llm = ControlledEmbedLlm(
         {
             LlmTask.CLASSIFY_TYPE: classify_responder("opinion"),
-            LlmTask.LABEL_PAPER: label_responder(existing=[("GNNs", 0.9, "r")]),
+            LlmTask.LABEL_PAPER: label_responder(existing=[(label.name, 0.9, "r")]),
         }
     )
     _, result = await claim_and_run(
@@ -186,9 +183,7 @@ async def test_runner_needs_pdf_backfill_labels_from_abstract(
     assert label_call.prompt_version.endswith("|basis=abstract")
     async with db_sm() as session:
         labelling = (
-            await session.execute(
-                select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper_id)
-            )
+            await session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper_id))
         ).scalar_one()
         rows = (
             (await session.execute(select(PaperLabel).where(PaperLabel.paper_id == paper_id)))
@@ -218,7 +213,7 @@ async def test_runner_pdf_search_hook_labels_before_parking(
         )
         session.add(paper)
         await session.flush()
-        await seed_pool(session)
+        label = await seed_label(session)
         await make_item(
             session,
             paper,
@@ -231,7 +226,7 @@ async def test_runner_pdf_search_hook_labels_before_parking(
     llm = ControlledEmbedLlm(
         {
             LlmTask.CLASSIFY_TYPE: classify_responder("opinion"),
-            LlmTask.LABEL_PAPER: label_responder(existing=[("GNNs", 0.9, "r")]),
+            LlmTask.LABEL_PAPER: label_responder(existing=[(label.name, 0.9, "r")]),
         }
     )
     hook = _needs_pdf_classifier(llm, PgPromptRepo(db_sm), DbSettingsReader(db_sm))
@@ -250,9 +245,7 @@ async def test_runner_pdf_search_hook_labels_before_parking(
     async with db_sm() as session:
         paper_after = await get_paper(session, paper_id)
         labelling = (
-            await session.execute(
-                select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper_id)
-            )
+            await session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper_id))
         ).scalar_one()
         rows = (
             (await session.execute(select(PaperLabel).where(PaperLabel.paper_id == paper_id)))
@@ -286,7 +279,7 @@ async def test_runner_rolls_back_label_writes_when_a_later_substep_fails(
 ) -> None:
     """Transaction atomicity through the real runner: the label sub-step creates a label and
     publishes ``LabelCreated``, then the embed sub-step fails permanently — the whole step
-    transaction (label row, ``paper_labels``, ``paper_pool_labelings`` and the pg_notify event,
+    transaction (label row, ``paper_labels``, ``paper_labelings`` and the pg_notify event,
     which is only delivered on commit) must roll back."""
     title = "Rollback probe paper"
     async with db_sm() as session, session.begin():
@@ -302,7 +295,7 @@ async def test_runner_rolls_back_label_writes_when_a_later_substep_fails(
         session.add(paper)
         await session.flush()
         await seed_parsed(session, paper)
-        await seed_pool(session)
+        await seed_label(session)
         item = await make_item(
             session,
             paper,
@@ -340,14 +333,10 @@ async def test_runner_rolls_back_label_writes_when_a_later_substep_fails(
             .all()
         )
         labellings = (
-            (
-                await session.execute(
-                    select(PaperPoolLabeling).where(PaperPoolLabeling.paper_id == paper_id)
-                )
-            )
+            (await session.execute(select(PaperLabeling).where(PaperLabeling.paper_id == paper_id)))
             .scalars()
             .all()
         )
     assert labels == [], "the created label survived the step rollback"
     assert rows == [], "paper_labels survived the step rollback"
-    assert labellings == [], "paper_pool_labelings survived the step rollback"
+    assert labellings == [], "paper_labelings survived the step rollback"

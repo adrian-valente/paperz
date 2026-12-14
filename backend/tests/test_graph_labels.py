@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.domain import PaperStatus
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.graph.local import local_graph
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.schemas.graph import GraphScope, LocalGraphResponse
 from tests.test_api_analysis_support import make_paper
@@ -28,18 +28,8 @@ from tests.test_api_support import db as db  # fixture re-export
 pytestmark = pytest.mark.db
 
 
-async def _pool(db: AsyncSession, name: str = "Topics") -> LabelPool:
-    pool = LabelPool(name=name, description=f"{name} pool")
-    db.add(pool)
-    await db.flush()
-    return pool
-
-
-async def _label(
-    db: AsyncSession, pool: LabelPool, name: str, *, merged_into: UUID | None = None
-) -> Label:
+async def _label(db: AsyncSession, name: str, *, merged_into: UUID | None = None) -> Label:
     label = Label(
-        pool_id=pool.id,
         name=name,
         description=name,
         created_by=LabelCreatedBy.LLM,
@@ -75,9 +65,8 @@ async def _fixture(db: AsyncSession) -> tuple[Paper, Paper, Paper, Paper, Label,
     """p1: LLM label; p2: a merged label (must be reported under the target); p3: a human-removed
     label (LLM row kept next to the rejected human row — must be excluded); p4: a human-added
     label; plus an unlabelled paper."""
-    pool = await _pool(db)
-    target = await _label(db, pool, "Graph neural networks")
-    merged = await _label(db, pool, "GNNs", merged_into=target.id)
+    target = await _label(db, "Graph neural networks")
+    merged = await _label(db, "GNNs", merged_into=target.id)
     p1 = await make_paper(db, title="P1", in_library=True)
     p2 = await make_paper(db, title="P2", in_library=True)
     p3 = await make_paper(db, title="P3", in_library=True)
@@ -116,8 +105,7 @@ async def test_ego_scope_label_ids(db_session: AsyncSession) -> None:
 
 
 async def test_rejected_row_alone_excludes_the_label(db_session: AsyncSession) -> None:
-    pool = await _pool(db_session)
-    label = await _label(db_session, pool, "Transformers")
+    label = await _label(db_session, "Transformers")
     paper = await make_paper(db_session, title="Solo", in_library=True)
     await _paper_label(db_session, paper, label, source=PaperLabelSource.HUMAN, rejected=True)
     graph = await local_graph(db_session, scope=GraphScope.LIBRARY, center=None, hops=1)

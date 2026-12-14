@@ -94,7 +94,6 @@ export interface SourcePausedEvent {
 export interface LabelCreatedEvent {
   type: "label.created";
   label_id: string;
-  pool_id: string;
   name: string;
   created_by: "llm" | "user";
 }
@@ -184,7 +183,7 @@ export function parseEvent(data: string): PaperzEvent | null {
  * `analysis.substep` refreshes the affected paper's detail (the paper page shows live
  * progress and the refreshed classification/summary/artifacts when the sub-step lands);
  * source events refresh source state.
- * A new label refreshes every labels query (pools, lists, the recent feed); a new review revision
+ * A new label refreshes every labels query (the vocabulary lists and the recent feed); a new review revision
  * refreshes that label's page, revisions and detail; a build event refreshes the review status
  * (and the label's page when the event is about one label). An annotation change refreshes that
  * paper's annotations and its detail (the annotation count); search results are left alone

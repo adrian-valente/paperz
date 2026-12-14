@@ -86,8 +86,8 @@ def _needs_pdf_classifier(
 ) -> NeedsPdfHook:
     """The hook ``pdf_search`` calls right before parking a paper as
     ``needs_pdf`` — the abstract-basis sub-steps run on the step's own session: first
-    ``classify_type`` (classifies from the title + abstract), then ``label`` (labels
-    into every active pool from the title + abstract) and ``embed`` (the paper embedding
+    ``classify_type`` (classifies from the title + abstract), then ``label`` (labels against
+    the whole vocabulary from the title + abstract) and ``embed`` (the paper embedding
     from the title + abstract), each recording the basis as a ``|basis=abstract`` part of the
     row's ``prompt_version`` / of ``papers.embedding_model`` and each skipped when already
     current. Like the ``analyze`` step's sub-step loop, the hook publishes an

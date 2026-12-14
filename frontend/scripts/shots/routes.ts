@@ -229,7 +229,7 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "library-label-picker",
     path: "/library",
-    description: "The library with the Label filter open: one combobox over every pool (slide 03, note 2)",
+    description: "The library with the Label filter open: one searchable combobox over the whole vocabulary (slide 03, note 2)",
     ready: "role=list[name=\"Papers\"]",
     actions: [click('role=button[name="Label"]'), waitFor('role=listbox[name="Labels"] >> role=option')],
   },
@@ -628,7 +628,7 @@ export const ROUTES: ShotRoute[] = [
     ready: "text=No requests to external APIs in the last 30 days",
   },
   { name: "needs-pdf", path: "/needs-pdf", description: "Papers without a PDF" },
-  { name: "labels", path: "/labels", description: "Label pools and labels" },
+  { name: "labels", path: "/labels", description: "The whole label vocabulary: one filterable, sortable, windowed list" },
   {
     name: "labels-filter",
     path: "/labels",
@@ -1055,8 +1055,18 @@ export const ROUTES: ShotRoute[] = [
   {
     name: "admin-labels",
     path: "/admin/labels",
-    description: "Label pools and the review builds (admin)",
-    ready: 'role=heading[name="Label pools"]',
+    description: "Labelling (guidance, budget, coverage, backfill) and the review builds (admin)",
+    ready: 'role=heading[name="Labelling"]',
+  },
+  {
+    name: "admin-labels-backfill",
+    path: "/admin/labels",
+    description: "Labelling: the \"Label existing papers\" dialog with the cost estimate",
+    ready: 'role=heading[name="Labelling"]',
+    actions: [
+      click('role=button[name="Label existing papers…"]'),
+      waitFor("text=will be labelled"),
+    ],
   },
   {
     name: "primitives",

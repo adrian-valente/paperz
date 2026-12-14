@@ -20,11 +20,10 @@ describe("refineSummary", () => {
   it("adds the active filters with their names when known", () => {
     expect(
       refineSummary(
-        { q: "x", type: "method", label: "l1", pool: "p1", status: "needs_pdf", citationType: "builds_on" },
+        { q: "x", type: "method", label: "l1", status: "needs_pdf", citationType: "builds_on" },
         { type: "Method", label: "Transformers", citationType: "Builds on" },
       ),
     ).toEqual(["Hybrid", "library", "any year", "Method", "Transformers", "Needs PDF", "cited as Builds on"]);
-    expect(refineSummary({ q: "x", pool: "p1" }, { pool: "Topics" })).toContain("any label in Topics");
   });
 
   it("formats years and counts", () => {

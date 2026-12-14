@@ -1,31 +1,34 @@
 /**
- * End-to-end scenario of label pools, LLM labelling, human overrides, the backfill, label
- * merge/rename, review pages, the library's label filter and the graph highlight.
+ * End-to-end scenario of the one label vocabulary: LLM labelling, human overrides, the labelling
+ * settings and backfill, label merge/rename, review pages, the library's label filter and the
+ * graph highlight.
  *
  * Runs against the isolated `docker-compose.e2e.yml` stack (mock sources in --synthetic mode,
  * mock GROBID + mock LLM answers for the labelling and review tasks on the same mock service,
  * two worker replicas). The scenario:
  *
- *   1. the admin creates a pool "Topics" (with guidance) in `/admin/labels`;
- *   2. a paper is added; it reaches `ready` and its paper page shows LLM label chips from
- *      the pool (the mock `label_paper` answer proposes Title-Case labels from the title words);
- *   3. a human adds a label and removes an LLM label on the paper page; reprocessing the paper's
- *      analyze step (which re-runs the labelling sub-step) keeps both choices;
- *   4. the pool's description is edited (version bump → its labellings go stale), then "Label
- *      existing papers" on the pool: the estimate dialog shows the counts, confirming enqueues
- *      the reprocess items (priority 80, label sub-step only), which appear in the queue and
- *      finish — and the human choices on the paper still survive the backfill relabel;
+ *   1. a paper is added; it reaches `ready` and its paper page shows flat LLM label chips (the
+ *      mock `label_paper` v2 answer proposes Title-Case labels from the title words);
+ *   2. a human adds a label (created new by name) and removes an LLM label on the paper page;
+ *      reprocessing the paper's analyze step (which re-runs the labelling sub-step) keeps both
+ *      choices — the removed label is never re-added;
+ *   3. the Labelling settings (`/admin/labels`): the guidance is edited and saved — the version
+ *      bumps and every paper's labelling goes out of date (the coverage line shows 0 current);
+ *   4. "Label existing papers" on the Labelling page: the estimate dialog shows the counts,
+ *      confirming enqueues the reprocess items (priority 80, label sub-step only), which appear
+ *      in the queue and finish — and the human choices on the paper still survive the backfill
+ *      relabel;
  *   5. `/labels`: the recently-created feed lists the LLM-created labels; one label is merged
- *      into another (the merged label's papers now carry the target) and the target is renamed
- *      (the old name stays as an alias);
+ *      into another through the searchable combobox (the merged label's papers now carry the
+ *      target) and the target is renamed (the old name stays as an alias);
  *   6. the label page: "Write review" (with the estimate; review pages are opt-in, nothing
  *      is built automatically) builds a review page whose `[@key]`
  *      citations render as links to the paper pages (the mock's invented key is stripped by the
  *      engine and never rendered); a human edit saves a new revision; the history shows the diff
  *      and restoring the LLM build works;
- *   7. the library: filter by label via the one combobox over all pools (no pool select);
- *      the list shows only labelled papers and the URL round-trips label_id; the free-form
- *      search box finds papers by label name;
+ *   7. the library: filter by label via the one searchable combobox over the whole vocabulary;
+ *      the list shows only labelled papers and the URL round-trips label_id (no pool param);
+ *      the free-form search box finds papers by label name;
  *   8. the graph: highlighting the label dims every node that does not carry it (canvas state
  *      cross-checked with the API's `label_ids`);
  *   9. throughout, the invariant watcher asserts never more than one `running` queue item (2
@@ -41,14 +44,14 @@ import {
   InvariantWatch,
   addPaperViaUi,
   getLabelDetail,
+  getLabelling,
   getLocalGraph,
   getPaperDetail,
-  getPoolLabels,
   getQueue,
   getRecentLabels,
   getReviewPage,
   getReviewRevisions,
-  listLabelPools,
+  listLabels,
   listPapers,
   setupAdmin,
   waitFor,
@@ -63,13 +66,13 @@ import {
  */
 const PAPER_DOI = "10.9999/paperz-sprint3-paper-1";
 
-const POOL_NAME = "Topics";
 const HUMAN_LABEL = "E2E Human Label";
 const RENAMED_LABEL = "E2E Reviewed Topics";
+const NEW_GUIDANCE = "Short, reusable, Title Case names; prefer existing labels over new ones.";
 /** The invented citation key the mock review answers emit; the engine must strip it. */
 const INVENTED_KEY = "mock-invented-key";
 
-test("sprint 3 end-to-end: pools, labelling, overrides, backfill, merge/rename, review page, library filter, graph highlight", async ({
+test("sprint 3 end-to-end: one label vocabulary — labelling, overrides, backfill, merge/rename, review page, library filter, graph highlight", async ({
   page,
 }) => {
   const watch = new InvariantWatch(page);
@@ -84,27 +87,8 @@ test("sprint 3 end-to-end: pools, labelling, overrides, backfill, merge/rename, 
 });
 
 async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
-  // 1. The admin creates the pool "Topics" (with guidance) in /admin/labels.
   await setupAdmin(page);
-  await page.goto("/admin/labels");
-  await expect(page.getByRole("heading", { name: "Label pools" })).toBeVisible();
-  await page.getByRole("button", { name: "Create pool" }).click();
-  const createDialog = page.getByRole("dialog");
-  await expect(createDialog.getByRole("heading", { name: "Create label pool" })).toBeVisible();
-  await createDialog.getByLabel("Name").fill(POOL_NAME);
-  await createDialog.getByLabel("Description").fill("Main topics of the papers in this library.");
-  await createDialog
-    .getByLabel("Guidance for the LLM")
-    .fill("Short, reusable, Title Case names; prefer existing labels over new ones.");
-  await createDialog.getByRole("button", { name: "Create pool" }).click();
-  await waitFor(async () => (await listLabelPools(page)).some((p) => p.name === POOL_NAME), {
-    description: "the pool Topics is created (GET /label-pools)",
-  });
-  const pool = (await listLabelPools(page)).find((p) => p.name === POOL_NAME)!;
-  expect(pool.version).toBe(1);
-  await expect(page.locator("table tbody tr", { hasText: POOL_NAME }).first()).toBeVisible();
-
-  // 2. Add a paper; it reaches `ready` and carries LLM labels from the pool.
+  // 1. Add a paper; it reaches `ready` and carries flat LLM labels.
   await page.goto("/library");
   const paperId = await addPaperViaUi(page, PAPER_DOI);
   await waitForAnalyzed(page, paperId, {
@@ -115,54 +99,46 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await waitFor(
     async () => {
       detail = await getPaperDetail(page, paperId);
-      const group = detail.labels.find((g) => g.pool_id === pool.id);
-      return group != null && group.labels.some((l) => l.source === "llm" && !l.rejected);
+      return detail.labels.some((l) => l.source === "llm" && !l.rejected);
     },
-    { description: "the paper carries LLM labels from the Topics pool", timeoutMs: 60_000 },
+    { description: "the paper carries LLM labels (the flat PaperDetail.labels list)", timeoutMs: 60_000 },
   );
-  const paperGroup = detail.labels.find((g) => g.pool_id === pool.id)!;
-  const llmLabels = paperGroup.labels.filter((l) => l.source === "llm" && !l.rejected);
+  const llmLabels = detail.labels.filter((l) => l.source === "llm" && !l.rejected);
   expect(llmLabels.length, "the mock LLM proposed at least one label").toBeGreaterThan(0);
   const removedLabel = llmLabels[0];
 
-  // The paper page shows the LLM chips of the pool.
+  // The paper page shows the LLM chips (one flat row).
   await page.goto(`/papers/${paperId}`);
   await expect(page.locator(`[data-label-id="${removedLabel.label_id}"][data-source="llm"]`)).toBeVisible();
 
-  // 3. Human adds a label (created new) and removes an LLM label on the paper page.
-  const poolRow = page.locator(`[data-testid="pool-row-${pool.id}"]`);
+  // 2. Human adds a label (created new by name) and removes an LLM label on the paper page.
   await page.getByRole("button", { name: "Add label" }).click();
   const addPop = page.locator("[data-slot='popover-content']").last();
-  await addPop.getByRole("radio", { name: POOL_NAME }).click();
-  await addPop.getByLabel(`Search labels in ${POOL_NAME}`).fill(HUMAN_LABEL);
+  await addPop.getByLabel("Search labels").fill(HUMAN_LABEL);
   await addPop.getByRole("button", { name: `Create “${HUMAN_LABEL}”` }).click();
   await waitFor(
     async () => {
       const d = await getPaperDetail(page, paperId);
-      const group = d.labels.find((g) => g.pool_id === pool.id);
-      return (
-        group?.labels.some((l) => l.name === HUMAN_LABEL && l.source === "human" && !l.rejected) ?? false
-      );
+      return d.labels.some((l) => l.name === HUMAN_LABEL && l.source === "human" && !l.rejected);
     },
     { description: "the human-created label is on the paper (source=human)", timeoutMs: 30_000 },
   );
-  const humanLabel = (await getPoolLabels(page, pool.id)).find((l) => l.name === HUMAN_LABEL);
-  expect(humanLabel, "the human label exists in the pool").toBeDefined();
+  const humanLabel = (await listLabels(page)).find((l) => l.name === HUMAN_LABEL);
+  expect(humanLabel, "the human label exists in the vocabulary").toBeDefined();
   await expect(page.locator(`[data-label-id="${humanLabel!.id}"][data-source="human"]`)).toBeVisible();
 
-  await poolRow.getByRole("button", { name: `Remove label ${removedLabel.name}`, exact: true }).click();
+  await page.getByRole("button", { name: `Remove label ${removedLabel.name}`, exact: true }).click();
   await waitFor(
     async () => {
       const d = await getPaperDetail(page, paperId);
-      const group = d.labels.find((g) => g.pool_id === pool.id);
-      return group?.labels.some((l) => l.label_id === removedLabel.label_id && l.rejected) ?? false;
+      return d.labels.some((l) => l.label_id === removedLabel.label_id && l.rejected);
     },
     { description: "the LLM label is marked removed (rejected) on the paper", timeoutMs: 30_000 },
   );
   await expect(page.locator("[data-testid='removed-labels']")).toContainText(removedLabel.name);
 
   // Reprocess the paper's analyze step (which re-runs the labelling sub-step): both human
-  // choices must survive.
+  // choices must survive, and the removed label is never re-added.
   await startItemEventLog(page);
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Reprocess one step" }).click();
@@ -186,41 +162,49 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await waitFor(
     async () => {
       const d = await getPaperDetail(page, paperId);
-      const group = d.labels.find((g) => g.pool_id === pool.id);
-      if (group == null) return false;
-      const human = group.labels.find((l) => l.name === HUMAN_LABEL);
-      const removed = group.labels.find((l) => l.label_id === removedLabel.label_id);
+      const human = d.labels.find((l) => l.name === HUMAN_LABEL);
+      const removed = d.labels.find((l) => l.label_id === removedLabel.label_id);
       return (
         human != null && human.source === "human" && !human.rejected &&
         removed != null && removed.rejected
       );
     },
-    { description: "the human add and the human removal survive the relabel", timeoutMs: 60_000 },
+    { description: "the human add and the human removal survive the relabel (never re-added)", timeoutMs: 60_000 },
   );
   await expect(page.locator(`[data-label-id="${humanLabel!.id}"]`)).toBeVisible();
 
-  // 4. Edit the pool's description (bumps its version, marks its labellings stale), then run
-  //    "Label existing papers": the estimate dialog shows the counts, confirming enqueues the
-  //    reprocess items (label sub-step only), which appear in the queue and finish.
+  // 3. The Labelling settings (`/admin/labels`): edit the guidance and save — the version
+  //    bumps and every paper's labelling goes out of date (the coverage line shows 0 current).
   await page.goto("/admin/labels");
-  const adminPoolRow = page.locator("table tbody tr", { hasText: POOL_NAME }).first();
-  await adminPoolRow.getByRole("button", { name: "Edit", exact: true }).click();
-  const editDialog = page.getByRole("dialog");
-  await expect(editDialog.getByRole("heading", { name: `Edit pool “${POOL_NAME}”` })).toBeVisible();
-  await editDialog.getByLabel("Description").fill("Main topics of the papers in this library (v2).");
-  await expect(editDialog.getByText("Labellings become stale")).toBeVisible();
-  await editDialog.getByRole("button", { name: "Save pool" }).click();
-  await waitFor(
-    async () => (await listLabelPools(page)).find((p) => p.id === pool.id)?.version === 2,
-    { description: "editing the pool description bumps its version to 2 (labellings go stale)" },
-  );
+  await expect(page.getByRole("heading", { name: "Labelling" })).toBeVisible();
+  const labellingBefore = await getLabelling(page);
+  const coverage = page.getByTestId("labelling-coverage");
+  await expect(coverage).toContainText(`${labellingBefore.current_papers} of ${labellingBefore.library_papers}`);
+  await expect(coverage).toContainText(`v${labellingBefore.version}`);
 
-  await adminPoolRow.getByRole("button", { name: `More actions for ${POOL_NAME}` }).click();
-  await page.getByRole("menuitem", { name: "Label existing papers…" }).click();
+  const guidance = page.getByLabel("Guidance for the LLM");
+  await guidance.fill(NEW_GUIDANCE);
+  // Saving marks every paper's labelling out of date — the warning shows before saving.
+  await expect(page.getByText("Saving marks every paper's labelling out of date")).toBeVisible();
+  await page.getByRole("button", { name: "Save" }).click();
+  await waitFor(
+    async () => (await getLabelling(page)).version === labellingBefore.version + 1,
+    { description: "saving the guidance bumps the labelling version (labellings go stale)" },
+  );
+  await waitFor(
+    async () => (await getLabelling(page)).current_papers === 0,
+    { description: "after the version bump, no labelling is current any more" },
+  );
+  await expect(coverage).toContainText("0 of");
+
+  // 4. "Label existing papers" on the Labelling page: the estimate dialog shows the counts,
+  //    confirming enqueues the reprocess items (label sub-step only), which appear in the
+  //    queue and finish.
+  await page.goto("/admin/labels");
+  await expect(page.getByRole("heading", { name: "Labelling" })).toBeVisible();
+  await page.getByRole("button", { name: "Label existing papers…" }).click();
   const backfillDialog = page.getByRole("dialog");
-  await expect(
-    backfillDialog.getByRole("heading", { name: `Label existing papers — “${POOL_NAME}”` }),
-  ).toBeVisible();
+  await expect(backfillDialog.getByRole("heading", { name: "Label existing papers" })).toBeVisible();
   await expect(backfillDialog.getByText(/will be labelled/)).toBeVisible({ timeout: 30_000 });
   const confirmButton = backfillDialog.getByRole("button", { name: /^Label \d+ papers?$/ });
   const confirmText = await confirmButton.textContent();
@@ -243,13 +227,11 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
       const q = await getQueue(page);
       const backfillLeft =
         q.next_items.filter((i) => i.priority >= 80).length + ((q.running?.priority ?? -1) >= 80 ? 1 : 0);
-      const labelled = (await listPapers(page)).filter((p) =>
-        (p.labels ?? []).some((c) => c.pool_id === pool.id),
-      ).length;
+      const labelled = (await listPapers(page)).filter((p) => (p.labels ?? []).length > 0).length;
       return backfillLeft === 0 && labelled >= enqueuedCount;
     },
     {
-      description: "the backfill items finish and the papers carry pool labels",
+      description: "the backfill items finish and the papers carry labels",
       timeoutMs: 420_000,
       intervalMs: 1_000,
     },
@@ -258,10 +240,8 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   await waitFor(
     async () => {
       const d = await getPaperDetail(page, paperId);
-      const group = d.labels.find((g) => g.pool_id === pool.id);
-      if (group == null) return false;
-      const human = group.labels.find((l) => l.name === HUMAN_LABEL);
-      const removed = group.labels.find((l) => l.label_id === removedLabel.label_id);
+      const human = d.labels.find((l) => l.name === HUMAN_LABEL);
+      const removed = d.labels.find((l) => l.label_id === removedLabel.label_id);
       return (
         human != null && human.source === "human" && !human.rejected &&
         removed != null && removed.rejected
@@ -271,42 +251,44 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   );
 
   // 5. /labels: the recently-created feed lists LLM-created labels; merge one label into the
-  //    human one; rename the target (the old name stays as an alias).
+  //    human one (through the searchable combobox); rename the target (the old name stays as
+  //    an alias).
   await page.goto("/labels");
   await expect(page.getByRole("heading", { name: "Labels", exact: true })).toBeVisible();
   const recent = await getRecentLabels(page);
-  const llmCreated = recent.filter((l) => l.created_by === "llm" && l.pool_id === pool.id);
-  expect(llmCreated.length, "the feed lists LLM-created labels of the pool").toBeGreaterThan(0);
+  const llmCreated = recent.filter((l) => l.created_by === "llm");
+  expect(llmCreated.length, "the feed lists LLM-created labels").toBeGreaterThan(0);
   const recentFeed = page.locator("section[aria-label='Recently created labels']");
   await expect(recentFeed).toBeVisible();
   const firstFeedItem = recentFeed.locator("li", { hasText: llmCreated[0].name }).first();
   await expect(firstFeedItem.getByRole("link", { name: llmCreated[0].name, exact: true })).toBeVisible();
   await expect(firstFeedItem).toContainText("LLM");
 
-  const poolLabels = await getPoolLabels(page, pool.id);
-  const human = poolLabels.find((l) => l.id === humanLabel!.id);
+  const vocabulary = await listLabels(page);
+  const human = vocabulary.find((l) => l.id === humanLabel!.id);
   expect(human).toBeDefined();
-  const mergeSource = poolLabels
+  const mergeSource = vocabulary
     .filter((l) => l.created_by === "llm" && l.merged_into == null && l.id !== human!.id && l.paper_count > 0)
     .sort((a, b) => b.paper_count - a.paper_count)[0];
   expect(mergeSource, "an LLM label with papers exists to merge").toBeDefined();
   const sourcePapers = (await getLabelDetail(page, mergeSource!.id)).papers.map((p) => p.paper.id);
   expect(sourcePapers.length).toBeGreaterThan(0);
 
-  const poolSection = page.locator(`section[aria-label="Pool ${POOL_NAME}"]`);
-  await poolSection.getByRole("link", { name: mergeSource!.name, exact: true }).click();
+  const overview = page.getByRole("list", { name: "All labels" });
+  await overview.getByRole("link", { name: mergeSource!.name, exact: true }).click();
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Merge into…" }).click();
   const mergeDialog = page.getByRole("dialog");
   await expect(
     mergeDialog.getByRole("heading", { name: `Merge “${mergeSource!.name}” into…` }),
   ).toBeVisible();
-  await mergeDialog.getByLabel("Merge into (same pool)").click();
-  await page.getByRole("option", { name: new RegExp(`${escapeRegExp(HUMAN_LABEL)} \\(`) }).click();
+  // The target picker searches the whole vocabulary by name or alias.
+  await mergeDialog.getByLabel("Search the label to merge into").fill(HUMAN_LABEL);
+  await mergeDialog.getByRole("option", { name: new RegExp(escapeRegExp(HUMAN_LABEL)) }).click();
   await mergeDialog.getByRole("button", { name: `Merge into ${HUMAN_LABEL}` }).click();
   await waitFor(
     async () => {
-      const labels = await getPoolLabels(page, pool.id);
+      const labels = await listLabels(page);
       const target = labels.find((l) => l.id === human!.id);
       const source = labels.find((l) => l.id === mergeSource!.id);
       return target != null && source == null && target.paper_count >= sourcePapers.length;
@@ -331,7 +313,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   let renamed: LabelView | undefined;
   await waitFor(
     async () => {
-      renamed = (await getPoolLabels(page, pool.id)).find((l) => l.id === human!.id);
+      renamed = (await listLabels(page)).find((l) => l.id === human!.id);
       return renamed != null && renamed.name === RENAMED_LABEL && renamed.aliases.includes(HUMAN_LABEL);
     },
     { description: "the rename keeps the old name as an alias", timeoutMs: 30_000 },
@@ -432,10 +414,9 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
     [...revisionsBefore.map((r) => r.trigger), "restore"].sort(),
   );
 
-  // 7. Library: filter by label through the one combobox over every active pool (no pool
-  // select; the pool name is shown next to the label); only labelled papers are listed; the
-  // URL round-trips label_id (and no pool_id). Then the free-form search box finds the label
-  // by name.
+  // 7. Library: filter by label through the one searchable combobox over the vocabulary (no
+  //    pool select); only labelled papers are listed; the URL round-trips label_id (and no
+  //    pool/pool_id). Then the free-form search box finds the label by name.
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
   // The library has no pool, status, needs-PDF or origin controls.
@@ -446,19 +427,17 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   const labelFilterButton = page.getByRole("button", { name: /^Label(:|$)/ });
   await labelFilterButton.click();
   const labelPop = page.getByRole("listbox", { name: "Labels" });
-  // The option sits under its pool's name (the combobox covers every active pool).
-  const labelOption = labelPop
-    .getByRole("group", { name: POOL_NAME })
-    .getByRole("option", { name: new RegExp(escapeRegExp(RENAMED_LABEL)) });
+  // One flat list: the option is directly in the listbox (no pool group).
+  const labelOption = labelPop.getByRole("option", { name: new RegExp(escapeRegExp(RENAMED_LABEL)) });
   await expect(labelOption).toBeVisible();
   await labelOption.click();
   await expect(page).toHaveURL(new RegExp(`[?&]label_id=${labelId}(&|$)`));
-  await expect(page).not.toHaveURL(/[?&]pool_id=/);
+  await expect(page).not.toHaveURL(/[?&]pool(_id)?=/);
 
   const filtered = await listPapers(page, `&label_id=${labelId}`);
   expect(filtered.length, "the label has papers").toBeGreaterThan(0);
   for (const item of filtered) {
-    expect(item.labels.some((c) => c.label_id === labelId), `${item.id} carries the label`).toBe(true);
+    expect(item.labels.some((c) => c.id === labelId), `${item.id} carries the label`).toBe(true);
   }
   const rows = page.getByRole("list", { name: "Papers" }).locator("[role='listitem'][data-status]");
   await expect(rows.first()).toBeVisible({ timeout: 30_000 });
@@ -469,7 +448,7 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   // The filter round-trips through the URL.
   await page.reload();
   await expect(page).toHaveURL(/[?&]label_id=/);
-  await expect(page).not.toHaveURL(/[?&]pool_id=/);
+  await expect(page).not.toHaveURL(/[?&]pool(_id)?=/);
   await expect(labelFilterButton).toHaveText(new RegExp(escapeRegExp(RENAMED_LABEL)));
   await expect(page.getByRole("group", { name: "Label filter" })).toBeVisible();
 
@@ -507,8 +486,6 @@ async function runScenario(page: Page, watch: InvariantWatch): Promise<void> {
   expect(highlightedIds).toContain(paperId);
 
   await page.getByRole("button", { name: "Highlight", exact: true }).click();
-  await page.getByLabel("Highlight pool").click();
-  await page.getByRole("option", { name: POOL_NAME }).click();
   const highlightButton = page.getByRole("button", { name: "Highlight label" });
   await highlightButton.click();
   const highlightPop = page.locator("[data-slot='popover-content']").last();

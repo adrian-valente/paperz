@@ -1,25 +1,22 @@
 /**
- * Label pickers (design §4.5, §9.5): searchable selectors over a pool's labels, matching names
- * **and aliases** (a renamed/merged label still resolves, §9.5).
+ * The label pickers (design §4.5, §9.5): searchable selectors over the whole vocabulary (one
+ * flat list), matching names **and aliases** (a renamed/merged label still resolves, §9.5).
  *
- * - {@link PoolLabelSearch} is the body of the paper page's "+ Add" popover for one pool: pick an
- *   existing label of the pool or create a new one (``pool_id`` + ``name``), which the parent
- *   sends as `POST /papers/{id}/labels`.
- * - {@link LabelCombobox} is the filter/highlight control (search, graph): pick one label of
- *   the selected pool or clear back to "all".
+ * - {@link LabelSearch} is the body of the paper page's "+ Add" popover: pick an existing label
+ *   of the vocabulary or create a new one by name, which the parent sends as
+ *   `POST /papers/{id}/labels` (`label_id` or `name`).
+ * - {@link LabelCombobox} is the filter/highlight control (library, search, graph): pick one
+ *   label of the vocabulary or clear back to "all".
  *
- * Both fetch `GET /api/v1/label-pools/{pool_id}/labels` via `usePoolLabels`.
+ * Both list `GET /api/v1/labels` (one page of 200, via `useVocabulary`) and filter it
+ * client-side.
  */
 
 import { useMemo, useState } from "react";
 
 import { labelExactMatch, labelMatches } from "@/components/papers/label-utils";
-import {
-  usePoolLabels,
-  type LabelOut,
-  type LabelPoolOut,
-  type PaperLabelAddRequest,
-} from "@/components/papers/use-paper-labels";
+import type { LabelOut, PaperLabelAddRequest } from "@/components/papers/use-paper-labels";
+import { useVocabulary } from "@/components/labels/use-labels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -30,34 +27,29 @@ function filterLabels(
   excludeLabelIds?: ReadonlySet<string>,
 ): LabelOut[] {
   return labels.filter(
-    (label) =>
-      label.merged_into == null &&
-      !excludeLabelIds?.has(label.id) &&
-      labelMatches(label, query),
+    (label) => label.merged_into == null && !excludeLabelIds?.has(label.id) && labelMatches(label, query),
   );
 }
 
 /**
- * The paper page's label search inside one pool (the body of the "+ Add" popover): lists the
- * pool's labels (search over names + aliases, excluding labels the paper already carries) and
- * offers to create the searched name as a new label. `onAdd` receives the
- * `POST /papers/{id}/labels` body either way.
+ * The paper page's label search (the body of the "+ Add" popover): lists the vocabulary's labels
+ * (search over names + aliases, excluding labels the paper already carries) and offers to create
+ * the searched name as a new label. `onAdd` receives the `POST /papers/{id}/labels` body either
+ * way.
  */
-export function PoolLabelSearch({
-  pool,
+export function LabelSearch({
   excludeLabelIds,
   onAdd,
   disabled,
 }: {
-  pool: LabelPoolOut;
-  /** Label ids the paper already carries in this pool (hidden from the list). */
+  /** Label ids the paper already carries (hidden from the list). */
   excludeLabelIds?: ReadonlySet<string>;
   onAdd: (request: PaperLabelAddRequest) => void;
   disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const labelsQuery = usePoolLabels(pool.id);
-  const items = labelsQuery.data?.items;
+  const vocabulary = useVocabulary();
+  const items = vocabulary.data?.items;
   const matches = useMemo(
     () => filterLabels(items ?? [], query, excludeLabelIds),
     [items, query, excludeLabelIds],
@@ -75,8 +67,8 @@ export function PoolLabelSearch({
       <Input
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder={`Search labels in ${pool.name}…`}
-        aria-label={`Search labels in ${pool.name}`}
+        placeholder="Search labels…"
+        aria-label="Search labels"
         className="mb-2 h-8"
         disabled={disabled}
       />
@@ -102,17 +94,17 @@ export function PoolLabelSearch({
             type="button"
             disabled={disabled}
             className="rounded-sm px-2 py-1.5 text-left text-sm text-accent-text hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-            onClick={() => choose({ pool_id: pool.id, name: trimmed })}
+            onClick={() => choose({ name: trimmed })}
           >
             Create “{trimmed}”
           </button>
         )}
-        {labelsQuery.isPending && trimmed === "" && (
+        {vocabulary.isPending && trimmed === "" && (
           <p className="px-2 py-1.5 text-sm text-muted-foreground">Loading labels…</p>
         )}
-        {!labelsQuery.isPending && matches.length === 0 && trimmed === "" && (
+        {!vocabulary.isPending && matches.length === 0 && trimmed === "" && (
           <p className="px-2 py-1.5 text-sm text-muted-foreground">
-            No labels in this pool yet — type a name to create one.
+            No labels yet — type a name to create one.
           </p>
         )}
         {matches.length === 0 && trimmed !== "" && exact && (
@@ -124,17 +116,15 @@ export function PoolLabelSearch({
 }
 
 /**
- * The filter/highlight combobox: one label of the selected pool, or "all" (cleared). The pool
- * itself is chosen by the caller's pool select; this combobox searches within it.
+ * The filter/highlight combobox: one label of the vocabulary, or "all" (cleared). Used by the
+ * library filter, the search filter and the graph highlight, with the same URL state
+ * (`label_id` / `label=<id>`).
  */
 export function LabelCombobox({
-  poolId,
   value,
   onChange,
   ariaLabel,
 }: {
-  /** The selected pool; the combobox is disabled without one. */
-  poolId: string | null;
   /** The selected label id, or null for "all labels". */
   value: string | null;
   onChange: (labelId: string | null) => void;
@@ -142,8 +132,8 @@ export function LabelCombobox({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const labelsQuery = usePoolLabels(poolId);
-  const items = labelsQuery.data?.items;
+  const vocabulary = useVocabulary();
+  const items = vocabulary.data?.items;
   const matches = useMemo(() => filterLabels(items ?? [], query), [items, query]);
   const selected = items?.find((label) => label.id === value);
 
@@ -160,7 +150,6 @@ export function LabelCombobox({
           type="button"
           variant="outline"
           size="xs"
-          disabled={poolId == null}
           aria-label={ariaLabel}
           aria-pressed={value != null}
           className={value == null ? "text-muted-foreground" : undefined}

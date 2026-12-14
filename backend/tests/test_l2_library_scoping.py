@@ -1,7 +1,7 @@
 """L2 — library-only scoping and write guards (sprint 6, library model).
 
 Every read scope hides references (papers with ``in_library = false``) — search (all modes,
-filters, passages), labels (counts, label pages, pool listings, suggestions, dedup inputs,
+filters, passages), labels (counts, label pages, listings, suggestions, dedup inputs,
 backfill), review builds, Needs PDF / ``pdf-research``, admin staleness and bulk reprocess —
 and the graph/cited-by rules (reference nodes, edges from library citers only, cited-by = library
 citers). ``GET /papers/{id}`` is strict for a reference: identity, metadata, abstract, links,
@@ -34,7 +34,7 @@ from paperz.labels.candidates import select_candidates
 from paperz.labels.dedup import example_titles_for_label
 from paperz.models.analysis import PaperClassification
 from paperz.models.annotations import Annotation
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
 from paperz.models.users import UserPaperState
@@ -116,16 +116,11 @@ async def _reference(db: AsyncSession, title: str = "A reference", **kwargs: Any
     return await make_paper(db, title=title, in_library=False, **kwargs)
 
 
-async def _pool_with_label(db: AsyncSession, name: str = "L2 pool") -> tuple[LabelPool, Label]:
-    pool = LabelPool(name=name, description="pool", auto_label=True)
-    db.add(pool)
-    await db.flush()
-    label = Label(
-        pool_id=pool.id, name="alpha", description="a label", created_by=LabelCreatedBy.LLM
-    )
+async def _label(db: AsyncSession, name: str = "alpha") -> Label:
+    label = Label(name=name, description="a label", created_by=LabelCreatedBy.LLM)
     db.add(label)
     await db.flush()
-    return pool, label
+    return label
 
 
 async def _paper_label(db: AsyncSession, paper: Paper, label: Label) -> PaperLabel:
@@ -162,7 +157,7 @@ async def test_detail_of_a_reference_is_strict(
     library = await _analysed_library_paper(db)
     ref = await _reference_with_stored_analysis(db, doi="10.5555/ref", discovered_from=library.id)
     # stored rows on the reference: label, note, stored PDF + annotation, outgoing citation
-    _pool, label = await _pool_with_label(db)
+    label = await _label(db)
     await _paper_label(db, ref, label)
     db.add(UserPaperState(user_id=TEST_USER.id, paper_id=ref.id, note_md="my note"))
     pdf = await make_artifact(db, ref, ArtifactKind.PDF, storage_key="pdfs/ref.pdf")
@@ -337,7 +332,7 @@ async def test_search_filters_exclude_references(
     client: httpx.AsyncClient, authed: None, db: AsyncSession, fake_llm: StaticEmbedLlm
 ) -> None:
     lib, ref = await _search_fixture(db)
-    _pool, label = await _pool_with_label(db)
+    label = await _label(db)
     await _paper_label(db, lib, label)
     await _paper_label(db, ref, label)
     method = await make_paper_type(db, "l2_method")
@@ -410,12 +405,12 @@ async def test_search_query_count_is_constant_in_result_size(
 # ---------------------------------------------------------------------------
 
 
-async def test_label_counts_pages_and_pools_count_library_papers_only(
+async def test_label_counts_and_pages_count_library_papers_only(
     client: httpx.AsyncClient, authed: None, db: AsyncSession
 ) -> None:
     lib = await make_paper(db, title="Labelled library paper")
     ref = await _reference(db, title="Labelled reference")
-    pool, label = await _pool_with_label(db)
+    label = await _label(db)
     await _paper_label(db, lib, label)
     await _paper_label(db, ref, label)
     await db.flush()
@@ -428,10 +423,11 @@ async def test_label_counts_pages_and_pools_count_library_papers_only(
     response = await client.get(f"/api/v1/labels/{label.id}")
     detail = response.json()
     assert [p["paper"]["id"] for p in detail["papers"]] == [str(lib.id)]
-    # the pool's label listing counts the library paper only
-    response = await client.get(f"/api/v1/label-pools/{pool.id}/labels")
+    # the label listing counts the library paper only
+    response = await client.get("/api/v1/labels")
     items = response.json()["items"]
     assert items[0]["paper_count"] == 1
+    assert response.json()["total"] == 1
 
 
 async def test_labelling_backfill_covers_library_papers_only(
@@ -441,11 +437,9 @@ async def test_labelling_backfill_covers_library_papers_only(
     await _reference(
         db, title="Backfill reference", status=PaperStatus.READY, pdf_status=PdfStatus.FOUND
     )
-    pool, _label = await _pool_with_label(db)
+    await _label(db)
     await db.flush()
-    response = await client.post(
-        f"/api/v1/label-pools/{pool.id}/label-papers", json={"estimate_only": True}
-    )
+    response = await client.post("/api/v1/labelling/label-papers", json={"estimate_only": True})
     assert response.status_code == 200
     assert response.json()["papers"] == 1  # only the library paper is eligible
 
@@ -455,9 +449,9 @@ async def test_label_suggestions_and_dedup_inputs_use_library_papers_only(
 ) -> None:
     lib = await make_paper(db, title="Suggestion library paper")
     ref = await _reference(db, title="Suggestion reference paper")
-    pool, label_a = await _pool_with_label(db)
-    label_b = Label(pool_id=pool.id, name="beta", description="b", created_by=LabelCreatedBy.LLM)
-    label_c = Label(pool_id=pool.id, name="gamma", description="c", created_by=LabelCreatedBy.LLM)
+    label_a = await _label(db)
+    label_b = Label(name="beta", description="b", created_by=LabelCreatedBy.LLM)
+    label_c = Label(name="gamma", description="c", created_by=LabelCreatedBy.LLM)
     db.add_all([label_b, label_c])
     await db.flush()
     # usage: A on the library paper only, C on the reference only
@@ -474,8 +468,8 @@ async def test_label_suggestions_and_dedup_inputs_use_library_papers_only(
     titles = await example_titles_for_label(db, label_a.id)
     assert titles == ["Suggestion library paper"]
 
-    # candidate selection (large-pool rule): the most-used ranking counts library papers only,
-    # so C (used by the reference alone) is not appended, A (library-used) is.
+    # candidate selection (large-vocabulary rule): the most-used ranking counts library papers
+    # only, so C (used by the reference alone) is not appended, A (library-used) is.
     candidates = await select_candidates(
         db,
         labels=[label_a, label_b, label_c],
@@ -484,6 +478,7 @@ async def test_label_suggestions_and_dedup_inputs_use_library_papers_only(
         embed_model=DEFAULT_EMBED_MODEL,
         paper_embedding=lambda: _async_value(unit(0)),
         top_k=1,
+        paper_texts=("Suggestion library paper",),
     )
     names = {c.name for c in candidates}
     assert "beta" in names  # top-1 by similarity
@@ -502,7 +497,7 @@ async def test_label_papers_query_count_is_constant(
     select_counter: dict[str, int],
 ) -> None:
     """No N+1 in GET /labels/{id}: one labelled paper vs five costs the same SELECTs."""
-    _pool, label = await _pool_with_label(db)
+    label = await _label(db)
     one = await make_paper(db, title="One labelled")
     await _paper_label(db, one, label)
     others = [await make_paper(db, title=f"Labelled {i}") for i in range(4)]
@@ -528,13 +523,11 @@ async def test_label_papers_query_count_is_constant(
 async def test_review_queries_consider_library_papers_only(db: AsyncSession) -> None:
     lib = await make_paper(db, title="Reviewed library paper", citation_key="lib2026")
     ref = await _reference(db, title="Reviewed reference", citation_key="ref2026")
-    _pool, label = await _pool_with_label(db)
+    label = await _label(db)
     await _paper_label(db, lib, label)
     await _paper_label(db, ref, label)
     # a second label carried only by a reference
-    only_ref_label = Label(
-        pool_id=_pool.id, name="only-ref", description="x", created_by=LabelCreatedBy.LLM
-    )
+    only_ref_label = Label(name="only-ref", description="x", created_by=LabelCreatedBy.LLM)
     db.add(only_ref_label)
     await db.flush()
     await _paper_label(db, ref, only_ref_label)

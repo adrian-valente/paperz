@@ -16,7 +16,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 - **Typed citation graph.** Each citation edge is classified by *why* B cites A (uses A's data, builds on A's framework, compares against A, ...). The graph can be visualized.
 - **Paper-type classification.** Each paper gets a primary type (new observation/data, method, theoretical framework, proof, review, opinion) plus optional secondary types.
 - **Type-directed summarization.** The summary template depends on the paper type: a method paper is summarized differently from a proof.
-- **Auto-labelling.** Papers are labelled into user-defined label pools. The LLM may create new labels, with deduplication.
+- **Auto-labelling.** Papers are labelled into user-defined label pools. The LLM may create new labels, with deduplication. **Superseded by the 2026-12-14 follow-up round (migration 0022): pools are removed** — labels form one library-wide vocabulary, labelled by one LLM call per paper (see §6.5c).
 - **Live literature reviews.** Every label has a review page that an LLM maintains on a schedule.
 - **Artifacts.** URLs, PDFs (open access or uploaded), dataset links, and code links.
 - **Reading and writing support.** PDF reader with shared annotations, hybrid search — built; **not built yet**: chat with the library, BibTeX/CSL export.
@@ -42,7 +42,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | LLM input | Full text when a PDF is available (processing requires it, see above) |
 | Paper types | One primary + optional secondaries; taxonomy and summary templates **editable**, with shipped defaults |
 | Citation types | Default set (§6.5), multiple per edge, **editable** |
-| Labels | Pools of labels; **LLM may always create labels** in auto-labelled pools, guarded by embedding + LLM dedup; **manual pools** (e.g. "My labels") that only humans fill; human merge/rename tool |
+| Labels | Pools of labels; **LLM may always create labels** in auto-labelled pools, guarded by embedding + LLM dedup; **manual pools** (e.g. "My labels") that only humans fill; human merge/rename tool. **Superseded (0022): one vocabulary, no pools; every label is a candidate** |
 | Review pages | **Opt-in, on request only**: a label gets a page when a user asks for it, and the LLM updates it only on request (no scheduled builds); humans can edit freely, **last write wins** |
 | Cost | **Tracking only** (usage dashboard), never blocks |
 | Graph viz | Rich local views (Cytoscape.js) — built; **not built yet**: the global WebGL overview (Sigma.js) |
@@ -155,10 +155,22 @@ summaries(paper_id, version, primary_type_id, content jsonb, tldr text, model, p
 ### 4.5 Labels and review pages
 
 ```
-label_pools(id, name, description, guidance text, max_labels_per_paper int)
+label_pools(id, name, description, guidance text, max_labels_per_paper int)   -- SUPERSEDED (0022): pools removed
 labels(id, pool_id, name, description, embedding, merged_into -> labels, created_by: llm|user, created_at)
 label_aliases(label_id, alias)                         -- produced by merges and renames
 paper_labels(paper_id, label_id, confidence, rationale, source: llm|human)
+```
+
+**Superseded by the 2026-12-14 follow-up round (migration 0022):** `label_pools` and
+`labels.pool_id` are gone, `paper_pool_labelings` is replaced by `paper_labelings` (one row per
+paper: model, prompt_version, labelling_version, stale, labelled_at), and the schema is now:
+
+```
+labels(id, name, description, embedding, merged_into -> labels, created_by: llm|user, created_at)
+label_aliases(label_id, alias)                         -- unique on lower(alias)
+paper_labels(paper_id, label_id, confidence, rationale, source: llm|human)
+paper_labelings(paper_id, model, prompt_version, labelling_version, stale, labelled_at)
+```
 
 review_pages(label_id PK, content_md, updated_at, updated_by: llm|user_id,
              last_built_at, built_through timestamptz)  -- watermark: papers labelled before this are covered
@@ -305,6 +317,13 @@ Default types:
 - **New-label dedup.** Each proposed label is embedded. If its cosine similarity to an existing label (or alias) exceeds 0.92, it maps to that label automatically. If similarity is between 0.80 and 0.92, a small LLM call decides whether the two are the same. Otherwise the label is created with `created_by = llm`.
 - The UI shows a "recently created labels" feed and a merge tool (§9.5).
 
+**Superseded by the 2026-12-14 follow-up round (migration 0022): no pools.** One `label_paper`
+call per paper (prompt v2) labels it against the whole vocabulary with a budget of
+`labels.labelling.max_labels_per_paper` (default 10, guidance in `labels.labelling.guidance`);
+the candidates are the union of the top-K by similarity, the whole-word text matches, and the
+top-K most used (all of them while the vocabulary has ≤ `labels.top_k` labels), and the dedup
+runs against every non-merged label.
+
 **(d) Citation-type classification** for every outgoing citation of this paper (B = this paper, A = cited):
 - Input per edge: the citation context sentences from B, the section kind where each occurs (Methods → likely uses-method/uses-data), A's title, abstract, and type if known, and S2 intent as a hint.
 - Calls are batched, with ~20 edges per call.
@@ -414,7 +433,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 │                    references/cited-by with citation types, local graph, notes
 ├── Reader           PDF.js viewer, shared annotations sidebar, "chat about this paper"
 ├── Graph            local (Cytoscape) and global (Sigma) modes
-├── Labels           pools → labels → live review page (view/edit/history)
+├── Labels           one vocabulary → labels → live review page (view/edit/history)   (pools superseded by 0022)
 ├── Search           hybrid search
 ├── Queue            running item + current step, upcoming items, pause/resume,   (chat: not built yet)
 │                    bump/drop, per-exploration-run progress, ETA, est. cost  [exploration-run progress superseded by sprint 6]
@@ -448,14 +467,14 @@ The API exposes an SSE stream of job and status events (paper status changes, ex
 
 ### 9.5 Label management
 
-- Pools hold labels, shown with counts, descriptions, and the creator (llm/user).
+~~Pools hold labels~~ **Superseded (0022): one vocabulary holds the labels**, shown with counts, descriptions, and the creator (llm/user).
 - **Merge** label X into Y:
   - Repoints `paper_labels` to Y.
   - Adds X's name as an alias of Y.
   - Sets `X.merged_into = Y`.
   - Concatenates X's review page into Y's revision history and marks Y for rebuild at the next scheduled run.
 - **Rename** keeps the old name as an alias.
-- **Split** is not supported in v1. Instead, create the new label and re-run labelling for the pool on the selected papers.
+- **Split** is not supported in v1. Instead, create the new label and re-run labelling for the pool on the selected papers. **Superseded (0022):** re-run labelling via `POST /labelling/label-papers` (no pool).
 
 ## 10. Export
 
@@ -483,7 +502,7 @@ GET    /papers/{id}/citations?direction=out|in&types=…
 PATCH  /citations/{id}              human citation-type override
 GET    /graph/local?center=…&hops=… | ?label=…
 GET    /graph/global
-GET    /label-pools, /labels, POST /labels/{id}/merge, PATCH /labels/{id}
+GET    /label-pools, /labels, POST /labels/{id}/merge, PATCH /labels/{id}   -- SUPERSEDED (0022): /label-pools* removed; GET /labels (q/sort/pagination), GET|PATCH /labelling, POST /labelling/label-papers
 GET    /labels/{id}/review, PUT /labels/{id}/review, GET /labels/{id}/review/revisions
 POST   /labels/{id}/review/rebuild
 GET    /search?q=…&mode=hybrid
@@ -501,7 +520,7 @@ GET    /events                      SSE
 ## 12. LLM layer
 
 - **LiteLLM** provides the provider-agnostic interface. `settings.models` maps each task (`classify_type`, `summarize`, `label`, `dedup_label`, `classify_citations`, `extract_artifacts`, `review_update`, `review_rebuild`, `chat`, `embed`) to a model, so cheap models can handle classification and strong models handle summaries and reviews.
-- **Prompts** live in `prompt_templates` and are versioned. Taxonomy rows (paper types, citation types, pools) are rendered into prompts. Every output stores the template version.
+- **Prompts** live in `prompt_templates` and are versioned. Taxonomy rows (paper types, citation types, pools) are rendered into prompts. Every output stores the template version. (Pools superseded by 0022.)
 - **Structured outputs:** responses are validated against Pydantic models. A failed validation triggers one repair retry, then the step is marked failed.
 - **Caching:** results are keyed by `(task, model, prompt_version, input_hash)` to avoid repeat cost on retries and reprocessing.
 - **Usage tracking:** every call writes `llm_usage`. Cost uses LiteLLM's price table, and the admin dashboard shows usage per task, model, and day. Usage is never blocked.
@@ -548,7 +567,7 @@ Source: [S2 API License Agreement](https://www.semanticscholar.org/product/api/l
 | Fully paused no-PDF papers | References of paywalled papers are never fetched, so the graph has holes behind them. | "Needs PDF" queue sorted by impact; the browser extension uploads PDFs. A later option could add metadata-only expansion for paused papers. |
 | S2 rate limits and terms | Without a key, S2 rate limits are shared and unpredictable. Exceeding or circumventing the limits can get access suspended (license §5.1). | An S2 API key is configured in settings. Global rate limiter, backoff, circuit breaker, response cache. No keyless fallback. See §13.1. |
 | S2 data licensing | Some S2 data is licensed CC BY-NC. paperz is non-commercial (§17, Q7), so this is compatible today. It becomes a problem only if paperz is ever used commercially or offered to others. | Per-field provenance stays in place, so S2-derived fields can be swapped for Crossref/arXiv/PubMed data if the use case changes. |
-| Label sprawl | The LLM can always create labels. | Embedding + LLM dedup, aliases, merge tool, "recent labels" feed. Per-pool `max_labels_per_paper`. |
+| Label sprawl | The LLM can always create labels. | Embedding + LLM dedup, aliases, merge tool, "recent labels" feed. Per-pool `max_labels_per_paper`. **Superseded (0022): one vocabulary, `labels.labelling.max_labels_per_paper`, global dedup.** |
 | Last-write-wins review pages | A scheduled LLM update can rewrite recent human edits, and two humans editing concurrently can overwrite each other. | The prompt tells the LLM to preserve existing content. Revisions give undo. Can be upgraded to pinned sections later. |
 | Citation context quality | GROBID misses some inline citations, especially in numeric styles with ranges. | Combine GROBID with S2 contexts. Edges without context default to `background` with low confidence. |
 | Taxonomy edits | Changing citation or paper types makes old classifications stale. | Version taxonomies. Mark outputs stale and re-run them through an explicit bulk action. |
@@ -606,7 +625,7 @@ redesign; milestones 6 (capture/export/extension) and 7 (global graph) are not s
 1. **Foundation.** Compose stack, auth, papers CRUD, DOI/arXiv/URL ingestion, S2/Crossref/arXiv resolution, OA PDF fetch, blob store, library UI.
 2. **Parsing, queue and graph.** GROBID parsing, citation contexts, paper queue + dispatcher + queue view, reference exploration (default depth 1), Needs-PDF inbox, local graph view.
 3. **LLM analysis.** LiteLLM layer, paper-type classification, type-directed summaries, citation-type classification, admin taxonomy/prompt editing, usage dashboard.
-4. **Labels and reviews.** Pools, auto-labelling with dedup, merge tool, scheduled review pages with revisions.
+4. **Labels and reviews.** Pools, auto-labelling with dedup, merge tool, scheduled review pages with revisions. (Pools superseded by 0022: one vocabulary, one call per paper.)
 5. **Reading and search.** PDF reader + annotations, hybrid search, chat.
 6. **Capture and export.** BibTeX/Zotero import, BibTeX/CSL/RIS export, live .bib URLs, browser extension.
 7. **Scale.** Global WebGL graph with server-side layout and communities, performance work.
@@ -616,7 +635,7 @@ redesign; milestones 6 (capture/export/extension) and 7 (global graph) are not s
 1. ~~**Review page schedule.**~~ Resolved (sprint 3 close): **no schedule**. Pages are opt-in and built or updated only when a user asks (the first live nightly run wrote 44 pages nobody asked for).
 2. **Embedding model.** Should it be a hosted API (e.g. `mistral-embed`, `text-embedding-3-small`) or local (e.g. `bge-m3`)? This affects whether a GPU or extra container is needed.
 3. ~~**Human overrides vs. re-processing.**~~ Resolved (sprint 2): human-set types, labels, and citation types are never overwritten; a label a human removed is never re-added by the LLM.
-4. ~~**Default label pools.**~~ Resolved (sprint 3): paperz **starts with no pools**; the user creates them.
+4. ~~**Default label pools.**~~ Resolved (sprint 3): paperz **starts with no pools**; the user creates them. **Superseded (0022): pools removed entirely.**
 5. **Unpaywall.** Is it acceptable as the OA locator (§13)?
 6. ~~**Domain focus.**~~ Resolved: **mixed** (ML/CS, biology, physics/math). All artifact patterns are enabled (GEO/SRA/PDB/ArrayExpress, Zenodo/Figshare/Dryad/OSF, GitHub/GitLab/HuggingFace). Source order follows the identifiers a paper has (an arXiv ID tries arXiv first, a PMID tries PubMed/PMC first, a bioRxiv DOI tries bioRxiv first), then the §6.3 order.
 7. ~~**Commercial or non-commercial use.**~~ Resolved: paperz is a personal, non-commercial project. S2 data, including CC BY-NC data, may be stored and fed to LLMs for the team's own use (§13.1). Revisit if this ever changes.

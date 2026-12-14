@@ -137,10 +137,14 @@ async def test_analyze_needs_pdf_branch_runs_the_embed_substep(db_session: Async
     publisher = RecordingPublisher()
     result = await step.run(make_step_ctx(db_session, paper.id, publisher))
     assert result == StepResult.proceed()
-    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
-    assert len(llm.embedded) == 1  # the abstract-basis paper embedding ran
+    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
+    assert len(llm.embedded) == 2  # the label candidate ranking + the abstract-basis embedding
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
-    assert events == [AnalysisSubstepName.CLASSIFY_TYPE.value, AnalysisSubstepName.EMBED.value]
+    assert events == [
+        AnalysisSubstepName.CLASSIFY_TYPE.value,
+        AnalysisSubstepName.LABEL.value,
+        AnalysisSubstepName.EMBED.value,
+    ]
     row = await _paper_row(db_session, paper.id)
     assert split_embedding_model(row.embedding_model)[1] is ClassificationBasis.ABSTRACT
 
@@ -156,7 +160,7 @@ async def test_pdf_search_hook_embeds_from_abstract_before_parking(
         llm, await active_prompts(db_session), await make_reader(db_session)
     )
     await hook(make_step_ctx(db_session, paper.id, publisher))
-    assert len(llm.embedded) == 1
+    assert len(llm.embedded) == 2  # label candidate ranking + abstract-basis paper embedding
     events = [e.substep for e in publisher.events if isinstance(e, AnalysisProgress)]
     assert AnalysisSubstepName.EMBED.value in events
     row = await _paper_row(db_session, paper.id)

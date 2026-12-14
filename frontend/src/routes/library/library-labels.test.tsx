@@ -1,11 +1,11 @@
 /**
  * Library labels tests: a row's meta line names its labels (two, then "+N"; the filtered label
- * first and bold); the Label pill opens ONE combobox over the labels of every active pool,
- * grouped by pool, each with its library count — searching matches names and aliases — and the
- * choice is sent as `label_id` to `GET /api/v1/papers` (no pool), written to the URL, and shown
+ * first and bold); the Label pill opens ONE searchable combobox over the whole label
+ * vocabulary, each label with its library count — searching matches names and aliases — and
+ * the choice is sent as `label_id` to `GET /api/v1/papers`, written to the URL, and shown
  * as a green removable pill; filtered by a label, the page is titled after it. Other params
- * (`status`, `pool_id`, …) are ignored. The API client is mocked. The papers are in the library (the
- * default view); label counts follow the origin.
+ * (`status`, a legacy `pool`/`pool_id`, …) are ignored. The API client is mocked. The papers
+ * are in the library (the list is library-only server-side).
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,7 +16,6 @@ import {
   installFakeBackend,
   makeDetail,
   makeLabel,
-  makePool,
   TEST_USER,
 } from "@/components/papers/test-mocks";
 import {
@@ -43,20 +42,14 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const POOL_TOPICS = makePool({ id: "pool-topics", name: "Topics" });
-const POOL_ORGANISMS = makePool({ id: "pool-organisms", name: "Organisms" });
-const POOL_MINE = makePool({ id: "pool-mine", name: "My labels", auto_label: false });
-const POOL_ARCHIVED = makePool({ id: "pool-archived", name: "Old pool", archived_at: "2026-01-01T00:00:00Z" });
-const POOLS = [POOL_TOPICS, POOL_ORGANISMS, POOL_MINE, POOL_ARCHIVED];
+const L_GNN = makeLabel({ id: "label-gnn", name: "GNNs", aliases: ["graph neural networks"] });
+const L_TRANSFORMERS = makeLabel({ id: "label-transformers", name: "Transformers" });
+const L_ECOLI = makeLabel({ id: "label-ecoli", name: "E. coli" });
+const L_MINE = makeLabel({ id: "label-mine", name: "To read" });
+const L_ARCHIVED = makeLabel({ id: "label-archived", name: "Archived label", merged_into: "label-gnn" });
+const VOCABULARY = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_MINE, L_ARCHIVED];
 
-const L_GNN = makeLabel({ id: "label-gnn", pool_id: POOL_TOPICS.id, name: "GNNs", aliases: ["graph neural networks"] });
-const L_TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL_TOPICS.id, name: "Transformers" });
-const L_ECOLI = makeLabel({ id: "label-ecoli", pool_id: POOL_ORGANISMS.id, name: "E. coli" });
-const L_MINE = makeLabel({ id: "label-mine", pool_id: POOL_MINE.id, name: "To read" });
-const L_ARCHIVED = makeLabel({ id: "label-archived", pool_id: POOL_ARCHIVED.id, name: "Archived label" });
-const POOL_LABELS = [L_GNN, L_TRANSFORMERS, L_ECOLI, L_MINE, L_ARCHIVED];
-
-function labelledPaper(id: string, title: string, poolId: string, labels: Array<[string, string]>) {
+function labelledPaper(id: string, title: string, labels: Array<[string, string]>) {
   return {
     ...makeDetail({
       id,
@@ -65,33 +58,26 @@ function labelledPaper(id: string, title: string, poolId: string, labels: Array<
       in_library: true,
       primary_type: { key: "method", name: "Method / tool / algorithm" },
     }),
-    labels: [
-      {
-        pool_id: poolId,
-        pool_name: POOLS.find((pool) => pool.id === poolId)?.name ?? null,
-        labels: labels.map(([labelId, name]) => ({
-          label_id: labelId,
-          name,
-          pool_id: poolId,
-          source: "llm" as const,
-          rejected: false,
-        })),
-      },
-    ],
+    labels: labels.map(([labelId, name]) => ({
+      label_id: labelId,
+      name,
+      source: "llm" as const,
+      rejected: false,
+    })),
   };
 }
 
-const GNN_PAPER = labelledPaper("p-gnn", "Graph Neural Networks for Cities", POOL_TOPICS.id, [
+const GNN_PAPER = labelledPaper("p-gnn", "Graph Neural Networks for Cities", [
   [L_GNN.id, L_GNN.name],
   [L_TRANSFORMERS.id, L_TRANSFORMERS.name],
 ]);
-const MULTI_PAPER = labelledPaper("p-multi", "Many Labels Paper", POOL_TOPICS.id, [
+const MULTI_PAPER = labelledPaper("p-multi", "Many Labels Paper", [
   [L_TRANSFORMERS.id, L_TRANSFORMERS.name],
   ["label-extra-1", "Extra one"],
   ["label-extra-2", "Extra two"],
   ["label-extra-3", "Extra three"],
 ]);
-const ECOLI_PAPER = labelledPaper("p-ecoli", "E. coli Gene Regulation", POOL_ORGANISMS.id, [[L_ECOLI.id, L_ECOLI.name]]);
+const ECOLI_PAPER = labelledPaper("p-ecoli", "E. coli Gene Regulation", [[L_ECOLI.id, L_ECOLI.name]]);
 const PLAIN_PAPER = makeDetail({ id: "p-plain", title: "An Unlabelled Paper", status: "ready", in_library: true });
 
 beforeAll(() => {
@@ -104,8 +90,7 @@ beforeEach(() => {
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installFakeBackend({
     papers: [GNN_PAPER, MULTI_PAPER, ECOLI_PAPER, PLAIN_PAPER],
-    pools: POOLS,
-    poolLabels: POOL_LABELS,
+    labels: VOCABULARY,
   });
   serveCounts({
     all: 4,
@@ -148,23 +133,18 @@ describe("LibraryPage — labels on the meta line", () => {
   });
 });
 
-describe("LibraryPage — Label pill across all pools", () => {
-  it("lists the labels of every active pool grouped by pool, with counts; archived pools excluded; manual pools last", async () => {
+describe("LibraryPage — the Label pill over the whole vocabulary", () => {
+  it("lists every label of the vocabulary flat, with counts; merged labels excluded", async () => {
     const user = userEvent.setup();
     renderAt("/library");
     const listbox = await openLabelPicker(user);
     await within(listbox).findByRole("option", { name: /GNNs/ });
-    const groups = within(listbox).getAllByRole("group");
-    expect(groups.map((group) => within(group).getAllByRole("option").length)).toEqual([1, 2, 1]);
-    expect(within(listbox).getByRole("group", { name: "Organisms" })).toBeInTheDocument();
-    expect(within(listbox).getByRole("group", { name: "Topics" })).toBeInTheDocument();
-    const mine = within(listbox).getByRole("group", { name: "My labels" });
-    expect(within(mine).getByText("manual")).toBeInTheDocument();
+    expect(within(listbox).getAllByRole("option")).toHaveLength(4);
     expect(within(listbox).getByRole("option", { name: /Transformers/ })).toHaveTextContent("3");
     expect(within(listbox).queryByText("Archived label")).not.toBeInTheDocument();
   });
 
-  it("counts each label in the current origin (all its papers under Origin: All papers)", async () => {
+  it("counts each label by its library papers", async () => {
     const user = userEvent.setup();
     renderAt("/library");
     const listbox = await openLabelPicker(user);
@@ -183,9 +163,10 @@ describe("LibraryPage — Label pill across all pools", () => {
     await user.click(within(listbox).getByRole("option", { name: /GNNs/ }));
 
     await waitFor(() => expect(lastListQuery().label_id).toBe(L_GNN.id));
-    expect(lastListQuery().pool_id).toBeUndefined();
+    expect("pool_id" in lastListQuery()).toBe(false);
     expect(currentSearch(router)).toMatchObject({ label_id: L_GNN.id });
-    expect(currentSearch(router).pool_id).toBeUndefined();
+    expect("pool_id" in currentSearch(router)).toBe(false);
+    expect("pool" in currentSearch(router)).toBe(false);
     expect(await screen.findByRole("button", { name: "Label: GNNs" })).toBeInTheDocument();
     expect(await findViewTitle("GNNs")).toBeInTheDocument();
     await waitFor(async () => expect(await headerCount()).toHaveTextContent("1 paper"));
@@ -198,7 +179,8 @@ describe("LibraryPage — Label pill across all pools", () => {
     await within(listbox).findByRole("option", { name: /GNNs/ });
     await user.click(screen.getByRole("combobox", { name: "Search labels" }));
     // Organisms: E. coli; Topics: GNNs, Transformers; My labels: To read.
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    // The fake sorts by name: E. coli, GNNs, To read, Transformers — three down lands on Transformers.
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() => expect(lastListQuery().label_id).toBe(L_TRANSFORMERS.id));
   });
 
@@ -216,12 +198,12 @@ describe("LibraryPage — Label pill across all pools", () => {
 
 describe("LibraryPage — filter state in the URL", () => {
   it("initializes the filters from the search params and sends them to the API; other params are ignored", async () => {
-    renderAt(`/library?label_id=${L_ECOLI.id}&type=method&status=failed&pool_id=${POOL_TOPICS.id}&needs_pdf=true`);
+    renderAt(`/library?label_id=${L_ECOLI.id}&type=method&status=failed&pool_id=pool-topics&pool=pool-topics&needs_pdf=true`);
     await waitFor(() => expect(lastListQuery().label_id).toBe(L_ECOLI.id));
     const query = lastListQuery();
     expect(query.type).toBe("method");
     expect(query.status).toBeUndefined();
-    expect(query.pool_id).toBeUndefined();
+    expect("pool_id" in query).toBe(false);
     expect(query.pdf_status).toBeUndefined();
     expect(await findRow("E. coli Gene Regulation")).toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Graph Neural Networks for Cities" })).not.toBeInTheDocument();

@@ -1,8 +1,8 @@
 /**
- * The paper page's label picker and the labels pages share the label-pool endpoints but cache
- * them in different shapes (the picker keeps the whole response under `labels.list(poolId)`, the
- * labels pages the `items` under their own key). Going paper page → labels → label page → paper
- * page in one session must show fresh, correct data everywhere and never crash.
+ * The paper page's label picker and the labels pages share the vocabulary endpoint
+ * (`GET /api/v1/labels`) but cache it in different shapes (the picker/overview/sidebar read
+ * `["labels", …]` entries of their own). Going paper page → labels → label page → paper page in
+ * one session must show fresh, correct data everywhere and never crash.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,7 +15,6 @@ import {
   makeLabel,
   makeLabeledPaper,
   makePaper,
-  makePool,
   mockApi,
   TEST_USER,
   type LabelsDb,
@@ -34,17 +33,14 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
   return { ...actual, fetchMe: vi.fn(), fetchSetupRequired: vi.fn() };
 });
 
-const TOPICS = makePool({ id: "pool-topics", name: "Topics", label_count: 2 });
-const METHODS = makePool({ id: "pool-methods", name: "Methods", label_count: 1 });
 const TITLE = "Attention Is All You Need";
 const PAPER = makePaper({ id: "paper-0001", title: TITLE, citation_key: "vaswani2017attention" });
-const TRANSFORMERS = makeLabel({ id: "label-t", pool_id: TOPICS.id, name: "Transformers", paper_count: 1 });
-const DIFFUSION = makeLabel({ id: "label-d", pool_id: TOPICS.id, name: "Diffusion models", paper_count: 0 });
-const ATTENTION = makeLabel({ id: "label-a", pool_id: METHODS.id, name: "Self-attention", paper_count: 0 });
+const TRANSFORMERS = makeLabel({ id: "label-t", name: "Transformers", paper_count: 1 });
+const DIFFUSION = makeLabel({ id: "label-d", name: "Diffusion models", paper_count: 0 });
+const ATTENTION = makeLabel({ id: "label-a", name: "Self-attention", paper_count: 0 });
 
 function makeDb(): LabelsDb {
   return {
-    pools: [TOPICS, METHODS],
     labels: [TRANSFORMERS, DIFFUSION, ATTENTION],
     papers: [makeDetail({ id: PAPER.id, title: TITLE, citation_key: PAPER.citation_key })],
     paperLabels: { [TRANSFORMERS.id]: [makeLabeledPaper(PAPER)], [DIFFUSION.id]: [], [ATTENTION.id]: [] },
@@ -67,12 +63,10 @@ beforeEach(() => {
   vi.mocked(authApi.fetchSetupRequired).mockResolvedValue({ setup_required: false });
 });
 
-/** Opens the paper page's "+ Add" picker on `poolName` and returns the popover. */
-async function openPicker(user: ReturnType<typeof userEvent.setup>, poolName: string): Promise<HTMLElement> {
+/** Opens the paper page's "+ Add" picker and returns the popover. */
+async function openPicker(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   await user.click(await screen.findByRole("button", { name: "Add label" }));
-  const popover = await screen.findByRole("dialog");
-  await user.click(await within(popover).findByRole("radio", { name: poolName }));
-  return popover;
+  return await screen.findByRole("dialog");
 }
 
 describe("label caches across the paper page and the labels pages", () => {
@@ -81,37 +75,37 @@ describe("label caches across the paper page and the labels pages", () => {
     installLabelsApi(makeDb());
     const router = renderAt(`/papers/${PAPER.id}`);
 
-    // Paper page: the picker lists the pool's labels (its own cache shape).
+    // Paper page: the picker lists the vocabulary's labels.
     expect(await screen.findByRole("heading", { level: 1, name: TITLE })).toBeInTheDocument();
-    let popover = await openPicker(user, TOPICS.name);
+    let popover = await openPicker(user);
     expect(await within(popover).findByRole("button", { name: /Diffusion models/ })).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
-    // Labels overview: the same pools and labels, in the overview's shape.
+    // Labels overview: the same vocabulary, in the overview's shape.
     await router.navigate({ to: "/labels" });
     expect(await screen.findByRole("heading", { level: 1, name: "Labels" })).toBeInTheDocument();
-    const topics = await screen.findByRole("region", { name: "Pool Topics" });
-    expect(await within(topics).findByText("Transformers")).toBeInTheDocument();
-    expect(within(topics).getByText("Diffusion models")).toBeInTheDocument();
+    const overview = await screen.findByRole("list", { name: "All labels" });
+    expect(await within(overview).findByRole("link", { name: /^Transformers$/ })).toBeInTheDocument();
+    expect(within(overview).getByRole("link", { name: /^Diffusion models$/ })).toBeInTheDocument();
 
     // A label page.
     await router.navigate({ to: "/labels/$labelId", params: { labelId: TRANSFORMERS.id } });
     expect(await screen.findByRole("heading", { level: 1, name: "Transformers" })).toBeInTheDocument();
 
-    // Back on the paper page: the picker still reads its own entry, and a label created in the
-    // meantime (invalidated under ["labels"]) shows up.
+    // Back on the paper page: the picker still works, and a label created in the meantime
+    // (invalidated under ["labels"]) shows up.
     const db = makeDb();
-    db.labels.push(makeLabel({ id: "label-n", pool_id: TOPICS.id, name: "Neural operators", paper_count: 0 }));
+    db.labels.push(makeLabel({ id: "label-n", name: "Neural operators", paper_count: 0 }));
     installLabelsApi(db);
     await router.navigate({ to: "/papers/$paperId", params: { paperId: PAPER.id } });
     expect(await screen.findByRole("heading", { level: 1, name: TITLE })).toBeInTheDocument();
-    popover = await openPicker(user, TOPICS.name);
+    popover = await openPicker(user);
     expect(await within(popover).findByRole("button", { name: /Diffusion models/ })).toBeInTheDocument();
     await waitFor(() => expect(within(popover).getByRole("button", { name: /Neural operators/ })).toBeInTheDocument());
     expect(screen.queryByText(/Something went wrong/i)).not.toBeInTheDocument();
 
-    // Each cache shape fetched the pool labels itself instead of reading the other's entry.
-    const poolCalls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/label-pools/{pool_id}/labels");
-    expect(poolCalls.length).toBeGreaterThan(1);
+    // The vocabulary endpoint was fetched more than once (each view reads its own cache entry).
+    const listCalls = mockApi.GET.mock.calls.filter(([path]) => path === "/api/v1/labels");
+    expect(listCalls.length).toBeGreaterThan(1);
   });
 });

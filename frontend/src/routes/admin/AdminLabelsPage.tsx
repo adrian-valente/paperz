@@ -1,51 +1,59 @@
 /**
- * Admin: label pools and the review build status (`/admin/labels`, design §4.5/§6.5c/§6.8, §9.5).
+ * Admin: labelling settings and the review build status (`/admin/labels`, design §4.5/§6.5c/§6.8,
+ * §9.5). Retitled "Labelling": the label vocabulary is one flat list (managed on `/labels`), and
+ * what lives here is how papers get labelled.
  *
- * The pools as one quiet table in the admin pages' card (name and description, labels, max per
- * paper, version, status), each with Edit and a More menu: "Label existing papers…" (the backfill,
- * estimate before enqueueing; not for manual pools) and "Archive…". Create pool; edit (stale
- * warning); archive. Then the review builds as four numbers (labels pending, last run,
- * built · failed, last run cost); there is no review schedule: reviews are built only on request.
- * The page keeps the admin frame's 700 px column at every width (no horizontal overflow at 760 px).
- * Admin-only: the API answers 403 to members and `AdminGate` hides the editors client-side too.
+ * - **Settings** (`GET/PATCH /api/v1/labelling`): the guidance rendered into the labelling
+ *   prompt for every paper, and the per-paper label budget (1–20). Saving a real change bumps
+ *   `version` and marks every paper's labelling out of date — the UI says so before saving.
+ *   The coverage line shows `current_papers` of `library_papers`.
+ * - **Label existing papers**: the backfill (`POST /labelling/label-papers`) with the cost
+ *   estimate before anything is enqueued, then the enqueued count.
+ * - A link to `/labels` for label management (rename, aliases, merge, review pages).
+ * - Then the review builds as four numbers (labels pending, last run, built · failed, last run
+ *   cost); there is no review schedule: reviews are built only on request.
+ *
+ * The page keeps the admin frame's 700 px column at every width (no horizontal overflow at
+ * 760 px). Admin-only: the API answers 403 to members and `AdminGate` hides the editors
+ * client-side too.
  */
 
 import { useState } from "react";
-import { EllipsisIcon, Plus } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Tag } from "lucide-react";
 
 import { AdminGate, AdminQueryError } from "@/components/admin/AdminGate";
 import { AdminCard, AdminPageFrame, AdminSection } from "@/components/admin/AdminPage";
-import { TAG } from "@/components/labels/label-ui";
-import { ArchivePoolDialog, BackfillDialog, PoolDialog } from "@/components/labels/pool-admin";
-import { useLabelPools, type LabelPoolOut } from "@/components/labels/use-labels";
-import { QUIET_BUTTON } from "@/components/papers/paper-ui";
+import { Field, TextArea } from "@/components/admin/fields";
+import { BackfillDialog } from "@/components/labels/labelling-admin";
+import { useLabelling, useUpdateLabelling } from "@/components/labels/use-labels";
+import { LINK, QUIET_BUTTON } from "@/components/papers/paper-ui";
 import { SkeletonBlock } from "@/components/primitives/skeletons";
 import { ReviewStatusAdmin } from "@/components/reviews/review-status-admin";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+
+/** The label budget's range (the API's `max_labels_per_paper`, 1–20). */
+const BUDGET_MIN = 1;
+const BUDGET_MAX = 20;
 
 export function AdminLabelsPage() {
   return (
     <AdminPageFrame
-      title="Label pools"
+      title="Labelling"
       description={
         <>
-          Pools drive labelling and own the labels. Editing a pool&apos;s description or guidance marks
-          its labellings stale; the backfill re-runs only the labelling sub-step. A <em>manual</em>{" "}
-          pool (automatic labelling off, e.g. “My labels”) is never labelled by the LLM: you put its
-          labels on papers yourself.
+          One label vocabulary, labelled by one LLM call per paper. The guidance below is rendered
+          into that call; the budget caps how many labels a paper gets. Saving a change marks every
+          paper&apos;s labelling out of date — relabel them with “Label existing papers”.
         </>
       }
     >
       <div className="@container/admin flex flex-col gap-8">
         <AdminGate>
-          <PoolsAdmin />
+          <LabellingSettings />
           <ReviewStatusAdmin />
         </AdminGate>
       </div>
@@ -53,149 +61,143 @@ export function AdminLabelsPage() {
   );
 }
 
-const TH = "h-9 text-left text-xs font-[560] whitespace-nowrap text-ink-2 first:pl-5 last:pr-4";
-const TD = "py-2.5 align-middle first:pl-5 last:pr-4";
+function LabellingSettings() {
+  const status = useLabelling();
+  const update = useUpdateLabelling();
+  const [backfillOpen, setBackfillOpen] = useState(false);
+  const [guidance, setGuidance] = useState<string | null>(null);
+  const [budget, setBudget] = useState<string | null>(null);
 
-function PoolsAdmin() {
-  const pools = useLabelPools(true);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editFor, setEditFor] = useState<LabelPoolOut | null>(null);
-  const [archiveFor, setArchiveFor] = useState<LabelPoolOut | null>(null);
-  const [backfillFor, setBackfillFor] = useState<LabelPoolOut | null>(null);
-  const items = pools.data ?? [];
+  // The form follows the loaded settings once they arrive (adjusted during render, like the
+  // library page's draft).
+  const data = status.data;
+  if (data !== undefined && guidance === null) setGuidance(data.guidance);
+  if (data !== undefined && budget === null) setBudget(String(data.max_labels_per_paper));
+
+  const guidanceValue = guidance ?? data?.guidance ?? "";
+  const budgetValue = budget ?? (data !== undefined ? String(data.max_labels_per_paper) : "");
+  const budgetNumber = Number(budgetValue);
+  const budgetValid =
+    budgetValue.trim() !== "" &&
+    Number.isInteger(budgetNumber) &&
+    budgetNumber >= BUDGET_MIN &&
+    budgetNumber <= BUDGET_MAX;
+  const guidanceChanged = data !== undefined && guidanceValue !== data.guidance;
+  const budgetChanged = data !== undefined && budgetValid && budgetNumber !== data.max_labels_per_paper;
+  const dirty = guidanceChanged || budgetChanged;
+
+  const onSave = () => {
+    if (data === undefined || !dirty) return;
+    update.mutate(
+      {
+        guidance: guidanceChanged ? guidanceValue : undefined,
+        max_labels_per_paper: budgetChanged ? budgetNumber : undefined,
+      },
+      {
+        onSuccess: () => {
+          setGuidance(null);
+          setBudget(null);
+        },
+      },
+    );
+  };
 
   return (
-    <AdminSection
-      label="Pools"
-      aside={
-        <span className="flex items-center gap-3">
-          {pools.data !== undefined && (
-            <span className="tabular-nums">
-              {items.length} {items.length === 1 ? "pool" : "pools"}
-            </span>
-          )}
-          <Button type="button" size="sm" className="h-8 rounded-sm" onClick={() => setCreateOpen(true)}>
-            <Plus aria-hidden /> Create pool
-          </Button>
-        </span>
-      }
-    >
-      {pools.isPending ? (
-        <AdminCard>
-          <div role="status" aria-label="Loading pools" className="flex flex-col motion-safe:animate-pulse">
-            {[0, 1, 2].map((row) => (
-              <div key={row} className="flex h-14 items-center px-5 [&+&]:border-t [&+&]:border-line">
-                <SkeletonBlock className="h-3.5" style={{ width: `${44 - row * 8}%` }} />
-              </div>
-            ))}
-          </div>
-        </AdminCard>
-      ) : pools.isError ? (
-        <AdminQueryError error={pools.error} />
-      ) : items.length === 0 ? (
-        <AdminCard className="px-5 py-4">
-          <p className="text-[0.84375rem] text-ink-2">
-            No pools yet — create the first one; labelling starts with the next analyzed paper.
-          </p>
-        </AdminCard>
-      ) : (
-        <AdminCard>
-          <table className="w-full table-fixed border-collapse text-[0.84375rem]">
-            <thead>
-              <tr>
-                <th className={TH}>Pool</th>
-                <th className={cn(TH, "w-16 text-right")}>Labels</th>
-                <th className={cn(TH, "hidden w-24 text-right @min-[36rem]/admin:table-cell")}>Max / paper</th>
-                <th className={cn(TH, "w-20 pl-4")}>Version</th>
-                <th className={cn(TH, "w-[5.5rem]")}>Status</th>
-                <th className={cn(TH, "w-[5.5rem]")}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((pool) => (
-                <tr key={pool.id} className={cn("border-t border-line", pool.archived_at != null && "text-ink-2")}>
-                  <td className={cn(TD, "pr-3")}>
-                    <div className="flex min-w-0 flex-col">
-                      <span className="truncate font-[560]">{pool.name}</span>
-                      {pool.description && (
-                        <span className="truncate text-xs text-ink-2" title={pool.description}>
-                          {pool.description}
-                        </span>
-                      )}
-                      <span className="text-xs text-ink-2 @min-[36rem]/admin:hidden">
-                        max {pool.max_labels_per_paper} per paper
-                      </span>
-                    </div>
-                  </td>
-                  <td className={cn(TD, "text-right tabular-nums")}>{pool.label_count}</td>
-                  <td className={cn(TD, "hidden text-right tabular-nums @min-[36rem]/admin:table-cell")}>
-                    {pool.max_labels_per_paper}
-                  </td>
-                  <td className={cn(TD, "pl-4 text-ink-2 tabular-nums")}>v{pool.version}</td>
-                  <td className={TD}>
-                    {pool.archived_at != null ? (
-                      <span className={TAG}>archived</span>
-                    ) : pool.auto_label ? (
-                      <span className={cn(TAG, "text-accent-text shadow-none bg-accent-soft")}>active</span>
-                    ) : (
-                      <span className={TAG} title="The LLM never labels this pool; only you put its labels on papers">
-                        manual
-                      </span>
-                    )}
-                  </td>
-                  <td className={cn(TD, "text-right")}>
-                    <div className="flex justify-end gap-0.5">
-                      <Button type="button" variant="ghost" className={QUIET_BUTTON} onClick={() => setEditFor(pool)}>
-                        Edit
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className={cn(QUIET_BUTTON, "w-7 px-0")}
-                            aria-label={`More actions for ${pool.name}`}
-                          >
-                            <EllipsisIcon aria-hidden />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-52">
-                          {/* A manual pool is never labelled by the LLM, so it has no backfill. */}
-                          {pool.auto_label && (
-                            <DropdownMenuItem disabled={pool.archived_at != null} onSelect={() => setBackfillFor(pool)}>
-                              Label existing papers…
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem
-                            disabled={pool.archived_at != null}
-                            variant="destructive"
-                            onSelect={() => setArchiveFor(pool)}
-                          >
-                            Archive…
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </AdminCard>
-      )}
-
-      <PoolDialog open={createOpen} onOpenChange={setCreateOpen} pool={null} />
-      {editFor && (
-        <PoolDialog pool={editFor} open onOpenChange={(open) => !open && setEditFor(null)} />
-      )}
-      {archiveFor && (
-        <ArchivePoolDialog pool={archiveFor} open onOpenChange={(open) => !open && setArchiveFor(null)} />
-      )}
-      {backfillFor && (
-        <BackfillDialog pool={backfillFor} open onOpenChange={(open) => !open && setBackfillFor(null)} />
-      )}
-    </AdminSection>
+    <>
+      <AdminSection
+        label="Settings"
+        aside={
+          <span className="flex items-center gap-3">
+            {data !== undefined && (
+              <span className="tabular-nums" data-testid="labelling-coverage">
+                {data.current_papers} of {data.library_papers} paper{data.library_papers === 1 ? "" : "s"} current · v
+                {data.version}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={QUIET_BUTTON}
+              onClick={() => setBackfillOpen(true)}
+              disabled={data === undefined}
+            >
+              Label existing papers…
+            </Button>
+          </span>
+        }
+      >
+        {status.isPending ? (
+          <AdminCard>
+            <div role="status" aria-label="Loading the labelling settings" className="flex flex-col gap-3 px-5 py-4 motion-safe:animate-pulse">
+              <SkeletonBlock className="h-3.5 w-40" />
+              <SkeletonBlock className="h-16 w-full" />
+              <SkeletonBlock className="h-3.5 w-24" />
+            </div>
+          </AdminCard>
+        ) : status.isError ? (
+          <AdminQueryError error={status.error} />
+        ) : (
+          <AdminCard className="flex flex-col gap-4 px-5 py-4">
+            {update.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {update.error instanceof Error ? update.error.message : "Could not save the labelling settings."}
+              </p>
+            )}
+            {dirty && (
+              <Alert>
+                <AlertTitle>Saving marks every paper&apos;s labelling out of date</AlertTitle>
+                <AlertDescription>
+                  The version bumps (v{data?.version} → v{(data?.version ?? 0) + 1}) and every labelling
+                  becomes stale — relabel the library with “Label existing papers”.
+                </AlertDescription>
+              </Alert>
+            )}
+            <Field
+              label="Guidance for the LLM"
+              htmlFor="labelling-guidance"
+              hint="Rendered into the labelling prompt of every paper."
+            >
+              <TextArea
+                id="labelling-guidance"
+                value={guidanceValue}
+                onChange={(event) => setGuidance(event.target.value)}
+              />
+            </Field>
+            <Field
+              label={`Label budget (${BUDGET_MIN}–${BUDGET_MAX} per paper)`}
+              htmlFor="labelling-budget"
+              hint="At most this many labels per paper; the prompt suggests usually 3 to 6."
+            >
+              <Input
+                id="labelling-budget"
+                type="number"
+                min={BUDGET_MIN}
+                max={BUDGET_MAX}
+                step={1}
+                value={budgetValue}
+                onChange={(event) => setBudget(event.target.value)}
+                className="w-24"
+              />
+            </Field>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" onClick={onSave} disabled={!dirty || !budgetValid || update.isPending}>
+                {update.isPending ? "Saving…" : "Save"}
+              </Button>
+              {update.isSuccess && !dirty && (
+                <span className="text-xs text-ink-2" role="status">
+                  Saved — v{update.data?.version}
+                </span>
+              )}
+              <Link to="/labels" className={cn(LINK, "ml-auto inline-flex items-center gap-1.5 text-[0.8125rem]")}>
+                <Tag aria-hidden className="size-3.5" />
+                Manage labels on the Labels page
+              </Link>
+            </div>
+          </AdminCard>
+        )}
+      </AdminSection>
+      <BackfillDialog open={backfillOpen} onOpenChange={setBackfillOpen} />
+    </>
   );
 }

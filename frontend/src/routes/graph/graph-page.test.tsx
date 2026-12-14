@@ -26,7 +26,6 @@ import {
   makeAuthor,
   makeDetail,
   makeLabel,
-  makePool,
   mockApi,
   ok,
   fail,
@@ -121,9 +120,8 @@ const NEIGHBOUR = "33333333-3333-4333-8333-333333333333";
 /** A reference node: cited by the centre, but not in the library. */
 const REF_NODE = "44444444-4444-4444-8444-444444444444";
 
-const POOL_TOPICS = makePool({ id: "pool-topics", name: "Topics" });
-const L_GNN = makeLabel({ id: "label-gnn", pool_id: POOL_TOPICS.id, name: "GNNs" });
-const L_TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL_TOPICS.id, name: "Transformers" });
+const L_GNN = makeLabel({ id: "label-gnn", name: "GNNs" });
+const L_TRANSFORMERS = makeLabel({ id: "label-transformers", name: "Transformers" });
 
 const GRAPH: LocalGraphResponse = {
   node_cap: 2000,
@@ -200,7 +198,7 @@ let currentDetail = CENTER_DETAIL;
 function installFakeGraphApi(graph: LocalGraphResponse = GRAPH, detail: typeof CENTER_DETAIL = CENTER_DETAIL) {
   currentDetail = detail;
   mockApi.GET.mockImplementation((path: string, options?: {
-    params?: { path?: { paper_id?: string; pool_id?: string }; query?: Record<string, unknown> };
+    params?: { path?: { paper_id?: string }; query?: Record<string, unknown> };
   }) => {
     if (path === "/api/v1/graph/local") {
       const query = options?.params?.query ?? {};
@@ -214,13 +212,8 @@ function installFakeGraphApi(graph: LocalGraphResponse = GRAPH, detail: typeof C
       const id = options?.params?.path?.paper_id;
       return Promise.resolve(id === CENTER ? ok(currentDetail) : fail(404, "paper not found"));
     }
-    if (path === "/api/v1/label-pools") {
-      return Promise.resolve(ok({ items: [POOL_TOPICS] }));
-    }
-    if (path === "/api/v1/label-pools/{pool_id}/labels") {
-      const poolId = options?.params?.path?.pool_id;
-      const labels = [L_GNN, L_TRANSFORMERS].filter((label) => label.pool_id === poolId);
-      return Promise.resolve(ok({ items: labels, next_cursor: null }));
+    if (path === "/api/v1/labels") {
+      return Promise.resolve(ok({ items: [L_GNN, L_TRANSFORMERS], total: 2, next_cursor: null }));
     }
     return Promise.resolve(fail(404, `no fake for GET ${path}`));
   });
@@ -643,8 +636,6 @@ describe("GraphPage — highlight label", () => {
 
   async function pickHighlight(user: ReturnType<typeof userEvent.setup>) {
     await user.click(screen.getByRole("button", { name: "Highlight" }));
-    await user.click(await screen.findByRole("combobox", { name: "Highlight pool" }));
-    await user.click(await screen.findByRole("option", { name: "Topics" }));
     await user.click(screen.getByRole("button", { name: "Highlight label" }));
     await user.click(await screen.findByRole("button", { name: /GNNs/ }));
   }

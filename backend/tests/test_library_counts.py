@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import PaperStatus, PdfStatus
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Paper
 from paperz.schemas.papers import LibraryCounts
 from tests.test_api_support import api_app as api_app  # fixture re-export
@@ -49,11 +49,8 @@ async def _paper(
     return paper
 
 
-async def _label(
-    db: AsyncSession, pool: LabelPool, name: str, *, merged_into: UUID | None = None
-) -> Label:
+async def _label(db: AsyncSession, name: str, *, merged_into: UUID | None = None) -> Label:
     label = Label(
-        pool_id=pool.id,
         name=name,
         description=name,
         created_by=LabelCreatedBy.LLM,
@@ -129,13 +126,10 @@ async def test_counts_route_is_not_shadowed_by_paper_id(
 async def test_counts_presets_and_effective_labels(
     client: httpx.AsyncClient, authed: None, db: AsyncSession, select_counter: dict[str, int]
 ) -> None:
-    pool = LabelPool(name="Topics", description="pool")
-    db.add(pool)
-    await db.flush()
-    label_a = await _label(db, pool, "alpha")
-    label_b = await _label(db, pool, "beta", merged_into=label_a.id)  # merged into alpha
-    label_c = await _label(db, pool, "gamma")
-    await _label(db, pool, "delta")  # no papers at all: must not appear in labels
+    label_a = await _label(db, "alpha")
+    label_b = await _label(db, "beta", merged_into=label_a.id)  # merged into alpha
+    label_c = await _label(db, "gamma")
+    await _label(db, "delta")  # no papers at all: must not appear in labels
 
     library = await _paper(db, "library paper", in_library=True)
     await _paper(db, "library needs pdf", in_library=True, status=PaperStatus.NEEDS_PDF)
@@ -204,12 +198,8 @@ async def test_counts_fast_on_a_few_hundred_papers(
     ]
     db.add_all(papers)
     await db.flush()
-    pool = LabelPool(name="bulk", description="bulk pool")
-    db.add(pool)
-    await db.flush()
     labels = [
-        Label(pool_id=pool.id, name=f"label {k}", description="d", created_by=LabelCreatedBy.LLM)
-        for k in range(20)
+        Label(name=f"label {k}", description="d", created_by=LabelCreatedBy.LLM) for k in range(20)
     ]
     db.add_all(labels)
     await db.flush()

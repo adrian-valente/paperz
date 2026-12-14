@@ -14,7 +14,6 @@ import { Link } from "@tanstack/react-router";
 import { BookOpen, Waypoints } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 
-import { poolColor } from "@/components/papers/label-colors";
 import {
   isAnalysisStale,
   useCachedPaperDetail,
@@ -120,7 +119,7 @@ function Sep() {
   );
 }
 
-/** The labels of the meta line: pool-coloured dots and names, the filtered label first and bold. */
+/** The labels of the meta line: neutral dots and names, the filtered label first and bold. */
 function MetaLabels({
   item,
   priorityLabelId,
@@ -134,23 +133,22 @@ function MetaLabels({
     priorityLabelId === undefined
       ? chips
       : [
-          ...chips.filter((chip) => chip.label_id === priorityLabelId),
-          ...chips.filter((chip) => chip.label_id !== priorityLabelId),
+          ...chips.filter((chip) => chip.id === priorityLabelId),
+          ...chips.filter((chip) => chip.id !== priorityLabelId),
         ];
   const shown = ordered.slice(0, LABELS_SHOWN);
   const rest = chips.length - shown.length;
   return (
     <span data-testid="label-chips" title={chips.map((chip) => chip.name).join(", ")}>
       {shown.map((chip, index) => (
-        <Fragment key={chip.label_id}>
+        <Fragment key={chip.id}>
           {index > 0 && " "}
           <span className="whitespace-nowrap">
             <span
               aria-hidden
-              className="mr-[5px] inline-block size-[5px] translate-y-[-1.5px] rounded-full"
-              style={{ backgroundColor: poolColor(chip.pool_id) }}
+              className="mr-[5px] inline-block size-[5px] translate-y-[-1.5px] rounded-full bg-ink-3"
             />
-            <span className={cn(chip.label_id === priorityLabelId && "font-semibold text-ink")}>
+            <span className={cn(chip.id === priorityLabelId && "font-semibold text-ink")}>
               {chip.name}
             </span>
           </span>

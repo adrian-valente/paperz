@@ -1,181 +1,110 @@
 /**
  * Labels overview (`/labels`; slide 09's "All labels"; design §9.1/§9.5):
  *
- *   Labels  111 in 3 pools                                  [+ New label]
- *   ( Filter names, aliases, descriptions )        Show archived      (filter above 20 labels)
- *   RECENTLY CREATED  ● Minimal Agent Harnesses · Methods · by LLM from Freehand
- *   ⌄ MY LABELS 1 [manual]                                            manual pools first
- *     ● AI Benchmark                       3   Review · 3 days ago   you
- *   ⌄ TOPICS 54
- *     ● Agent Harness  agent scaffold      6   No review             LLM
+ *   Labels  111                                             [+ New label]
+ *   ( Filter names, aliases )            (By usage | By name)
+ *   RECENTLY CREATED  ● Minimal Agent Harnesses · by LLM from Freehand
+ *   ● Agent Harness        6   agent scaffold   3   Review · 3 days ago   LLM
  *
- * Each pool is a disclosure group (open by default, remembered per browser); each label one row
- * opening its page (`LabelRow`). "New label" is the one primary action. Archived pools and merged
- * labels stay out of the way behind "Show archived". The filter matches names, aliases and
- * descriptions across every pool and the recent feed. Empty state without pools (admins get a
- * link to Label pools). SSE `label.created` invalidates `["labels"]`, so new labels appear live;
- * review states follow `review.updated` and builds started here (`review-build-store`).
+ * One flat list of the whole vocabulary (`GET /labels?q=&sort=usage|name`), each row opening
+ * its page (`LabelRow`): name and aliases, paper count, a short description, the review page's
+ * state. The filter matches names and aliases server-side; the sort is usage (paper count) or
+ * name. Long lists are windowed like the library's. "New label" is the one primary action;
+ * the Labelling settings (guidance, budget, backfill) live under Settings → Administration.
+ * SSE `label.created` invalidates `["labels"]`, so new labels appear live; review states follow
+ * `review.updated` and builds started here (`review-build-store`).
  */
 
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Plus, Search, X } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { CreateLabelDialog } from "@/components/labels/label-dialogs";
 import { LabelRow } from "@/components/labels/label-row";
-import { TAG } from "@/components/labels/label-ui";
 import {
-  useLabelPools,
-  usePoolsLabels,
+  useLabels,
+  useLabelsItems,
   useRecentLabels,
   type LabelOut,
-  type LabelPoolOut,
+  type LabelSort,
 } from "@/components/labels/use-labels";
-import { LINK, QUIET_BUTTON } from "@/components/papers/paper-ui";
+import { LINK } from "@/components/papers/paper-ui";
 import { ApiRequestError, type PaperDetail } from "@/components/papers/use-papers";
-import { readRememberedOpen, rememberOpen } from "@/components/primitives/disclosure-memory";
-import { flipScopeOf, followingElements } from "@/components/primitives/dom";
+import { SegmentedControl } from "@/components/primitives/segmented-control";
 import { SkeletonBlock } from "@/components/primitives/skeletons";
-import { useFlip } from "@/components/primitives/use-flip";
+import { useWindowedList } from "@/components/primitives/use-windowed-list";
 import { useReviewBuildLive } from "@/components/reviews/review-build-store";
 import { formatAgo } from "@/components/reviews/review-time";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
-import { DURATION } from "@/lib/motion";
 import { queryKeys } from "@/lib/query-keys";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 
-/** The filter field appears above this many labels. */
-const FILTER_MIN_LABELS = 20;
+/** The overview's rows are 40 px tall (`h-10`), like the label page's rows. */
+const LABEL_ROW_HEIGHT = 40;
+/** Load the next page when the window comes this close to the end of the loaded items. */
+const PREFETCH_ROWS = 10;
 /** Recently created labels shown before "Show more". */
 const RECENT_SHOWN = 3;
 const RECENT_MAX = 10;
-/** Where the overview remembers its open pools (`disclosure-memory`). */
-const MEMORY_SCOPE = "labels-overview";
 
-/** Lowercased haystack of a label for the filter box: name, aliases, description. */
-function labelHaystack(label: LabelOut): string {
-  return [label.name, ...(label.aliases ?? []), label.description ?? ""].join("\n").toLowerCase();
-}
-
-/** Manual pools first ("My labels" style, never labelled by the LLM), then by name. */
-function poolOrder(a: LabelPoolOut, b: LabelPoolOut): number {
-  return Number(a.auto_label) - Number(b.auto_label) || a.name.localeCompare(b.name);
-}
+const SORTS: readonly { value: LabelSort; label: string }[] = [
+  { value: "usage", label: "By usage" },
+  { value: "name", label: "By name" },
+];
 
 export function LabelsPage() {
   useReviewBuildLive();
-  const pools = useLabelPools(true);
   const recent = useRecentLabels();
   const { data: user } = useSession();
   const [query, setQuery] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
+  const [sort, setSort] = useState<LabelSort>("name");
   const [createOpen, setCreateOpen] = useState(false);
 
-  const allPools = useMemo(() => [...(pools.data ?? [])].sort(poolOrder), [pools.data]);
-  const activePools = useMemo(() => allPools.filter((pool) => pool.archived_at == null), [allPools]);
-  const archivedPools = useMemo(() => allPools.filter((pool) => pool.archived_at != null), [allPools]);
-  const shownPools = showArchived ? [...activePools, ...archivedPools] : activePools;
-  const labelQueries = usePoolsLabels(
-    shownPools.map((pool) => pool.id),
-    { includeMerged: showArchived },
+  const labelsQuery = useLabels({ q: query.trim(), sort });
+  const labels = useLabelsItems(labelsQuery);
+  const total = labelsQuery.data?.pages[0]?.total ?? labels.length;
+
+  // Windowed like the library's list; the next page loads when the window nears its end.
+  const list = useWindowedList({ count: labels.length, rowHeight: LABEL_ROW_HEIGHT });
+  const listRef = list.listProps.ref;
+  const setListRef = useCallback(
+    (element: HTMLElement | null) => {
+      listRef(element);
+    },
+    [listRef],
   );
+  const lastRendered = list.rows.length > 0 ? (list.rows[list.rows.length - 1]?.index ?? 0) : 0;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = labelsQuery;
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    if (lastRendered >= labels.length - PREFETCH_ROWS) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, lastRendered, labels.length, fetchNextPage]);
 
-  const totalLabels = activePools.reduce((sum, pool) => sum + pool.label_count, 0);
   const needle = query.trim().toLowerCase();
-  const showFilter = totalLabels > FILTER_MIN_LABELS || needle !== "";
-
-  const groups = shownPools.map((pool, index) => {
-    const result = labelQueries[index];
-    const all = result?.data ?? [];
-    const names = new Map(all.map((label) => [label.id, label.name]));
-    const kept = all.filter((label) => showArchived || label.merged_into == null);
-    const sorted = [...kept].sort(
-      (a, b) => Number(a.merged_into != null) - Number(b.merged_into != null) || a.name.localeCompare(b.name),
-    );
-    const visible = needle === "" ? sorted : sorted.filter((label) => labelHaystack(label).includes(needle));
-    return { pool, labels: visible, names, pending: result?.isPending ?? true, error: result?.error ?? null };
-  });
-  const noMatch = needle !== "" && groups.every((group) => !group.pending && group.labels.length === 0);
+  const noMatch = needle !== "" && !labelsQuery.isPending && labels.length === 0;
 
   let content;
-  if (pools.isPending) {
+  if (labelsQuery.isPending) {
     content = <OverviewSkeleton />;
-  } else if (pools.isError) {
+  } else if (labelsQuery.isError) {
     content = (
       <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-4 py-3 text-[0.8125rem] text-danger">
         <span>
-          <span className="font-semibold">Could not load the label pools.</span>{" "}
-          {pools.error instanceof Error ? pools.error.message : ""}
+          <span className="font-semibold">Could not load the labels.</span>{" "}
+          {labelsQuery.error instanceof Error ? labelsQuery.error.message : ""}
         </span>
-        <Button variant="outline" size="sm" className="ml-auto h-7" onClick={() => void pools.refetch()}>
+        <Button variant="outline" size="sm" className="ml-auto h-7" onClick={() => void labelsQuery.refetch()}>
           Try again
         </Button>
-      </div>
-    );
-  } else if (allPools.length === 0) {
-    content = (
-      <div className="flex max-w-[60ch] flex-col items-start gap-3 pt-10 pb-10 text-sm text-ink-2">
-        <h2 className="font-serif text-lead text-ink">No label pools yet</h2>
-        <p>
-          A pool is a family of labels (topics, methods…) with its own guidance for the LLM. paperz starts
-          with none: once a pool exists, labelling starts with the next analyzed paper.
-        </p>
-        {user?.role === "admin" ? (
-          <Link to="/admin/labels" className={LINK}>
-            Create your first pool in Label pools
-          </Link>
-        ) : (
-          <p>Ask an admin to create the first pool.</p>
-        )}
       </div>
     );
   } else {
     content = (
       <>
-        <div className="flex items-center gap-3 pb-1">
-            {showFilter && (
-              <label className="flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-2 px-2.5 text-[0.8125rem] text-ink-2 focus-within:ring-2 focus-within:ring-ring/60">
-                <Search aria-hidden className="size-3.5 shrink-0" />
-                <input
-                  type="search"
-                  aria-label="Filter labels"
-                  placeholder="Filter names, aliases, descriptions"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && query !== "") {
-                      event.preventDefault();
-                      setQuery("");
-                    }
-                  }}
-                  className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2 [&::-webkit-search-cancel-button]:appearance-none"
-                />
-                {query !== "" && (
-                  <button
-                    type="button"
-                    aria-label="Clear the filter"
-                    onClick={() => setQuery("")}
-                    className="-mr-1 flex size-5 shrink-0 items-center justify-center rounded-full text-ink-2 outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/60"
-                  >
-                    <X aria-hidden className="size-3" />
-                  </button>
-                )}
-              </label>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              aria-pressed={showArchived}
-              className={cn(QUIET_BUTTON, "ml-auto shrink-0", showArchived && "bg-surface-2 text-ink")}
-              onClick={() => setShowArchived((value) => !value)}
-            >
-              Show archived
-            </Button>
-        </div>
-        <RecentFeed query={recent} needle={needle} pools={allPools} />
+        <RecentFeed query={recent} needle={needle} />
         {noMatch && (
           <p className="pt-8 text-[0.84375rem] text-ink-2">
             No label matches “{query.trim()}”.{" "}
@@ -184,21 +113,33 @@ export function LabelsPage() {
             </button>
           </p>
         )}
-        {groups.map((group) =>
-          needle !== "" && !group.pending && group.labels.length === 0 ? null : (
-            <PoolGroup
-              key={group.pool.id}
-              pool={group.pool}
-              labels={group.labels}
-              mergedNames={group.names}
-              pending={group.pending}
-              error={group.error}
-              forceOpen={needle !== ""}
-            />
-          ),
+        {labels.length > 0 && (
+          <div
+            role="list"
+            aria-label="All labels"
+            style={list.listProps.style}
+            ref={setListRef}
+            className="relative"
+          >
+            {list.rows.map(({ index }) => {
+              const label = labels[index];
+              if (label === undefined) return null;
+              return (
+                <div key={label.id} role="listitem" style={list.getRowProps(index).style}>
+                  <LabelRow label={label} />
+                </div>
+              );
+            })}
+          </div>
         )}
-        {showArchived && archivedPools.length === 0 && groups.every((group) => group.labels.every((l) => l.merged_into == null)) && (
-          <p className="pt-6 text-[0.8125rem] text-ink-2">No archived pools or merged labels.</p>
+        {!labelsQuery.isPending && labels.length === 0 && !noMatch && (
+          <div className="flex max-w-[60ch] flex-col items-start gap-3 pt-10 pb-10 text-sm text-ink-2">
+            <h2 className="font-serif text-lead text-ink">No labels yet</h2>
+            <p>
+              Labels form one vocabulary, labelled by the LLM as papers are analyzed and editable by
+              you. Once a paper is labelled, its labels appear here.
+            </p>
+          </div>
         )}
       </>
     );
@@ -209,17 +150,59 @@ export function LabelsPage() {
       <header className="flex items-end gap-3 pb-[18px]">
         <h1 className="font-serif text-page font-semibold tracking-[-0.01em] text-ink">Labels</h1>
         <span className="pb-1 text-sm whitespace-nowrap text-ink-2" data-testid="labels-summary">
-          {pools.data !== undefined && activePools.length > 0 &&
-            `${totalLabels} in ${activePools.length} pool${activePools.length === 1 ? "" : "s"}`}
+          {labelsQuery.data !== undefined && `${total} label${total === 1 ? "" : "s"}`}
         </span>
         <span className="flex-1" />
-        <Button type="button" onClick={() => setCreateOpen(true)} disabled={activePools.length === 0}>
+        <Button type="button" onClick={() => setCreateOpen(true)}>
           <Plus aria-hidden className="size-4" />
           New label
         </Button>
       </header>
+      <div className="flex items-center gap-3 pb-3">
+        <label className="flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-2 px-2.5 text-[0.8125rem] text-ink-2 focus-within:ring-2 focus-within:ring-ring/60">
+          <Search aria-hidden className="size-3.5 shrink-0" />
+          <input
+            type="search"
+            aria-label="Filter labels"
+            placeholder="Filter names and aliases"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query !== "") {
+                event.preventDefault();
+                setQuery("");
+              }
+            }}
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2 [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {query !== "" && (
+            <button
+              type="button"
+              aria-label="Clear the filter"
+              onClick={() => setQuery("")}
+              className="-mr-1 flex size-5 shrink-0 items-center justify-center rounded-full text-ink-2 outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <X aria-hidden className="size-3" />
+            </button>
+          )}
+        </label>
+        <SegmentedControl
+          aria-label="Sort labels"
+          value={sort}
+          onValueChange={setSort}
+          options={SORTS.map((option) => ({ value: option.value, label: option.label }))}
+        />
+      </div>
+      {user?.role === "admin" && (
+        <p className="pb-3 text-[0.8125rem] text-ink-2">
+          <Link to="/admin/labels" className={LINK}>
+            Labelling settings
+          </Link>{" "}
+          — the guidance, the per-paper budget and “Label existing papers”.
+        </p>
+      )}
       {content}
-      <CreateLabelDialog open={createOpen} onOpenChange={setCreateOpen} pools={pools.data ?? []} />
+      <CreateLabelDialog open={createOpen} onOpenChange={setCreateOpen} />
     </section>
   );
 }
@@ -227,128 +210,14 @@ export function LabelsPage() {
 function OverviewSkeleton() {
   return (
     <div role="status" aria-label="Loading labels" aria-busy className="flex flex-col motion-safe:animate-pulse">
-      {[0, 1].map((group) => (
-        <div key={group} className="mt-7 first:mt-2">
-          <SkeletonBlock className="mb-3 h-3 w-24" />
-          {[0, 1, 2, 3].map((row) => (
-            <div key={row} className="flex h-10 items-center gap-3 border-t border-line first:border-t-0">
-              <SkeletonBlock className="h-3" style={{ width: `${46 - row * 6}%` }} />
-              <span className="flex-1" />
-              <SkeletonBlock className="h-2.5 w-24" />
-            </div>
-          ))}
+      {[0, 1, 2, 3, 4, 5].map((row) => (
+        <div key={row} className="flex h-10 items-center gap-3 border-t border-line first:border-t-0">
+          <SkeletonBlock className="h-3" style={{ width: `${46 - row * 4}%` }} />
+          <span className="flex-1" />
+          <SkeletonBlock className="h-2.5 w-24" />
         </div>
       ))}
     </div>
-  );
-}
-
-/** One pool: a small-caps disclosure header (count, manual / archived tags) over its label rows. */
-function PoolGroup({
-  pool,
-  labels,
-  mergedNames,
-  pending,
-  error,
-  forceOpen,
-}: {
-  pool: LabelPoolOut;
-  labels: LabelOut[];
-  /** Label names of the pool, to say what a merged label went into. */
-  mergedNames: ReadonlyMap<string, string>;
-  pending: boolean;
-  error: Error | null;
-  /** A filter is active: matching pools show their matches. */
-  forceOpen: boolean;
-}) {
-  const [remembered, setRemembered] = useState(() => readRememberedOpen(MEMORY_SCOPE, pool.id) ?? true);
-  const open = forceOpen || remembered;
-  const sectionRef = useRef<HTMLElement>(null);
-  const flip = useFlip();
-  const listId = useId();
-
-  const toggle = () => {
-    const section = sectionRef.current;
-    if (section !== null) {
-      flip.capture(followingElements(section, flipScopeOf(section)), { duration: open ? DURATION.base : DURATION.unfold });
-    }
-    rememberOpen(MEMORY_SCOPE, pool.id, !open);
-    setRemembered(!open);
-  };
-
-  // Filtering: the matches; archived pools: what is listed; else the pool's own count.
-  const count = forceOpen || pool.archived_at != null ? labels.length : pool.label_count;
-  return (
-    <section ref={sectionRef} aria-label={`Pool ${pool.name}`} className="mt-7 first:mt-4">
-      <div className="flex items-center gap-2 pb-1.5">
-        <h2 className="caps m-0">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? listId : undefined}
-            disabled={forceOpen}
-            onClick={toggle}
-            title={[pool.description, `at most ${pool.max_labels_per_paper} per paper`, `v${pool.version}`]
-              .filter((part) => part != null && part !== "")
-              .join(" · ")}
-            className="-ml-1 inline-flex items-center gap-1 rounded-xs py-0.5 pr-1 pl-0.5 uppercase outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default"
-          >
-            <ChevronRight
-              aria-hidden
-              strokeWidth={2}
-              className={cn(
-                "size-3 text-ink-3 transition-transform duration-(--duration-base) ease-out motion-reduce:transition-none",
-                open && "rotate-90",
-              )}
-            />
-            {pool.name}
-          </button>
-        </h2>
-        <span className="text-xs text-ink-2 tabular-nums">{count}</span>
-        {!pool.auto_label && (
-          <span className={TAG} title="Manual pool: the LLM never assigns or creates these labels — only you do">
-            manual
-          </span>
-        )}
-        {pool.archived_at != null && <span className={TAG}>archived</span>}
-      </div>
-      {open && (
-        <div
-          id={listId}
-          className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:duration-(--duration-unfold)"
-        >
-          {pending ? (
-            <div aria-hidden className="flex flex-col motion-safe:animate-pulse">
-              {[0, 1].map((row) => (
-                <div key={row} className="flex h-10 items-center border-t border-line first:border-t-0">
-                  <SkeletonBlock className="h-3" style={{ width: `${40 - row * 8}%` }} />
-                </div>
-              ))}
-            </div>
-          ) : error !== null ? (
-            <p role="alert" className="py-2.5 text-[0.8125rem] text-danger">
-              Could not load the labels of this pool. {error.message}
-            </p>
-          ) : labels.length === 0 ? (
-            <p className="py-2.5 text-[0.8125rem] text-ink-2">
-              {pool.auto_label
-                ? "No labels yet — they appear as papers are labelled."
-                : "No labels yet — add them from a paper's Labels section."}
-            </p>
-          ) : (
-            <ul aria-label={`${pool.name} labels`} className="flex flex-col">
-              {labels.map((label) => (
-                <LabelRow
-                  key={label.id}
-                  label={label}
-                  mergedInto={label.merged_into != null ? (mergedNames.get(label.merged_into) ?? null) : null}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -356,11 +225,9 @@ function PoolGroup({
 function RecentFeed({
   query,
   needle,
-  pools,
 }: {
   query: ReturnType<typeof useRecentLabels>;
   needle: string;
-  pools: readonly LabelPoolOut[];
 }) {
   const [expanded, setExpanded] = useState(false);
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
@@ -368,7 +235,7 @@ function RecentFeed({
   const matching = needle === "" ? live : live.filter((label) => labelHaystack(label).includes(needle));
   if (query.isPending) {
     return (
-      <div aria-hidden className="mt-4 flex flex-col gap-2 motion-safe:animate-pulse">
+      <div aria-hidden className="mb-4 flex flex-col gap-2 motion-safe:animate-pulse">
         <SkeletonBlock className="h-3 w-32" />
         <SkeletonBlock className="h-3 w-80 max-w-full" />
       </div>
@@ -377,13 +244,12 @@ function RecentFeed({
   if (query.isError || matching.length === 0) return null;
   const shown = matching.slice(0, expanded ? RECENT_MAX : RECENT_SHOWN);
   const more = Math.min(matching.length, RECENT_MAX) - shown.length;
-  const poolName = new Map(pools.map((pool) => [pool.id, pool.name]));
   return (
-    <section aria-label="Recently created labels" className="mt-4">
+    <section aria-label="Recently created labels" className="mb-4">
       <h2 className="caps mb-1.5">Recently created</h2>
       <ul className="flex flex-col gap-1.5 text-[0.8125rem] leading-[19px]">
         {shown.map((label) => (
-          <RecentLabelItem key={label.id} label={label} poolName={poolName.get(label.pool_id) ?? null} />
+          <RecentLabelItem key={label.id} label={label} />
         ))}
       </ul>
       {(more > 0 || expanded) && matching.length > RECENT_SHOWN && (
@@ -393,6 +259,11 @@ function RecentFeed({
       )}
     </section>
   );
+}
+
+/** Lowercased haystack of a label for the filter box: name, aliases, description. */
+function labelHaystack(label: LabelOut): string {
+  return [label.name, ...(label.aliases ?? []), label.description ?? ""].join("\n").toLowerCase();
 }
 
 /** The paper that created an LLM label, for the recent feed ("by LLM from …"). */
@@ -419,7 +290,7 @@ function shortTitle(title: string): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 24))}…`;
 }
 
-function RecentLabelItem({ label, poolName }: { label: LabelOut; poolName: string | null }) {
+function RecentLabelItem({ label }: { label: LabelOut }) {
   const creatingPaper = useCreatingPaper(label.created_from_paper_id ?? null);
   const paper = label.created_from_paper_id != null ? (creatingPaper.data ?? null) : null;
   const llm = label.created_by === "llm";
@@ -438,7 +309,7 @@ function RecentLabelItem({ label, poolName }: { label: LabelOut; poolName: strin
           {label.name}
         </Link>
         <span className="text-ink-2">
-          {poolName !== null && ` · ${poolName}`} · by {llm ? "LLM" : "you"}
+          {" "}· by {llm ? "LLM" : "you"}
           {label.created_from_paper_id != null && " from "}
         </span>
         {label.created_from_paper_id != null && (

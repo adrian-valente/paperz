@@ -1,9 +1,10 @@
 /**
  * Refine (A8, slide 07): the search mode, the scope and every filter folded into one panel under
  * the query. Match: Hybrid / Text / Meaning. Scope: "Include references beyond your library".
- * Filters: Type, Label (pool → label, the same pools/labels API and combobox the library uses),
- * Year (from / to) and Status, as pills that turn green when active. Also the "Citing: <title>"
- * pill (from the paper page's "Search papers citing this"), removable, with its citation type.
+ * Filters: Type, Label (one searchable combobox over the whole vocabulary, the same one the
+ * library and the graph use), Year (from / to) and Status, as pills that turn green when active.
+ * Also the "Citing: <title>" pill (from the paper page's "Search papers citing this"), removable,
+ * with its citation type.
  *
  * Controlled: they receive the URL search params (`SearchPageSearch`) and call `onChange` with the
  * next state; the page writes it to the URL (push) and resets `page`.
@@ -19,17 +20,10 @@ import { shortPaperTypeLabel } from "@/components/primitives/paper-type-tokens";
 import { TypeTag } from "@/components/primitives/type-tag";
 import { LabelCombobox } from "@/components/papers/label-picker";
 import { DEFAULT_PAPER_TYPES } from "@/components/papers/paper-type-colors";
-import { useLabelPools, usePoolLabels } from "@/components/papers/use-paper-labels";
+import { useVocabulary } from "@/components/labels/use-labels";
 import { DEFAULT_CITATION_TYPES, citationTypeLabel } from "@/graph/citation-type-colors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
   PAPER_STATUSES,
@@ -39,8 +33,6 @@ import {
   type SearchPageSearch,
 } from "@/routes/search/search-params";
 import { hasRefinements, yearRangeText } from "@/routes/search/search-summary";
-
-const ALL = "all";
 
 type Change = (next: SearchPageSearch) => void;
 
@@ -128,48 +120,21 @@ function StatusFilter({ value, onChange }: { value: SearchPageSearch; onChange: 
 }
 
 function LabelFilter({ value, onChange }: { value: SearchPageSearch; onChange: Change }) {
-  const poolsQuery = useLabelPools();
-  const activePools = (poolsQuery.data?.items ?? []).filter((pool) => pool.archived_at == null);
-  const labelsQuery = usePoolLabels(value.pool ?? null);
-  const labelName = labelsQuery.data?.items.find((label) => label.id === value.label)?.name;
-  const poolName = activePools.find((pool) => pool.id === value.pool)?.name;
-  const active = value.label != null ? (labelName ?? "selected") : value.pool != null ? `any in ${poolName ?? "pool"}` : undefined;
+  const vocabulary = useVocabulary({ enabled: value.label != null });
+  const labelName = vocabulary.data?.items.find((label) => label.id === value.label)?.name;
   return (
     <FilterPill
       label="Label"
-      value={active}
-      onClear={() => onChange({ ...value, pool: undefined, label: undefined })}
+      value={value.label != null ? (labelName ?? "selected") : undefined}
+      onClear={() => onChange({ ...value, label: undefined })}
       popoverClassName="p-3"
     >
       <div className="flex w-64 flex-col gap-2.5">
-        <p className="caps">Pool, then label</p>
-        <div className="flex items-center gap-2">
-          <Select
-            value={value.pool ?? ALL}
-            onValueChange={(next) =>
-              // Switching the pool resets the label (the combobox searches within a pool).
-              onChange({ ...value, pool: next === ALL ? undefined : next, label: undefined })
-            }
-          >
-            <SelectTrigger aria-label="Pool" className="h-8 w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All pools</SelectItem>
-              {activePools.map((pool) => (
-                <SelectItem key={pool.id} value={pool.id}>
-                  {pool.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <LabelCombobox
-            poolId={value.pool ?? null}
-            value={value.label ?? null}
-            onChange={(labelId) => onChange({ ...value, label: labelId ?? undefined })}
-            ariaLabel="Filter by label"
-          />
-        </div>
+        <LabelCombobox
+          value={value.label ?? null}
+          onChange={(labelId) => onChange({ ...value, label: labelId ?? undefined })}
+          ariaLabel="Filter by label"
+        />
       </div>
     </FilterPill>
   );

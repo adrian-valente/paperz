@@ -1,9 +1,9 @@
 /**
  * Label dialog tests (design §9.5): rename sends `PATCH /labels/{id}` with the new name (the old
- * name becomes an alias in the fake) and shows the alias note; merge offers only the other
- * non-merged labels of the same pool as targets, explains what a merge does, and posts
- * `{into}` to `POST /labels/{id}/merge`, calling `onMerged` with the target; create posts to
- * `POST /labels` with pool + name and surfaces a 409 collision.
+ * name becomes an alias in the fake) and shows the alias note; merge offers any other non-merged
+ * label of the vocabulary as target (through a searchable picker), explains what a merge does,
+ * and posts `{into}` to `POST /labels/{id}/merge`, calling `onMerged` with the target; create
+ * posts to `POST /labels` with name and surfaces a 409 collision.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -12,7 +12,6 @@ import {
   installDomStubs,
   installLabelsApi,
   makeLabel,
-  makePool,
   mockApi,
   type LabelsDb,
 } from "@/components/labels/test-mocks";
@@ -30,14 +29,12 @@ beforeEach(() => {
   installDomStubs();
 });
 
-const POOL = makePool({ id: "pool-0001", name: "Topics" });
-const LABEL_A = makeLabel({ id: "label-a", pool_id: POOL.id, name: "Transformers", paper_count: 3 });
-const LABEL_B = makeLabel({ id: "label-b", pool_id: POOL.id, name: "Diffusion models", created_by: "user", paper_count: 5 });
-const LABEL_MERGED = makeLabel({ id: "label-m", pool_id: POOL.id, name: "Old name", merged_into: "label-b" });
+const LABEL_A = makeLabel({ id: "label-a", name: "Transformers", paper_count: 3 });
+const LABEL_B = makeLabel({ id: "label-b", name: "Diffusion models", created_by: "user", paper_count: 5 });
+const LABEL_MERGED = makeLabel({ id: "label-m", name: "Old name", merged_into: "label-b" });
 
 function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
   return {
-    pools: [POOL],
     labels: [LABEL_A, LABEL_B, LABEL_MERGED],
     papers: [],
     paperLabels: { [LABEL_A.id]: [], [LABEL_B.id]: [] },
@@ -96,7 +93,7 @@ describe("RenameLabelDialog", () => {
 });
 
 describe("MergeLabelDialog", () => {
-  it("offers only other non-merged labels of the same pool, explains the merge, posts {into} and reports the target", async () => {
+  it("offers any other non-merged label of the vocabulary (searchable), explains the merge, posts {into} and reports the target", async () => {
     const db = makeDb();
     installLabelsApi(db);
     const onMerged = vi.fn();
@@ -111,13 +108,17 @@ describe("MergeLabelDialog", () => {
     expect(within(dialog).getByText(/repoints all of/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/full rebuild/i)).toBeInTheDocument();
 
-    // The target picker: the merged label is not offered; the source itself neither.
-    await user.click(await within(dialog).findByRole("combobox", { name: /Merge into/ }));
-    expect(await screen.findByRole("option", { name: /Diffusion models \(5 papers\)/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /Old name/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /Transformers/ })).not.toBeInTheDocument();
+    // The target picker lists the other non-merged labels of the vocabulary; the merged one
+    // and the source itself are not offered. It is searchable by name and alias.
+    const search = await within(dialog).findByLabelText("Search the label to merge into");
+    expect(await within(dialog).findByRole("option", { name: /Diffusion models/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("option", { name: /Old name/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("option", { name: /Transformers/ })).not.toBeInTheDocument();
+    await user.type(search, "diff");
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
+    expect(within(dialog).getByRole("option", { name: /Diffusion models/ })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("option", { name: /Diffusion models/ }));
+    await user.click(within(dialog).getByRole("option", { name: /Diffusion models/ }));
     // The paper count note for the merge.
     expect(within(dialog).getByText(/3 papers will move/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: /Merge into Diffusion models/ }));
@@ -140,38 +141,35 @@ describe("MergeLabelDialog", () => {
 });
 
 describe("CreateLabelDialog", () => {
-  it("creates a label in the chosen pool (POST /labels) and closes on success", async () => {
+  it("creates a label in the vocabulary (POST /labels) and closes on success", async () => {
     const db = makeDb();
     installLabelsApi(db);
     const onOpenChange = vi.fn();
-    renderWithProviders(<CreateLabelDialog open onOpenChange={onOpenChange} pools={db.pools} />);
+    renderWithProviders(<CreateLabelDialog open onOpenChange={onOpenChange} />);
     const user = userEvent.setup();
 
     const dialog = await screen.findByRole("dialog");
-    // Disabled until pool + name are set.
+    // No pool step: disabled until a name is set.
+    expect(within(dialog).queryByLabelText("Pool")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Create label" })).toBeDisabled();
-    await user.click(await within(dialog).findByRole("combobox", { name: "Pool" }));
-    await user.click(await screen.findByRole("option", { name: "Topics" }));
     await user.type(within(dialog).getByLabelText("Name"), "Graph neural networks");
     await user.click(within(dialog).getByRole("button", { name: "Create label" }));
 
     await waitFor(() =>
       expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/labels", {
-        body: { pool_id: POOL.id, name: "Graph neural networks", description: null },
+        body: { name: "Graph neural networks", description: null },
       }),
     );
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(db.labels.some((l) => l.name === "Graph neural networks" && l.created_by === "user")).toBe(true);
   });
 
-  it("surfaces the API's 409 when the pool already has that name", async () => {
+  it("surfaces the API's 409 when the vocabulary already has that name", async () => {
     const db = makeDb();
     installLabelsApi(db);
-    renderWithProviders(<CreateLabelDialog open onOpenChange={vi.fn()} pools={db.pools} />);
+    renderWithProviders(<CreateLabelDialog open onOpenChange={vi.fn()} />);
     const user = userEvent.setup();
     const dialog = await screen.findByRole("dialog");
-    await user.click(await within(dialog).findByRole("combobox", { name: "Pool" }));
-    await user.click(await screen.findByRole("option", { name: "Topics" }));
     await user.type(within(dialog).getByLabelText("Name"), "Transformers");
     await user.click(within(dialog).getByRole("button", { name: "Create label" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/already has a label or alias/i);

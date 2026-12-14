@@ -56,7 +56,7 @@ All under `backend/paperz/`.
 | `queue` | The paper queue: atomic enqueue (upsert), the dispatcher loop, the overview/ETA service, Postgres NOTIFY event publishing | `queue/dispatcher.py`, `queue/enqueue.py`, `queue/service.py`, `queue/events.py`, `queue/registry.py` |
 | `parsing` | GROBID client and the TEI parser: sections (with `kind` heuristics), references, in-text citation contexts | `parsing/client.py`, `parsing/tei.py`, `parsing/sections.py` |
 | `llm` | LiteLLM-backed client with structured outputs, cache, single-flight, repair retry, key scrubbing; cost from LiteLLM's price map; usage rows; versioned prompt rendering; shipped default taxonomies/templates as data; Postgres repos; per-provider throttle | `llm/client.py`, `llm/cache.py`, `llm/cost.py`, `llm/prompts.py`, `llm/defaults/`, `llm/pg_repos.py`, `llm/throttle.py`, `llm/redaction.py` |
-| `labels` | Pool-aware labelling application, top-K candidate selection for large pools, new-label dedup (embedding + LLM), merge/rename/aliases, effective labels | `labels/service.py`, `labels/apply.py`, `labels/candidates.py`, `labels/dedup.py`, `labels/effective.py` |
+| `labels` | One-vocabulary labelling application, the candidate union for large vocabularies, new-label dedup (embedding + LLM), the `labels.labelling` settings, merge/rename/aliases, effective labels | `labels/service.py`, `labels/settings.py`, `labels/apply.py`, `labels/candidates.py`, `labels/dedup.py`, `labels/effective.py` |
 | `reviews` | On-demand review-page builds (incremental update / full rebuild), greedy embedding clustering for rebuilds, `[@citation_key]` validation, revisions, the Procrastinate task | `reviews/engine.py`, `reviews/jobs.py`, `reviews/cluster.py`, `reviews/citations.py`, `reviews/store.py` |
 | `search` | Hybrid engine: five ranked lists fused with RRF, scopes and filters, snippets/passages, admin embedding backfill | `search/engine.py`, `search/query.py`, `search/scope.py`, `search/snippets.py`, `search/backfill.py` |
 | `graph` | Local graph queries for the Cytoscape view: nodes are library papers plus the references they cite, edges only from library citers, reference nodes carry no analysis outputs | `graph/local.py` |
@@ -253,17 +253,26 @@ library papers.
 
 ## Labels and review pages
 
-- **Pools and labels** (`labels/`, `api/labels.py`): label pools are `auto` (the LLM labels into
-  them, and may propose new labels) or `manual` (humans only). Large pools (> `labels.top_k`) send
-  only the top-K labels by embedding similarity plus the most frequent. New-label dedup
-  (`labels/dedup.py`, thresholds in `labels.dedup` settings): cosine ≥ 0.92 auto-merges, 0.80–0.92
-  asks the LLM, below creates. Merges re-point `paper_labels` on **library papers only** (rows on
-  references stay untouched), keep aliases, and preserve the review page in revision history.
-  Human choices (`source = 'human'`) always win; a label a human removed is never re-added by the
-  LLM. **Label views are library-only**: label paper counts, the label page's paper list, the
-  labelling backfill (`POST /label-pools/{id}/label-papers`), the top-K "most used" ranking and the
-  dedup example titles all count/list library papers only — rows on references stay in the
-  database but are hidden.
+- **One label vocabulary** (`labels/`, `api/labels.py`; migration 0022 removed the pools): labels
+  form a single library-wide vocabulary, labelled by **one `label_paper` call per paper** (prompt
+  v2) with a budget of `labels.labelling.max_labels_per_paper` (default 10). The shared
+  configuration — guidance, budget, version — lives in the `labels.labelling` setting
+  (`GET`/`PATCH /labelling`); editing it bumps the version and marks every labelling stale.
+  Every label is a candidate, including hand-made ones; while the vocabulary has at most
+  `labels.top_k` labels, all of them are sent (closest first), above that the prompt gets the
+  union of the top-K by embedding similarity, the whole-word text matches in
+  title/abstract/TL;DR/contributions, and the top-K most used labels on library papers. New-label
+  dedup (`labels/dedup.py`, thresholds in `labels.dedup` settings) runs against **every**
+  non-merged label: cosine ≥ 0.92 auto-merges, 0.80–0.92 asks the LLM, below creates — a duplicate
+  can no longer be created. Merges (any two labels) re-point `paper_labels` on **library papers
+  only** (rows on references stay untouched), keep aliases, and preserve the review page in
+  revision history. Human choices (`source = 'human'`) always win; a label a human removed is
+  never re-added by the LLM. **Label views are library-only**: label paper counts, the label
+  page's paper list, the labelling backfill (`POST /labelling/label-papers`), the "most used"
+  ranking and the dedup example titles all count/list library papers only — rows on references
+  stay in the database but are hidden. A paper's labelling is current when its `paper_labelings`
+  row matches the model, prompt version, `labels.labelling` version and basis (one row per paper;
+  a missing row is stale).
 - **Review pages** (`reviews/`, `api/reviews.py`): one Markdown page per label, **built only on
   explicit request** ("Create review page" / "Update now" integrates papers labelled since
   `built_through` / "Full rebuild"); there is no scheduled build. Builds run as Procrastinate
@@ -320,7 +329,7 @@ SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
 | Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`) |
 | Citations | `citations` (citing/cited, `raw_reference`, `sources`, `contexts`), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
 | Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
-| Labels & reviews | `label_pools`, `labels`, `label_aliases`, `paper_labels`, `paper_pool_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` |
+| Labels & reviews | `labels`, `label_aliases`, `paper_labels`, `paper_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` (0022 dropped `label_pools`/`paper_pool_labelings`) |
 | Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |
 | Queue & ops | `queue_items`, `queue_state`, `step_timings`, `external_cache`, `rate_limit_buckets`, `source_breakers`, `source_usage_daily`, `settings` |
 | LLM | `prompt_templates`, `llm_cache`, `llm_usage` |
@@ -341,7 +350,7 @@ REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all r
 | `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}` (strict detail for references: no analysis outputs; writes answer 409 `not_in_library`), `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` (`direction=in` lists library citers only), `GET /papers/{id}/deletion-impact` + `DELETE /papers/{id}` (delete a library paper: 404 unknown, 409 `not_in_library` on a reference, 409 while an item runs; citers keep the reference as written via the `raw_*` fields, orphan references are removed, everything else follows the FKs, stored blobs are left to the daily blob GC) |
 | `queue` | `GET /queue` (state, running item, counts by state, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop/retry) |
 | `citations`, `graph` | `PATCH /citations/{id}`, `GET /graph/local` |
-| `labels`, `reviews` | pools, labels, merge, per-paper labels, review page get/put/revisions/rebuild/status |
+| `labels`, `reviews` | the label vocabulary (`GET /labels` with q/sort/pagination), label CRUD + merge, per-paper labels, `GET`/`PATCH /labelling` + `POST /labelling/label-papers`, review page get/put/revisions/rebuild/status |
 | `search` | `GET /search`, `POST /admin/search/embeddings` (backfill) |
 | `annotations` | CRUD on a paper's annotations |
 | `files` | `GET /files/{artifact_id}` (auth only) |
@@ -400,6 +409,21 @@ v4 + shadcn/ui, pnpm.
   detail cache. In the graph, reference nodes (`in_library: false`) are mapped smaller and faded
   (`src/graph/mapping.ts`, `graph-style.ts`), and the selected reference opens a quiet sheet with
   Open and Add to library.
+- **Labels** (one vocabulary, migration 0022 removed the pools): the sidebar's LABELS section
+  is one disclosure group over the whole vocabulary (`useVocabulary`, `GET /labels` busiest
+  first) with per-label paper counts and "Show N more", then All labels. `/labels` lists the
+  whole vocabulary from `GET /labels?q=&sort=usage|name` — one filterable, sortable, windowed
+  list whose rows carry name, aliases, paper count, a short description, the review state and
+  the creator (`label-row.tsx`), plus the recent feed and "New label". The paper page shows one
+  flat chip row (human/LLM spark kept, one calm neutral chip style — the per-pool palette is
+  gone) with a single searchable "+ Add" picker that can also create a label by name
+  (`label-picker.tsx` `LabelSearch`). The library filter, the search filter and the graph
+  highlight share one searchable label combobox (`LabelCombobox`): the URL keeps
+  `label_id=<id>` / `label=<id>`, and a legacy `pool`/`pool_id` param is ignored, never an
+  error. `/admin/labels` is the **Labelling** page: the guidance and the per-paper budget
+  (`GET/PATCH /labelling`, saving marks every labelling out of date), the coverage counts, the
+  "Label existing papers" backfill (`POST /labelling/label-papers`, estimate then enqueue) and a
+  link to `/labels` for label management.
 - **Screens**: Library (reading-list rows, URL-driven filters/sort, live in-place updates),
   Paper (header + TL;DR + disclosure rows: Summary, Abstract, References/Cited by, Notes,
   Annotations, Links & files, Details, Analysis, Processing) — or the reference page when the

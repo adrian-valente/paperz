@@ -28,7 +28,6 @@ from tests.test_reviews_support import (
     add_paper_label,
     make_label,
     make_paper,
-    make_pool,
     make_run,
     make_summary,
     make_user,
@@ -53,8 +52,7 @@ pytestmark = pytest.mark.db
 
 
 async def _label_with_paper(db_session: AsyncSession) -> Label:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "diffusion")
+    label = await make_label(db_session, "diffusion")
     paper = await make_paper(db_session, "d1", title="Paper 1")
     await make_summary(db_session, paper)
     await add_paper_label(db_session, paper, label, at=FROZEN_NOW)
@@ -141,8 +139,7 @@ async def test_t48_revisions_api_exposes_change_summary(
     """Through the API: a human edit's revision has ``change_summary = null`` in the list, and an
     LLM-written revision carries its summary (written here directly through ``write_save``, the
     same primitive the engine's apply phase uses)."""
-    pool = await make_pool(db)
-    label = await make_label(db, pool, "diffusion")
+    label = await make_label(db, "diffusion")
     paper = await make_paper(db, "api-p1", title="Paper 1")
     await make_summary(db, paper)
     await add_paper_label(db, paper, label, at=FROZEN_NOW)

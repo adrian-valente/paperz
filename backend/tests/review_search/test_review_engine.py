@@ -24,7 +24,6 @@ from tests.test_search_support import (
     make_chunk,
     make_label,
     make_paper,
-    make_pool,
     make_user,
     refresh_chunk_tsv,
     unit,
@@ -113,8 +112,7 @@ async def test_selective_label_filter_at_scale_finds_every_labelled_paper(
 ) -> None:
     """1% selectivity (10 of 1000 papers, 5k chunks) over the HNSW lists: the enlarged
     ef_search must still return exactly the labelled papers — the post-filter case."""
-    pool = await make_pool(db_session, f"Review pool {uuid.uuid4().hex[:6]}")
-    label = await make_label(db_session, pool, "Near")
+    label = await make_label(db_session, "Near")
     paper_rows: list[dict[str, Any]] = []
     for i in range(1000):
         paper_rows.append(

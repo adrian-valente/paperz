@@ -302,8 +302,8 @@ def generate_from_schema(
         options = schema.get(combiner)
         if isinstance(options, list) and options:
             non_null = [s for s in options if not _is_null_schema(s)]
-            pool = non_null if non_null else list(options)
-            chosen = _pick(f"{seed}:{path}:{combiner}", pool)
+            choices = non_null if non_null else list(options)
+            chosen = _pick(f"{seed}:{path}:{combiner}", choices)
             return generate_from_schema(chosen, seed=seed, root=root, path=path, echo_ids=echo_ids)
 
     type_value = schema.get("type")
@@ -497,7 +497,7 @@ _REVIEW_SECTIONS = (
     "Timeline",
 )
 
-_CANDIDATES_MARKER = "Existing labels of this pool (the candidates):"
+_CANDIDATES_MARKER = "Existing labels of the vocabulary (the candidates):"
 _ALLOWED_KEY_RE = re.compile(r"^\s*-\s*\[@([^\]\s,;]+)\]\s*$", re.MULTILINE)
 _PAPER_KEY_RE = re.compile(r"^###\s*\[@([^\]\s,;]+)\]", re.MULTILINE)
 _MAX_LABELS_RE = re.compile(r"at most (\d+) labels")
@@ -528,7 +528,7 @@ def _title_case(text: str) -> str:
 
 
 def _parse_label_candidates(system: str) -> list[tuple[str, list[str]]]:
-    """The pool's candidate labels as rendered in the ``label_paper`` system prompt:
+    """The vocabulary's candidate labels as rendered in the ``label_paper`` v2 system prompt:
     ``(name, aliases)`` per ``### name`` heading after the candidates marker."""
     marker = system.find(_CANDIDATES_MARKER)
     if marker < 0:

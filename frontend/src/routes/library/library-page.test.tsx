@@ -17,7 +17,6 @@ import {
   makeAuthor,
   makeDetail,
   makeLabel,
-  makePool,
   mockApi,
   ok,
   TEST_USER,
@@ -99,8 +98,7 @@ const FAILED = makeDetail({
 const PAPERS = [LIB, REFERENCE, ANALYZING, FAILED];
 
 /** A label, its counts (12 papers), and a paper carrying it. */
-const POOL = makePool({ id: "pool-topics", name: "Topics" });
-const TRANSFORMERS = makeLabel({ id: "label-transformers", pool_id: POOL.id, name: "Transformers" });
+const TRANSFORMERS = makeLabel({ id: "label-transformers", name: "Transformers" });
 const COUNTS_WITH_LABEL = {
   all: 452,
   needs_pdf: 37,
@@ -110,21 +108,14 @@ function withLabel(paper: ReturnType<typeof makeDetail>) {
   return {
     ...paper,
     labels: [
-      {
-        pool_id: POOL.id,
-        pool_name: POOL.name,
-        labels: [
-          { label_id: TRANSFORMERS.id, name: TRANSFORMERS.name, pool_id: POOL.id, source: "llm" as const, rejected: false },
-        ],
-      },
+      { label_id: TRANSFORMERS.id, name: TRANSFORMERS.name, source: "llm" as const, rejected: false },
     ],
   };
 }
 function installLabelled(labelled: ReturnType<typeof makeDetail>) {
   installFakeBackend({
     papers: PAPERS.map((paper) => (paper.id === labelled.id ? withLabel(paper) : paper)),
-    pools: [POOL],
-    poolLabels: [TRANSFORMERS],
+    labels: [TRANSFORMERS],
   });
 }
 

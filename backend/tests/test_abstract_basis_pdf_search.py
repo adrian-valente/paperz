@@ -231,11 +231,12 @@ async def test_production_hook_publishes_classify_type_progress(
     await hook(ctx)
 
     events = [e for e in publisher.events if isinstance(e, AnalysisProgress)]
-    # T44: the hook also embeds the paper from the title + abstract before parking.
-    assert [e.substep for e in events] == ["classify_type", "embed"]
+    # T44: the hook also embeds the paper from the title + abstract before parking; since 0022
+    # it also labels against the vocabulary from the title + abstract.
+    assert [e.substep for e in events] == ["classify_type", "label", "embed"]
     assert events[0].paper_id == paper.id and events[0].item_id == ctx.queue_item_id
-    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
-    assert len(llm.embedded) == 1
+    assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE, LlmTask.LABEL_PAPER]
+    assert len(llm.embedded) == 2  # the label candidate ranking + the abstract-basis embedding
     classification = await llm_classification(db_session, paper.id)
     assert classification is not None
     assert classification.prompt_version is not None
@@ -266,7 +267,10 @@ async def test_build_steps_wires_the_hook_into_pdf_search(
         result = await registry[StepName.PDF_SEARCH].run(make_step_ctx(db_session, paper.id))
 
         assert result.outcome == "park" and result.reason == "needs_pdf"
-        assert [call.task for call in llm.calls] == [LlmTask.CLASSIFY_TYPE]
+        assert [call.task for call in llm.calls] == [
+            LlmTask.CLASSIFY_TYPE,
+            LlmTask.LABEL_PAPER,
+        ]
         classification = await llm_classification(db_session, paper.id)
         assert classification is not None
         assert classification.prompt_version is not None

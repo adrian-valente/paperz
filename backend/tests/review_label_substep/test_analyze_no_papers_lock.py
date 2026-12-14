@@ -29,7 +29,6 @@ from paperz.contracts.labels import LabelCreatedBy
 from paperz.contracts.llm import DEFAULT_EMBED_MODEL
 from paperz.contracts.pipeline import StepContext, StepName
 from paperz.llm.defaults import ensure_defaults
-from paperz.models.labels import Label, LabelPool
 from paperz.models.papers import Paper
 from paperz.models.queue import QueueItem
 from paperz.pipeline.steps.analyze import AnalyzeStep
@@ -100,26 +99,19 @@ async def test_analyze_step_holds_no_papers_lock_across_the_label_llm_call(
             .scalar_one()
             .id
         )
-        pool = LabelPool(name=f"Topics {uuid.uuid4().hex[:6]}", description="d")
-        session.add(pool)
-        await session.flush()
-        pool_id = pool.id
-        session.add(
-            Label(
-                pool_id=pool.id,
-                name="GNNs",
-                description="d",
-                embedding=vec(1.0),
-                embedding_model=DEFAULT_EMBED_MODEL,
-                created_by=LabelCreatedBy.USER,
-            )
+        label = await committed_db.new_label(
+            name=f"GNNs {uuid.uuid4().hex[:6]}",
+            description="d",
+            embedding=vec(1.0),
+            embedding_model=DEFAULT_EMBED_MODEL,
+            created_by=LabelCreatedBy.USER,
         )
 
     llm = BlockingLabelLlm(
         {
             LlmTask.CLASSIFY_TYPE: classify_responder("method"),
             LlmTask.SUMMARIZE: summarize_responder,
-            LlmTask.LABEL_PAPER: label_responder(existing=[("GNNs", 0.9, "r")]),
+            LlmTask.LABEL_PAPER: label_responder(existing=[(label.name, 0.9, "r")]),
         }
     )
     analyze = AnalyzeStep(llm=llm, prompts=PROMPTS, settings_reader=READER)
@@ -156,7 +148,3 @@ async def test_analyze_step_holds_no_papers_lock_across_the_label_llm_call(
     finally:
         llm.release.set()
         await asyncio.wait_for(task, timeout=15)
-        from sqlalchemy import delete
-
-        async with committed_db.sm() as session, session.begin():
-            await session.execute(delete(LabelPool).where(LabelPool.id == pool_id))

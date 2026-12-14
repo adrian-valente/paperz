@@ -271,7 +271,7 @@ async def _detail(session: AsyncSession, paper: Paper, user_id: UUID) -> PaperDe
         sections = await analysis.sections_out(session, paper.id)
         analysis_status = await analysis.analysis_status(session, paper)
         analysis_outputs = await analysis.analysis_outputs_out(session, paper.id)
-        labels = await label_service.paper_label_pools_out(session, paper.id)
+        labels = await label_service.paper_labels_out(session, paper.id)
         queue = await _queue_status(session, paper)
         reader = await annotation_service.reader_info(session, paper.id)
         annotation_count = await annotation_service.annotation_count(session, paper.id)
@@ -478,10 +478,6 @@ async def list_papers(
             )
         ),
     ] = None,
-    pool_id: Annotated[
-        UUID | None,
-        Query(description=("Only papers carrying a label of this pool.")),
-    ] = None,
     type: Annotated[
         str | None,
         Query(
@@ -517,13 +513,13 @@ async def list_papers(
 
     Only **library** papers are listed (``papers.in_library`` — the papers the user added;
     references are reachable through a library paper's references, not here). The ``status`` /
-    ``pdf_status`` / year / label / pool / type filters compose with the list (the Needs-PDF
+    ``pdf_status`` / year / label / type filters compose with the list (the Needs-PDF
     page uses ``status=needs_pdf``).
 
     ``q`` is the free-form search (title, author, year, effective label name/alias — every
     term must match one of them; see :mod:`paperz.library.query`).
 
-    The ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side
+    The ``label_id`` / ``type`` filters are applied server-side
     (:mod:`paperz.labels.service`), and every row carries its label chips
     (``PaperListItem.labels``).
 
@@ -553,8 +549,6 @@ async def list_papers(
         stmt = stmt.where(await library_search_predicate(session, q))
     if label_id is not None:
         stmt = stmt.where(label_service.papers_label_filter(label_id))
-    if pool_id is not None:
-        stmt = stmt.where(label_service.papers_pool_filter(pool_id))
     if type is not None:
         stmt = stmt.where(label_service.papers_type_filter(type))
     # The Library lists library papers only (``in_library``) — the same predicate the

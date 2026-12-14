@@ -1,7 +1,7 @@
 /**
  * The label page's header (A7, slide 09):
  *
- *   [Topics] manual · created by LLM on 5 Dec      eyebrow: the pool, the creator
+ *   created by LLM on 5 Dec                          eyebrow: the creator
  *   Explicit Dynamics                              the serif title
  *   Also called explicit time integration, …      aliases; the description below, two lines
  *   5 papers · review updated 3 days ago · model   one quiet meta line
@@ -31,8 +31,8 @@ import {
 import { Fragment, useRef, useState } from "react";
 
 import { MergeLabelDialog, RenameLabelDialog } from "@/components/labels/label-dialogs";
-import { SOFT_BUTTON, TAG } from "@/components/labels/label-ui";
-import type { LabelOut, LabelPoolOut } from "@/components/labels/use-labels";
+import { SOFT_BUTTON } from "@/components/labels/label-ui";
+import type { LabelOut } from "@/components/labels/use-labels";
 import { ACTION_BUTTON, LINK, PRIMARY_BUTTON } from "@/components/papers/paper-ui";
 import { StaleDot } from "@/components/primitives/status-dot";
 import { isBuildActive, useReviewBuildLive } from "@/components/reviews/review-build-store";
@@ -49,7 +49,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
 
 type BuildDialog = Omit<RebuildDialogOptions, "labelId">;
 
@@ -97,13 +96,11 @@ function MetaLine({ label, page }: { label: LabelOut; page: ReviewPageOut | unde
 
 export function LabelHeader({
   label,
-  pool,
   mergedInto,
   onEditReview,
   onShowHistory,
 }: {
   label: LabelOut;
-  pool: LabelPoolOut | undefined;
   /** The label this one was merged into, when known. */
   mergedInto: LabelOut | null;
   onEditReview: () => void;
@@ -165,17 +162,6 @@ export function LabelHeader({
   return (
     <header className="flex flex-col">
       <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] leading-[18px] text-ink-2">
-        {pool !== undefined && (
-          <Link
-            to="/labels"
-            className={cn(TAG, "outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/60")}
-            title={`Pool ${pool.name}`}
-          >
-            {pool.name}
-          </Link>
-        )}
-        {pool !== undefined && !pool.auto_label && <span className={TAG}>manual</span>}
-        {pool?.archived_at != null && <span className={TAG}>archived pool</span>}
         <span>
           created by {label.created_by === "llm" ? "LLM" : "you"} on {formatDay(label.created_at)}
         </span>

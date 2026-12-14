@@ -66,18 +66,16 @@ describe("toLibraryFilters", () => {
     expect(toLibraryFilters(state({ type: TYPE_FILTER_UNANALYZED })).type).toBeUndefined();
   });
 
-  it("sends the label filter as label_id, without a pool", () => {
+  it("sends the label filter as label_id", () => {
     const filters = toLibraryFilters(state({ labelId: "label-9" }));
     expect(filters.label_id).toBe("label-9");
-    expect(filters.pool_id).toBeUndefined();
     expect(toLibraryFilters(state()).label_id).toBeUndefined();
   });
 
-  it("never sends the status, pdf_status or pool_id parameters", () => {
+  it("never sends the status or pdf_status parameters", () => {
     const filters = toLibraryFilters(state({ q: "x" }));
     expect(filters.status).toBeUndefined();
     expect(filters.pdf_status).toBeUndefined();
-    expect(filters.pool_id).toBeUndefined();
   });
 });
 
@@ -105,15 +103,16 @@ describe("URL round-trip (filtersToSearch / searchToFilters)", () => {
     expect(searchToFilters(search)).toEqual(original);
   });
 
-  it("round-trips the label filter alone (no pool_id)", () => {
+  it("round-trips the label filter alone", () => {
     const original = state({ labelId: "label-3", type: "review" });
     expect(searchToFilters(filtersToSearch(original))).toEqual(original);
   });
 
-  it("ignores the status, needs_pdf and pool_id params in the URL", () => {
+  it("ignores the status, needs_pdf and legacy pool params in the URL", () => {
     const parsed = searchToFilters({
       status: "ready",
       needs_pdf: "true",
+      pool: "pool-1",
       pool_id: "pool-1",
       label_id: "label-7",
       q: "attention",

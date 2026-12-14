@@ -67,11 +67,9 @@ def test_dedup_thresholds_must_be_ordered() -> None:
 
 
 def test_sprint3_events_round_trip() -> None:
-    label_id, pool_id = uuid.uuid4(), uuid.uuid4()
+    label_id = uuid.uuid4()
     events: list[Event] = [
-        LabelCreated(
-            label_id=label_id, pool_id=pool_id, name="RNNs", created_by=LabelCreatedBy.LLM
-        ),
+        LabelCreated(label_id=label_id, name="RNNs", created_by=LabelCreatedBy.LLM),
         ReviewPageUpdated(label_id=label_id, revision_id=uuid.uuid4(), author=ReviewAuthor.USER),
         ReviewBuildChanged(run_id=uuid.uuid4(), state=ReviewBuildState.RUNNING),
         ReviewBuildChanged(run_id=uuid.uuid4(), label_id=label_id, state=ReviewBuildState.DONE),

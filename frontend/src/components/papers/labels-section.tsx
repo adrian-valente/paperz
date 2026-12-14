@@ -1,16 +1,14 @@
 /**
  * The labels line of the paper header (A2, slides 04, 13; design §4.5, §9.5): the paper's labels
- * grouped by pool ("TOPICS Agent Harness ✦ METHODS …") as round chips, then "+ Add". With no
- * labels the line says "LABELS None yet".
+ * as one flat row of round chips, then "+ Add". With no labels the line says "LABELS None yet".
  *
- * - A chip marks an LLM suggestion with a small spark (a human label has no marker; manual pools
- *   never show LLM markers). Its hover card and tooltip give the source, the confidence, the
- *   rationale and the "from abstract" hint. Hover or keyboard focus reveals its remove badge (×);
- *   a removal shows an undo toast.
- * - Labels a human removed stay reachable as a quiet "removed (LLM suggested): …" button per
- *   pool, which lists them with Re-add.
- * - "+ Add" opens one popover: the pool (segmented) and the search over
- *   that pool's labels by name or alias, with "Create …" for a new label.
+ * - A chip marks an LLM suggestion with a small spark (a human label has no marker). Its hover
+ *   card and tooltip give the source, the confidence, the rationale and the "from abstract"
+ *   hint. Hover or keyboard focus reveals its remove badge (×); a removal shows an undo toast.
+ * - Labels a human removed stay reachable as a quiet "removed (LLM suggested): …" button, which
+ *   lists them with Re-add.
+ * - "+ Add" opens one popover: the search over the whole vocabulary by name or alias, with
+ *   "Create …" for a new label.
  * - An out-of-date labelling (the `labels` analysis output) is one amber dot at the end (A4).
  *
  * Mutations are `POST/DELETE /papers/{id}/labels`: a human add/remove is never undone by
@@ -18,22 +16,18 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { PlusIcon, SparkleIcon, XIcon } from "lucide-react";
 
-import { PoolLabelSearch } from "@/components/papers/label-picker";
+import { LabelSearch } from "@/components/papers/label-picker";
 import { labelTooltip, UNDO_TOAST_MS } from "@/components/papers/label-utils";
 import { LINK } from "@/components/papers/paper-ui";
 import {
   useAddPaperLabel,
-  useLabelPools,
   useRemovePaperLabel,
-  type LabelPoolOut,
   type PaperLabelAddRequest,
   type PaperLabelOut,
 } from "@/components/papers/use-paper-labels";
 import type { PaperDetail } from "@/components/papers/use-papers";
-import { SegmentedControl } from "@/components/primitives/segmented-control";
 import { StaleDot } from "@/components/primitives/status-dot";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -42,21 +36,18 @@ import { cn } from "@/lib/utils";
 const CHIP =
   "relative inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-surface px-[11px] text-[0.8125rem] whitespace-nowrap text-ink shadow-xs";
 
-/** One label chip: name, LLM spark, hover card, and the remove badge revealed on hover / focus.
- * `manual` (the chip's pool is a manual pool) hides the LLM markers. */
+/** One label chip: name, LLM spark, hover card, and the remove badge revealed on hover / focus. */
 function LabelChip({
   label,
   onRemove,
   removeDisabled = false,
-  manual = false,
 }: {
   label: PaperLabelOut;
   onRemove?: () => void;
   removeDisabled?: boolean;
-  manual?: boolean;
 }) {
   const tooltip = labelTooltip(label);
-  const llm = !manual && label.source === "llm";
+  const llm = label.source === "llm";
   return (
     <span className={cn(CHIP, "group")} data-label-id={label.label_id} data-source={label.source}>
       <HoverCard openDelay={300} closeDelay={100}>
@@ -91,16 +82,14 @@ function LabelChip({
   );
 }
 
-/** A pool's labels a human removed (the stored LLM suggestion), behind one quiet button. */
+/** The labels a human removed (the stored LLM suggestion), behind one quiet button. */
 function RemovedLabels({
   labels,
   onReAdd,
-  manual,
   disabled,
 }: {
   labels: PaperLabelOut[];
   onReAdd: (label: PaperLabelOut) => void;
-  manual: boolean;
   disabled: boolean;
 }) {
   if (labels.length === 0) return null;
@@ -113,8 +102,7 @@ function RemovedLabels({
           className="max-w-64 truncate text-xs text-ink-2 underline-offset-2 hover:underline"
           title="Labels you removed; reprocessing never adds them back"
         >
-          {manual ? "removed: " : "removed (LLM suggested): "}
-          {labels.map((label) => label.name).join(", ")}
+          removed (LLM suggested): {labels.map((label) => label.name).join(", ")}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
@@ -141,24 +129,18 @@ function RemovedLabels({
   );
 }
 
-/** "+ Add": the pool, then the label search inside it. */
+/** "+ Add": one searchable picker over the whole vocabulary, with create-by-name. */
 function AddLabelPopover({
-  pools,
-  poolsPending,
   carried,
   onAdd,
   disabled,
 }: {
-  pools: LabelPoolOut[];
-  poolsPending: boolean;
-  /** Label ids the paper carries, by pool (hidden from the search). */
-  carried: Map<string, Set<string>>;
+  /** Label ids the paper carries (hidden from the search). */
+  carried: ReadonlySet<string>;
   onAdd: (request: PaperLabelAddRequest) => void;
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [poolId, setPoolId] = useState<string | null>(null);
-  const pool = pools.find((candidate) => candidate.id === poolId) ?? pools[0];
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -176,43 +158,14 @@ function AddLabelPopover({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-2">
-        {pool === undefined ? (
-          <p className="px-2 py-1.5 text-sm text-ink-2">
-            {poolsPending ? (
-              "Loading label pools…"
-            ) : (
-              <>
-                No label pools yet.{" "}
-                <Link to="/labels" className={LINK}>
-                  Create a pool in Labels
-                </Link>{" "}
-                to organize papers with labels.
-              </>
-            )}
-          </p>
-        ) : (
-          <>
-            <div className="mb-2 overflow-x-auto">
-              <SegmentedControl
-                aria-label="Pool"
-                value={pool.id}
-                onValueChange={setPoolId}
-                fill
-                options={pools.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
-              />
-            </div>
-            <PoolLabelSearch
-              key={pool.id}
-              pool={pool}
-              excludeLabelIds={carried.get(pool.id)}
-              disabled={disabled}
-              onAdd={(request) => {
-                onAdd(request);
-                setOpen(false);
-              }}
-            />
-          </>
-        )}
+        <LabelSearch
+          excludeLabelIds={carried}
+          disabled={disabled}
+          onAdd={(request) => {
+            onAdd(request);
+            setOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
   );
@@ -226,7 +179,6 @@ export function PaperLabelsRow({
   /** The amber-dot label when the paper's labelling is out of date, else false. */
   stale?: string | false;
 }) {
-  const poolsQuery = useLabelPools();
   const add = useAddPaperLabel(paper.id);
   const remove = useRemovePaperLabel(paper.id);
   const [undo, setUndo] = useState<{ labelId: string; name: string } | null>(null);
@@ -237,29 +189,10 @@ export function PaperLabelsRow({
     return () => clearTimeout(timer);
   }, [undo]);
 
-  const pools = useMemo(() => poolsQuery.data?.items ?? [], [poolsQuery.data?.items]);
-  const groups = useMemo(
-    () => (paper.labels ?? []).filter((group) => (group.labels ?? []).length > 0),
-    [paper.labels],
-  );
-  const carried = useMemo(
-    () =>
-      new Map(
-        (paper.labels ?? []).map((group) => [
-          group.pool_id,
-          new Set((group.labels ?? []).map((label) => label.label_id)),
-        ]),
-      ),
-    [paper.labels],
-  );
-  // Pools in the pools list's order first; groups of unlisted (e.g. archived) pools after.
-  const ordered = useMemo(() => {
-    const rank = (poolId: string) => {
-      const index = pools.findIndex((pool) => pool.id === poolId);
-      return index === -1 ? pools.length : index;
-    };
-    return [...groups].sort((a, b) => rank(a.pool_id) - rank(b.pool_id));
-  }, [groups, pools]);
+  const labels = useMemo(() => paper.labels ?? [], [paper.labels]);
+  const active = useMemo(() => labels.filter((label) => !label.rejected), [labels]);
+  const removed = useMemo(() => labels.filter((label) => label.rejected), [labels]);
+  const carried = useMemo(() => new Set(labels.map((label) => label.label_id)), [labels]);
 
   const busy = add.isPending || remove.isPending;
   const mutationError = add.isError ? add.error : remove.isError ? remove.error : null;
@@ -272,46 +205,26 @@ export function PaperLabelsRow({
 
   return (
     <div className="mt-5 flex flex-wrap items-center gap-2" data-testid="paper-labels">
-      {ordered.length === 0 ? (
+      {active.length === 0 && removed.length === 0 ? (
         <>
           <span className="caps">Labels</span>
           <span className="text-[0.8125rem] text-ink-2">None yet</span>
         </>
       ) : (
-        ordered.map((group, index) => {
-          const pool = pools.find((candidate) => candidate.id === group.pool_id);
-          // A manual pool (auto_label = false) shows no LLM markers.
-          const manual = pool !== undefined && !pool.auto_label;
-          const labels = group.labels ?? [];
-          const active = labels.filter((label) => !label.rejected);
-          const removed = labels.filter((label) => label.rejected);
-          return (
-            <span key={group.pool_id} className="contents" data-testid={`pool-row-${group.pool_id}`}>
-              <span className={cn("caps -mr-0.5", index > 0 && "ml-2")}>
-                {pool?.name ?? group.pool_name ?? "Pool"}
-              </span>
-              {active.map((label) => (
-                <LabelChip
-                  key={label.label_id}
-                  label={label}
-                  manual={manual}
-                  onRemove={() => handleRemove(label)}
-                  removeDisabled={busy}
-                />
-              ))}
-              <RemovedLabels
-                labels={removed}
-                manual={manual}
-                disabled={busy}
-                onReAdd={(label) => add.mutate({ label_id: label.label_id })}
-              />
-            </span>
-          );
-        })
+        <>
+          <span className="caps">Labels</span>
+          {active.map((label) => (
+            <LabelChip
+              key={label.label_id}
+              label={label}
+              onRemove={() => handleRemove(label)}
+              removeDisabled={busy}
+            />
+          ))}
+          <RemovedLabels labels={removed} disabled={busy} onReAdd={(label) => add.mutate({ label_id: label.label_id })} />
+        </>
       )}
       <AddLabelPopover
-        pools={pools}
-        poolsPending={poolsQuery.isPending}
         carried={carried}
         onAdd={(request) => add.mutate(request)}
         disabled={busy}

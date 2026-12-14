@@ -52,7 +52,6 @@ from tests.test_search_support import (
     make_label,
     make_paper,
     make_paper_type,
-    make_pool,
     make_user,
     refresh_chunk_tsv,
     unit,
@@ -392,14 +391,12 @@ async def test_type_filter_uses_the_effective_primary_type(db_session: AsyncSess
     assert result_ids(response) == [s.p2.id]
 
 
-async def test_label_and_pool_filters(db_session: AsyncSession) -> None:
+async def test_label_filters(db_session: AsyncSession) -> None:
     s = await seed(db_session)
-    pool = await make_pool(db_session)
-    other_pool = await make_pool(db_session, "Other")
-    l1 = await make_label(db_session, pool, "Transformers")
-    l2 = await make_label(db_session, pool, "Graphs")
-    l3 = await make_label(db_session, pool, "Merged away")
-    l_other = await make_label(db_session, other_pool, "Elsewhere")
+    l1 = await make_label(db_session, "Transformers")
+    l2 = await make_label(db_session, "Graphs")
+    l3 = await make_label(db_session, "Merged away")
+    l_other = await make_label(db_session, "Elsewhere")
     await assign_label(db_session, s.p1, l1)
     await assign_label(db_session, s.p2, l2)
     # A label merged into l1 counts for l1 (effective-label rule).
@@ -408,16 +405,16 @@ async def test_label_and_pool_filters(db_session: AsyncSession) -> None:
     await assign_label(db_session, s.p1, l_other)
     response = await search(db_session, "paper", mode=SearchMode.FULLTEXT, label_id=l1.id)
     assert set(result_ids(response)) == {s.p1.id, s.p3.id}
-    response = await search(db_session, "paper", mode=SearchMode.FULLTEXT, pool_id=pool.id)
-    assert set(result_ids(response)) == {s.p1.id, s.p2.id, s.p3.id}
-    response = await search(db_session, "paper", mode=SearchMode.FULLTEXT, pool_id=other_pool.id)
+    # any other label (e.g. l2) filters on its own effective papers
+    response = await search(db_session, "paper", mode=SearchMode.FULLTEXT, label_id=l2.id)
+    assert set(result_ids(response)) == {s.p2.id}
+    response = await search(db_session, "paper", mode=SearchMode.FULLTEXT, label_id=l_other.id)
     assert result_ids(response) == [s.p1.id]
 
 
 async def test_rejected_label_does_not_match(db_session: AsyncSession) -> None:
     s = await seed(db_session)
-    pool = await make_pool(db_session)
-    l1 = await make_label(db_session, pool, "Transformers")
+    l1 = await make_label(db_session, "Transformers")
     await assign_label(db_session, s.p1, l1)  # llm row
     # A human removal (rejected row) hides the label.
     db_session.add(
@@ -491,8 +488,7 @@ async def test_cites_and_citation_type_filters(db_session: AsyncSession) -> None
 
 async def test_combined_filters(db_session: AsyncSession) -> None:
     s = await seed(db_session)
-    pool = await make_pool(db_session)
-    l1 = await make_label(db_session, pool, "Transformers")
+    l1 = await make_label(db_session, "Transformers")
     await assign_label(db_session, s.p1, l1)
     await assign_label(db_session, s.p3, l1)
     uses_data = await make_citation_type(db_session, "uses_data")
@@ -513,8 +509,7 @@ async def test_filters_apply_before_ranking_not_after_fusion(db_session: AsyncSe
     """A filter never empties the page after fusion: with a selective filter the ranked lists
     still return the filtered papers (here: the vector list under a label filter — the HNSW
     post-filter case)."""
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "Near")
+    label = await make_label(db_session, "Near")
     # 60 papers, most with embeddings far from the query vector; the three labelled ones near.
     near_ids: list[UUID] = []
     for i in range(60):

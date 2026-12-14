@@ -33,7 +33,7 @@ describe("route tree", () => {
     ["/admin/usage", "Activity"], // redirects to /queue?view=usage
     ["/labels", "Labels"],
     ["/labels/123", "Label"],
-    ["/admin/labels", "Label pools"],
+    ["/admin/labels", "Labelling"],
     ["/papers/123/read", "Reader"],
     ["/papers/123/read?page=3&q=attention", "Reader"],
     ["/search", "Search"],

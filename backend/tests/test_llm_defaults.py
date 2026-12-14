@@ -550,8 +550,8 @@ async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: Async
     assert counts == {
         "paper_types": 7,
         "citation_types": 7,
-        "prompt_templates": 12,
-    }  # + R6's check_references v3 (0018)
+        "prompt_templates": 13,
+    }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022)
 
     paper_types = (
         await db_session.execute(
@@ -590,11 +590,16 @@ async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: Async
             )
         )
     ).all()
-    assert sorted(row[0] for row in templates) == sorted([*SEEDED_CHAT_TASKS, "classify_type"])
+    assert sorted(row[0] for row in templates) == sorted(
+        [*SEEDED_CHAT_TASKS, "classify_type", "label_paper"]
+    )  # classify_type v1+v2, label_paper v1+v2
     for row in templates:
         assert row[3] > 100 and row[4] > 100
         if row[0] == "classify_type":
             # 0011 activated v2 and deactivated the shipped v1
+            assert (row[1], row[2]) in {(1, False), (2, True)}
+        elif row[0] == "label_paper":
+            # 0022 activated v2 and kept the shipped v1 inactive
             assert (row[1], row[2]) in {(1, False), (2, True)}
         elif row[0] == "check_references":
             # R6c: 0018 seeds the prompt directly at version 3 (active)
@@ -639,8 +644,8 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     assert counts == {
         "paper_types": 7,
         "citation_types": 7,
-        "prompt_templates": 12,
-    }  # + R6's check_references v3 (0018)
+        "prompt_templates": 13,
+    }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022)
 
     rows = default_seed_rows()
     stored = (
@@ -677,8 +682,8 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     assert counts == {
         "paper_types": 7,
         "citation_types": 7,
-        "prompt_templates": 12,
-    }  # + R6's check_references v3 (0018)
+        "prompt_templates": 13,
+    }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022)
 
     # a deactivated row stays deactivated
     await db_session.execute(
@@ -782,7 +787,9 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         # label/review templates
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(12,)]  # + R6 (0018)
+        assert await sql("SELECT count(*) FROM prompt_templates") == [
+            (13,)
+        ]  # + R6 (0018) + P1 (0022)
         assert [
             tuple(r)
             for r in await sql(
@@ -790,7 +797,7 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
             )
         ] == sorted((k,) for k in DESIGN_PAPER_TYPE_KEYS)
         tasks = [tuple(r) for r in await sql("SELECT task::text FROM prompt_templates ORDER BY 1")]
-        assert tasks == sorted((t,) for t in [*SEEDED_CHAT_TASKS, "classify_type"])
+        assert tasks == sorted((t,) for t in [*SEEDED_CHAT_TASKS, "classify_type", "label_paper"])
         assert [
             tuple(r)
             for r in await sql(
@@ -816,6 +823,8 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         await alembic("upgrade", "head")
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
-        assert await sql("SELECT count(*) FROM prompt_templates") == [(12,)]  # + R6 (0018)
+        assert await sql("SELECT count(*) FROM prompt_templates") == [
+            (13,)
+        ]  # + R6 (0018) + P1 (0022)
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

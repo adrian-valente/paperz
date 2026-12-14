@@ -35,8 +35,8 @@ cache on.
 
 Unless ``--skip-labels-reviews`` is passed, the report also has a **labels and
 reviews** section: the first up-to-5 papers are labelled with the ``label_paper`` task against a
-fixed fake pool (name, description, guidance, three candidate labels), the first proposed new
-label is checked against a candidate with ``label_dedup``, and a review page is built from them
+fixed fake vocabulary (guidance, three candidate labels), the first proposed new label is checked
+against a candidate with ``label_dedup``, and a review page is built from them
 with ``review_update`` (empty current page) plus a one-cluster ``review_notes`` →
 ``review_rebuild`` full rebuild. The prompts, typed inputs and output models are the shipped ones
 from ``paperz.llm.defaults.labels`` / ``.reviews``, so the report shows exactly what the
@@ -77,7 +77,6 @@ from paperz.llm.defaults import (
     LabelDedupInput,
     LabelledPaperView,
     LabelPaperInput,
-    LabelPoolView,
     PaperTypeDefault,
     ReviewEdgeView,
     ReviewNotesInput,
@@ -131,17 +130,21 @@ CHAT_TASKS: tuple[LlmTask, ...] = tuple(ALL_DEFAULT_TEMPLATES_BY_TASK)
 #: Papers labelled / reviewed in the labels-and-reviews eval section.
 LABELS_REVIEWS_MAX_PAPERS = 5
 
-#: The fixed fake pool used by the labels-and-reviews eval section.
-EVAL_LABEL_POOL = LabelPoolView(
-    name="Topics",
-    description="The main research topics of the library, independent of method, venue, or year.",
-    guidance=(
-        "Prefer broad, reusable topic labels over paper-specific ones. Do not create a label for a "
-        "single paper; at most 5 labels per paper."
-    ),
+#: The fixed fake labelling guidance used by the labels-and-reviews eval section.
+EVAL_LABEL_GUIDANCE = (
+    "Short, reusable names in Title Case (1-3 words) for a paper's main topics, methods, systems "
+    "or resources. Prefer an existing label over proposing a new one; never name a specific "
+    "paper, author, dataset or venue. Prefer broad, reusable topic labels over paper-specific "
+    "ones; do not create a label for a single paper; at most 5 labels per paper."
 )
 
-EVAL_POOL_CANDIDATES: tuple[LabelCandidate, ...] = (
+#: The fixed fake label the review pages of the labels-and-reviews eval section are built for.
+EVAL_LABEL_NAME = "Topics"
+EVAL_LABEL_DESCRIPTION = (
+    "The main research topics of the library, independent of method, venue, or year."
+)
+
+EVAL_VOCABULARY_CANDIDATES: tuple[LabelCandidate, ...] = (
     LabelCandidate(
         name="Graph Neural Networks",
         description=(
@@ -788,16 +791,17 @@ async def run_labels_reviews(
     max_papers: int = LABELS_REVIEWS_MAX_PAPERS,
 ) -> tuple[list[str], list[LlmUsage]]:
     """The opt-in labelling + review section of the eval: label up to ``max_papers`` of the
-    eval papers against a fixed fake pool (``label_paper`` per paper), run one ``label_dedup``
-    check on the first proposed new label, then build a review page from them (``review_update``
-    on an empty current page, plus a one-cluster ``review_notes`` → ``review_rebuild`` full
-    rebuild). Pure orchestration over ``llm`` — safe with ``FakeLlmClient`` in tests."""
+    eval papers against a fixed fake vocabulary (``label_paper`` per paper), run one
+    ``label_dedup`` check on the first proposed new label, then build a review page from them
+    (``review_update`` on an empty current page, plus a one-cluster ``review_notes`` →
+    ``review_rebuild`` full rebuild). Pure orchestration over ``llm`` — safe with
+    ``FakeLlmClient`` in tests."""
     papers = list(results)[:max_papers]
     lines: list[str] = [
-        "## Labels and reviews (sprint 3, T31)",
+        "## Labels and reviews",
         "",
-        f"fake pool: `{EVAL_LABEL_POOL.name}` — {EVAL_LABEL_POOL.description}",
-        f"candidates: {', '.join(f'`{c.name}`' for c in EVAL_POOL_CANDIDATES)}",
+        f"fake vocabulary guidance: {EVAL_LABEL_GUIDANCE}",
+        f"candidates: {', '.join(f'`{c.name}`' for c in EVAL_VOCABULARY_CANDIDATES)}",
         "",
     ]
     usages: list[LlmUsage] = []
@@ -806,7 +810,7 @@ async def run_labels_reviews(
     labelled: list[tuple[EvalPaperResult, LabelPaperOutput]] = []
     for paper_result in papers:
         label_inp = LabelPaperInput(
-            pool=EVAL_LABEL_POOL,
+            guidance=EVAL_LABEL_GUIDANCE,
             paper=LabelledPaperView(
                 title=paper_result.paper.title,
                 abstract=paper_result.paper.abstract,
@@ -814,7 +818,7 @@ async def run_labels_reviews(
                 tldr=paper_result.tldr,
                 contributions=tuple(paper_result.contributions),
             ),
-            candidates=EVAL_POOL_CANDIDATES,
+            candidates=EVAL_VOCABULARY_CANDIDATES,
             max_labels=EVAL_MAX_LABELS,
         )
         label_template = templates[LlmTask.LABEL_PAPER]
@@ -845,7 +849,7 @@ async def run_labels_reviews(
     )
     if proposed is not None:
         dedup_result, new = proposed
-        candidate = EVAL_POOL_CANDIDATES[0]
+        candidate = EVAL_VOCABULARY_CANDIDATES[0]
         dedup_inp = LabelDedupInput(
             label_a=DedupLabelView(
                 name=new.name,
@@ -888,8 +892,8 @@ async def run_labels_reviews(
                     ReviewEdgeView(citing_key=citing_key, cited_key=cited_key, types=tuple(types))
                 )
     update_inp = ReviewUpdateInput(
-        label_name=EVAL_LABEL_POOL.name,
-        label_description=EVAL_LABEL_POOL.description,
+        label_name=EVAL_LABEL_NAME,
+        label_description=EVAL_LABEL_DESCRIPTION,
         current_content_md="",
         new_papers=tuple(review_papers),
         edges=tuple(edges),
@@ -917,8 +921,8 @@ async def run_labels_reviews(
 
     # (d) a one-cluster full rebuild: review_notes -> review_rebuild
     notes_inp = ReviewNotesInput(
-        label_name=EVAL_LABEL_POOL.name,
-        label_description=EVAL_LABEL_POOL.description,
+        label_name=EVAL_LABEL_NAME,
+        label_description=EVAL_LABEL_DESCRIPTION,
         papers=tuple(review_papers),
         edges=tuple(edges),
         citation_keys=tuple(keys),
@@ -941,8 +945,8 @@ async def run_labels_reviews(
         "",
     ]
     rebuild_inp = ReviewRebuildInput(
-        label_name=EVAL_LABEL_POOL.name,
-        label_description=EVAL_LABEL_POOL.description,
+        label_name=EVAL_LABEL_NAME,
+        label_description=EVAL_LABEL_DESCRIPTION,
         cluster_notes=(
             ClusterNotes(
                 heading="All papers",

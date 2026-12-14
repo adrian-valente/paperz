@@ -34,7 +34,6 @@ function toSearchQuery(params: SearchApiParams): SearchQuery {
     scope: params.scope,
     type: params.type,
     label_id: params.label_id,
-    pool_id: params.pool_id,
     year_from: params.year_from,
     year_to: params.year_to,
     status: params.status,

@@ -198,7 +198,7 @@ function buildPaper(paper: SamplePaper, targetPages: number): PaperLayout {
   layout.heading("Abstract", 10.5);
   layout.paragraph(paper.abstract, { indent: 0 });
   const field = (key: string): string => paper.fields.find(([name]) => name === key)?.[1] ?? paper.abstract;
-  const pool = [
+  const paragraphs = [
     field("problem"),
     field("prior_limitations"),
     ...paper.contributions,
@@ -216,7 +216,7 @@ function buildPaper(paper: SamplePaper, targetPages: number): PaperLayout {
     layout.heading(`${section + 1}  ${title}`);
     for (let n = 0; n < 7; n += 1) {
       if (n === 3) layout.heading(`${section + 1}.${1 + Math.floor(n / 3)}  ${asciify(paper.referenceSample[(section + n) % paper.referenceSample.length]!.title).slice(0, 40)}`, 10);
-      layout.paragraph(pool[cursor % pool.length]!);
+      layout.paragraph(paragraphs[cursor % paragraphs.length]!);
       cursor += 1;
     }
     section += 1;

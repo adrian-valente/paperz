@@ -54,7 +54,7 @@ export const CITATIONS_PAGE_SIZE = 200;
 /** Filters of `GET /api/v1/papers`, as sent as query parameters. The Library view sends
  * `q` (the free-form search: title, author, year, effective label), `type`,
  * `label_id` and the year range; the list is library-only server-side. The
- * `status` / `pdf_status` / `pool_id` parameters stay for other callers
+ * `status` / `pdf_status` parameters stay for other callers
  * (the Needs-PDF page uses `status=needs_pdf`). */
 export interface LibraryFilters {
   status?: PaperStatus;
@@ -66,8 +66,6 @@ export interface LibraryFilters {
   q?: string;
   /** Only papers carrying this label. */
   label_id?: string;
-  /** Only papers carrying a label of this pool. */
-  pool_id?: string;
   /** Only papers whose effective primary type has this key. */
   type?: string;
 }

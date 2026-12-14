@@ -11,7 +11,7 @@ import type { components } from "../../../src/api/schema.d.ts";
 import { daysAgo, delete_, get, post, put, patch, reply, uuid, type FixtureRoute } from "../lib/fixture.ts";
 import type { ScriptedEvent } from "../lib/sse.ts";
 import { ADMIN } from "./auth.ts";
-import { labelByName, poolOf } from "./labels.ts";
+import { labelByName } from "./labels.ts";
 import { LIBRARY_ITEMS } from "./library.ts";
 import { BERT, FREEHAND, PAPER_TYPES, type SamplePaper } from "./sample-data.ts";
 
@@ -69,23 +69,18 @@ function detail(paper: SamplePaper, options: {
   staleCitationTypes: boolean;
 }): PaperDetail {
   const list = artifacts(paper, options.pdfId, options.group);
-  const labelPools = new Map<string, NonNullable<PaperDetail["labels"]>[number]>();
+  const paperLabels: NonNullable<PaperDetail["labels"]> = [];
   for (const { label: name, rationale } of paper.labels) {
     const label = labelByName(name);
-    const pool = poolOf(label);
-    const entry = labelPools.get(pool.id) ?? { pool_id: pool.id, pool_name: pool.name, labels: [] };
-    entry.labels?.push({
+    paperLabels.push({
       label_id: label.id,
       name: label.name,
-      pool_id: pool.id,
-      pool_name: pool.name,
       source: "llm",
       rationale,
       confidence: 0.86,
       basis: "full_text",
       rejected: false,
     });
-    labelPools.set(pool.id, entry);
   }
   return {
     id: options.id,
@@ -150,7 +145,7 @@ function detail(paper: SamplePaper, options: {
       { name: "artifacts", exists: true, stale: false },
       { name: "embeddings", exists: true, stale: false },
     ],
-    labels: [...labelPools.values()],
+    labels: paperLabels,
     queue: null,
   };
 }
@@ -535,7 +530,7 @@ export const routes: FixtureRoute[] = [
       other_notes: [],
       labels: FREEHAND.labels.map((entry) => {
         const label = labelByName(entry.label);
-        return { label_id: label.id, name: label.name, pool_id: label.pool_id };
+        return { id: label.id, name: label.name };
       }),
       citing_library_papers: [BERT_ID],
       processing: false,

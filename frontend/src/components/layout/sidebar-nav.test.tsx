@@ -1,10 +1,11 @@
 /**
  * The source list (A1, slide 02): All and Needs PDF with counts (skeletons while they load,
- * never zeros), links following the URL contract, the active entry from the URL, label pools as
- * remembered disclosure groups with per-label counts, All labels, Graph, Activity with the live
- * ring, Settings, the user menu and the attribution; no admin pages (they are in Settings).
+ * never zeros), links following the URL contract, the active entry from the URL, one Labels
+ * disclosure group over the whole vocabulary (remembered open, busiest labels with their
+ * counts first, "Show N more"), All labels, Graph, Activity with the live ring, Settings, the
+ * user menu and the attribution; no admin pages (they are in Settings).
  * All is the one library entry (its count: all library papers); a label's count is
- * its library papers, the busiest labels still ranked by their papers.
+ * its library papers, the busiest labels ranked by their papers.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,13 +16,12 @@ import {
   installShellBackend,
   installShellDomStubs,
   label,
-  pool,
   resetShellState,
   SHELL_ADMIN,
   SHELL_MEMBER,
 } from "@/components/layout/shell-test-api";
 import { renderApp } from "@/components/layout/shell-test-render";
-import { POOLS_STORAGE_KEY } from "@/components/layout/sidebar-state";
+import { LABELS_STORAGE_KEY } from "@/components/layout/sidebar-state";
 
 vi.mock("@/lib/api", async () => {
   const { shellApi } = await import("@/components/layout/shell-test-api");
@@ -36,22 +36,18 @@ vi.mock("@/api/auth-api", async (importOriginal) => {
 const mockFetchMe = vi.mocked(authApi.fetchMe);
 const mockFetchSetupRequired = vi.mocked(authApi.fetchSetupRequired);
 
-const TOPICS = pool("pool-topics", "Topics", { label_count: 7 });
-const METHODS = pool("pool-methods", "Methods", { label_count: 2 });
-const MINE = pool("pool-mine", "My labels", { auto_label: false, label_count: 1 });
-const ARCHIVED = pool("pool-old", "Old pool", { archived_at: "2026-11-01T00:00:00Z", label_count: 4 });
-
-const TOPIC_LABELS = [
-  label("l-agent", TOPICS.id, "Agent Harness"),
-  label("l-crash", TOPICS.id, "Crashworthiness"),
-  label("l-dyn", TOPICS.id, "Explicit Dynamics"),
-  label("l-emb", TOPICS.id, "Multimodal Embedding"),
-  label("l-op", TOPICS.id, "Neural Operator"),
-  label("l-scale", TOPICS.id, "Scaling Laws"),
-  label("l-merged", TOPICS.id, "Merged away", { merged_into: "l-agent" }),
-  label("l-zero", TOPICS.id, "Zero-Shot"),
+const VOCABULARY = [
+  label("l-agent", "Agent Harness"),
+  label("l-crash", "Crashworthiness"),
+  label("l-dyn", "Explicit Dynamics"),
+  label("l-emb", "Multimodal Embedding"),
+  label("l-op", "Neural Operator"),
+  label("l-scale", "Scaling Laws"),
+  label("l-merged", "Merged away", { merged_into: "l-agent" }),
+  label("l-zero", "Zero-Shot"),
+  label("l-ct", "Contrastive Learning"),
+  label("l-vit", "Vision Transformer"),
 ];
-const METHOD_LABELS = [label("l-ct", METHODS.id, "Contrastive Learning"), label("l-vit", METHODS.id, "Vision Transformer")];
 
 const COUNTS = {
   all: 452,
@@ -70,8 +66,7 @@ beforeEach(() => {
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
   installShellBackend({
     counts: COUNTS,
-    pools: [TOPICS, METHODS, MINE, ARCHIVED],
-    labels: [...TOPIC_LABELS, ...METHOD_LABELS],
+    labels: VOCABULARY,
   });
 });
 
@@ -102,7 +97,7 @@ describe("Sidebar: library", () => {
   });
 
   it("shows skeleton counts while the counts load, never zeros", async () => {
-    installShellBackend({ counts: new Promise<never>(() => {}), pools: [] });
+    installShellBackend({ counts: new Promise<never>(() => {}), labels: [] });
     renderApp("/settings");
     const nav = within(await mainNav());
     const entry = nav.getByRole("link", { name: "All" });
@@ -137,74 +132,71 @@ describe("Sidebar: library", () => {
 });
 
 describe("Sidebar: labels", () => {
-  it("lists the active pools; the first is open with its busiest labels first", async () => {
+  it("shows one Labels group, open by default, with the busiest labels first", async () => {
     renderApp("/settings");
     const nav = within(await mainNav());
 
-    expect(await nav.findByRole("button", { name: "Topics" })).toHaveAttribute("aria-expanded", "true");
-    expect(nav.getByRole("button", { name: "Methods" })).toHaveAttribute("aria-expanded", "false");
-    expect(nav.getByRole("button", { name: "My labels" })).toBeInTheDocument();
-    expect(nav.queryByRole("button", { name: "Old pool" })).not.toBeInTheDocument();
+    const toggle = await nav.findByRole("button", { name: "Labels" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
 
-    const list = await nav.findByRole("list", { name: "Topics labels" });
+    const list = await nav.findByRole("list", { name: "Labels" });
     await waitFor(() => expect(within(list).getAllByRole("link")).toHaveLength(5));
     const names = within(list)
       .getAllByRole("link")
       .map((link) => link.textContent?.replace(/,.*$/, "").replace(/\d+$/, ""));
-    expect(names).toEqual(["Multimodal Embedding", "Agent Harness", "Explicit Dynamics", "Neural Operator", "Crashworthiness"]);
+    expect(names).toEqual([
+      "Contrastive Learning",
+      "Multimodal Embedding",
+      "Agent Harness",
+      "Explicit Dynamics",
+      "Neural Operator",
+    ]);
 
-    // Ranked by all their library papers, each counted by its library papers.
+    // Each counted by its library papers, linking to the filtered library.
     const agent = within(list).getByRole("link", { name: /Agent Harness/ });
     expect(hrefOf(agent)).toBe("/library?label_id=l-agent");
     expect(agent).toHaveAccessibleName("Agent Harness, 6 papers");
-    // Every label shows its library-paper count.
     const dynamics = within(list).getByRole("link", { name: /Explicit Dynamics/ });
     expect(dynamics).toHaveAccessibleName("Explicit Dynamics, 5 papers");
     expect(within(dynamics).getByText("5")).toBeInTheDocument();
+    // A merged label never shows.
     expect(within(list).queryByText("Merged away")).not.toBeInTheDocument();
 
     // The rest is one click away.
-    await userEvent.click(within(list).getByRole("button", { name: "Show 2 more" }));
+    await userEvent.click(within(list).getByRole("button", { name: "Show 4 more" }));
     expect(within(list).getByRole("link", { name: /Scaling Laws/ })).toBeInTheDocument();
     expect(within(list).getByRole("link", { name: /Zero-Shot/ })).toHaveAccessibleName("Zero-Shot, 0 papers");
     expect(within(list).getByRole("button", { name: "Show fewer" })).toBeInTheDocument();
   });
 
-  it("opens and closes a pool, and remembers it", async () => {
+  it("closes and reopens the Labels group, and remembers it", async () => {
     renderApp("/settings");
     const nav = within(await mainNav());
-    const methods = await nav.findByRole("button", { name: "Methods" });
-    await userEvent.click(methods);
-    expect(methods).toHaveAttribute("aria-expanded", "true");
-    const list = await nav.findByRole("list", { name: "Methods labels" });
-    expect(await within(list).findByRole("link", { name: /Contrastive Learning/ })).toHaveAttribute(
-      "href",
-      "/library?label_id=l-ct",
-    );
-    await userEvent.click(nav.getByRole("button", { name: "Topics" }));
-    expect(nav.getByRole("button", { name: "Topics" })).toHaveAttribute("aria-expanded", "false");
-    expect(nav.queryByRole("list", { name: "Topics labels" })).not.toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem(POOLS_STORAGE_KEY) ?? "{}")).toEqual({
-      "pool-methods": true,
-      "pool-topics": false,
-    });
+    const toggle = await nav.findByRole("button", { name: "Labels" });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(nav.queryByRole("list", { name: "Labels" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(LABELS_STORAGE_KEY) ?? "null")).toBe(false);
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(JSON.parse(window.localStorage.getItem(LABELS_STORAGE_KEY) ?? "null")).toBe(true);
   });
 
-  it("highlights the label filtered on in the URL and opens its pool", async () => {
+  it("highlights the label filtered on in the URL and keeps the group open", async () => {
     renderApp("/library?label_id=l-vit");
     const nav = within(await mainNav());
     const vit = await nav.findByRole("link", { name: /Vision Transformer/ });
     expect(vit).toHaveAttribute("aria-current", "page");
-    expect(nav.getByRole("button", { name: "Methods" })).toHaveAttribute("aria-expanded", "true");
+    expect(nav.getByRole("button", { name: "Labels" })).toHaveAttribute("aria-expanded", "true");
     expect(nav.getByRole("link", { name: "All" })).not.toHaveAttribute("aria-current");
   });
 
-  it("links All labels to /labels with the number of labels in the active pools", async () => {
+  it("links All labels to /labels with the number of labels in the vocabulary", async () => {
     renderApp("/settings");
     const nav = within(await mainNav());
     const all = nav.getByRole("link", { name: "All labels" });
     expect(hrefOf(all)).toBe("/labels");
-    await waitFor(() => expect(all).toHaveAccessibleDescription("10 labels"));
+    await waitFor(() => expect(all).toHaveAccessibleDescription("9 labels"));
   });
 });
 
@@ -221,7 +213,7 @@ describe("Sidebar: views, foot and admin", () => {
       "Paper data from Semantic Scholar, Crossref, arXiv and DataCite. Thank you to arXiv for use of its open access interoperability.",
     );
     expect(sidebar.getByRole("link", { name: "Semantic Scholar" })).toHaveAttribute("href", "https://www.semanticscholar.org/");
-    for (const name of ["Taxonomy", "Prompts", "Models", "Usage", "Label pools", "Queue", "Search"]) {
+    for (const name of ["Taxonomy", "Prompts", "Models", "Usage", "Labelling", "Queue", "Search"]) {
       expect(sidebar.queryByRole("link", { name })).not.toBeInTheDocument();
     }
   });

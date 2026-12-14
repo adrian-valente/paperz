@@ -106,8 +106,8 @@ async def test_label_substep_copes_with_suffixed_model(db_session: AsyncSession)
     label = LabelSubstep(
         prompts=await active_prompts(db_session), settings_reader=await make_reader(db_session)
     )
-    # No auto-label pools are seeded by ensure_defaults? If there are none the sub-step returns
-    # early; either way it must not raise and must not touch the embedding row.
+    # The sub-step labels the parked paper from title + abstract (one call); either way it must
+    # not raise and must not touch the embedding row.
     await label.run_from_abstract(make_analysis_ctx(db_session, paper.id, llm))
     await db_session.flush()
     row = await _paper_row(db_session, paper.id)

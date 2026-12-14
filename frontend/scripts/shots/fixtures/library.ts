@@ -55,7 +55,7 @@ function listItem(row: SampleRow, index: number, id = uuid(0xb0, index + 1)): Pa
     pdf_searched_at: status === "needs_pdf" ? daysAgo(2 + (index % 3) + 0.2) : null,
     labels: labels.map((name) => {
       const label = labelByName(name);
-      return { label_id: label.id, name: label.name, pool_id: label.pool_id };
+      return { id: label.id, name: label.name };
     }),
   };
 }
@@ -81,7 +81,7 @@ function matches(item: PaperListItem, query: URLSearchParams): boolean {
   const types = query.getAll("type");
   if (types.length > 0 && !types.includes(item.primary_type?.key ?? "")) return false;
   const label = query.get("label_id");
-  if (label !== null && !(item.labels ?? []).some((chip) => chip.label_id === label)) return false;
+  if (label !== null && !(item.labels ?? []).some((chip) => chip.id === label)) return false;
   const from = Number(query.get("year_from") ?? Number.NaN);
   if (!Number.isNaN(from) && (item.year ?? 0) < from) return false;
   const to = Number(query.get("year_to") ?? Number.NaN);
@@ -187,7 +187,7 @@ export const LIVE_EVENTS: ScriptedEvent[] = [
 function labelCounts(items: readonly PaperListItem[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const item of items) {
-    for (const chip of item.labels ?? []) counts[chip.label_id] = (counts[chip.label_id] ?? 0) + 1;
+    for (const chip of item.labels ?? []) counts[chip.id] = (counts[chip.id] ?? 0) + 1;
   }
   return counts;
 }

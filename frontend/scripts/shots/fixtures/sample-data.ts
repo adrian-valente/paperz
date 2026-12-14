@@ -35,7 +35,7 @@ export interface SamplePaper {
   /** Summary fields of the method schema, in order: [key, value]. */
   fields: Array<[string, string]>;
   artifacts: Array<{ kind: string; url: string; label: string | null }>;
-  labels: Array<{ pool: string; label: string; rationale: string }>;
+  labels: Array<{ label: string; rationale: string }>;
   referenceSample: Array<{ title: string; year: number | null; types: CitationTypeKey[]; context: string; url?: string }>;
 }
 
@@ -121,8 +121,8 @@ export const FREEHAND: SamplePaper = {
   ],
   artifacts: [{"kind":"landing_url","url":"https://www.semanticscholar.org/paper/f050d76feb67450fd42b397c835243a2b1cb8ab4","label":null},{"kind":"pdf","url":"https://arxiv.org/pdf/2612.02442","label":null},{"kind":"code","url":"https://github.com/microsoft/FreeHand","label":"FreeHand code repository"}],
   labels: [
-    { pool: "Methods", label: "Minimal Agent Harnesses", rationale: "No existing label covers agent harness design; the paper introduces Freehand, a harness built on one rule—give the model a shell, its own memory, and a…" },
-    { pool: "Topics", label: "Agent Harness", rationale: "The paper introduces Freehand, a general-purpose minimal agent harness exposing only a shell, editable memory, and a resource meter, and demonstrates across 11…" },
+    { label: "Minimal Agent Harnesses", rationale: "No existing label covers agent harness design; the paper introduces Freehand, a harness built on one rule—give the model a shell, its own memory, and a…" },
+    { label: "Agent Harness", rationale: "The paper introduces Freehand, a general-purpose minimal agent harness exposing only a shell, editable memory, and a resource meter, and demonstrates across 11…" },
   ],
   referenceSample: [
     { title: "SkillOpt: Executive Strategy for Self-Evolving Agent Skills", year: 2026, types: ["background"], context: "More recently, another line evolves synthetic harnesses automatically from execution traces [13,14], or trains the agent's external text state, such as skill documents, through…", url: "https://arxiv.org/abs/2605.23904" },
@@ -192,4 +192,4 @@ export const PAPER_TYPES = [{"key":"method","name":"Method / tool / algorithm"},
 
 export const CITATION_TYPES = [{"key":"uses_data","name":"Uses data / resource"},{"key":"uses_method","name":"Uses method / tool"},{"key":"builds_on","name":"Builds on"},{"key":"compares_against","name":"Compares against"},{"key":"supports","name":"Supports"},{"key":"contradicts","name":"Contradicts"},{"key":"background","name":"Background"}] as const;
 
-export const LABEL_POOLS: Array<{ pool: string; labels: string[] }> = [{"pool":"Topics","labels":["Multimodal Embedding","Contrastive Learning","Cross-Modal Encoder","Agent Harness","Neural Operator","Structural Crashworthiness","Explicit Dynamics","Dual Encoder","Self-Supervised Learning","Zero-Shot Classification","Synthetic Data Generation","Scaling Laws"]},{"pool":"Methods","labels":["Multimodal Embedding","Contrastive Learning","Large-Scale Vision Datasets","Physics Transformer","Vision Transformer","Explicit Dynamics","Structural Crashworthiness","Scaling Laws","Self-Supervised Learning","Fine-Grained Categorization","Long-Horizon Agent Benchmarks","Transformer Architecture"]},{"pool":"My labels","labels":["AI Benchmark"]}];
+ export const LABEL_NAMES: string[] = ["Multimodal Embedding", "Contrastive Learning", "Cross-Modal Encoder", "Agent Harness", "Neural Operator", "Structural Crashworthiness", "Explicit Dynamics", "Dual Encoder", "Self-Supervised Learning", "Zero-Shot Classification", "Synthetic Data Generation", "Scaling Laws", "Large-Scale Vision Datasets", "Physics Transformer", "Vision Transformer", "Fine-Grained Categorization", "Long-Horizon Agent Benchmarks", "Transformer Architecture", "AI Benchmark"];

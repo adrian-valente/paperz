@@ -81,7 +81,6 @@ class LabelCreated(BaseModel):
 
     type: Literal["label.created"] = "label.created"
     label_id: UUID
-    pool_id: UUID
     name: str
     created_by: LabelCreatedBy
 

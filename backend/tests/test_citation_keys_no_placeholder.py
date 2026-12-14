@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.labels import LabelCreatedBy, ReviewAuthor, ReviewTrigger
-from paperz.models.labels import Label, LabelPool
+from paperz.models.labels import Label
 from paperz.models.papers import Author, Paper, PaperAuthor
 from paperz.models.reviews import ReviewPage, ReviewPageRevision
 from paperz.pipeline.citation_keys import (
@@ -111,12 +111,11 @@ async def _paper_with_author(
 
 
 async def _review_rows(
-    session: AsyncSession, content_md: str, pool_name: str | None = None
+    session: AsyncSession, content_md: str, label_name: str | None = None
 ) -> tuple[ReviewPage, ReviewPageRevision]:
-    pool = LabelPool(name=pool_name or f"R7 pool {uuid.uuid4().hex[:8]}")
-    session.add(pool)
-    await session.flush()
-    label = Label(pool_id=pool.id, name="R7 label", created_by=LabelCreatedBy.USER)
+    label = Label(
+        name=label_name or f"R7 label {uuid.uuid4().hex[:8]}", created_by=LabelCreatedBy.USER
+    )
     session.add(label)
     await session.flush()
     page = ReviewPage(label_id=label.id, content_md=content_md)

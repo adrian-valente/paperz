@@ -81,8 +81,9 @@ describe("SearchPage — query params and empty query", () => {
   });
 
   it("maps every URL param to the API query params (page 3 → limit 20, offset 40)", async () => {
+    // A legacy `pool` param in the URL is ignored, never an error.
     renderAt(
-      "/search?q=attention&mode=fulltext&scope=all&type=method&label=label-1&pool=pool-1" +
+      "/search?q=attention&mode=fulltext&scope=all&type=method&label=label-1&pool=pool-1&pool_id=pool-1" +
         "&yearFrom=2016&yearTo=2020&status=ready&cites=paper-9&citationType=uses_data&page=3",
     );
     await screen.findByTestId("search-results");
@@ -92,7 +93,6 @@ describe("SearchPage — query params and empty query", () => {
       scope: "all",
       type: "method",
       label_id: "label-1",
-      pool_id: "pool-1",
       year_from: 2016,
       year_to: 2020,
       status: "ready",

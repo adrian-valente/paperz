@@ -49,8 +49,9 @@ def ctx_of(session: AsyncSession, paper_id: uuid.UUID, llm: FakeLlmClient) -> An
 @pytest.mark.db
 async def test_llm_call_count_for_a_40_reference_paper(db_session: AsyncSession) -> None:
     """Focus 10: a typical 40-reference paper with contexts on every edge costs
-    1 classify_type + 1 summarize + ceil(40/20)=2 classify_citations + 1 extract_artifacts
-    (+2 embed calls) = 6 chat/embed client calls, no retries."""
+    1 classify_type + 1 summarize + 1 label_paper + ceil(40/20)=2 classify_citations
+    + 1 extract_artifacts (+3 embed calls: the label candidate ranking, the paper text and the
+    chunk texts) = 6 chat calls + 3 embed calls, no retries."""
     paper = await make_paper(db_session, status=PaperStatus.ANALYZING)
     sections = await seed_parsed(db_session, paper)
     for _ in range(40):
@@ -100,11 +101,12 @@ async def test_llm_call_count_for_a_40_reference_paper(db_session: AsyncSession)
     chat = [c.task for c in llm.calls]
     assert chat.count(LlmTask.CLASSIFY_TYPE) == 1
     assert chat.count(LlmTask.SUMMARIZE) == 1
+    assert chat.count(LlmTask.LABEL_PAPER) == 1  # one labelling per paper (0022)
     assert chat.count(LlmTask.CLASSIFY_CITATIONS) == 2  # 40 edges / EDGES_PER_CALL=20
     assert chat.count(LlmTask.EXTRACT_ARTIFACTS) == 1
-    # 2 embed() client calls: one for the paper text, one for the chunk texts.
-    assert len(llm.embedded) == 2
-    assert len(llm.calls) == 5  # total structured chat calls
+    # 3 embed() client calls: the label candidate ranking, the paper text, the chunk texts.
+    assert len(llm.embedded) == 3
+    assert len(llm.calls) == 6  # total structured chat calls
 
     # Second run: everything current -> zero LLM calls.
     llm2 = make_llm(

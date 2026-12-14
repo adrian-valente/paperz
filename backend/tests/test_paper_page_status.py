@@ -136,6 +136,20 @@ async def _fully_current_paper(db: AsyncSession) -> tuple[Any, ...]:
         source=SourceName.LLM_EXTRACTED,
         label="repo",
     )
+    # the one labelling (0022): current when model, prompt version and version match
+    from paperz.labels.settings import load_labelling
+    from paperz.models.labels import PaperLabeling
+    from paperz.pipeline.steps.analyze.currency import session_prompt_version
+
+    labelling = await load_labelling(db)
+    db.add(
+        PaperLabeling(
+            paper_id=paper.id,
+            model=models[LlmTask.LABEL_PAPER],
+            prompt_version=await session_prompt_version(db, LlmTask.LABEL_PAPER),
+            labelling_version=labelling.version,
+        )
+    )
     await db.flush()
     return paper, method, uses_method, classification, summary, citation, cit_class
 
@@ -254,15 +268,16 @@ async def test_analysis_outputs_all_current(
     assert [o.name.value for o in detail.analysis_outputs] == [
         "type",
         "summary",
-        "labels",  # sprint 3: vacuously current when no pool is active
+        "labels",  # one labelling per paper (0022), current on this fixture
         "reference_checks",  # R6: vacuously current when no check is pending
         "citation_types",
         "artifacts",
         "embeddings",
     ]
     for output in detail.analysis_outputs:
-        # No label pool exists here: the labels output is vacuously current but not written.
-        assert output.exists is (output.name.value not in ("labels", "reference_checks"))
+        # Only the reference checks are unwritten here (vacuously current); the labelling row
+        # exists on this fixture.
+        assert output.exists is (output.name.value != "reference_checks")
         assert output.stale is False
         assert output.changed == []
         assert output.reason is None

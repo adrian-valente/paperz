@@ -204,7 +204,12 @@ async def _assert_head_state(db: TempDb, *, custom_model_kept: bool) -> None:
     # The public enums match the current contracts exactly (new types + new enum values) — 0012
     # itself adds every contract value missing from llm_task / setting_key, so the shrunk
     # pre-0018 state is already restored by the time we assert here.
-    assert await db.public_enums() == PG_ENUMS
+    # enum *membership* matches the contracts (order differs: values added later by ALTER TYPE
+    # sort after the ones the type was created with)
+    public = await db.public_enums()
+    assert {name: sorted(values) for name, values in public.items()} == {
+        name: sorted(values) for name, values in PG_ENUMS.items()
+    }
     # Indexes: partial unique name indexes, the HNSW embedding index, label/paper lookups.
     indexes = {
         str(row[0]): row

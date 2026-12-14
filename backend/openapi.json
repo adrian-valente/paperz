@@ -1579,7 +1579,7 @@
         "type": "object"
       },
       "LabelCreate": {
-        "description": "``POST /labels`` body: create a label by hand in a pool (``created_by = user``).\n409 when the pool already has a label or alias with that name.",
+        "description": "``POST /labels`` body: create a label by hand in the vocabulary (``created_by = user``).\n409 when the vocabulary already has a label or alias with that name.",
         "properties": {
           "description": {
             "anyOf": [
@@ -1598,15 +1598,9 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
-          },
-          "pool_id": {
-            "format": "uuid",
-            "title": "Pool Id",
-            "type": "string"
           }
         },
         "required": [
-          "pool_id",
           "name"
         ],
         "title": "LabelCreate",
@@ -1627,11 +1621,6 @@
             "title": "Name",
             "type": "string"
           },
-          "pool_id": {
-            "format": "uuid",
-            "title": "Pool Id",
-            "type": "string"
-          },
           "type": {
             "const": "label.created",
             "default": "label.created",
@@ -1641,7 +1630,6 @@
         },
         "required": [
           "label_id",
-          "pool_id",
           "name",
           "created_by"
         ],
@@ -1689,7 +1677,7 @@
         "type": "object"
       },
       "LabelListResponse": {
-        "description": "A list of labels with their paper counts \u2014 ``GET /label-pools/{pool_id}/labels`` (one\npool, ordered by name) and ``GET /labels/recent`` (the recently created feed, newest first).",
+        "description": "A list of labels with their paper counts \u2014 ``GET /labels`` (the whole vocabulary, filtered\nand sorted, offset-paginated with ``total``) and ``GET /labels/recent`` (the recently created\nfeed, newest first, cursor-paginated).",
         "properties": {
           "items": {
             "items": {
@@ -1708,16 +1696,22 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "LabelListResponse",
         "type": "object"
       },
       "LabelMergeRequest": {
-        "description": "``POST /labels/{label_id}/merge`` body (design \u00a79.5): merge this label (X) into ``into``\n(Y). Repoints X's ``paper_labels`` to Y (human rows win on conflicts), adds X's names as\naliases of Y, sets ``X.merged_into = Y``, appends X's review page to Y's revision history\nand marks Y for a full rebuild. 404 when ``into`` is unknown or merged itself; 422 when\n``into`` is X.",
+        "description": "``POST /labels/{label_id}/merge`` body (design \u00a79.5): merge this label (X) into ``into``\n(Y) \u2014 any two labels. Repoints X's ``paper_labels`` to Y (human rows win on conflicts), adds\nX's names as aliases of Y, sets ``X.merged_into = Y``, appends X's review page to Y's revision\nhistory and marks Y for a full rebuild. 404 when ``into`` is unknown or merged itself;\n422 when ``into`` is X.",
         "properties": {
           "into": {
             "format": "uuid",
@@ -1732,7 +1726,7 @@
         "type": "object"
       },
       "LabelOut": {
-        "description": "One ``labels`` row (design \u00a74.5). ``aliases`` are the names kept by renames and merges\n(they resolve to this label when the LLM proposes them).",
+        "description": "One ``labels`` row of the vocabulary (design \u00a74.5). ``aliases`` are the names kept by\nrenames and merges (they resolve to this label when the LLM proposes them).",
         "properties": {
           "aliases": {
             "items": {
@@ -1799,11 +1793,6 @@
             "title": "Paper Count",
             "type": "integer"
           },
-          "pool_id": {
-            "format": "uuid",
-            "title": "Pool Id",
-            "type": "string"
-          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -1812,7 +1801,6 @@
         },
         "required": [
           "id",
-          "pool_id",
           "name",
           "created_by",
           "created_at",
@@ -1822,7 +1810,7 @@
         "type": "object"
       },
       "LabelPapersRequest": {
-        "description": "``POST /label-pools/{pool_id}/label-papers`` body: label the existing library for this\npool (design \u00a76.5c, labelling cost control).\n\n``estimate_only=true`` returns the paper count and the cost estimate without enqueuing\nanything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted\nto the ``label`` analysis sub-step (``queue_items.analysis_substeps = [label]``, so the\nother sub-steps are not re-run), visible in the queue \u2014 one paper at a time.",
+        "description": "``POST /labelling/label-papers`` body: label the existing library papers whose labelling\nis not current (design \u00a76.5c, labelling cost control).\n\n``estimate_only=true`` returns the paper count and the cost estimate without enqueuing\nanything; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted\nto the ``label`` analysis sub-step (``queue_items.analysis_substeps = [label]``, so the\nother sub-steps are not re-run), visible in the queue \u2014 one paper at a time.",
         "properties": {
           "estimate_only": {
             "default": false,
@@ -1834,7 +1822,7 @@
         "type": "object"
       },
       "LabelPapersResponse": {
-        "description": "``POST /label-pools/{pool_id}/label-papers`` response.",
+        "description": "``POST /labelling/label-papers`` response.",
         "properties": {
           "basis": {
             "anyOf": [
@@ -1892,231 +1880,8 @@
         "title": "LabelPapersResponse",
         "type": "object"
       },
-      "LabelPoolCreate": {
-        "description": "``POST /label-pools`` body (admin). The pool starts empty at version 1: paperz starts\nwith no pools; the user creates them here (migration 0015 additionally\nseeds the manual pool \"My labels\").",
-        "properties": {
-          "auto_label": {
-            "default": true,
-            "title": "Auto Label",
-            "type": "boolean"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "guidance": {
-            "anyOf": [
-              {
-                "maxLength": 8000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Guidance"
-          },
-          "max_labels_per_paper": {
-            "default": 5,
-            "maximum": 50.0,
-            "minimum": 1.0,
-            "title": "Max Labels Per Paper",
-            "type": "integer"
-          },
-          "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "LabelPoolCreate",
-        "type": "object"
-      },
-      "LabelPoolListResponse": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/LabelPoolOut"
-            },
-            "title": "Items",
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "LabelPoolListResponse",
-        "type": "object"
-      },
-      "LabelPoolOut": {
-        "description": "One ``label_pools`` row (design \u00a74.5). ``version`` bumps when the description or guidance\nchanges, which marks the pool's labellings stale (relabel is the manual bulk action,\n``POST /label-pools/{id}/label-papers``).",
-        "properties": {
-          "archived_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Archived At"
-          },
-          "auto_label": {
-            "default": true,
-            "title": "Auto Label",
-            "type": "boolean"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "guidance": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Guidance"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "label_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Label Count",
-            "type": "integer"
-          },
-          "max_labels_per_paper": {
-            "title": "Max Labels Per Paper",
-            "type": "integer"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "max_labels_per_paper",
-          "version",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "LabelPoolOut",
-        "type": "object"
-      },
-      "LabelPoolUpdate": {
-        "description": "``PATCH /label-pools/{pool_id}`` body (admin). Every field is optional.\n\nChanging ``description`` or ``guidance`` bumps the pool's ``version`` and marks its\n``paper_pool_labelings`` stale (the labelling backfill re-runs them); changing ``name``,\n``max_labels_per_paper`` or ``auto_label`` does not. 409 when the new name collides with\nanother active pool.",
-        "properties": {
-          "auto_label": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Auto Label"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "guidance": {
-            "anyOf": [
-              {
-                "maxLength": 8000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Guidance"
-          },
-          "max_labels_per_paper": {
-            "anyOf": [
-              {
-                "maximum": 50.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Labels Per Paper"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          }
-        },
-        "title": "LabelPoolUpdate",
-        "type": "object"
-      },
       "LabelUpdate": {
-        "description": "``PATCH /labels/{label_id}`` body: rename and/or describe. A rename keeps the old name as\nan alias of the label (design \u00a79.5) and marks the label's review page for rebuild at the\nnext scheduled run.",
+        "description": "``PATCH /labels/{label_id}`` body: rename and/or describe. A rename keeps the old name as\nan alias of the label (design \u00a79.5).",
         "properties": {
           "description": {
             "anyOf": [
@@ -2201,6 +1966,74 @@
           "source"
         ],
         "title": "LabeledPaperOut",
+        "type": "object"
+      },
+      "LabellingStatus": {
+        "description": "``GET /labelling`` response: the ``labels.labelling`` setting plus the library's labelling\ncoverage.",
+        "properties": {
+          "current_papers": {
+            "minimum": 0.0,
+            "title": "Current Papers",
+            "type": "integer"
+          },
+          "guidance": {
+            "title": "Guidance",
+            "type": "string"
+          },
+          "library_papers": {
+            "minimum": 0.0,
+            "title": "Library Papers",
+            "type": "integer"
+          },
+          "max_labels_per_paper": {
+            "title": "Max Labels Per Paper",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "guidance",
+          "max_labels_per_paper",
+          "version",
+          "library_papers",
+          "current_papers"
+        ],
+        "title": "LabellingStatus",
+        "type": "object"
+      },
+      "LabellingUpdate": {
+        "description": "``PATCH /labelling`` body (every field optional). ``version`` bumps only when a value\nreally changes; the change marks every labelling stale, so \"Label existing papers\" re-runs\nthem.",
+        "properties": {
+          "guidance": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
+          "max_labels_per_paper": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Labels Per Paper"
+          }
+        },
+        "title": "LabellingUpdate",
         "type": "object"
       },
       "LibraryCounts": {
@@ -2798,7 +2631,7 @@
           },
           "labels": {
             "items": {
-              "$ref": "#/components/schemas/PaperLabelPoolOut"
+              "$ref": "#/components/schemas/PaperLabelOut"
             },
             "title": "Labels",
             "type": "array"
@@ -2936,7 +2769,7 @@
         "type": "object"
       },
       "PaperLabelAddRequest": {
-        "description": "``POST /papers/{paper_id}/labels`` body: put a label on a paper as a human\n(``paper_labels`` row with ``source = human`` \u2014 reprocessing never removes it).\n\nEither ``label_id`` (an existing label) or ``pool_id`` + ``name`` (create the label in that\npool, ``created_by = user``, and add it), optionally with a ``description`` for the new\nlabel.",
+        "description": "``POST /papers/{paper_id}/labels`` body: put a label on a paper as a human\n(``paper_labels`` row with ``source = human`` \u2014 reprocessing never removes it).\n\nEither ``label_id`` (an existing label) or ``name`` (create the label in the vocabulary,\n``created_by = user``, and add it), optionally with a ``description`` for the new label.",
         "properties": {
           "description": {
             "anyOf": [
@@ -2974,51 +2807,33 @@
               }
             ],
             "title": "Name"
-          },
-          "pool_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pool Id"
           }
         },
         "title": "PaperLabelAddRequest",
         "type": "object"
       },
       "PaperLabelChip": {
-        "description": "One label chip on a library row (``PaperListItem.labels``) \u2014\ndeliberately compact (id, name, pool) so a 50-row page stays small. The label's pool is\nincluded so the chip can be colored per pool without a second fetch.",
+        "description": "One label chip on a library row (``PaperListItem.labels``) \u2014\ndeliberately compact (id, name) so a 50-row page stays small.",
         "properties": {
-          "label_id": {
+          "id": {
             "format": "uuid",
-            "title": "Label Id",
+            "title": "Id",
             "type": "string"
           },
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "pool_id": {
-            "format": "uuid",
-            "title": "Pool Id",
-            "type": "string"
           }
         },
         "required": [
-          "label_id",
-          "name",
-          "pool_id"
+          "id",
+          "name"
         ],
         "title": "PaperLabelChip",
         "type": "object"
       },
       "PaperLabelOut": {
-        "description": "One label assignment of a paper, inside its pool group\n(``PaperDetail.labels``).",
+        "description": "One label assignment of a paper (``PaperDetail.labels``, a flat list).",
         "properties": {
           "basis": {
             "anyOf": [
@@ -3052,22 +2867,6 @@
             "title": "Name",
             "type": "string"
           },
-          "pool_id": {
-            "format": "uuid",
-            "title": "Pool Id",
-            "type": "string"
-          },
-          "pool_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pool Name"
-          },
           "rationale": {
             "anyOf": [
               {
@@ -3091,43 +2890,9 @@
         "required": [
           "label_id",
           "name",
-          "pool_id",
           "source"
         ],
         "title": "PaperLabelOut",
-        "type": "object"
-      },
-      "PaperLabelPoolOut": {
-        "description": "The paper's labels of one pool \u2014 ``PaperDetail.labels`` is\ngrouped by pool so the paper page can render one section per pool.",
-        "properties": {
-          "labels": {
-            "items": {
-              "$ref": "#/components/schemas/PaperLabelOut"
-            },
-            "title": "Labels",
-            "type": "array"
-          },
-          "pool_id": {
-            "format": "uuid",
-            "title": "Pool Id",
-            "type": "string"
-          },
-          "pool_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pool Name"
-          }
-        },
-        "required": [
-          "pool_id"
-        ],
-        "title": "PaperLabelPoolOut",
         "type": "object"
       },
       "PaperLabelSource": {
@@ -7797,113 +7562,35 @@
         ]
       }
     },
-    "/api/v1/label-pools": {
+    "/api/v1/labelling": {
       "get": {
-        "description": "All label pools, active first then archived, ordered by name, each with its label count.",
-        "operationId": "list_label_pools_api_v1_label_pools_get",
-        "parameters": [
-          {
-            "description": "Also return the archived pools (``archived_at`` set).",
-            "in": "query",
-            "name": "include_archived",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Also return the archived pools (``archived_at`` set).",
-              "title": "Include Archived",
-              "type": "boolean"
-            }
-          }
-        ],
+        "description": "The ``labels.labelling`` settings (guidance, budget, version) and the library's labelling\ncoverage (``library_papers`` / ``current_papers``).",
+        "operationId": "get_labelling_api_v1_labelling_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LabelPoolListResponse"
+                  "$ref": "#/components/schemas/LabellingStatus"
                 }
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
-        "summary": "List Label Pools",
+        "summary": "Get Labelling",
         "tags": [
           "labels"
         ]
       },
-      "post": {
-        "description": "Create a pool (admin): name, description, guidance, ``auto_label`` and\n``max_labels_per_paper``; starts empty at version 1. ``auto_label = false`` creates a manual\npool: the LLM never labels it. 409 when the name collides with an active pool.",
-        "operationId": "create_label_pool_api_v1_label_pools_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LabelPoolCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LabelPoolOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Label Pool",
-        "tags": [
-          "labels"
-        ]
-      }
-    },
-    "/api/v1/label-pools/{pool_id}": {
       "patch": {
-        "description": "Edit a pool (admin). Changing ``description``/``guidance`` bumps the pool ``version`` and\nmarks its labellings stale; changing ``name``/``max_labels_per_paper``/``auto_label`` does not\n(``auto_label = false`` makes the pool manual \u2014 the LLM stops labelling it but keeps the\nexisting rows). 404 for an unknown pool, 409 on a name collision.",
-        "operationId": "update_label_pool_api_v1_label_pools__pool_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Pool Id",
-              "type": "string"
-            }
-          }
-        ],
+        "description": "Edit the labelling guidance and/or the per-paper budget. ``version`` bumps only when a\nvalue really changed (which marks every labelling stale, so the backfill re-runs them).",
+        "operationId": "update_labelling_api_v1_labelling_patch",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LabelPoolUpdate"
+                "$ref": "#/components/schemas/LabellingUpdate"
               }
             }
           },
@@ -7914,7 +7601,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LabelPoolOut"
+                  "$ref": "#/components/schemas/LabellingStatus"
                 }
               }
             },
@@ -7931,72 +7618,16 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update Label Pool",
+        "summary": "Update Labelling",
         "tags": [
           "labels"
         ]
       }
     },
-    "/api/v1/label-pools/{pool_id}/archive": {
+    "/api/v1/labelling/label-papers": {
       "post": {
-        "description": "Archive a pool (admin): ``archived_at`` is set, the pool stops receiving labellings, its\nlabels and review pages stay. 404 for an unknown pool.",
-        "operationId": "archive_label_pool_api_v1_label_pools__pool_id__archive_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Pool Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LabelPoolOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Archive Label Pool",
-        "tags": [
-          "labels"
-        ]
-      }
-    },
-    "/api/v1/label-pools/{pool_id}/label-papers": {
-      "post": {
-        "description": "The labelling backfill (design \u00a76.5c): ``estimate_only=true`` returns the paper count and\nthe cost estimate; ``estimate_only=false`` enqueues one ``reprocess`` queue item per paper\nrestricted to the ``label`` sub-step (``queue_items.analysis_substeps = [label]``) and\nreturns the number enqueued. 404 for an unknown pool, 409 when the pool is archived or manual\n(``auto_label = false`` \u2014 the LLM never labels a manual pool, so there is nothing to\nbackfill).",
-        "operationId": "label_pool_papers_api_v1_label_pools__pool_id__label_papers_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Pool Id",
-              "type": "string"
-            }
-          }
-        ],
+        "description": "The labelling backfill (design \u00a76.5c): covers every library paper whose labelling is not\ncurrent. ``estimate_only=true`` returns the paper count and the cost estimate;\n``estimate_only=false`` enqueues one ``reprocess`` queue item per paper restricted to the\n``label`` sub-step (``queue_items.analysis_substeps = [label]``) and returns the number\nenqueued.",
+        "operationId": "label_papers_api_v1_labelling_label_papers_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -8029,37 +7660,72 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Label Pool Papers",
+        "summary": "Label Papers",
         "tags": [
           "labels"
         ]
       }
     },
-    "/api/v1/label-pools/{pool_id}/labels": {
+    "/api/v1/labels": {
       "get": {
-        "description": "The labels of one pool with paper counts, creator and aliases, ordered by name.\n404 for an unknown pool.",
-        "operationId": "list_pool_labels_api_v1_label_pools__pool_id__labels_get",
+        "description": "The non-merged labels of the vocabulary with paper counts, creator and aliases, filtered\nby ``q`` and ordered by ``sort``, offset-paginated (``total`` is the whole filtered set).",
+        "operationId": "list_labels_api_v1_labels_get",
         "parameters": [
           {
-            "in": "path",
-            "name": "pool_id",
-            "required": true,
+            "description": "Case-insensitive substring of a label name or alias.",
+            "in": "query",
+            "name": "q",
+            "required": false,
             "schema": {
-              "format": "uuid",
-              "title": "Pool Id",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive substring of a label name or alias.",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "`usage` (paper count desc, then name) or `name` (A to Z).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "name",
+              "description": "`usage` (paper count desc, then name) or `name` (A to Z).",
+              "enum": [
+                "usage",
+                "name"
+              ],
+              "title": "Sort",
               "type": "string"
             }
           },
           {
-            "description": "Also return labels merged into another one (``merged_into`` set).",
             "in": "query",
-            "name": "include_merged",
+            "name": "limit",
             "required": false,
             "schema": {
-              "default": false,
-              "description": "Also return labels merged into another one (``merged_into`` set).",
-              "title": "Include Merged",
-              "type": "boolean"
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -8085,15 +7751,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Pool Labels",
+        "summary": "List Labels",
         "tags": [
           "labels"
         ]
-      }
-    },
-    "/api/v1/labels": {
+      },
       "post": {
-        "description": "Create a label by hand in a pool (``created_by = user``). 404 for an unknown pool,\n409 when the pool already has a label or alias with that name.",
+        "description": "Create a label by hand in the vocabulary (``created_by = user``). 409 when the vocabulary\nalready has a label or alias with that name.",
         "operationId": "create_label_api_v1_labels_post",
         "requestBody": {
           "content": {
@@ -8271,7 +7935,7 @@
         ]
       },
       "patch": {
-        "description": "Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown\nlabel, 409 on a name collision in the pool.",
+        "description": "Rename (the old name becomes an alias) and/or describe a label. 404 for an unknown\nlabel, 409 on a name collision in the vocabulary.",
         "operationId": "update_label_api_v1_labels__label_id__patch",
         "parameters": [
           {
@@ -8325,7 +7989,7 @@
     },
     "/api/v1/labels/{label_id}/merge": {
       "post": {
-        "description": "Merge label X into Y (design \u00a79.5): repoints X's ``paper_labels`` to Y (human rows win\non conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``, appends X's\nreview page to Y's revision history and marks Y for a full rebuild. Returns Y.\n404 for unknown labels, 422 when ``into`` is X.",
+        "description": "Merge label X into Y (design \u00a79.5) \u2014 any two labels: repoints X's ``paper_labels`` to Y\n(human rows win on conflicts), adds X's names as aliases of Y, sets ``X.merged_into = Y``,\nappends X's review page to Y's revision history and marks Y for a full rebuild. Returns Y.\n404 for unknown labels, 422 when ``into`` is X.",
         "operationId": "merge_label_api_v1_labels__label_id__merge_post",
         "parameters": [
           {
@@ -8711,7 +8375,7 @@
     },
     "/api/v1/papers": {
       "get": {
-        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nOnly **library** papers are listed (``papers.in_library`` \u2014 the papers the user added;\nreferences are reachable through a library paper's references, not here). The ``status`` /\n``pdf_status`` / year / label / pool / type filters compose with the list (the Needs-PDF\npage uses ``status=needs_pdf``).\n\n``q`` is the free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`).\n\nThe ``label_id`` / ``pool_id`` / ``type`` filters are applied server-side\n(:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\n``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
+        "description": "The library list: all filters, the free-form search, the sort and keyset pagination.\n\nOnly **library** papers are listed (``papers.in_library`` \u2014 the papers the user added;\nreferences are reachable through a library paper's references, not here). The ``status`` /\n``pdf_status`` / year / label / type filters compose with the list (the Needs-PDF\npage uses ``status=needs_pdf``).\n\n``q`` is the free-form search (title, author, year, effective label name/alias \u2014 every\nterm must match one of them; see :mod:`paperz.library.query`).\n\nThe ``label_id`` / ``type`` filters are applied server-side\n(:mod:`paperz.labels.service`), and every row carries its label chips\n(``PaperListItem.labels``).\n\n``sort`` picks the order (:mod:`paperz.library.sort`), and the cursor is a\nkeyset on that order's keys (ending on the paper id): the next page is the rows strictly\nafter the previous page's last row, so a page boundary inside equal years, titles or family\nnames never repeats or skips a row, and arrivals between two requests shift nothing.",
         "operationId": "list_papers_api_v1_papers_get",
         "parameters": [
           {
@@ -8819,25 +8483,6 @@
               ],
               "description": "Only papers carrying this label effectively (non-rejected), including papers labelled with labels merged into it.",
               "title": "Label Id"
-            }
-          },
-          {
-            "description": "Only papers carrying a label of this pool.",
-            "in": "query",
-            "name": "pool_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only papers carrying a label of this pool.",
-              "title": "Pool Id"
             }
           },
           {
@@ -9407,7 +9052,7 @@
     },
     "/api/v1/papers/{paper_id}/labels": {
       "post": {
-        "description": "Put a label on a paper as a human (``source = human``; reprocessing never removes it).\nThe body either references an existing ``label_id`` or creates a new label from\n``pool_id`` + ``name``. 404 for an unknown paper/label/pool, 409 when the paper already\ncarries the label.",
+        "description": "Put a label on a paper as a human (``source = human``; reprocessing never removes it).\nThe body either references an existing ``label_id`` or creates a new label from ``name``.\n404 for an unknown paper/label, 409 when the name is taken or the paper already carries the\nlabel.",
         "operationId": "add_paper_label_api_v1_papers__paper_id__labels_post",
         "parameters": [
           {
@@ -10035,25 +9680,6 @@
               ],
               "description": "Only papers carrying this label effectively.",
               "title": "Label Id"
-            }
-          },
-          {
-            "description": "Only papers carrying a label of this pool.",
-            "in": "query",
-            "name": "pool_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only papers carrying a label of this pool.",
-              "title": "Pool Id"
             }
           },
           {

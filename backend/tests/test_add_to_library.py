@@ -22,7 +22,7 @@ from paperz.contracts.domain import PaperStatus, PdfStatus, QueueItemKind, Queue
 from paperz.contracts.labels import LabelCreatedBy, PaperLabelSource
 from paperz.contracts.pipeline import Priority, StepName
 from paperz.library.counts import paper_reference_counts
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Citation, Paper
 from paperz.models.queue import QueueItem
 from paperz.models.users import User
@@ -290,13 +290,8 @@ async def test_reference_counts_unprocessed_zero_without_references(db: AsyncSes
 async def test_counts_all_needs_pdf_and_labels(
     client: httpx.AsyncClient, authed: None, db: AsyncSession, select_counter: dict[str, int]
 ) -> None:
-    pool = LabelPool(name="Topics", description="pool")
-    db.add(pool)
-    await db.flush()
-
     def label(name: str, merged_into: UUID | None = None) -> Label:
         return Label(
-            pool_id=pool.id,
             name=name,
             description=name,
             created_by=LabelCreatedBy.LLM,

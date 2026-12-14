@@ -34,12 +34,11 @@ beforeEach(() => {
   installDomStubs();
 });
 
-const LABEL = makeLabel({ id: "label-0001", pool_id: "pool-0001" });
+const LABEL = makeLabel({ id: "label-0001" });
 const PAPER = makePaper({ id: "paper-0001", citation_key: "vaswani2017attention" });
 
 function makeDb(page: ReviewPageOut): LabelsDb {
   return {
-    pools: [],
     labels: [LABEL],
     papers: [],
     paperLabels: { [LABEL.id]: [{ paper: PAPER, source: "llm", confidence: 0.9, rationale: null, basis: "full_text", rejected: false }] },

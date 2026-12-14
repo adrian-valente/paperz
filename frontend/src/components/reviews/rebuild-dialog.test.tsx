@@ -45,11 +45,10 @@ beforeEach(() => {
   installDomStubs();
 });
 
-const LABEL = makeLabel({ id: "label-0001", pool_id: "pool-0001" });
+const LABEL = makeLabel({ id: "label-0001" });
 
 function makeDb(): LabelsDb {
   return {
-    pools: [],
     labels: [LABEL],
     papers: [],
     paperLabels: { [LABEL.id]: [] },

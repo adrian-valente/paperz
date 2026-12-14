@@ -126,14 +126,9 @@ async def deletion_impact(
     # target), resolved to their label rows in one query.
     pairs = effective_label_pairs_query(PaperLabel.paper_id == paper_id)
     label_rows = await session.execute(
-        select(Label.id, Label.name, Label.pool_id)
-        .join(pairs, pairs.c.label_id == Label.id)
-        .distinct()
+        select(Label.id, Label.name).join(pairs, pairs.c.label_id == Label.id).distinct()
     )
-    labels = [
-        PaperLabelChip(label_id=label_id, name=name, pool_id=pool_id)
-        for label_id, name, pool_id in label_rows.all()
-    ]
+    labels = [PaperLabelChip(id=label_id, name=name) for label_id, name in label_rows.all()]
     predicate = await library_predicate(session)
     citing = list(
         (

@@ -1,9 +1,10 @@
-"""New-label dedup for the labelling sub-step (design §6.5c).
+"""New-label dedup for the labelling sub-step (design §6.5c; follow-up round 2026-12-14: against
+the **whole vocabulary**, not a pool).
 
-A proposed new label is first matched **exactly** (case/whitespace-insensitive) against the
-pool's names and aliases. Otherwise its ``name + description`` is embedded and compared by cosine
-similarity to the pool's label embeddings (lazily (re)embedded when NULL or produced by another
-model — the labels service nulls the embedding on create/rename/describe):
+A proposed new label is first matched **exactly** (case/whitespace-insensitive) against every
+non-merged label's names and aliases. Otherwise its ``name + description`` is embedded and
+compared by cosine similarity to the label embeddings (lazily (re)embedded when NULL or produced
+by another model — the labels service nulls the embedding on create/rename/describe):
 
 - ``>= auto_merge`` (``settings['labels.dedup']``) → the existing label;
 - ``>= ask_llm`` → a ``label_dedup`` call (two labels with name, description and up to three
@@ -13,8 +14,8 @@ model — the labels service nulls the embedding on create/rename/describe):
   :class:`~paperz.contracts.events.LabelCreated` once the row exists.
 
 Two workers may create the same name concurrently: :func:`create_label` inserts with
-``ON CONFLICT DO NOTHING`` on the partial unique index (``(pool_id, lower(name)) WHERE
-merged_into IS NULL``) and re-selects, so the loser reuses the winner's row.
+``ON CONFLICT DO NOTHING`` on the partial unique index (``lower(name) WHERE merged_into IS
+NULL``) and re-selects, so the loser reuses the winner's row.
 """
 
 import math
@@ -36,7 +37,7 @@ from paperz.llm.defaults.labels import (
     LabelDedupInput,
     load_and_render_label_dedup,
 )
-from paperz.models.labels import Label, LabelAlias, LabelPool, PaperLabel
+from paperz.models.labels import Label, LabelAlias, PaperLabel
 from paperz.models.ops import Setting
 from paperz.models.papers import Paper
 from paperz.schemas.llm_outputs_labels import LabelDedupOutput
@@ -72,8 +73,8 @@ def _name_key(name: str) -> str:
 def build_name_index(
     labels: Sequence[Label], aliases: Sequence[LabelAlias]
 ) -> tuple[dict[str, Label], dict[UUID, Label]]:
-    """The name-resolution tables of a pool: ``{normalized name/alias: label}`` over **all** the
-    pool's labels (merged ones included — their names still resolve through the chain) and their
+    """The name-resolution tables of the vocabulary: ``{normalized name/alias: label}`` over
+    **all** labels (merged ones included — their names still resolve through the chain) and their
     aliases, plus ``{label_id: label}`` for following ``merged_into``.
 
     On a key collision a **non-merged** label always wins: a merge frees the merged label's name
@@ -114,8 +115,8 @@ def resolve_label_name(
 ) -> Label | None:
     """Map an LLM-returned name to the surviving label: exact case/whitespace-insensitive match
     on names and aliases, then follow ``merged_into`` chains (cycle-safe) to the non-merged
-    label. ``None`` when no name or alias of the pool matches — the caller then treats the name
-    as a proposed new label (never silently dropped)."""
+    label. ``None`` when no name or alias of the vocabulary matches — the caller then treats the
+    name as a proposed new label (never silently dropped)."""
     label = name_index.get(_name_key(name))
     if label is None:
         return None
@@ -161,8 +162,9 @@ async def load_dedup_thresholds(session: AsyncSession) -> LabelDedupThresholds:
 
 
 async def load_labels_top_k(session: AsyncSession) -> int:
-    """``settings['labels.top_k']`` (pools larger than this send only top-K candidates); the
-    shipped default when the row is missing or invalid."""
+    """``settings['labels.top_k']`` (vocabularies larger than this send only the top-K candidates
+    by similarity, plus the text matches and the most used ones); the shipped default when the row
+    is missing or invalid."""
     value = (
         await session.execute(select(Setting.value).where(Setting.key == SettingKey.LABELS_TOP_K))
     ).scalar_one_or_none()
@@ -192,7 +194,7 @@ async def ensure_label_embeddings(
     for label, vector in zip(stale, result.vectors, strict=True):
         label.embedding = vector
         label.embedding_model = result.usage.model
-    # No flush: this can run before the ``label_paper`` LLM call (large-pool candidate
+    # No flush: this can run before the ``label_paper`` LLM call (large-vocabulary candidate
     # selection), and flushing would emit other pending rows — whose FK checks lock ``papers`` —
     # across that call. The next flush (the sub-step's write, the step's final flush, or the
     # commit) persists the embeddings.
@@ -224,7 +226,6 @@ async def example_titles_for_label(
 async def create_label(
     session: AsyncSession,
     *,
-    pool: LabelPool,
     name: str,
     description: str | None,
     embedding: list[float] | None,
@@ -233,13 +234,12 @@ async def create_label(
 ) -> tuple[Label, bool]:
     """Insert a new LLM-created label, or reuse the existing row on a name conflict.
 
-    The insert carries ``ON CONFLICT DO NOTHING`` on the partial unique index
-    ``uq_labels_pool_name`` (``(pool_id, lower(name)) WHERE merged_into IS NULL``), so two
-    workers creating the same name concurrently do not fail: the loser's insert is a no-op and
-    the row is re-selected. Returns ``(label, created)``."""
+    The insert carries ``ON CONFLICT DO NOTHING`` on the partial unique index ``uq_labels_name``
+    (``lower(name) WHERE merged_into IS NULL``), so two workers creating the same name
+    concurrently do not fail: the loser's insert is a no-op and the row is re-selected. Returns
+    ``(label, created)``."""
     normalized = normalize_label_name(name)
     stmt = pg_insert(Label).values(
-        pool_id=pool.id,
         name=normalized,
         description=description,
         embedding=embedding,
@@ -248,7 +248,7 @@ async def create_label(
         created_from_paper_id=created_from_paper_id,
     )
     stmt = stmt.on_conflict_do_nothing(
-        index_elements=[Label.pool_id, func.lower(Label.name)],
+        index_elements=[func.lower(Label.name)],
         index_where=text("merged_into IS NULL"),
     )
     result = await session.execute(stmt)
@@ -258,7 +258,6 @@ async def create_label(
     row = (
         await session.execute(
             select(Label).where(
-                Label.pool_id == pool.id,
                 func.lower(Label.name) == normalized.lower(),
                 Label.merged_into.is_(None),
             )
@@ -273,7 +272,6 @@ async def resolve_proposed_label(
     *,
     llm: LlmClient,
     prompts: PromptRepo,
-    pool: LabelPool,
     name: str,
     description: str | None,
     labels: Sequence[Label],
@@ -283,7 +281,8 @@ async def resolve_proposed_label(
     embed_model: str,
     paper: Paper,
 ) -> tuple[Label, bool] | None:
-    """Resolve one proposed new label of ``pool`` to an existing label or a newly created one.
+    """Resolve one proposed new label to an existing label of the vocabulary or a newly created
+    one.
 
     Returns ``(label, created)``, or ``None`` when the name is empty after normalization (such a
     proposal cannot be stored and is skipped). Exact name/alias match first (through
@@ -339,7 +338,6 @@ async def resolve_proposed_label(
             return existing, False
     return await create_label(
         session,
-        pool=pool,
         name=normalized,
         description=description,
         embedding=proposal_vector,

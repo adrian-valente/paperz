@@ -48,7 +48,6 @@ from tests.test_reviews_support import (
     make_label,
     make_page,
     make_paper,
-    make_pool,
     make_run,
     make_summary,
     make_user,
@@ -92,13 +91,12 @@ async def _setup_label_with_papers(
     with_summaries: bool = True,
     embeddings: list[list[float]] | None = None,
     pad: int = 0,
-    pool_name: str = "Topics",
+    label_name: str = "Topics",
     prefix: str = "p",
 ) -> tuple[Label, list[Paper]]:
-    """A pool + label + ``n`` papers (keys p1..pn, optionally zero-padded) labelled at
+    """A label + ``n`` papers (keys p1..pn, optionally zero-padded) labelled at
     ``labelled_at``."""
-    pool = await make_pool(db_session, pool_name)
-    label = await make_label(db_session, pool, "diffusion", description="Diffusion models")
+    label = await make_label(db_session, "diffusion", description="Diffusion models")
     papers = []
     for i in range(1, n + 1):
         embedding = embeddings[i - 1] if embeddings else None
@@ -115,14 +113,12 @@ async def _setup_label_with_papers(
 
 
 async def test_pending_labels_selection(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    fresh = await make_label(db_session, pool, "fresh")
-    covered = await make_label(db_session, pool, "covered")
-    flagged = await make_label(db_session, pool, "flagged")
-    merged_target = await make_label(db_session, pool, "merged-target")
-    merged = await make_label(db_session, pool, "merged", merged_into=merged_target.id)
-    other_pool = await make_pool(db_session, "Other")
-    other_pool_label = await make_label(db_session, other_pool, "other")
+    fresh = await make_label(db_session, "fresh")
+    covered = await make_label(db_session, "covered")
+    flagged = await make_label(db_session, "flagged")
+    merged_target = await make_label(db_session, "merged-target")
+    merged = await make_label(db_session, "merged", merged_into=merged_target.id)
+    other_label = await make_label(db_session, "other")
     p = await make_paper(db_session, "pa")
     await make_summary(db_session, p)
 
@@ -138,21 +134,21 @@ async def test_pending_labels_selection(db_session: AsyncSession) -> None:
     # merged label: never pending
     await add_paper_label(db_session, p, merged, at=FROZEN_NOW)
     # rejected (human removal) does not count
-    rejected_label = await make_label(db_session, pool, "rejected")
+    rejected_label = await make_label(db_session, "rejected")
     await add_paper_label(
         db_session, p, rejected_label, source=PaperLabelSource.HUMAN, rejected=True, at=FROZEN_NOW
     )
     # human-added (non-rejected) counts
-    human_label = await make_label(db_session, pool, "human-added")
+    human_label = await make_label(db_session, "human-added")
     await add_paper_label(db_session, p, human_label, source=PaperLabelSource.HUMAN, at=FROZEN_NOW)
-    # other pool's label also pending (selection is global)
-    await add_paper_label(db_session, p, other_pool_label, at=FROZEN_NOW)
+    # another label is also pending (selection is global over the vocabulary)
+    await add_paper_label(db_session, p, other_label, at=FROZEN_NOW)
 
     pending = {label.id for label in await pending_labels(db_session)}
     assert fresh.id in pending
     assert flagged.id in pending
     assert human_label.id in pending
-    assert other_pool_label.id in pending
+    assert other_label.id in pending
     assert covered.id not in pending
     assert rejected_label.id not in pending
     assert merged.id not in pending
@@ -160,9 +156,8 @@ async def test_pending_labels_selection(db_session: AsyncSession) -> None:
 
 
 async def test_merged_label_is_never_pending(db_session: AsyncSession) -> None:
-    pool = await make_pool(db_session)
-    target = await make_label(db_session, pool, "target")
-    merged = await make_label(db_session, pool, "merged", merged_into=target.id)
+    target = await make_label(db_session, "target")
+    merged = await make_label(db_session, "merged", merged_into=target.id)
     p = await make_paper(db_session, "pm")
     await make_summary(db_session, p)
     await add_paper_label(db_session, p, merged, at=FROZEN_NOW)
@@ -271,8 +266,7 @@ async def test_abstract_only_paper_is_sent_with_its_abstract(
 ) -> None:
     from paperz.contracts.domain import PaperStatus
 
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "abs")
+    label = await make_label(db_session, "abs")
     paper = await make_paper(
         db_session,
         "abs1",
@@ -297,8 +291,7 @@ async def test_paper_without_citation_key_is_excluded_and_logged(
     llm: FakeLlmClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "keys")
+    label = await make_label(db_session, "keys")
     keyed = await make_paper(db_session, "keyed1")
     await make_summary(db_session, keyed)
     await add_paper_label(db_session, keyed, label, at=FROZEN_NOW)
@@ -346,8 +339,7 @@ async def test_llm_result_with_invented_keys_is_stripped_and_counted(
     llm: FakeLlmClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    pool = await make_pool(db_session)
-    label = await make_label(db_session, pool, "strip")
+    label = await make_label(db_session, "strip")
     p1 = await make_paper(db_session, "k1")
     p2 = await make_paper(db_session, "k2")  # in the library but NOT in the label
     await make_summary(db_session, p1)
@@ -767,8 +759,7 @@ async def test_permanent_llm_error_fails_the_label_and_the_run_row_records_it(
     llm: FakeLlmClient,
     publisher: RecordingPublisher,
 ) -> None:
-    pool = await make_pool(db_session)
-    bad = await make_label(db_session, pool, "BadLabel")
+    bad = await make_label(db_session, "BadLabel")
     p = await make_paper(db_session, "p-bad", title="BadLabel")
     await make_summary(db_session, p)
     await add_paper_label(db_session, p, bad, at=FROZEN_NOW)

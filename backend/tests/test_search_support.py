@@ -32,7 +32,7 @@ from paperz.models.analysis import (
     Summary,
 )
 from paperz.models.annotations import Annotation
-from paperz.models.labels import Label, LabelPool, PaperLabel
+from paperz.models.labels import Label, PaperLabel
 from paperz.models.papers import Artifact, Author, Citation, Paper, PaperAuthor
 from paperz.models.users import User
 
@@ -284,18 +284,11 @@ async def classify_citation(
     return row
 
 
-async def make_label(db: AsyncSession, pool: LabelPool, name: str) -> Label:
-    label = Label(id=uuid.uuid4(), pool_id=pool.id, name=name, created_by=LabelCreatedBy.USER)
+async def make_label(db: AsyncSession, name: str) -> Label:
+    label = Label(id=uuid.uuid4(), name=name, created_by=LabelCreatedBy.USER)
     db.add(label)
     await db.flush()
     return label
-
-
-async def make_pool(db: AsyncSession, name: str = "Topics") -> LabelPool:
-    pool = LabelPool(id=uuid.uuid4(), name=name, auto_label=True, version=1)
-    db.add(pool)
-    await db.flush()
-    return pool
 
 
 async def assign_label(

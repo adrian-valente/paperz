@@ -1,9 +1,9 @@
 /**
- * Labels overview tests (`/labels`, slide 09): pools as disclosure groups of label rows
- * (name, aliases, paper count, the review state in one word, creator); the filter (above 20
- * labels); "Show archived" (archived pools, merged labels); the "recently created" feed with the
- * creating paper linked; the empty state when there are no pools yet (with the admin link for
- * admins). Rendered through the real router with the mocked API.
+ * Labels overview tests (`/labels`, slide 09): one flat list of the whole vocabulary
+ * (`GET /labels?q=&sort=`), each row with name, aliases, paper count, a short description, the
+ * review state in one word and the creator; the name/alias filter field; the sort by usage or
+ * name; the "recently created" feed with the creating paper linked; the empty state; "New label"
+ * and the link to the Labelling settings. Rendered through the real router with the mocked API.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,13 +16,12 @@ import {
   makeLabel,
   makeLabeledPaper,
   makePaper,
-  makePool,
   makeReviewPage,
+  mockApi,
   TEST_USER,
   type LabelsDb,
 } from "@/components/labels/test-mocks";
 import { renderAt } from "@/components/labels/test-render";
-import { resetDisclosureMemoryCache } from "@/components/primitives/disclosure-memory";
 import { resetReviewBuilds, startReviewBuild } from "@/components/reviews/review-build-store";
 
 vi.mock("@/lib/api", async () => {
@@ -42,19 +41,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   window.sessionStorage.clear();
-  resetDisclosureMemoryCache();
   resetReviewBuilds();
   installDomStubs();
   mockFetchMe.mockResolvedValue(TEST_USER);
   mockFetchSetupRequired.mockResolvedValue({ setup_required: false });
 });
 
-const POOL = makePool({ id: "pool-0001", name: "Topics", label_count: 2 });
 const PAPER = makePaper({ id: "paper-0001", citation_key: "vaswani2017attention", title: "Attention Is All You Need" });
 const LABEL_TRANSFORMERS = makeLabel({
   id: "label-t",
-  pool_id: POOL.id,
   name: "Transformers",
+  description: "Attention-based sequence models.",
   created_by: "llm",
   created_from_paper_id: PAPER.id,
   aliases: ["Attention models"],
@@ -63,8 +60,8 @@ const LABEL_TRANSFORMERS = makeLabel({
 });
 const LABEL_DIFFUSION = makeLabel({
   id: "label-d",
-  pool_id: POOL.id,
   name: "Diffusion models",
+  description: "Denoising diffusion.",
   created_by: "user",
   paper_count: 5,
   created_at: "2026-12-01T08:00:00Z",
@@ -72,7 +69,6 @@ const LABEL_DIFFUSION = makeLabel({
 
 function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
   return {
-    pools: [POOL],
     labels: [LABEL_TRANSFORMERS, LABEL_DIFFUSION],
     papers: [makeDetail({ id: PAPER.id, title: PAPER.title, citation_key: PAPER.citation_key })],
     paperLabels: {
@@ -88,15 +84,31 @@ function makeDb(overrides: Partial<LabelsDb> = {}): LabelsDb {
   };
 }
 
-/** `count` more labels in the pool, so the overview offers its filter (above 20 labels). */
+/** `count` more labels, so the overview's list is long. */
 function manyLabels(count: number) {
   return Array.from({ length: count }, (_, index) =>
-    makeLabel({ id: `label-x${index}`, pool_id: POOL.id, name: `Extra label ${index}`, created_at: "2026-11-01T08:00:00Z" }),
+    makeLabel({
+      id: `label-x${index}`,
+      name: `Extra label ${index}`,
+      paper_count: index,
+      created_at: "2026-11-01T08:00:00Z",
+    }),
   );
 }
 
+/** The overview's list (the sidebar has its own "Labels" list). */
+async function overviewList(): Promise<HTMLElement> {
+  return await screen.findByRole("list", { name: "All labels" });
+}
+
+/** The label row of `name` (its `li`) in the overview's list. */
+async function labelRow(name: string): Promise<HTMLElement> {
+  const link = await within(await overviewList()).findByRole("link", { name: new RegExp(`^${name}$`) });
+  return link.closest("li") as HTMLElement;
+}
+
 describe("LabelsPage", () => {
-  it("renders each pool as a group of label rows: name, aliases, count, review state, creator", async () => {
+  it("renders the whole vocabulary as one list of rows: name, aliases, count, description, review state, creator", async () => {
     installLabelsApi(
       makeDb({
         reviewPages: { [LABEL_TRANSFORMERS.id]: makeReviewPage(LABEL_TRANSFORMERS.id, { pending_papers: 2 }) },
@@ -105,25 +117,26 @@ describe("LabelsPage", () => {
     renderAt("/labels");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Labels" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId("labels-summary")).toHaveTextContent("2 in 1 pool"));
-    const poolSection = await screen.findByRole("region", { name: "Pool Topics" });
-    expect(within(poolSection).getByRole("heading", { name: "Topics" })).toBeInTheDocument();
-    const transformers = await within(poolSection).findByRole("link", { name: "Transformers" });
-    expect(transformers).toHaveAttribute("href", "/labels/label-t");
-    const row = transformers.closest("li") as HTMLElement;
-    expect(row).toHaveTextContent("3 papers");
-    expect(within(row).getByText("Attention models")).toBeInTheDocument();
-    expect(within(row).getByText("LLM")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("labels-summary")).toHaveTextContent("2 labels"));
+    expect(screen.queryByRole("button", { name: /Show archived/ })).not.toBeInTheDocument();
+
+    const transformers = await labelRow("Transformers");
+    expect(within(transformers).getByRole("link", { name: /^Transformers$/ })).toHaveAttribute("href", "/labels/label-t");
+    expect(transformers).toHaveTextContent("3 papers");
+    expect(within(transformers).getByText("Attention models")).toBeInTheDocument();
+    expect(within(transformers).getByText("Attention-based sequence models.")).toBeInTheDocument();
+    expect(within(transformers).getByText("LLM")).toBeInTheDocument();
     // The review state in one quiet word, with the amber dot: papers arrived since.
-    expect(await within(row).findByText(/^Review · /)).toBeInTheDocument();
-    expect(within(row).getByRole("img", { name: "2 papers since the review" })).toBeInTheDocument();
-    const diffusion = within(poolSection).getByRole("link", { name: "Diffusion models" });
-    expect(diffusion).toHaveAttribute("href", "/labels/label-d");
-    const diffusionRow = diffusion.closest("li") as HTMLElement;
-    expect(within(diffusionRow).getByText("you")).toBeInTheDocument();
-    expect(await within(diffusionRow).findByText("No review")).toBeInTheDocument();
-    // "New label" is the one primary action.
+    expect(await within(transformers).findByText(/^Review · /)).toBeInTheDocument();
+    expect(within(transformers).getByRole("img", { name: "2 papers since the review" })).toBeInTheDocument();
+
+    const diffusion = await labelRow("Diffusion models");
+    expect(within(diffusion).getByRole("link", { name: /^Diffusion models$/ })).toHaveAttribute("href", "/labels/label-d");
+    expect(within(diffusion).getByText("you")).toBeInTheDocument();
+    expect(await within(diffusion).findByText("No review")).toBeInTheDocument();
+    // "New label" is the one primary action; the Labelling settings are one link away.
     expect(screen.getByRole("button", { name: "New label" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: /Labelling settings/ })).toHaveAttribute("href", "/admin/labels");
   });
 
   it("shows a build in progress as Rebuilding…", async () => {
@@ -137,74 +150,55 @@ describe("LabelsPage", () => {
       baseUpdatedAt: "2026-12-01T10:00:00Z",
     });
     renderAt("/labels");
-    const poolSection = await screen.findByRole("region", { name: "Pool Topics" });
-    const row = (await within(poolSection).findByRole("link", { name: "Transformers" })).closest("li") as HTMLElement;
+    const row = await labelRow("Transformers");
     expect(await within(row).findByText("Rebuilding…")).toBeInTheDocument();
   });
 
-  it("collapses a pool and remembers it", async () => {
-    installLabelsApi(makeDb());
+  it("filters by name or alias through the API (q), and says so when nothing matches", async () => {
+    installLabelsApi(makeDb({ labels: [LABEL_TRANSFORMERS, LABEL_DIFFUSION, ...manyLabels(3)] }));
     renderAt("/labels");
     const user = userEvent.setup();
-    const poolSection = await screen.findByRole("region", { name: "Pool Topics" });
-    const toggle = within(poolSection).getByRole("button", { name: "Topics" });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await within(poolSection).findByRole("link", { name: "Transformers" });
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(within(poolSection).queryByRole("link", { name: "Diffusion models" })).not.toBeInTheDocument();
-    expect(window.localStorage.getItem("paperz.disclosure.v1")).toContain("pool-0001");
-  });
-
-  it("offers the filter above 20 labels; it matches names, aliases and descriptions", async () => {
-    const extra = manyLabels(19);
-    installLabelsApi(makeDb({ pools: [{ ...POOL, label_count: 21 }], labels: [LABEL_TRANSFORMERS, LABEL_DIFFUSION, ...extra] }));
-    renderAt("/labels");
-    const user = userEvent.setup();
-    const poolSection = await screen.findByRole("region", { name: "Pool Topics" });
-    await within(poolSection).findByRole("link", { name: "Transformers" });
+    await labelRow("Transformers");
 
     await user.type(await screen.findByLabelText("Filter labels"), "diffusion");
     await waitFor(() =>
-      expect(within(poolSection).queryByRole("link", { name: "Transformers" })).not.toBeInTheDocument(),
+      expect(within(screen.getByRole("list", { name: "All labels" })).queryByRole("link", { name: /^Transformers$/ })).not.toBeInTheDocument(),
     );
-    expect(within(poolSection).getByRole("link", { name: "Diffusion models" })).toBeInTheDocument();
+    expect(await within(await overviewList()).findByRole("link", { name: /^Diffusion models$/ })).toBeInTheDocument();
+    // The API was asked with q.
+    expect(mockApiGet()).toHaveBeenCalledWith(
+      "/api/v1/labels",
+      expect.objectContaining({
+        params: expect.objectContaining({ query: expect.objectContaining({ q: "diffusion" }) }),
+      }),
+    );
     // Aliases match too.
     await user.clear(screen.getByLabelText("Filter labels"));
     await user.type(screen.getByLabelText("Filter labels"), "attention models");
-    expect(await within(poolSection).findByRole("link", { name: "Transformers" })).toBeInTheDocument();
+    expect(await within(await overviewList()).findByRole("link", { name: /^Transformers$/ })).toBeInTheDocument();
     // Nothing matches: say so, offer to clear.
     await user.clear(screen.getByLabelText("Filter labels"));
     await user.type(screen.getByLabelText("Filter labels"), "zzz");
     expect(await screen.findByText(/No label matches/)).toBeInTheDocument();
   });
 
-  it("has no filter field with few labels", async () => {
-    installLabelsApi(makeDb());
+  it("sorts by name by default and by usage (paper count) when asked", async () => {
+    installLabelsApi(makeDb({ labels: [LABEL_TRANSFORMERS, LABEL_DIFFUSION, ...manyLabels(2)] }));
     renderAt("/labels");
-    await screen.findByRole("link", { name: "Transformers" });
-    expect(screen.queryByLabelText("Filter labels")).not.toBeInTheDocument();
-  });
+    await labelRow("Diffusion models");
+    // By name: Diffusion models before Transformers (D < T), Extras after.
+    const names = await rowNames();
+    expect(names.indexOf("Diffusion models")).toBeLessThan(names.indexOf("Transformers"));
 
-  it("Show archived adds archived pools and merged labels", async () => {
-    const archivedPool = makePool({ id: "pool-old", name: "Old topics", archived_at: "2026-11-30T09:00:00Z", label_count: 1 });
-    const oldLabel = makeLabel({ id: "label-old", pool_id: archivedPool.id, name: "Old label" });
-    const merged = makeLabel({ id: "label-m", pool_id: POOL.id, name: "Attention", merged_into: LABEL_TRANSFORMERS.id });
-    installLabelsApi(makeDb({ pools: [POOL, archivedPool], labels: [LABEL_TRANSFORMERS, LABEL_DIFFUSION, merged, oldLabel] }));
-    renderAt("/labels");
     const user = userEvent.setup();
-    const topicsBefore = await screen.findByRole("region", { name: "Pool Topics" });
-    await within(topicsBefore).findByRole("link", { name: "Transformers" });
-    expect(screen.queryByRole("region", { name: "Pool Old topics" })).not.toBeInTheDocument();
-    expect(within(topicsBefore).queryByRole("link", { name: "Attention" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Show archived" }));
-    const archived = await screen.findByRole("region", { name: "Pool Old topics" });
-    expect(within(archived).getByText("archived")).toBeInTheDocument();
-    expect(await within(archived).findByRole("link", { name: "Old label" })).toBeInTheDocument();
-    const topics = screen.getByRole("region", { name: "Pool Topics" });
-    const mergedRow = (await within(topics).findByRole("link", { name: "Attention" })).closest("li") as HTMLElement;
-    expect(mergedRow).toHaveTextContent("Merged into Transformers");
+    await user.click(screen.getByRole("radio", { name: "By usage" }));
+    await waitFor(() => expect(rowNamesSync()[0]).toBe("Diffusion models")); // 5 papers, the most
+    expect(mockApiGet()).toHaveBeenCalledWith(
+      "/api/v1/labels",
+      expect.objectContaining({
+        params: expect.objectContaining({ query: expect.objectContaining({ sort: "usage" }) }),
+      }),
+    );
   });
 
   it("shows the recently created feed, with the paper that created an LLM label", async () => {
@@ -220,22 +214,43 @@ describe("LabelsPage", () => {
     expect(items[1]).toHaveTextContent(/by you/);
   });
 
-  it("shows the empty state (with the admin link for admins) when there are no pools", async () => {
-    installLabelsApi(makeDb({ pools: [], labels: [], paperLabels: {} }));
+  it("shows the empty state when the vocabulary is empty", async () => {
+    installLabelsApi(makeDb({ labels: [], paperLabels: {} }));
     renderAt("/labels");
-    expect(await screen.findByText("No label pools yet")).toBeInTheDocument();
-    const adminLink = screen.getByRole("link", { name: /Create your first pool/ });
-    expect(adminLink).toHaveAttribute("href", "/admin/labels");
-    // The create button is disabled without pools.
-    expect(screen.getByRole("button", { name: "New label" })).toBeDisabled();
+    expect(await within(await screen.findByRole("main")).findByText("No labels yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New label" })).toBeEnabled();
   });
 
-  it("creates a label from New label", async () => {
+  it("creates a label from New label (no pool step)", async () => {
     installLabelsApi(makeDb());
     renderAt("/labels");
     const user = userEvent.setup();
-    await screen.findByRole("link", { name: "Transformers" });
+    await labelRow("Transformers");
     await user.click(screen.getByRole("button", { name: "New label" }));
-    expect(await screen.findByRole("dialog", { name: "Create label" })).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "Create label" });
+    expect(within(dialog).queryByLabelText("Pool")).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Name"), "Graph transformers");
+    await user.click(within(dialog).getByRole("button", { name: "Create label" }));
+    await waitFor(() =>
+      expect(mockApiPost()).toHaveBeenCalledWith("/api/v1/labels", {
+        body: { name: "Graph transformers", description: null },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });
+
+// --- helpers -----------------------------------------------------------------------
+
+const mockApiGet = () => mockApi.GET;
+const mockApiPost = () => mockApi.POST;
+
+/** The visible label rows' names, in order (the list is already on screen). */
+async function rowNames(): Promise<string[]> {
+  return rowNamesSync(await overviewList());
+}
+function rowNamesSync(list: HTMLElement = screen.getByRole("list", { name: "All labels" })): string[] {
+  return within(list)
+    .getAllByRole("listitem")
+    .map((li) => (within(li as HTMLElement).queryByRole("link")?.textContent ?? "").trim());
+}

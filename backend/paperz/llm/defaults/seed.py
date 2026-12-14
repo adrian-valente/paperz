@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.domain import LlmTask
 from paperz.contracts.llm import PromptTemplate
 from paperz.llm.defaults.citation_types import DEFAULT_CITATION_TYPES
-from paperz.llm.defaults.labels import LABEL_TEMPLATES
+from paperz.llm.defaults.labels import ACTIVE_LABEL_TEMPLATES, LABEL_TEMPLATES
 from paperz.llm.defaults.paper_types import DEFAULT_PAPER_TYPES_V1, EXPERIMENT, PaperTypeDefault
 from paperz.llm.defaults.references import REFERENCE_TEMPLATES
 from paperz.llm.defaults.reviews import REVIEW_TEMPLATES
@@ -128,6 +128,12 @@ def label_review_seed_rows() -> list[dict[str, Any]]:
     """The version-1 active ``prompt_templates`` insert rows for the label/review tasks
     (binding column names), in task order — the rows migration ``0013`` inserts."""
     return [prompt_template_row(t) for t in LABEL_REVIEW_TEMPLATES]
+
+
+def active_label_seed_rows() -> list[dict[str, Any]]:
+    """The active-version ``prompt_templates`` insert rows for the label tasks (binding column
+    names): ``label_paper`` v2 + ``label_dedup`` v1 — the rows migration ``0022`` activates."""
+    return [prompt_template_row(t) for t in ACTIVE_LABEL_TEMPLATES]
 
 
 def reference_seed_rows() -> list[dict[str, Any]]:
@@ -244,6 +250,63 @@ async def _ensure_p1_rows(session: AsyncSession) -> None:
         )
 
 
+async def _ensure_label_paper_v2(session: AsyncSession) -> None:
+    """Insert the ``label_paper`` v2 row on top of 0013's v1 seed, with the same guards as
+    :func:`_ensure_p1_rows`: the v2 row only when no row with that version exists, and v2
+    activated only when the active ``label_paper`` row is still exactly the shipped v1 (a
+    user-edited prompt stays active)."""
+    from paperz.llm.defaults.labels import LABEL_PAPER_TEMPLATE, LABEL_PAPER_TEMPLATE_V2
+
+    v2 = LABEL_PAPER_TEMPLATE_V2
+    v2_exists = (
+        await session.execute(
+            sa.select(prompt_templates_table.c.version).where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.version == v2.version,
+            )
+        )
+    ).first()
+    if v2_exists is None:
+        await session.execute(
+            prompt_templates_table.insert().values(**prompt_template_row(v2, active=False))
+        )
+    v1 = LABEL_PAPER_TEMPLATE
+    active_rows = (
+        await session.execute(
+            sa.select(
+                prompt_templates_table.c.version,
+                prompt_templates_table.c.system,
+                prompt_templates_table.c.user,
+            ).where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.active.is_(True),
+            )
+        )
+    ).all()
+    if any((str(system), str(user)) == (v1.system, v1.user) for _, system, user in active_rows):
+        # deactivate the shipped v1 first (one active row per task), then activate v2
+        await session.execute(
+            prompt_templates_table.update()
+            .where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.version == 1,
+                prompt_templates_table.c.system == v1.system,
+                prompt_templates_table.c.user == v1.user,
+            )
+            .values(active=False)
+        )
+        await session.execute(
+            prompt_templates_table.update()
+            .where(
+                prompt_templates_table.c.task == v2.task,
+                prompt_templates_table.c.version == v2.version,
+                prompt_templates_table.c.system == v2.system,
+                prompt_templates_table.c.user == v2.user,
+            )
+            .values(active=True)
+        )
+
+
 async def ensure_defaults(session: AsyncSession) -> None:
     """Idempotently insert the missing default rows into ``paper_types``, ``citation_types`` and
     ``prompt_templates`` (the tables of migration 0007): the version-1 active rows of
@@ -270,5 +333,6 @@ async def ensure_defaults(session: AsyncSession) -> None:
         session, prompt_templates_table, "task", label_review_seed_rows()
     ):
         await session.execute(prompt_templates_table.insert().values(**row))
+    await _ensure_label_paper_v2(session)
     for row in await _missing_rows(session, prompt_templates_table, "task", reference_seed_rows()):
         await session.execute(prompt_templates_table.insert().values(**row))

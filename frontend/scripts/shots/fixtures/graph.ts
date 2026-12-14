@@ -136,7 +136,7 @@ const libraryCitingNodes: GraphNode[] = LIBRARY_ITEMS.filter((item) => item.titl
   in_library: true,
   primary_type: item.primary_type ?? null,
   in_library_citations: item.citing_count ?? 0,
-  label_ids: (item.labels ?? []).map((chip) => chip.label_id),
+  label_ids: (item.labels ?? []).map((chip) => chip.id),
 }));
 
 const followUpNodes: GraphNode[] = FOLLOW_UPS.map(([title, year, type, labels], index) => ({

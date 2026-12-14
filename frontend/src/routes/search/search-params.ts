@@ -56,8 +56,8 @@ export type SearchPageSearch = {
   scope?: SearchScope;
   /** Primary paper type key. */
   type?: string;
+  /** Label id (`GET /api/v1/search`'s `label_id`); a legacy `pool`/`pool_id` param is ignored. */
   label?: string;
-  pool?: string;
   yearFrom?: number;
   yearTo?: number;
   status?: PaperStatusParam;
@@ -91,7 +91,6 @@ export function validateSearchPageSearch(search: Record<string, unknown>): Searc
     scope: oneOf(SEARCH_SCOPES, search.scope),
     type: nonEmpty(search.type),
     label: nonEmpty(search.label),
-    pool: nonEmpty(search.pool),
     yearFrom: int(search.yearFrom, 0),
     yearTo: int(search.yearTo, 0),
     status: oneOf(PAPER_STATUSES, search.status),
@@ -117,7 +116,6 @@ export interface SearchApiParams {
   scope?: SearchScope;
   type?: string;
   label_id?: string;
-  pool_id?: string;
   year_from?: number;
   year_to?: number;
   status?: PaperStatusParam;
@@ -128,7 +126,7 @@ export interface SearchApiParams {
 }
 
 /** URL search params → `GET /api/v1/search` query params. `page` (1-based) becomes
- * `limit`/`offset`; `label`/`pool`/`citationType` become `label_id`/`pool_id`/`citation_type`. */
+ * `limit`/`offset`; `label`/`citationType` become `label_id`/`citation_type`. */
 export function searchToApiParams(search: SearchPageSearch): SearchApiParams {
   const page = search.page ?? 1;
   return {
@@ -137,7 +135,6 @@ export function searchToApiParams(search: SearchPageSearch): SearchApiParams {
     scope: search.scope,
     type: search.type,
     label_id: search.label,
-    pool_id: search.pool,
     year_from: search.yearFrom,
     year_to: search.yearTo,
     status: search.status,
@@ -161,7 +158,6 @@ export function searchToUrlParams(search: SearchPageSearch): SearchPageSearch {
   if (search.scope != null && search.scope !== "library") out.scope = search.scope;
   if (search.type != null) out.type = search.type;
   if (search.label != null) out.label = search.label;
-  if (search.pool != null) out.pool = search.pool;
   if (search.yearFrom != null) out.yearFrom = search.yearFrom;
   if (search.yearTo != null) out.yearTo = search.yearTo;
   if (search.status != null) out.status = search.status;
