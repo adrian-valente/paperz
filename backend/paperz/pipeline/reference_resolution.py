@@ -931,15 +931,14 @@ async def resolve_pairs_by_ids(
         stats.s2_permanent_error = True
         return stats
 
+    # ``batch`` holds one slot per identifier, in the order they were sent: each edge owns
+    # exactly ``len(ids.identifiers())`` consecutive slots, consumed whole whatever they hold
+    # (stopping at the first hit would shift every later edge onto another edge's record).
     index = 0
     for citing, edge, ids, source in remaining:
-        record: SourcePaper | None = None
-        for _identifier in ids.identifiers():
-            candidate = batch[index]
-            index += 1
-            if candidate is not None:
-                record = candidate
-                break
+        slots = batch[index : index + len(ids.identifiers())]
+        index += len(slots)
+        record: SourcePaper | None = next((slot for slot in slots if slot is not None), None)
         if record is not None:
             if id_record_contradicts(edge_title(edge), record.title):
                 # The id points at a different work than the written title says (S2 data

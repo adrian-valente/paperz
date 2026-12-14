@@ -42,6 +42,7 @@ from paperz.pipeline.reference_resolution import (
     ResolutionStats,
     classify_raw_edge,
     id_record_contradicts,
+    resolve_pairs_by_ids,
     stage_raw_references,
 )
 from paperz.pipeline.references import GROBID_SOURCE, context_elements
@@ -480,6 +481,64 @@ async def test_identifier_stage_one_s2_batch_links_and_sets_metadata_fetched_at(
     # the title-only edge stayed raw and pending
     await db_session.refresh(other)
     assert other.cited_id is None and other.search_status == ReferenceSearchStatus.PENDING
+
+
+async def test_identifier_batch_slots_stay_aligned_after_an_edge_with_several_ids(
+    db_session: AsyncSession,
+) -> None:
+    """Regression (live, 2026-12-14): an edge with several identifiers (a citation-key match
+    hands over a DOI and a PMID) whose first identifier hits must still consume all of its batch
+    slots. Stopping at the first hit shifted every later edge onto another edge's record: here B
+    would read A's PMID slot, be linked to A's paper and merged into A's edge."""
+    citing = await make_citing(db_session)
+    a_title = "Receptive fields, binocular interaction and functional architecture"
+    b_title = "A synthetic arXiv-linked reference about retrieval"
+    a = await add_raw_edge(
+        db_session,
+        citing,
+        "D H Hubel, T N Wiesel. (1962). J. Physiol. 160, 106\u2013154",
+        raw_title=a_title,
+        raw_year=1962,
+        sources=[GROBID_SOURCE],
+    )
+    b = await add_raw_edge(
+        db_session,
+        citing,
+        f"Grace Hopper. {b_title}. (2021).",
+        raw_title=b_title,
+        raw_year=2021,
+        sources=[GROBID_SOURCE],
+    )
+    a_id, b_id = a.id, b.id
+    doi = "10.5555/hubel-1962-synthetic"
+    record_a = s2_body(a_title, year=1962, author="D. H. Hubel", s2_id="aa" * 20, doi=doi)
+    record_a["externalIds"]["PubMed"] = "14449617"
+    record_b = arxiv_s2_body(
+        b_title, year=2021, author="Grace Hopper", arxiv_id=ARXIV_ID, s2_id="bb" * 20
+    )
+    h = Harness()
+    # one slot per identifier sent: A's DOI, A's PMID (both A's record), then B's arXiv id
+    extra = {s2_batch_key(): httpx.Response(200, json=[record_a, record_a, record_b])}
+    with mocked_sources([SourceName.S2], extra=extra):
+        stats = await resolve_pairs_by_ids(
+            db_session,
+            pairs=[
+                (citing, a, ExternalIds(doi=doi, pmid="14449617"), "pubmed"),
+                (citing, b, ExternalIds(arxiv_id=ARXIV_ID), None),
+            ],
+            clients=make_harness_clients(h),
+        )
+    await h.aclose()
+    assert stats.linked == 2 and stats.merged_into_existing == 0
+    a_row = await db_session.get(Citation, a_id)
+    b_row = await db_session.get(Citation, b_id)
+    assert a_row is not None and b_row is not None  # B was not merged away
+    assert a_row.cited_id is not None and b_row.cited_id is not None
+    assert a_row.cited_id != b_row.cited_id
+    cited_a = await db_session.get(Paper, a_row.cited_id)
+    cited_b = await db_session.get(Paper, b_row.cited_id)
+    assert cited_a is not None and cited_a.doi == doi
+    assert cited_b is not None and cited_b.arxiv_id == ARXIV_ID
 
 
 async def test_identifier_stage_contradicting_record_is_not_linked(
