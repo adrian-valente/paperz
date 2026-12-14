@@ -32,8 +32,10 @@ bibliography order:
    deduplicated against existing raw edges by the raw string (and by title containment). The raw
    citation also stores the reference's structured fields — ``raw_title`` / ``raw_year`` /
    ``raw_authors`` (a short display form, :func:`display_authors`) / ``raw_venue`` / ``raw_url``
-   (migration 0014) — filled on creation and on update, so the API can show a title and a link
-   for an unresolved reference.
+   (migration 0014) and ``raw_volume`` / ``raw_first_page`` / ``raw_last_page`` (migration 0024,
+   from the ``biblScope`` details) — filled on creation and on update, so the API can show a
+   title and a link for an unresolved reference and the background job can match it by its
+   citation key.
 
 Re-running is idempotent: existing edges are matched (never duplicated — the unique index on
 ``(citing_id, cited_id)`` is respected by checking first), mentions are deduplicated by sentence,
@@ -217,11 +219,29 @@ def _year_compatible(ref_year: int | None, paper_year: int | None) -> bool:
     return abs(ref_year - paper_year) <= REFERENCE_YEAR_TOLERANCE
 
 
+def _volume_pages_tail(ref: ParsedReference) -> str:
+    """``"<volume>, <first>-<last>"`` of a reference's ``biblScope`` details (en dash built with
+    chr() so the source stays ASCII), or just the volume / the pages when only one is known."""
+    volume = (ref.volume or "").strip()
+    first = (ref.first_page or "").strip()
+    last = (ref.last_page or "").strip()
+    pages = first
+    if first and last and last != first:
+        pages = f"{first}{chr(0x2013)}{last}"
+    elif last and not first:
+        pages = last
+    if volume and pages:
+        return f"{volume}, {pages}"
+    return volume or pages
+
+
 def synthesize_raw_reference(ref: ParsedReference) -> str | None:
     """A deterministic raw reference string for an unresolved reference when GROBID gave none:
     ``Authors (Year). Title. Venue.`` — stable across re-parses, so dedup by raw string works.
-    An author list in the title field is normalized away first
-    (:func:`normalize_parsed_reference`): it stays in the authors part, never the title."""
+    When the reference carries volume/pages (``biblScope``), they follow the venue as printed
+    (``Venue 160, 106-154``), so the string reads like the printed reference. An author list in the
+    title field is normalized away first (:func:`normalize_parsed_reference`): it stays in the
+    authors part, never the title."""
     ref = normalize_parsed_reference(ref)
     parts: list[str] = []
     if ref.authors:
@@ -232,6 +252,12 @@ def synthesize_raw_reference(ref: ParsedReference) -> str | None:
         parts.append(f"({ref.year})")
     if ref.venue:
         parts.append(ref.venue)
+    tail = _volume_pages_tail(ref)
+    if tail:
+        if ref.venue and parts and parts[-1] == ref.venue:
+            parts[-1] = f"{ref.venue} {tail}"
+        else:
+            parts.append(tail)
     return ". ".join(parts) or None
 
 
@@ -409,7 +435,9 @@ def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
     id-less S2 reference) may already carry some of them. Called when a raw citation is created or
     updated by a GROBID parse; ignored for resolved rows (``cited_id`` set). An author list in
     the reference's title field is normalized to authors first
-    (:func:`normalize_parsed_reference`), so it never lands in ``raw_title``."""
+    (:func:`normalize_parsed_reference`), so it never lands in ``raw_title``. The volume and page
+    range (migration 0024) are filled the same way, so a title-less reference keeps its citation
+    details."""
     ref = normalize_parsed_reference(ref)
     if edge.raw_title is None and ref.title:
         edge.raw_title = ref.title  # an empty title string stays NULL, not ''
@@ -421,6 +449,12 @@ def fill_raw_reference_fields(edge: Citation, ref: ParsedReference) -> None:
         edge.raw_venue = ref.venue
     if edge.raw_url is None:
         edge.raw_url = ref.url
+    if edge.raw_volume is None:
+        edge.raw_volume = ref.volume
+    if edge.raw_first_page is None:
+        edge.raw_first_page = ref.first_page
+    if edge.raw_last_page is None:
+        edge.raw_last_page = ref.last_page
 
 
 def context_elements(raw: Any) -> list[dict[str, Any]]:
@@ -643,6 +677,46 @@ def _match_raw_edge(ref: ParsedReference, raw_edges: Sequence[Citation]) -> Cita
     return None
 
 
+def _match_raw_edge_by_key(ref: ParsedReference, raw_edges: Sequence[Citation]) -> Citation | None:
+    """An existing unresolved edge for the same **title-less** reference, matched by its citation
+    details: equal year, venue (canonical) and first-author surname, and — when both sides
+    carry them — equal volume and first page (numeric part). A re-parse whose synthesized raw
+    string gained the ``volume, pages`` tail (R3) must find the edge the previous parse stored
+    under the shorter string, never duplicate it."""
+    from paperz.references.citation_match import first_page_of, normalize_number
+
+    if ref.title or not ref.authors or ref.year is None:
+        return None  # titled references match by title (see _match_raw_edge)
+    venue = canonical_title(ref.venue or "")
+    if not venue:
+        return None
+    surname = author_surname(ref.authors[0])
+    ordered = sorted(raw_edges, key=lambda e: e.id)  # deterministic when several edges match
+    for edge in ordered:
+        if edge.raw_year is not None and edge.raw_year != ref.year:
+            continue
+        edge_venue = canonical_title(edge.raw_venue or "")
+        if not edge_venue or edge_venue != venue:
+            continue
+        edge_surname = author_surname(edge.raw_authors or "")
+        if edge_surname in ("", "anon") or edge_surname != surname:
+            continue
+        if (
+            ref.volume
+            and edge.raw_volume
+            and normalize_number(ref.volume) != normalize_number(edge.raw_volume)
+        ):
+            continue
+        if (
+            ref.first_page
+            and edge.raw_first_page
+            and first_page_of(ref.first_page) != first_page_of(edge.raw_first_page)
+        ):
+            continue
+        return edge
+    return None
+
+
 def _shares_identifier(ids: ExternalIds, paper: Paper) -> bool:
     """Whether the paper carries one of the source's identifiers (the match was by id, not by
     fuzzy title)."""
@@ -816,6 +890,8 @@ async def apply_grobid_references(
                 if existing_raw is None:
                     existing_raw = _match_raw_edge(ref, raw_edges)
                 if existing_raw is None:
+                    existing_raw = _match_raw_edge_by_key(ref, raw_edges)
+                if existing_raw is None:
                     existing_raw = Citation(
                         citing_id=citing.id,
                         cited_id=None,
@@ -827,6 +903,9 @@ async def apply_grobid_references(
                         raw_authors=display_authors(ref.authors),
                         raw_venue=ref.venue,
                         raw_url=ref.url,
+                        raw_volume=ref.volume,
+                        raw_first_page=ref.first_page,
+                        raw_last_page=ref.last_page,
                     )
                     session.add(existing_raw)
                     await session.flush()
@@ -943,6 +1022,8 @@ async def apply_grobid_references(
         existing_raw_edge = next((e for e in raw_edges if e.raw_reference == raw_text), None)
         if existing_raw_edge is None:
             existing_raw_edge = _match_raw_edge(ref, raw_edges)
+        if existing_raw_edge is None:
+            existing_raw_edge = _match_raw_edge_by_key(ref, raw_edges)
         if existing_raw_edge is not None:
             # Update the existing raw citation with the reference's structured fields.
             fill_raw_reference_fields(existing_raw_edge, ref)
@@ -955,12 +1036,16 @@ async def apply_grobid_references(
             raw_reference=raw_text,
             sources=[GROBID_SOURCE],
             contexts=[],
-            # The structured fields of the raw citation (title, year, authors, venue, URL).
+            # The structured fields of the raw citation (title, year, authors, venue, URL,
+            # volume and pages).
             raw_title=ref.title,
             raw_year=ref.year,
             raw_authors=display_authors(ref.authors),
             raw_venue=ref.venue,
             raw_url=ref.url,
+            raw_volume=ref.volume,
+            raw_first_page=ref.first_page,
+            raw_last_page=ref.last_page,
         )
         session.add(new_raw)
         await session.flush()

@@ -22,7 +22,10 @@ shape GROBID produces with ``segmentSentences=1`` and ``teiCoordinates=[s, ref, 
   "arXiv:"/version/category suffix); a CoRR-style ``idno`` without type is read as arXiv. The
   reference's URL is the first http(s) URL of the ``biblStruct`` — the ``target`` of a
   ``<ptr>`` or ``<ref type="url">``, or an ``<idno type="URL">`` — in document order
-  (:func:`_reference_url`). **Table fragments**: GROBID sometimes turns a table row into a
+  (:func:`_reference_url`). Volume and pages come from the ``biblScope`` elements
+  (:func:`_bibl_scopes`): ``unit="volume"``'s text, and ``unit="page"``'s ``from``/``to``
+  attributes (else the text split on a dash) — kept as written, so ``"e1001"`` or ``"S12"``
+  stay text. **Table fragments**: GROBID sometimes turns a table row into a
   ``biblStruct`` (no title, no authors, no year, no ids, mostly numbers and short tokens, e.g.
   "0.82 0.79 91.2"); those are dropped here (:func:`_is_table_fragment`,
   :func:`looks_like_table_row`) — a reference with any identity (title/authors/year/id/URL) is
@@ -394,6 +397,43 @@ def _reference_url(bibl: etree._Element) -> str | None:
     return None
 
 
+#: Dash variants a page range's text can use: hyphen, en dash, em dash (built with chr() so the
+#: source stays ASCII, like ``_DASH_ONLY`` above).
+_PAGE_RANGE_SPLIT_RE = re.compile("[" + _DASH_ONLY + "]")
+
+
+def _bibl_scopes(bibl: etree._Element) -> tuple[str | None, str | None, str | None]:
+    """``(volume, first_page, last_page)`` of a ``biblStruct``, read from its ``biblScope``
+    elements: ``unit="volume"``'s text (kept as written — ``"e1001"`` and ``"S12"`` stay text),
+    and ``unit="page"``'s ``from``/``to`` attributes, else the scope's text split on a dash
+    (hyphen, en or em dash — the first and last numbers of the range)."""
+    volume: str | None = None
+    first_page: str | None = None
+    last_page: str | None = None
+    for scope in bibl.iter("biblScope"):
+        unit = (scope.get("unit") or "").lower()
+        text = " ".join(
+            "".join(t.decode() if isinstance(t, bytes) else t for t in scope.itertext()).split()
+        )
+        if unit in ("volume", "vol"):
+            if text:
+                volume = text
+        elif unit in ("page", "pages", "pp"):
+            # from/to attributes win; else the text split on a dash (hyphen, en or em dash) —
+            # the parts are kept as written, so "S12" or "e1001" stay text.
+            parts = [part.strip(" .,;:") for part in _PAGE_RANGE_SPLIT_RE.split(text)]
+            parts = [part for part in parts if part]
+            if scope.get("from"):
+                first_page = scope.get("from")
+            elif parts:
+                first_page = parts[0]
+            if scope.get("to"):
+                last_page = scope.get("to")
+            elif parts:
+                last_page = parts[-1]
+    return volume, first_page, last_page
+
+
 def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReference:
     key = bibl.get(XML_ID) or f"b{index}"
     analytic = bibl.find(t.tag("analytic"))
@@ -474,6 +514,8 @@ def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReferen
             raw = _norm_text(note)
             break
 
+    volume, first_page, last_page = _bibl_scopes(bibl)
+
     return ParsedReference(
         key=key,
         raw=raw,
@@ -481,6 +523,9 @@ def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReferen
         authors=authors,
         year=year,
         venue=venue,
+        volume=volume,
+        first_page=first_page,
+        last_page=last_page,
         doi=doi,
         arxiv_id=arxiv_id,
         pmid=pmid,

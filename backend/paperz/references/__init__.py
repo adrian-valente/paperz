@@ -28,4 +28,8 @@ through this package, to keep the import graph acyclic (``paperz.parsing.tei`` a
 - :mod:`paperz.references.apply` - applying one LLM verdict (same_work / different_work /
   not_a_reference), including the stub-deletion rule.
 - :mod:`paperz.references.display` - the server-side ``display_title`` of a citation edge.
+- :mod:`paperz.references.citation_match` - the citation-key matcher (R3): matching a raw
+  reference to a candidate work by first-author surname, year, venue, volume and first page —
+  pure functions, no I/O; the ``reference-search`` job feeds it NCBI ECitMatch/ESummary and
+  Crossref candidates.
 """

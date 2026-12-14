@@ -1,7 +1,7 @@
 """The periodic ``reference-search`` job (follow-up round 2026-12-14, reference resolution).
 
-Raw citation edges (``cited_id IS NULL``) that the parse step left ``pending`` are title-searched
-here, **in the background**, never in the parse step. The job works from the stored ``raw_*``
+Raw citation edges (``cited_id IS NULL``) that the parse step left ``pending`` are searched here,
+**in the background**, never in the parse step. The job works from the stored ``raw_*``
 columns only — never from a re-parse:
 
 - **Registration**: a Procrastinate task :data:`REFERENCE_SEARCH_TASK` on its own queue
@@ -13,36 +13,40 @@ columns only — never from a re-parse:
   holds it, the run returns at once. With no pending edge, a run is one cheap query.
 - **Budget per run**: about :data:`REFERENCE_SEARCH_TIME_BUDGET_S` seconds of wall time and
   :data:`REFERENCE_SEARCH_MAX_QUERIES` **real** source queries (cache hits are free; the
-  identifier stage's S2 batch is outside the search budget). The clock is injectable
+  identifier stages' S2 batches are outside the search budget). The clock is injectable
   (:func:`run_reference_search`'s ``now``), so tests never sleep. Each edge is committed as it is
   decided, so a stop keeps the progress.
 - **Order**: edges of library papers first, the most recently added citing paper first, then the
   edge order. For each citing paper with pending edges, the run first does the identifier stage
   for its pending edges that carry an identifier (the edges S2 could not confirm at parse time,
   and every edge marked pending by migration 0023), then reclassifies web / not-searchable
-  edges, then title-searches the rest.
-- **Title search** (:func:`~paperz.pipeline.reference_resolution.search_title`): S2
-  ``search/match`` first; Crossref **only when S2 answered** with no confident match. S2
-  ``SourceUnavailable`` stops the run (the edge stays ``pending``, no Crossref call is made);
-  Crossref ``SourceUnavailable`` stops the run as well (S2's answer is already cached). A
-  permanent ``SourceError`` counts as "no answer from that source". The confident-match rule and
-  the ``refsearch:`` cache (including negative results) are unchanged. A match links with the
-  same rules as the identifier stage; a self-match or no match gives ``no_match``.
-  ``searched_at`` and ``search_attempts`` are updated; an edge whose ``search_attempts`` reaches
-  :data:`MAX_SEARCH_ATTEMPTS` becomes ``no_match``, so a poison edge cannot loop.
+  edges, then searches the rest.
+- **Two searches per edge** (R3, "broad"): a pending edge with a plausible title is
+  **title-searched** first (:func:`~paperz.pipeline.reference_resolution.search_title`: S2
+  ``search/match``, Crossref only when S2 answered; ``SourceUnavailable`` from either stops the
+  run, the edge stays ``pending``; a permanent ``SourceError`` counts as "no answer"). An edge
+  with no plausible title, **or one whose title search ended without a confident match**, is then
+  **key-matched** — collected over the whole run and sent to NCBI ECitMatch in batches
+  (:func:`~paperz.pipeline.reference_resolution.match_edges_by_key`), the found PMIDs checked
+  through one esummary batch, the misses to Crossref ``query.bibliographic`` one by one. Only when
+  both ended without a match does the edge become ``no_match``. The acceptance rule
+  (:func:`paperz.references.citation_match.accept`) decides — a score is never enough — and an
+  accepted DOI/PMID goes through the identifier stage (one S2 batch per run for all accepted
+  ids; an id S2 does not know still links), with the source (``pubmed`` / ``crossref``) recorded
+  on the edge. Answers are cached under ``refsearch:`` keys, negatives included.
 - **After linking**: the papers the run linked that still have ``metadata_fetched_at IS NULL`` go
   through :func:`~paperz.pipeline.steps.reference_metadata.fetch_papers_metadata`, best effort —
   a ``SourceUnavailable`` there leaves them for the backfill.
 - **Event**: :class:`~paperz.contracts.events.ReferencesChanged` (``"paper.references"``) once per
   citing paper whose edges changed, published on the run's session like the other events.
-- **Logs**: one summary line per run.
+- **Logs**: one summary line per run, including "linked by key (PubMed, Crossref)".
 
 The same per-paper code runs synchronously in the
 :mod:`paperz.devtools.resolve_references` devtool.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -55,7 +59,7 @@ from paperz.contracts.domain import SourceName
 from paperz.contracts.events import ReferencesChanged
 from paperz.contracts.pipeline import EventPublisher
 from paperz.contracts.repos import CacheRepo
-from paperz.contracts.sources import SourceClient, SourceUnavailable
+from paperz.contracts.sources import ExternalIds, SourceClient, SourceUnavailable
 from paperz.core.http import utcnow
 from paperz.core.settings import Settings, get_settings
 from paperz.core.source_repos import build_pg_repos
@@ -64,13 +68,19 @@ from paperz.models.papers import Citation, Paper
 from paperz.pipeline.dedup import find_existing
 from paperz.pipeline.reference_resolution import (
     BudgetExhausted,
+    CitationKey,
     SearchBudget,
     _resolved_by_cited,
     classify_raw_edge,
+    edge_citation_key,
     edge_fields,
     edge_identifiers,
+    edge_title,
+    is_plausible_reference_title,
     link_citation_edge,
+    match_edges_by_key,
     resolve_edges_by_identifiers,
+    resolve_pairs_by_ids,
     search_title,
 )
 from paperz.pipeline.steps.reference_metadata import fetch_papers_metadata
@@ -86,11 +96,13 @@ __all__ = [
     "REFERENCE_SEARCH_MAX_QUERIES",
     "REFERENCE_SEARCH_TASK",
     "REFERENCE_SEARCH_TIME_BUDGET_S",
+    "KeyEdge",
     "ReferenceSearchStats",
     "StopRun",
     "mark_library_raw_edges_pending",
     "process_citing_paper",
     "register_reference_search_tasks",
+    "run_key_matches",
     "run_reference_search",
     "select_pending_edges",
 ]
@@ -141,6 +153,10 @@ class ReferenceSearchStats:
     """Linked by an S2 title-search match."""
     linked_crossref: int = 0
     """Linked by a Crossref title-search match."""
+    linked_key_pubmed: int = 0
+    """Linked by the citation-key match accepted on PubMed's own record (ECitMatch + esummary)."""
+    linked_key_crossref: int = 0
+    """Linked by the citation-key match accepted on a Crossref candidate."""
     merged_into_existing: int = 0
     no_match: int = 0
     web: int = 0
@@ -149,11 +165,22 @@ class ReferenceSearchStats:
     queries: int = 0
     """Real source queries issued (cache hits are free)."""
     stop_reason: str | None = None
-    """Why the run stopped early: a source name (``s2``/``crossref`` unavailable) or ``budget``."""
+    """Why the run stopped early: a source name (``s2``/``crossref``/``pubmed`` unavailable)
+    or ``budget``."""
     metadata_fetched: int = 0
     """Linked papers whose metadata the post-run fetch filled."""
     linked_paper_ids: set[UUID] = field(default_factory=set)
     """Cited papers this run linked (for the metadata fetch)."""
+
+
+@dataclass
+class KeyEdge:
+    """A pending edge collected for the run's citation-key match phase."""
+
+    citing: Paper
+    edge: Citation
+    title_searched: bool
+    """The title search already ran (and counted one attempt) for this edge in this run."""
 
 
 async def select_pending_edges(session: AsyncSession) -> list[tuple[Citation, Paper]]:
@@ -212,14 +239,18 @@ async def process_citing_paper(
     budget: SearchBudget,
     now: Callable[[], datetime],
     stats: ReferenceSearchStats,
+    key_edges: list[KeyEdge] | None = None,
 ) -> None:
     """Process one citing paper's pending raw ``edges``: the identifier stage for the edges
-    that carry an identifier, then reclassification, then the title search of the rest. Each
-    decided edge is committed at once; a citing paper whose edges changed gets one
+    that carry an identifier, then reclassification, then the search of the rest — the title
+    search for edges with a plausible title, and (collected into ``key_edges``, matched later in
+    one batch by :func:`run_key_matches`) the citation key of the edges without one, plus of the
+    edges whose title search ended without a confident match. Each decided edge is committed at
+    once; a citing paper whose edges changed gets one
     :class:`~paperz.contracts.events.ReferencesChanged` event.
 
-    Raises :class:`StopRun` when S2 (identifier batch or title search) is unavailable or the
-    budget is exhausted — the caller stops the run; the current edge stays ``pending``.
+    Raises :class:`StopRun` when a source is unavailable or the budget is exhausted — the
+    caller stops the run; the current edge stays ``pending``.
     """
     # This function commits per decided edge; expired ORM objects would then lazy-load in async
     # context, so keep the session's objects fresh across those commits (the production
@@ -268,7 +299,8 @@ async def process_citing_paper(
                 await session.commit()
                 changed = True
 
-        # 3. Title-search the remaining pending edges.
+        # 3. Search the remaining pending edges: the title search when there is a plausible
+        # title, else straight to the key match (collected for the run's batched phase).
         resolved_by_cited = await _resolved_by_cited(session, citing.id)
         for edge_id, edge in zip(edge_ids, edges, strict=True):
             if edge_id in decided or edge.cited_id is not None:
@@ -282,6 +314,21 @@ async def process_citing_paper(
                 await session.commit()
                 stats.no_match += 1
                 changed = True
+                continue
+            title = edge_title(edge)
+            has_title = bool(title) and is_plausible_reference_title(title)
+            key = None if has_title else edge_citation_key(edge)
+            if not has_title:
+                if key is None:
+                    # No plausible title and no usable key (reached only when the
+                    # reclassification above could not run): not searchable.
+                    edge.search_status = ReferenceSearchStatus.NOT_SEARCHABLE
+                    await session.commit()
+                    stats.not_searchable += 1
+                    changed = True
+                    continue
+                if key_edges is not None:
+                    key_edges.append(KeyEdge(citing=citing, edge=edge, title_searched=False))
                 continue
             try:
                 fields = edge_fields(edge)
@@ -326,6 +373,13 @@ async def process_citing_paper(
                 elif outcome == "merged":
                     stats.merged_into_existing += 1
                 changed = True
+            elif key_edges is not None and edge_citation_key(edge) is not None:
+                # The title search ended without a confident match: the key match gets a chance
+                # (broad scope) before the edge becomes no_match.
+                key_edges.append(KeyEdge(citing=citing, edge=edge, title_searched=True))
+                await session.commit()
+                changed = True
+                continue
             else:
                 # No match, or a self-match: no_match.
                 edge.search_status = ReferenceSearchStatus.NO_MATCH
@@ -335,6 +389,138 @@ async def process_citing_paper(
 
         if changed and publish is not None:
             await publish(ReferencesChanged(paper_id=citing.id))
+            await session.commit()
+        session.sync_session.expire_on_commit = expire_on_commit
+    finally:
+        session.sync_session.expire_on_commit = expire_on_commit
+
+
+async def run_key_matches(
+    session: AsyncSession,
+    *,
+    key_edges: Sequence[KeyEdge],
+    clients: Mapping[SourceName, SourceClient],
+    cache: CacheRepo | None,
+    publish: EventPublisher | None,
+    budget: SearchBudget,
+    now: Callable[[], datetime],
+    stats: ReferenceSearchStats,
+) -> None:
+    """The run's citation-key match phase: the collected ``key_edges`` (title-less edges with a
+    usable key, plus edges whose title search ended without a confident match) are matched in
+    one batch — ECitMatch (batched) + the esummary record check, then Crossref one by one for the
+    misses (:func:`~paperz.pipeline.reference_resolution.match_edges_by_key`). Accepted ids go
+    through the identifier stage with **one S2 batch for all of them** and are linked with the
+    source (``pubmed`` / ``crossref``) recorded on the edge; unmatched edges with a definite
+    answer become ``no_match`` (attempt counted unless the title search already did). Each decided
+    edge is committed at once; each citing paper whose edges changed gets one
+    :class:`~paperz.contracts.events.ReferencesChanged` event.
+
+    Raises :class:`StopRun` when a source is unavailable or the budget is exhausted — the current
+    edge stays ``pending``.
+    """
+    expire_on_commit = session.sync_session.expire_on_commit
+    session.sync_session.expire_on_commit = False
+    try:
+        items: list[tuple[Citation, CitationKey]] = []
+        by_edge: dict[UUID, KeyEdge] = {}
+        for key_edge in key_edges:
+            edge = key_edge.edge
+            if edge.cited_id is not None or edge.search_status is not ReferenceSearchStatus.PENDING:
+                continue
+            if edge.search_attempts >= MAX_SEARCH_ATTEMPTS and not key_edge.title_searched:
+                # A poison edge: no query, no_match for good.
+                edge.search_status = ReferenceSearchStatus.NO_MATCH
+                edge.searched_at = now()
+                await session.commit()
+                stats.no_match += 1
+                continue
+            key = edge_citation_key(edge)
+            if key is None:
+                continue
+            items.append((edge, key))
+            by_edge[edge.id] = key_edge
+        if not items:
+            return
+        edge_by_id = {edge.id: edge for edge, _key in items}
+        pubmed = clients.get(SourceName.PUBMED)
+        crossref = clients.get(SourceName.CROSSREF)
+        try:
+            matches, definite = await match_edges_by_key(
+                items, pubmed=pubmed, crossref=crossref, cache=cache, budget=budget
+            )
+        except SourceUnavailable as exc:
+            await session.commit()
+            raise StopRun(exc.source.value) from exc
+        except BudgetExhausted:
+            await session.commit()
+            raise StopRun("budget") from None
+
+        changed_papers: set[UUID] = set()
+        # Link the accepted matches through the identifier stage (one S2 batch for all ids).
+        pairs: list[tuple[Paper, Citation, ExternalIds, str]] = [
+            (
+                by_edge[match.edge_id].citing,
+                edge_by_id[match.edge_id],
+                match.ids,
+                match.source,
+            )
+            for match in matches.values()
+        ]
+        id_stats = None
+        if pairs:
+            id_stats = await resolve_pairs_by_ids(session, pairs=pairs, clients=clients, now=now())
+            stats.linked_paper_ids |= id_stats.linked_cited_ids
+            stats.linked_by_id += id_stats.linked
+            stats.merged_into_existing += id_stats.merged_into_existing
+            for match in matches.values():
+                if match.edge_id in id_stats.self_skipped_ids:
+                    continue  # a self-citation: not a link
+                if match.edge_id not in id_stats.decided:
+                    continue  # the identifier stage refused the link (contradicting written title)
+                if match.source == SourceName.PUBMED.value:
+                    stats.linked_key_pubmed += 1
+                else:
+                    stats.linked_key_crossref += 1
+            if id_stats.s2_unavailable:
+                await session.commit()
+                raise StopRun(SourceName.S2.value)
+            await session.commit()
+            for citing, _edge, _ids, _source in pairs:
+                changed_papers.add(citing.id)
+
+        # The edges the key match did not link: a self-match or no match with a definite answer
+        # -> no_match; no answer -> stays pending. The attempt is counted once per run (the
+        # title search already counted it when it ran).
+        for edge, _key in items:
+            key_edge = by_edge[edge.id]
+            if edge.id in matches:
+                if id_stats is not None and edge.id in id_stats.decided:
+                    if edge.id in id_stats.self_skipped_ids and (
+                        edge.search_status is ReferenceSearchStatus.PENDING
+                    ):
+                        # A self-match: no_match, like the title path.
+                        edge.search_status = ReferenceSearchStatus.NO_MATCH
+                        stats.no_match += 1
+                        if not key_edge.title_searched:
+                            edge.searched_at = now()
+                            edge.search_attempts += 1
+                        await session.commit()
+                        changed_papers.add(key_edge.citing.id)
+                    continue  # linked, merged away, or handled above
+                continue
+            if not key_edge.title_searched:
+                edge.searched_at = now()
+                edge.search_attempts += 1
+            if definite and edge.search_status is ReferenceSearchStatus.PENDING:
+                edge.search_status = ReferenceSearchStatus.NO_MATCH
+                stats.no_match += 1
+            await session.commit()
+            changed_papers.add(key_edge.citing.id)
+
+        if changed_papers and publish is not None:
+            for paper_id in sorted(changed_papers):
+                await publish(ReferencesChanged(paper_id=paper_id))
             await session.commit()
         session.sync_session.expire_on_commit = expire_on_commit
     finally:
@@ -391,6 +577,7 @@ async def run_reference_search(
         for edge, paper in rows:
             entry = by_paper.setdefault(paper.id, (paper, []))
             entry[1].append(edge)
+        key_edges: list[KeyEdge] = []
         for _paper_id, (citing, edges) in by_paper.items():
             try:
                 await process_citing_paper(
@@ -403,10 +590,28 @@ async def run_reference_search(
                     budget=budget,
                     now=now,
                     stats=stats,
+                    key_edges=key_edges,
                 )
             except StopRun as stop:
                 stats.stop_reason = stop.reason
                 break
+        # The citation-key match phase: one batch over all the run's key-match edges (title-less
+        # edges with a usable key, and edges whose title search ended without a confident
+        # match), unless the run already stopped.
+        if stats.stop_reason is None and key_edges:
+            try:
+                await run_key_matches(
+                    session,
+                    key_edges=key_edges,
+                    clients=clients,
+                    cache=cache,
+                    publish=publish,
+                    budget=budget,
+                    now=now,
+                    stats=stats,
+                )
+            except StopRun as stop:
+                stats.stop_reason = stop.reason
         stats.queries = budget.queries
         stats.pending_left = len(await select_pending_edges(session))
 
@@ -442,13 +647,15 @@ async def run_reference_search(
                     )
         logger.info(
             "reference-search run: %d paper(s), %d edge(s): %d linked by id, %d by S2, %d by "
-            "Crossref, %d merged, %d no_match, %d web, %d not_searchable, %d pending left, %d "
-            "queries%s%s",
+            "Crossref, linked by key (PubMed %d, Crossref %d), %d merged, %d no_match, %d web, "
+            "%d not_searchable, %d pending left, %d queries%s%s",
             stats.papers,
             stats.edges,
             stats.linked_by_id,
             stats.linked_s2,
             stats.linked_crossref,
+            stats.linked_key_pubmed,
+            stats.linked_key_crossref,
             stats.merged_into_existing,
             stats.no_match,
             stats.web,

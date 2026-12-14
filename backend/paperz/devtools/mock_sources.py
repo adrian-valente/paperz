@@ -50,11 +50,14 @@ deterministic generator keyed on a hash of the identifier instead:
   ``references.*``, each paper object also carries its reference list **embedded** as bare paper
   objects — derived from the recorded ``/references`` fixture for that id when one exists, else
   from the synthetic generator);
-- Crossref ``/works/{doi}``, ``/works?query.bibliographic`` (always no match) and
+- Crossref ``/works/{doi}``, ``/works?query.bibliographic`` (always no match — this endpoint
+  also answers the R3 citation-candidates method) and
   ``/works?filter=alternative-id:<PII>`` (exactly one synthetic work whose DOI derives from the
   PII; Elsevier PII URLs are resolved through this filter), arXiv ``/api/query``, bioRxiv
-  ``/details/...``, NCBI ``esummary``/``efetch``, Europe PMC ``/search``, Unpaywall ``/v2/{doi}``,
-  DataCite ``/dois/{doi}`` (a deterministic synthetic record for the
+  ``/details/...``, NCBI ``esummary``/``efetch``/**``ecitmatch``** (R3 citation-key match:
+  ``NOT_FOUND`` for every citation except the one demo title-less reference, which gets a
+  synthetic PMID whose esummary record passes the acceptance rule), Europe PMC ``/search``,
+  Unpaywall ``/v2/{doi}``, DataCite ``/dois/{doi}`` (a deterministic synthetic record for the
   :data:`SYNTHETIC_DATACITE_DOI_PREFIX` DOIs, 404 otherwise);
 - any other unknown GET gets a landing page whose ``citation_doi`` meta tag
   :func:`paperz.pipeline.resolve_url.resolve_unresolved_url` can read.
@@ -102,6 +105,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from paperz.contracts.blobstore import sha256_hex
 from paperz.core.http import SENSITIVE_QUERY_PARAMS
 from paperz.devtools.mock_grobid import (
+    DEMO_KEY_AUTHORS,
+    DEMO_KEY_FIRST_PAGE,
+    DEMO_KEY_LAST_PAGE,
+    DEMO_KEY_PMID,
+    DEMO_KEY_VENUE,
+    DEMO_KEY_VOLUME,
+    DEMO_KEY_YEAR,
     SYNTH_TITLE_WORDS,
     SyntheticDocument,
     attach_grobid_routes,
@@ -754,14 +764,64 @@ def synthetic_esummary(db: str, ids: list[str]) -> dict[str, Any]:
         record: dict[str, Any] = {
             "title": _synthetic_title(seed),
             "journal_title": _synthetic_venue(seed),
+            "fulljournalname": f"Full {_synthetic_venue(seed)}",
             "pubdate": f"{_synthetic_year(seed)} Mar 5",
             "authors": [{"name": name} for name in _synthetic_author_names(seed)],
+            "volume": str(1 + _synth_int(seed + "#vol") % 200),
+            "pages": f"{1 + _synth_int(seed + '#pg') % 500}-{9 + _synth_int(seed + '#pg2') % 500}",
             "articleids": article_ids,
         }
         if db == "pubmed":
             record["source"] = _synthetic_venue(seed)
+        if uid == DEMO_KEY_PMID:
+            # R3: the demo title-less reference's ECitMatch hit — a record that passes the
+            # acceptance rule (surname, year, volume, pages, journal + ISO abbreviation).
+            record.update(
+                {
+                    "title": _synthetic_title(f"esummary:pubmed:{DEMO_KEY_PMID}#title"),
+                    "source": "J Mock Physiol",
+                    "fulljournalname": DEMO_KEY_VENUE,
+                    "pubdate": f"{DEMO_KEY_YEAR} Mar 5",
+                    "authors": [
+                        {"name": f"{name.split()[-1]} {name.split()[0][0]}"}
+                        for name in DEMO_KEY_AUTHORS
+                    ],
+                    "volume": DEMO_KEY_VOLUME,
+                    "pages": f"{DEMO_KEY_FIRST_PAGE}-{DEMO_KEY_LAST_PAGE}",
+                }
+            )
         result[uid] = record
     return {"result": result}
+
+
+def synthetic_ecitmatch(bdata: str) -> str:
+    """An NCBI ``ecitmatch.cgi`` answer for the ``bdata`` citation lines: one output line per
+    input line (the input echoed with the PMID appended in the rightmost field), ``NOT_FOUND``
+    for every miss — plus the one synthetic hit: the R3 demo title-less reference, answered
+    with :data:`~paperz.devtools.mock_grobid.DEMO_KEY_PMID`."""
+    from paperz.sources.pubmed import journal_for_ecitmatch
+
+    out: list[str] = []
+    for line in bdata.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("|")
+        journal = parts[0].strip().lower() if len(parts) > 0 else ""
+        year = parts[1].strip() if len(parts) > 1 else ""
+        volume = parts[2].strip() if len(parts) > 2 else ""
+        first_page = parts[3].strip() if len(parts) > 3 else ""
+        author = parts[4].strip().lower() if len(parts) > 4 else ""
+        answer = "NOT_FOUND"
+        if (
+            journal == journal_for_ecitmatch(DEMO_KEY_VENUE).lower()
+            and year == str(DEMO_KEY_YEAR)
+            and volume == DEMO_KEY_VOLUME
+            and first_page == DEMO_KEY_FIRST_PAGE
+            and author == DEMO_KEY_AUTHORS[0].split()[-1].lower()
+        ):
+            answer = DEMO_KEY_PMID
+        out.append(f"{line}{answer}")
+    return "\n".join(out) + ("\n" if out else "")
 
 
 def synthetic_efetch(pmid: str) -> str:
@@ -939,6 +999,13 @@ async def synthetic_dispatch(
     elif host == EUTILS_HOST and path.endswith("esummary.fcgi"):
         ids = [part for part in params.get("id", "").split(",") if part]
         return JSONResponse(synthetic_esummary(params.get("db", "pubmed"), ids))
+    elif host == EUTILS_HOST and path.endswith("ecitmatch.cgi"):
+        # R3: the citation-key match (NOT_FOUND by default, one synthetic hit — see
+        # synthetic_ecitmatch).
+        return Response(
+            content=synthetic_ecitmatch(params.get("bdata", "")),
+            media_type="application/xml",
+        )
     elif host == EUTILS_HOST and path.endswith("efetch.fcgi"):
         ids = [part for part in params.get("id", "").split(",") if part]
         return Response(

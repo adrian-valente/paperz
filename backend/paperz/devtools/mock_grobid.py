@@ -45,9 +45,17 @@ __all__ = [
     "DEMO_ARXIV_LINK_TITLE",
     "DEMO_ARXIV_URL",
     "DEMO_GITHUB_URL",
+    "DEMO_KEY_AUTHORS",
+    "DEMO_KEY_FIRST_PAGE",
+    "DEMO_KEY_LAST_PAGE",
+    "DEMO_KEY_PMID",
+    "DEMO_KEY_VENUE",
+    "DEMO_KEY_VOLUME",
+    "DEMO_KEY_YEAR",
     "DEMO_TITLE_ONLY_TITLE",
     "DEMO_WEB_TITLE",
     "GROBID_API_PATHS",
+    "ReferenceSpec",
     "SyntheticDocument",
     "SyntheticLine",
     "TeiEntry",
@@ -404,22 +412,69 @@ DEMO_WEB_TITLE = "Notes on deterministic mock references (engineering blog)"
 #: (its year is the mock S2 search/match answer's year for that title, so the match is confident).
 DEMO_TITLE_ONLY_TITLE = "A title-only synthetic reference about retrieval evaluation"
 
+#: R3: the demo **title-less journal reference** (volume and pages included), matched by its
+#: citation key — the mock sources answer its ECitMatch line with :data:`DEMO_KEY_PMID`, whose
+#: esummary record passes the acceptance rule, so the job links it by PMID through the S2 batch.
+DEMO_KEY_AUTHORS = ["Grace Hopper", "Alan Turing"]
+DEMO_KEY_YEAR = 2019
+DEMO_KEY_VENUE = "Journal of Mock Physiology"
+DEMO_KEY_VOLUME = "42"
+DEMO_KEY_FIRST_PAGE = "101"
+DEMO_KEY_LAST_PAGE = "112"
+DEMO_KEY_PMID = "88000001"
+
 
 def is_demo_reference_seed(seed: str) -> bool:
-    """Whether the synthetic document for ``seed`` carries the three demo references (one seed in
+    """Whether the synthetic document for ``seed`` carries the demo references (one seed in
     five, deterministically). The E2E seed paper with them is the OA DOI
     ``10.9999/paperz-r1-demo-1`` (its PDF URL is the seed)."""
     return synth_int(f"refdemo:{seed}") % 5 == 0
 
 
-def _demo_reference_specs() -> list[tuple[str, list[str], int | None, str | None, str, str | None]]:
-    """The demo references as ``(title, authors, year, doi, venue, url)`` specs."""
+#: A reference spec: ``(title, authors, year, doi, venue, url, volume, first_page, last_page)``
+#: — ``title`` ``None`` renders an empty analytic title (a title-less reference), and the last
+#: three are the ``biblScope`` details.
+ReferenceSpec = tuple[
+    "str | None",
+    list[str],
+    "int | None",
+    "str | None",
+    str,
+    "str | None",
+    "str | None",
+    "str | None",
+    "str | None",
+]
+
+
+def _demo_reference_specs() -> list[ReferenceSpec]:
+    """The demo references as specs (see :data:`ReferenceSpec`)."""
     search_seed = f"search:{' '.join(DEMO_TITLE_ONLY_TITLE.split()).lower()}"
     return [
         # arXiv link only: linked by the identifier stage (one S2 batch call knows the id).
-        (DEMO_ARXIV_LINK_TITLE, ["Grace Hopper"], 2024, None, "arXiv preprint", DEMO_ARXIV_URL),
+        (
+            DEMO_ARXIV_LINK_TITLE,
+            ["Grace Hopper"],
+            2024,
+            None,
+            "arXiv preprint",
+            DEMO_ARXIV_URL,
+            None,
+            None,
+            None,
+        ),
         # a web reference: never searched, shown as written with its domain and an Open link.
-        (DEMO_WEB_TITLE, ["Mock Author"], 2025, None, "GitHub repository", DEMO_GITHUB_URL),
+        (
+            DEMO_WEB_TITLE,
+            ["Mock Author"],
+            2025,
+            None,
+            "GitHub repository",
+            DEMO_GITHUB_URL,
+            None,
+            None,
+            None,
+        ),
         # title-only: pending at parse, linked by the background job's S2 title search.
         (
             DEMO_TITLE_ONLY_TITLE,
@@ -428,6 +483,22 @@ def _demo_reference_specs() -> list[tuple[str, list[str], int | None, str | None
             None,
             "Workshop on Mock Evaluation",
             None,
+            None,
+            None,
+            None,
+        ),
+        # R3: title-less journal reference with volume and pages: pending at parse, matched by
+        # citation key (ECitMatch hit in the mock sources) and linked by PMID.
+        (
+            None,
+            DEMO_KEY_AUTHORS,
+            DEMO_KEY_YEAR,
+            None,
+            DEMO_KEY_VENUE,
+            None,
+            DEMO_KEY_VOLUME,
+            DEMO_KEY_FIRST_PAGE,
+            DEMO_KEY_LAST_PAGE,
         ),
     ]
 
@@ -504,20 +575,18 @@ def synthetic_tei(
     references = (
         reference_factory(seed) if reference_factory is not None else _generic_references(seed)
     )
-    # Reference specs as (title, authors, year, doi, venue, url); the demo references come
-    # first for a demo seed (one in five), so their keys are b0..b2.
-    specs: list[tuple[str, list[str], int | None, str | None, str, str | None]] = (
+    # Reference specs (see ReferenceSpec); the demo references come first for a demo seed (one in
+    # five), so their keys are b0..b3.
+    specs: list[ReferenceSpec] = (
         list(_demo_reference_specs()) if is_demo_reference_seed(seed) else []
     )
     for item in references[:8]:
         title, authors, year, doi, venue = _reference_fields(item)
-        specs.append((title, authors, year, doi, venue, None))
+        specs.append((title, authors, year, doi, venue, None, None, None, None))
     if not specs:
         title, authors, year, doi, venue = _reference_fields({})
-        specs.append((title, authors, year, doi, venue, None))
-    refs: list[tuple[str, str, list[str], int | None, str | None, str, str | None]] = [
-        (f"b{i}", *spec) for i, spec in enumerate(specs)
-    ]
+        specs.append((title, authors, year, doi, venue, None, None, None, None))
+    refs: list[tuple[str, *ReferenceSpec]] = [(f"b{i}", *spec) for i, spec in enumerate(specs)]
     document = synthetic_document(seed, ref_keys=[ref[0] for ref in refs])
 
     def sentence_xml(page: int, line: SyntheticLine) -> str:
@@ -549,7 +618,18 @@ def synthetic_tei(
         section_bodies.append(f"<div>{head_xml}<p>{sentences}</p></div>")
 
     bibl_entries: list[str] = []
-    for key, ref_title, authors, ref_year, doi, venue, ref_url in refs:
+    for (
+        key,
+        ref_title,
+        authors,
+        ref_year,
+        doi,
+        venue,
+        ref_url,
+        volume,
+        first_page,
+        last_page,
+    ) in refs:
         author_xml = "".join(
             f'<author><persName><forename type="first">{_xml_escape(name.split()[0])}</forename>'
             f"<surname>{_xml_escape(name.split()[-1])}</surname></persName></author>"
@@ -557,13 +637,32 @@ def synthetic_tei(
         )
         doi_xml = f'<idno type="DOI">{_xml_escape(doi)}</idno>' if doi else ""
         url_xml = f'<ptr target="{_xml_escape(ref_url)}"/>' if ref_url else ""
-        analytic = (
-            f'<analytic><title level="a" type="main">{_xml_escape(ref_title)}</title>'
-            f"{author_xml}</analytic>"
+        # A title-less reference (R3 demo): an empty analytic title, so the parser keeps
+        # title=None and the venue in the monogr — the PNAS-style shape.
+        title_xml = (
+            f'<title level="a" type="main">{_xml_escape(ref_title)}</title>'
+            if ref_title is not None
+            else '<title level="a" type="main"></title>'
         )
+        analytic = f"<analytic>{title_xml}{author_xml}</analytic>"
+        scopes_xml = ""
+        if volume:
+            scopes_xml += f'<biblScope unit="volume">{_xml_escape(volume)}</biblScope>'
+        if first_page or last_page:
+            attrs = ""
+            if first_page:
+                attrs += f' from="{_xml_escape(first_page)}"'
+            if last_page:
+                attrs += f' to="{_xml_escape(last_page)}"'
+            text = (
+                f"{first_page}-{last_page}"
+                if first_page and last_page
+                else (first_page or last_page or "")
+            )
+            scopes_xml += f'<biblScope unit="page"{attrs}>{_xml_escape(text)}</biblScope>'
         imprint = (
             f'<imprint><date type="published" when="{ref_year or document.year}">'
-            f"{ref_year or document.year}</date></imprint>"
+            f"{ref_year or document.year}</date>{scopes_xml}</imprint>"
         )
         bibl_entries.append(
             f'<biblStruct status="extracted" xml:id="{key}">'

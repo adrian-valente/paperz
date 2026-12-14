@@ -31,6 +31,7 @@ from paperz.contracts.sources import (
     SourceRef,
 )
 from paperz.core.http import SourceHttpClient
+from paperz.references.citation_match import CitationCandidate, first_page_of, normalize_surname
 from paperz.sources.base import BaseSourceClient, element_text
 
 BASE_URL = "https://api.crossref.org"
@@ -41,6 +42,10 @@ SEARCH_ROWS_DEFAULT = 5
 #: Default number of works an alternative-id (PII) lookup returns: 2, so an ambiguous answer
 #: (more than one matching work) is detectable and can be rejected by the caller.
 ALTERNATIVE_ID_ROWS_DEFAULT = 2
+
+#: Number of candidates the citation-key search asks for (R3): the matcher walks them in rank
+#: order and accepts the first that passes the acceptance rule.
+CITATION_CANDIDATES_ROWS = 3
 
 
 def _strip_jats(abstract: str) -> str:
@@ -132,6 +137,39 @@ def _item_to_paper(item: dict[str, Any]) -> SourcePaper:
         year=_year_of(item.get("issued")),
         venue=containers[0] if containers and isinstance(containers[0], str) else None,
         landing_url=landing,
+    )
+
+
+def _item_to_candidate(item: dict[str, Any]) -> CitationCandidate:
+    """Map one ``/works`` list item to a :class:`CitationCandidate` for the citation-key matcher
+    (R3): DOI, title, issued year, author surnames in order (normalized), volume, first page of
+    the page range, the container titles and short container titles, and Crossref's score (carried
+    for reporting only — the acceptance rule never uses it)."""
+    doi = item.get("DOI")
+    titles = item.get("title") or []
+    surnames = tuple(
+        normalize_surname(author["family"])
+        for author in item.get("author") or []
+        if isinstance(author, dict) and isinstance(author.get("family"), str) and author["family"]
+    )
+    containers = tuple(
+        value
+        for key in ("container-title", "short-container-title")
+        for value in item.get(key) or []
+        if isinstance(value, str) and value
+    )
+    pages = item.get("page")
+    score = item.get("score")
+    return CitationCandidate(
+        source=SourceName.CROSSREF.value,
+        doi=doi.lower() if isinstance(doi, str) and doi else None,
+        title=titles[0] if titles and isinstance(titles[0], str) else None,
+        year=_year_of(item.get("issued")),
+        surnames=surnames,
+        volume=item.get("volume") if isinstance(item.get("volume"), str) else None,
+        first_page=first_page_of(pages) if isinstance(pages, str) else None,
+        containers=containers,
+        score=float(score) if isinstance(score, (int, float)) else None,
     )
 
 
@@ -335,3 +373,41 @@ class CrossrefClient(BaseSourceClient):
                 SourceName.CROSSREF, "GET /works?filter=alternative-id: malformed response"
             )
         return [_item_to_paper(item) for item in items if isinstance(item, dict)]
+
+    async def citation_candidates(
+        self, query: str, *, rows: int = CITATION_CANDIDATES_ROWS
+    ) -> list[CitationCandidate]:
+        """``GET /works?query.bibliographic=<query>&rows=<rows>`` — **typed citation candidates**
+        for the citation-key matcher (R3): each hit as a
+        :class:`~paperz.references.citation_match.CitationCandidate` (DOI, title, year, author
+        surnames in order, volume, first page, container titles, short container titles, score), in
+        Crossref's relevance order. ``query`` is the reference as written, with volume and pages
+        (:func:`paperz.references.citation_match.build_bibliographic_query`).
+
+        Goes through the same HTTP layer as every other call (rate limit, response cache, polite
+        ``mailto``). Unlike :meth:`search_bibliographic`, items without a DOI are kept too — the
+        matcher decides on the citation details, not on the DOI. 404 → ``[]``.
+        """
+        response = await self._http.request(
+            "GET",
+            f"{self._base_url}/works",
+            params={**self._params(), "query.bibliographic": query, "rows": str(rows)},
+        )
+        if response.status_code == 404:
+            return []
+        if not 200 <= response.status_code < 300:
+            raise SourceError(
+                SourceName.CROSSREF,
+                f"GET /works?query.bibliographic -> HTTP {response.status_code}",
+            )
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise SourceError(
+                SourceName.CROSSREF, f"GET /works?query.bibliographic: invalid JSON ({exc})"
+            ) from exc
+        message = data.get("message") if isinstance(data, dict) else None
+        items = message.get("items") if isinstance(message, dict) else None
+        if not isinstance(items, list):
+            raise SourceError(SourceName.CROSSREF, "GET /works: malformed response")
+        return [_item_to_candidate(item) for item in items if isinstance(item, dict)]

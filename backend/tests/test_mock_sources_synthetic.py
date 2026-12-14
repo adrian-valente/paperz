@@ -388,3 +388,68 @@ def test_synthetic_titles_do_not_fuzzy_collide() -> None:
     for i, a in enumerate(titles):
         for b in titles[i + 1 :]:
             assert _trgm_similarity(a, b) < 0.9, (a, b)
+
+
+async def test_synthetic_ecitmatch_answers_not_found_except_the_demo_citation() -> None:
+    """R3: the mock answers NCBI ECitMatch with ``NOT_FOUND`` by default, plus one synthetic
+    hit — the demo title-less reference (b3 of the demo seed) gets
+    :data:`~paperz.devtools.mock_grobid.DEMO_KEY_PMID`, whose esummary record passes the
+    acceptance rule."""
+    from paperz.devtools.mock_grobid import (
+        DEMO_KEY_FIRST_PAGE,
+        DEMO_KEY_PMID,
+        DEMO_KEY_VENUE,
+        DEMO_KEY_VOLUME,
+        DEMO_KEY_YEAR,
+    )
+    from paperz.devtools.mock_sources import synthetic_ecitmatch
+    from paperz.sources.pubmed import journal_for_ecitmatch
+
+    app = create_app(synthetic=True)
+    async with asgi_client(app) as client:
+        demo_line = (
+            f"{journal_for_ecitmatch(DEMO_KEY_VENUE)}|{DEMO_KEY_YEAR}|{DEMO_KEY_VOLUME}"
+            f"|{DEMO_KEY_FIRST_PAGE}|hopper|ref-demo|"
+        )
+        other_line = "Science|1971|171|701|shepard|ref-other|"
+        response = await client.get(
+            f"/_/eutils.ncbi.nlm.nih.gov/entrez/eutils/ecitmatch.cgi"
+            f"?db=pubmed&retmode=xml&bdata={demo_line}%0A{other_line}"
+        )
+    assert response.status_code == 200
+    lines = response.text.strip().splitlines()
+    assert lines == [f"{demo_line}{DEMO_KEY_PMID}", f"{other_line}NOT_FOUND"]
+    # the generator agrees with the endpoint
+    assert synthetic_ecitmatch(f"{demo_line}\n{other_line}\n") == response.text
+
+    # the demo PMID's esummary record passes the acceptance rule: surname/year/volume/page
+    # match the demo reference, and the journal is there with its ISO abbreviation
+    app = create_app(synthetic=True)
+    async with asgi_client(app) as client:
+        esummary = await client.get(
+            f"/_/eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id={DEMO_KEY_PMID}"
+        )
+    record = esummary.json()["result"][DEMO_KEY_PMID]
+    assert record["volume"] == DEMO_KEY_VOLUME
+    assert record["pages"] == f"{DEMO_KEY_FIRST_PAGE}-112"
+    assert record["pubdate"].startswith(str(DEMO_KEY_YEAR))
+    assert record["source"] == "J Mock Physiol"
+    assert record["fulljournalname"] == DEMO_KEY_VENUE
+    assert [a["name"] for a in record["authors"]] == ["Hopper G", "Turing A"]
+    # and the acceptance rule accepts it for the demo reference's key
+    from paperz.references.citation_match import accept, citation_key
+    from paperz.sources.pubmed import PubMedClient, _pubmed_surname
+
+    key = citation_key(
+        first_author="Grace Hopper",
+        authors=["Grace Hopper", "Alan Turing"],
+        year=DEMO_KEY_YEAR,
+        venue=DEMO_KEY_VENUE,
+        volume=DEMO_KEY_VOLUME,
+        first_page=DEMO_KEY_FIRST_PAGE,
+    )
+    assert key is not None
+    candidate = PubMedClient.__new__(PubMedClient)  # _record_to_candidate is pure mapping
+    mapped = PubMedClient._record_to_candidate(candidate, record, DEMO_KEY_PMID)
+    assert accept(key, [mapped]) is mapped
+    assert mapped.surnames == tuple(_pubmed_surname(a["name"]) for a in record["authors"])

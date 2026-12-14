@@ -272,6 +272,13 @@ class Citation(Base):
     reference) and backfilled from ``raw_reference`` by 0014; for resolved rows
     (``cited_id`` set) they may stay NULL — the API falls back to the cited paper's metadata.
 
+    Migration 0024 (R3, citation details): ``raw_volume`` / ``raw_first_page`` /
+    ``raw_last_page`` — the volume and page range GROBID wrote in the reference's
+    ``biblScope`` (kept as text), filled where NULL by
+    :func:`paperz.pipeline.references.fill_raw_reference_fields` and wherever raw edges are
+    created; the backfill devtool ``paperz.devtools.backfill_reference_details`` fills them
+    from the stored TEI. They feed the citation key the ``reference-search`` job matches with.
+
     Migration 0023 (follow-up round 2026-12-14, reference resolution): ``search_status`` /
     ``search_attempts`` / ``searched_at`` track the background ``reference-search`` job's work on
     a raw edge. ``search_status`` is NULL for linked edges and for raw edges of non-library
@@ -310,6 +317,10 @@ class Citation(Base):
     raw_authors: Mapped[str | None] = mapped_column(Text)
     raw_venue: Mapped[str | None] = mapped_column(Text)
     raw_url: Mapped[str | None] = mapped_column(Text)
+    # Migration 0024 (R3, citation details): volume / page range as written in the reference.
+    raw_volume: Mapped[str | None] = mapped_column(Text)
+    raw_first_page: Mapped[str | None] = mapped_column(Text)
+    raw_last_page: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'::text[]"))
     # jsonb: the default is the empty object ``{}``; once contexts are written (parse step, S2)
     # the value is a list of elements, see the class docstring. Typed ``Any`` because

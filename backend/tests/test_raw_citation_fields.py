@@ -396,3 +396,108 @@ async def test_resolution_pass_leaves_junk_raw_edge_without_title(db_session: As
     await db_session.refresh(edge)
     assert edge.raw_title is None
     assert edge.raw_year is None
+
+
+# --- R3: volume / pages on raw edges, the synthesized raw string, and re-parse matching ---------
+
+
+HUBEL_REF = ParsedReference(
+    key="b0",
+    title=None,
+    authors=["D H Hubel", "T N Wiesel"],
+    year=1962,
+    venue="J. Physiol.",
+    volume="160",
+    first_page="106",
+    last_page="154",
+)
+
+
+def test_synthesize_raw_reference_appends_volume_and_pages_after_the_venue() -> None:
+    from paperz.pipeline.references import synthesize_raw_reference
+
+    assert (
+        synthesize_raw_reference(HUBEL_REF)
+        == "D H Hubel, T N Wiesel. (1962). J. Physiol. 160, 106\u2013154"
+    )
+    # volume only / pages only / no venue
+    assert (
+        synthesize_raw_reference(
+            HUBEL_REF.model_copy(update={"first_page": None, "last_page": None})
+        )
+        == "D H Hubel, T N Wiesel. (1962). J. Physiol. 160"
+    )
+    assert (
+        synthesize_raw_reference(HUBEL_REF.model_copy(update={"volume": None}))
+        == "D H Hubel, T N Wiesel. (1962). J. Physiol. 106\u2013154"
+    )
+    assert (
+        synthesize_raw_reference(HUBEL_REF.model_copy(update={"venue": None}))
+        == "D H Hubel, T N Wiesel. (1962). 160, 106\u2013154"
+    )
+
+
+async def test_grobid_raw_reference_stores_volume_and_pages(db_session: AsyncSession) -> None:
+    citing = await _citing(db_session)
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([HUBEL_REF]))
+    assert stats.raw_edges_created == 1
+    (edge,) = await _edges_of(db_session, citing.id)
+    assert edge.cited_id is None
+    assert edge.raw_reference == "D H Hubel, T N Wiesel. (1962). J. Physiol. 160, 106\u2013154"
+    assert edge.raw_year == 1962 and edge.raw_venue == "J. Physiol."
+    assert edge.raw_volume == "160" and edge.raw_first_page == "106" and edge.raw_last_page == "154"
+
+
+async def test_reparse_matches_existing_titleless_raw_edge_by_citation_key(
+    db_session: AsyncSession,
+) -> None:
+    """A re-parse of the same TEI must not duplicate edges: the edge stored by the previous parse
+    has the synthesized raw string *without* the volume/pages tail and NULL detail columns; the
+    new parse synthesizes the longer string, so the raw-string match misses — the citation key
+    (year + venue + first-author surname, volume/page when both sides have them) matches the
+    existing edge, fills the new columns, and creates nothing."""
+    citing = await _citing(db_session)
+    old_edge = Citation(
+        citing_id=citing.id,
+        cited_id=None,
+        raw_reference="D H Hubel, T N Wiesel. (1962). J. Physiol.",
+        sources=["grobid"],
+        contexts=[],
+        raw_title=None,
+        raw_year=1962,
+        raw_authors="D. H. Hubel, T. N. Wiesel",
+        raw_venue="J. Physiol.",
+        # the pre-0024 edge: the detail columns are NULL
+        raw_volume=None,
+        raw_first_page=None,
+        raw_last_page=None,
+    )
+    db_session.add(old_edge)
+    await db_session.flush()
+
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([HUBEL_REF]))
+    assert stats.raw_edges_created == 0
+    assert stats.matched_edges == 1
+    edges = await _edges_of(db_session, citing.id)
+    assert len(edges) == 1 and edges[0].id == old_edge.id
+    assert edges[0].raw_volume == "160"
+    assert edges[0].raw_first_page == "106" and edges[0].raw_last_page == "154"
+    # the raw string is not overwritten (the edge keeps its stored raw_reference)
+    assert edges[0].raw_reference == "D H Hubel, T N Wiesel. (1962). J. Physiol."
+
+
+async def test_reparse_does_not_match_a_different_reference_with_same_author_year_venue(
+    db_session: AsyncSession,
+) -> None:
+    """The key match requires volume/first-page equality when both sides carry them: a second
+    Hubel 1962 J. Physiol. reference with different pages is a different edge."""
+    citing = await _citing(db_session)
+    first = HUBEL_REF
+    second = HUBEL_REF.model_copy(
+        update={"key": "b1", "volume": "161", "first_page": "300", "last_page": "320"}
+    )
+    stats = await apply_grobid_references(db_session, citing=citing, doc=_doc([first, second]))
+    assert stats.raw_edges_created == 2
+    edges = await _edges_of(db_session, citing.id)
+    assert len(edges) == 2
+    assert {e.raw_volume for e in edges} == {"160", "161"}

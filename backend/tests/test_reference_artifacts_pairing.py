@@ -481,3 +481,54 @@ def test_damaged_short_allcaps_title_agrees_author_overlap() -> None:
     ]
     pairs = pair_references([g], s2)
     assert len(pairs) == 1 and pairs[0].agree and pairs[0].how == "author_overlap"
+
+
+# --- R3: the year+venue rule with a single name-shaped author (the Martin 1988 case) -----------
+
+
+def _ref_fields(**kwargs: Any) -> Any:
+    from paperz.contracts.parsing import ParsedReference
+
+    return ParsedReference(key="b0", **kwargs)
+
+
+def test_triage_keeps_year_venue_even_when_single_author_fails_person_like() -> None:
+    """The Martin 1988 case: "K A C Martin" (four tokens) fails :func:`person_like_author`, but
+    a reference with a year and a venue and a name-shaped author is a real reference — the
+    title-less PNAS-style bibliography entries all look like this."""
+    ref = _ref_fields(
+        title=None,
+        authors=["K A C Martin"],
+        year=1988,
+        venue="Q. J. Exp. Physiol.",
+        volume="73",
+        first_page="637",
+        last_page="702",
+    )
+    assert triage_grobid_reference(ref) is ArtifactDecision.KEEP
+    # an initial list plus surname in several shapes
+    assert (
+        triage_grobid_reference(
+            _ref_fields(authors=["J R Hartley"], year=1990, venue="J. Physiol.")
+        )
+        is ArtifactDecision.KEEP
+    )
+
+
+def test_triage_table_row_near_miss_with_year_and_venue_is_still_dropped() -> None:
+    """The near miss: a table row that carries a year and a venue but whose single "author" is
+    a table cell (a symbol, a digit run, a model tag) — not a name-shaped author — is still
+    dropped, and so is a year+venue row with no author at all."""
+    for bad_author in ("\u2020 Codex", "+5", "C-Radiov", "Llava-Hr-X-13b ( Luo", "Pi"):
+        ref = _ref_fields(authors=[bad_author], year=2024, venue="Results Table 3", volume="1")
+        assert triage_grobid_reference(ref) is ArtifactDecision.DROP, bad_author
+    # no author at all, but a year and a venue: still dropped
+    assert (
+        triage_grobid_reference(_ref_fields(authors=[], year=2024, venue="Nature"))
+        is ArtifactDecision.DROP
+    )
+    # no venue: the year alone does not keep a single non-person author
+    assert (
+        triage_grobid_reference(_ref_fields(authors=["K A C Martin"], year=1988, venue=None))
+        is ArtifactDecision.DROP
+    )

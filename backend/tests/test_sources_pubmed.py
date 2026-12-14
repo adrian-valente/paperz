@@ -168,3 +168,150 @@ async def test_get_references_from_efetch() -> None:
     assert refs is not None and len(refs) == 62
     assert any(r.raw or r.title for r in refs)
     await h.aclose()
+
+
+# --- R3: ECitMatch and the esummary record check (citation keys) ------------------------------
+
+
+def _ecit_key(bdata: str) -> Any:
+    from urllib.parse import urlencode
+
+    return key_for(
+        "GET",
+        f"{EUTILS_BASE_URL}/ecitmatch.cgi?"
+        + urlencode({"tool": "paperz", "retmode": "xml", "db": "pubmed", "bdata": bdata}),
+    )
+
+
+def test_parse_ecitmatch_answer_formats() -> None:
+    from paperz.sources.pubmed import _parse_ecitmatch
+
+    keys = {"ref-1", "ref-2", "ref-3", "ref-4", "ref-5"}
+    text = (
+        "J Physiol|1962|160|106|hubel|ref-1|14449617\n"
+        "Science|1971|171|701|shepard|ref-2|NOT_FOUND\n"
+        "Nature|1988|335|815|hata|ref-3|AMBIGUOUS\n"
+        "Not A Journal|1999|1|1|doe|ref-4|INVALID_JOURNAL\n"
+        "Cell|2020|182|1|chen|ref-5|\n"
+    )
+    assert _parse_ecitmatch(text, keys) == {
+        "ref-1": "14449617",
+        "ref-2": None,
+        "ref-3": None,
+        "ref-4": None,
+        "ref-5": None,
+    }
+
+
+async def test_ecitmatch_batches_and_parses_answers() -> None:
+    from paperz.sources.pubmed import EcitMatchCitation
+
+    h = Harness()
+    pubmed = PubMedClient(h.source_http(SourceName.PUBMED))
+    citations = [
+        EcitMatchCitation(
+            journal="J. Physiol. (London)",
+            year="1962",
+            volume="160",
+            first_page="106",
+            author="hubel",
+            key=f"ref-{i}",
+        )
+        for i in range(26)
+    ]
+    # the client batches 26 citations into requests of 25 and 1 lines — one extra answer per
+    # batch bdata, each echoing its lines with a PMID for ref-0 and NOT_FOUND for the rest
+    requests: list[httpx.Request] = []
+
+    def inspect(request: httpx.Request) -> None:
+        requests.append(request)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        from urllib.parse import parse_qsl, urlsplit
+
+        bdata = dict(parse_qsl(urlsplit(str(request.url)).query))["bdata"]
+        lines = []
+        for line in bdata.splitlines():
+            key = line.split("|")[5]
+            lines.append(f"{line}{'14449617' if key == 'ref-0' else 'NOT_FOUND'}")
+        return httpx.Response(200, text="\n".join(lines) + "\n")
+
+    batch1 = "\n".join(c.bdata_line() for c in citations[:25])
+    batch2 = "\n".join(c.bdata_line() for c in citations[25:])
+    with mocked_sources(
+        [SourceName.PUBMED],
+        inspect=inspect,
+        extra={_ecit_key(batch1): answer, _ecit_key(batch2): answer},
+    ):
+        answers = await pubmed.ecitmatch(citations)
+    assert len(answers) == 26
+    assert answers["ref-0"] == "14449617"
+    assert all(answers[f"ref-{i}"] is None for i in range(1, 26))
+    # 26 citations in batches of 25: two requests, each carrying its own bdata
+    from urllib.parse import parse_qsl, urlsplit
+
+    ecit_requests = [r for r in requests if "ecitmatch.cgi" in str(r.url)]
+    assert len(ecit_requests) == 2
+    first_bdata = dict(parse_qsl(urlsplit(str(ecit_requests[0].url)).query))["bdata"]
+    assert len(first_bdata.splitlines()) == 25
+    assert "J Physiol|1962|160|106|hubel|ref-0|" in first_bdata  # parens/dots normalized
+    await h.aclose()
+
+
+def _esummary_key(pmids: str) -> Any:
+    from urllib.parse import urlencode
+
+    return key_for(
+        "GET",
+        f"{EUTILS_BASE_URL}/esummary.fcgi?"
+        + urlencode({"tool": "paperz", "retmode": "json", "db": "pubmed", "id": pmids}),
+    )
+
+
+async def test_citation_records_maps_esummary_batch_to_candidates() -> None:
+    h = Harness()
+    pubmed = PubMedClient(h.source_http(SourceName.PUBMED))
+    body = {
+        "result": {
+            "uids": ["14449617", "99999999"],
+            "14449617": {
+                "title": "Receptive fields of single neurones in the cat's striate cortex",
+                "source": "J Physiol",
+                "fulljournalname": "Journal of Physiology",
+                "pubdate": "1962 Mar",
+                "authors": [{"name": "Hubel DH"}, {"name": "Wiesel TN"}],
+                "volume": "160",
+                "pages": "106-54",
+                "articleids": [
+                    {"idtype": "pubmed", "value": "14449617"},
+                    {"idtype": "doi", "value": "10.1113/jphysiol.1962.sp006837"},
+                ],
+            },
+            "99999999": {
+                "title": "Another article",
+                "source": "Cell",
+                "pubdate": "2020",
+                "authors": [{"name": "Chen X"}],
+                "volume": "182",
+                "pages": "1-9",
+                "articleids": [{"idtype": "pubmed", "value": "99999999"}],
+            },
+        }
+    }
+    with mocked_sources(
+        [SourceName.PUBMED],
+        extra={_esummary_key("14449617,99999999,11111111"): httpx.Response(200, json=body)},
+    ):
+        records = await pubmed.citation_records(["14449617", "99999999", "11111111"])
+    assert len(records) == 2  # the unknown PMID is skipped
+    first = records[0]
+    assert first.source == "pubmed"
+    assert first.pmid == "14449617"
+    assert first.doi == "10.1113/jphysiol.1962.sp006837"
+    assert first.year == 1962
+    assert first.surnames == ("hubel", "wiesel")  # PubMed names: surname is the FIRST token
+    assert first.volume == "160"
+    assert first.first_page == "106"  # first number of the page range
+    assert first.containers == ("J Physiol", "Journal of Physiology")
+    assert records[1].surnames == ("chen",)
+    await h.aclose()

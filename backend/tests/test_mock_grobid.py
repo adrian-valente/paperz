@@ -269,14 +269,20 @@ def test_recorded_fixture_shas_parse(sha: str) -> None:
 
 
 def test_demo_seed_gets_the_three_demo_references() -> None:
-    """For one seed in five (deterministic), the synthetic TEI starts with the three demo
-    references: an arXiv link only, a web reference (GitHub URL + blog title) and a title-only
-    reference. The E2E seed paper is the OA DOI ``10.9999/paperz-r1-demo-1`` (its PDF URL is the
-    seed)."""
+    """For one seed in five (deterministic), the synthetic TEI starts with the demo
+    references: an arXiv link only, a web reference (GitHub URL + blog title), a title-only
+    reference and (R3) a title-less journal reference with volume and pages. The E2E seed paper
+    is the OA DOI ``10.9999/paperz-r1-demo-1`` (its PDF URL is the seed)."""
     from paperz.devtools.mock_grobid import (
         DEMO_ARXIV_LINK_TITLE,
         DEMO_ARXIV_URL,
         DEMO_GITHUB_URL,
+        DEMO_KEY_AUTHORS,
+        DEMO_KEY_FIRST_PAGE,
+        DEMO_KEY_LAST_PAGE,
+        DEMO_KEY_VENUE,
+        DEMO_KEY_VOLUME,
+        DEMO_KEY_YEAR,
         DEMO_TITLE_ONLY_TITLE,
         DEMO_WEB_TITLE,
         is_demo_reference_seed,
@@ -296,9 +302,9 @@ def test_demo_seed_gets_the_three_demo_references() -> None:
     pdf = make_synthetic_pdf(seed)
     doc = parse_tei(synthetic_tei(pdf, reference_factory=synthetic_reference_items))
     refs = doc.references
-    # the demo references come first, with keys b0..b2
-    assert [ref.key for ref in refs[:3]] == ["b0", "b1", "b2"]
-    arxiv_ref, web_ref, title_ref = refs[:3]
+    # the demo references come first, with keys b0..b3
+    assert [ref.key for ref in refs[:4]] == ["b0", "b1", "b2", "b3"]
+    arxiv_ref, web_ref, title_ref, key_ref = refs[:4]
     # arXiv link only: the URL carries the id, there is no idno — and the mock S2 batch knows the
     # id, with exactly the written title (so the id record does not contradict it)
     assert arxiv_ref.url == DEMO_ARXIV_URL
@@ -312,5 +318,12 @@ def test_demo_seed_gets_the_three_demo_references() -> None:
     # the title-only reference: no link, no id
     assert title_ref.url is None and title_ref.doi is None and title_ref.arxiv_id is None
     assert title_ref.title == DEMO_TITLE_ONLY_TITLE
+    # R3: the title-less journal reference with volume and pages (the PNAS-style shape: an empty
+    # analytic title, the venue in the monogr, the details in biblScope)
+    assert not key_ref.title and key_ref.url is None and key_ref.doi is None
+    assert key_ref.authors == DEMO_KEY_AUTHORS and key_ref.year == DEMO_KEY_YEAR
+    assert key_ref.venue == DEMO_KEY_VENUE
+    assert key_ref.volume == DEMO_KEY_VOLUME
+    assert key_ref.first_page == DEMO_KEY_FIRST_PAGE and key_ref.last_page == DEMO_KEY_LAST_PAGE
     # the rest of the bibliography still comes from the S2 generator
-    assert refs[3].doi is not None
+    assert refs[4].doi is not None

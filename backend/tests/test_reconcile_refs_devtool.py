@@ -265,6 +265,34 @@ def test_display_title_fallbacks() -> None:
     # authors (year)
     edge = Citation(raw_authors="A. Lee", raw_year=2021, raw_reference=None)
     assert display_title(edge, None) == "A. Lee (2021)"
+    # R3: a title-less raw edge reads as written, with venue, volume and pages
+    edge = Citation(
+        raw_authors="D. H. Hubel, T. N. Wiesel",
+        raw_year=1962,
+        raw_venue="J. Physiol.",
+        raw_volume="160",
+        raw_first_page="106",
+        raw_last_page="154",
+        raw_reference=None,
+    )
+    assert (
+        display_title(edge, None)
+        == "D. H. Hubel, T. N. Wiesel (1962). J. Physiol. 160, 106\u2013154"
+    )
+    # partial details: only the venue, only the pages, only the volume
+    edge = Citation(raw_authors="A. Lee", raw_year=2021, raw_venue="Nature", raw_reference=None)
+    assert display_title(edge, None) == "A. Lee (2021). Nature"
+    edge = Citation(
+        raw_authors="A. Lee",
+        raw_year=2021,
+        raw_volume="160",
+        raw_first_page="106",
+        raw_last_page="154",
+        raw_reference=None,
+    )
+    assert display_title(edge, None) == "A. Lee (2021). 160, 106\u2013154"
+    edge = Citation(raw_authors="A. Lee", raw_volume="160", raw_reference=None)
+    assert display_title(edge, None) == "A. Lee. 160"
     # URL host and path
     edge = Citation(raw_url="https://github.com/openai/codex", raw_reference=None)
     assert display_title(edge, None) == "github.com/openai/codex"

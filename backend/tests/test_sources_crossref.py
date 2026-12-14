@@ -1,5 +1,7 @@
 """Crossref client tests against the recorded fixtures (tests/fixtures/crossref)."""
 
+from typing import Any
+
 import httpx
 import pytest
 
@@ -119,4 +121,92 @@ async def test_batch_loops_over_single_lookups() -> None:
         "10.1038/nature12373",
         "10.1038/nature09634",
     ]
+    await h.aclose()
+
+
+# --- R3: the citation-candidates method (citation-key match) ------------------------------------
+
+
+def _biblio_key(query: str, rows: str = "3") -> Any:
+    from urllib.parse import urlencode
+
+    return key_for(
+        "GET",
+        f"{WORKS}?" + urlencode({"query.bibliographic": query, "rows": rows}),
+    )
+
+
+async def test_citation_candidates_maps_works_items() -> None:
+
+    h = Harness()
+    crossref = CrossrefClient(h.source_http(SourceName.CROSSREF))
+    query = "D. H. Hubel, T. N. Wiesel (1962) J. Physiol. 160, 106\u2013154"
+    body = {
+        "status": "ok",
+        "message": {
+            "total-results": 2,
+            "items": [
+                {
+                    "DOI": "10.1113/jphysiol.1962.sp006837",
+                    "title": ["Receptive fields of single neurones in the cat's striate cortex"],
+                    "author": [
+                        {"given": "David H.", "family": "Hubel"},
+                        {"given": "Torsten N.", "family": "Wiesel"},
+                    ],
+                    "issued": {"date-parts": [[1962, 8, 1]]},
+                    "volume": "160",
+                    "page": "106-154",
+                    "container-title": ["Journal of Physiology"],
+                    "short-container-title": ["J Physiol"],
+                    "score": 88.5,
+                    "type": "journal-article",
+                },
+                {
+                    # a book reprint with a higher score — the matcher must not pick it on score
+                    "DOI": "10.9999/reprint",
+                    "title": ["The same work, reprinted"],
+                    "author": [{"family": "Hubel"}],
+                    "issued": {"date-parts": [[2018]]},
+                    "volume": "1",
+                    "page": "106",
+                    "container-title": ["Some Publisher"],
+                    "score": 135.2,
+                    "type": "book",
+                },
+            ],
+        },
+    }
+    with mocked_sources(
+        [SourceName.CROSSREF],
+        extra={_biblio_key(query): httpx.Response(200, json=body)},
+    ):
+        candidates = await crossref.citation_candidates(query, rows=3)
+    assert len(candidates) == 2
+    first = candidates[0]
+    assert first.source == "crossref"
+    assert first.doi == "10.1113/jphysiol.1962.sp006837"
+    assert first.title and "Receptive fields" in first.title
+    assert first.year == 1962
+    assert first.surnames == ("hubel", "wiesel")  # family names, in order
+    assert first.volume == "160"
+    assert first.first_page == "106"  # first number of the page range
+    assert first.containers == ("Journal of Physiology", "J Physiol")
+    assert first.score == 88.5
+    # the DOI-less/book item is kept too (the matcher decides, not the DOI filter)
+    assert candidates[1].doi == "10.9999/reprint"
+    assert candidates[1].score == 135.2
+    # the request carried rows=3 and the query as written
+    assert candidates[1].volume == "1"
+    await h.aclose()
+
+
+async def test_citation_candidates_404_is_empty() -> None:
+    h = Harness()
+    crossref = CrossrefClient(h.source_http(SourceName.CROSSREF))
+    query = "Nobody (2020) Nowhere 1, 1"
+    with mocked_sources(
+        [SourceName.CROSSREF],
+        extra={_biblio_key(query): httpx.Response(404, json={"error": "no such work"})},
+    ):
+        assert await crossref.citation_candidates(query) == []
     await h.aclose()

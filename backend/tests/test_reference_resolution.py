@@ -203,6 +203,9 @@ async def add_raw_edge(
     raw_title: str | None = None,
     raw_year: int | None = None,
     raw_venue: str | None = None,
+    raw_volume: str | None = None,
+    raw_first_page: str | None = None,
+    raw_last_page: str | None = None,
     status: ReferenceSearchStatus | None = None,
 ) -> Citation:
     edge = Citation(
@@ -215,6 +218,9 @@ async def add_raw_edge(
         raw_title=raw_title,
         raw_year=raw_year,
         raw_venue=raw_venue,
+        raw_volume=raw_volume,
+        raw_first_page=raw_first_page,
+        raw_last_page=raw_last_page,
         search_status=status,
     )
     session.add(edge)
@@ -723,6 +729,61 @@ async def test_classification_web_not_searchable_pending(db_session: AsyncSessio
     db_session.add(pdf_edge)
     await db_session.flush()
     assert classify_raw_edge(pdf_edge) == ReferenceSearchStatus.PENDING
+
+
+async def test_classification_citation_key_makes_a_titleless_edge_pending(
+    db_session: AsyncSession,
+) -> None:
+    """R3: a raw edge with no plausible title but a usable citation key (first-author surname +
+    year + venue + volume or first page) is ``pending`` — the background job key-matches it;
+    without the key it is ``not_searchable``."""
+    from paperz.pipeline.reference_resolution import edge_citation_key
+
+    citing = await make_citing(db_session)
+    keyed = await add_raw_edge(
+        db_session,
+        citing,
+        "D H Hubel, T N Wiesel. (1962).",
+        raw_year=1962,
+        raw_venue="J. Physiol.",
+        raw_volume="160",
+        raw_first_page="106",
+        raw_last_page="154",
+        sources=[GROBID_SOURCE],
+    )
+    no_key = await add_raw_edge(
+        db_session,
+        citing,
+        "D H Hubel, T N Wiesel. (1962).",
+        raw_year=1962,
+        raw_venue="J. Physiol.",
+        sources=[GROBID_SOURCE],
+    )
+    no_venue = await add_raw_edge(
+        db_session,
+        citing,
+        "D H Hubel, T N Wiesel. (1962).",
+        raw_year=1962,
+        raw_volume="160",
+        raw_first_page="106",
+        sources=[GROBID_SOURCE],
+    )
+    await db_session.flush()
+    assert edge_citation_key(keyed) is not None
+    assert edge_citation_key(no_key) is None
+    assert edge_citation_key(no_venue) is None
+    assert classify_raw_edge(keyed) == ReferenceSearchStatus.PENDING
+    assert classify_raw_edge(no_key) == ReferenceSearchStatus.NOT_SEARCHABLE
+    assert classify_raw_edge(no_venue) == ReferenceSearchStatus.NOT_SEARCHABLE
+    h = Harness()
+    with mocked_sources([SourceName.S2, SourceName.CROSSREF]):
+        stats = await stage_raw_references(
+            db_session, citing=citing, clients=make_harness_clients(h)
+        )
+    await h.aclose()
+    assert stats.pending == 1 and stats.not_searchable == 2
+    await db_session.refresh(keyed)
+    assert keyed.search_status == ReferenceSearchStatus.PENDING
 
 
 async def test_reparse_resets_the_search_status_to_pending(db_session: AsyncSession) -> None:

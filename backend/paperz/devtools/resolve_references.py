@@ -7,16 +7,19 @@ job's code, run synchronously for selected papers. **Dry run makes no network ca
 - **``--dry-run``** reports, per library paper (all of them, or ``--paper``): how many edges are
   linked, how many are raw by search status (``pending`` / ``no_match`` / ``web`` /
   ``not_searchable`` / NULL), how many of the pending edges carry an identifier (arXiv/DOI/PMID/
-  PMCID in the link or text — the identifier stage resolves those first), and how many raw edges
-  are web references by the **current** rules. No source is called.
+  PMCID in the link or text — the identifier stage resolves those first), how many pending edges
+  carry a usable **citation key** (first-author surname + year + venue + volume or first page — the
+  key match resolves those), and how many raw edges are web references by the **current** rules.
+  No source is called.
 - **``--apply``** runs the job's per-paper code
   (:func:`paperz.queue.reference_search.process_citing_paper`) synchronously for the selected
   papers: raw edges of library papers with a NULL status are marked ``pending`` first, then the
-  identifier stage, reclassification and title searches run with ``--limit`` as the search budget
-  (default :data:`DEFAULT_LIMIT`) and **no time budget**. It prints the before/after counts per
-  paper, and stops cleanly when S2 is unavailable ("N still pending; the job continues" on the
-  next periodic run). Network: the app's normal source clients (cache, rate limit, retry, circuit
-  breaker all apply), like ``backfill_reference_metadata``.
+  identifier stage, reclassification and the searches run (title search, then the batched
+  citation-key match) with ``--limit`` as the search budget (default :data:`DEFAULT_LIMIT`) and
+  **no time budget**. It prints the before/after counts per paper, and stops cleanly when a
+  source is unavailable ("N still pending; the job continues" on the next periodic run).
+  Network: the app's normal source clients (cache, rate limit, retry, circuit breaker all apply),
+  like ``backfill_reference_metadata``.
 """
 
 import argparse
@@ -41,13 +44,20 @@ from paperz.core.source_repos import build_pg_repos
 from paperz.core.source_usage import PgSourceUsageRecorder
 from paperz.models.enums import ReferenceSearchStatus
 from paperz.models.papers import Citation, Paper
-from paperz.pipeline.reference_resolution import SearchBudget, edge_identifiers, extract_url
+from paperz.pipeline.reference_resolution import (
+    SearchBudget,
+    edge_citation_key,
+    edge_identifiers,
+    extract_url,
+)
 from paperz.queue.events import PgEventPublisher
 from paperz.queue.reference_search import (
+    KeyEdge,
     ReferenceSearchStats,
     StopRun,
     mark_library_raw_edges_pending,
     process_citing_paper,
+    run_key_matches,
 )
 from paperz.references.web import is_web_reference
 from paperz.sources import build_sources
@@ -74,6 +84,7 @@ class PaperReport:
     linked: int = 0
     raw_by_status: Counter[str] = field(default_factory=Counter)
     pending_with_identifier: int = 0
+    pending_with_key: int = 0
     web_by_current_rules: int = 0
     after: "PaperReport | None" = None
 
@@ -87,8 +98,9 @@ async def _library_papers(session: AsyncSession, paper_id: UUID | None) -> list[
 
 async def _paper_report(session: AsyncSession, paper: Paper) -> PaperReport:
     """The report numbers of one paper: linked edges, raw edges by status, pending edges that
-    carry an identifier, and raw edges that are web references by the current rules. Pure
-    database reads + pure classification — no network."""
+    carry an identifier, pending edges that carry a usable citation key, and raw edges that are
+    web references by the current rules. Pure database reads + pure classification — no
+    network."""
     report = PaperReport(paper_id=paper.id, title=paper.title)
     rows = (
         (await session.execute(select(Citation).where(Citation.citing_id == paper.id)))
@@ -101,11 +113,11 @@ async def _paper_report(session: AsyncSession, paper: Paper) -> PaperReport:
             continue
         status = row.search_status.value if row.search_status is not None else "null"
         report.raw_by_status[status] += 1
-        if (
-            row.search_status == ReferenceSearchStatus.PENDING
-            and not edge_identifiers(row).is_empty()
-        ):
-            report.pending_with_identifier += 1
+        if row.search_status == ReferenceSearchStatus.PENDING:
+            if not edge_identifiers(row).is_empty():
+                report.pending_with_identifier += 1
+            if edge_citation_key(row) is not None:
+                report.pending_with_key += 1
         url = row.raw_url or (extract_url(row.raw_reference or "") if row.raw_reference else None)
         if url is not None and is_web_reference(url):
             report.web_by_current_rules += 1
@@ -185,6 +197,7 @@ async def _apply_run(
     await mark_library_raw_edges_pending(session, paper_id=paper_id)
     await session.commit()
     results: list[tuple[PaperReport, PaperReport | None, str | None]] = []
+    key_edges: list[KeyEdge] = []
     for paper in papers:
         before = befores[paper.id]
         stats = ReferenceSearchStats()
@@ -202,6 +215,7 @@ async def _apply_run(
                 budget=budget,
                 now=now,
                 stats=stats,
+                key_edges=key_edges,
             )
         except StopRun as stop:
             await session.rollback()
@@ -216,10 +230,37 @@ async def _apply_run(
         results.append((before, after, None))
         print(
             f"paper {paper.id}: {stats.linked_by_id} linked by id, {stats.linked_s2} by S2, "
-            f"{stats.linked_crossref} by Crossref, {stats.merged_into_existing} merged, "
+            f"{stats.linked_crossref} by Crossref, key match (PubMed {stats.linked_key_pubmed}, "
+            f"Crossref {stats.linked_key_crossref}), {stats.merged_into_existing} merged, "
             f"{stats.no_match} no_match, {stats.web} web, {stats.not_searchable} not_searchable, "
             f"{budget.queries} queries"
         )
+    # The batched citation-key match of everything the per-paper passes collected.
+    if key_edges:
+        key_stats = ReferenceSearchStats()
+        key_budget = SearchBudget(
+            max_queries=max(0, limit - budget.queries), deadline=None, now=now
+        )
+        try:
+            await run_key_matches(
+                session,
+                key_edges=key_edges,
+                clients=clients,
+                cache=cache,
+                publish=PgEventPublisher(session),
+                budget=key_budget,
+                now=now,
+                stats=key_stats,
+            )
+            await session.commit()
+            print(
+                f"key match phase: PubMed {key_stats.linked_key_pubmed}, "
+                f"Crossref {key_stats.linked_key_crossref}, {key_stats.merged_into_existing} "
+                f"merged, {key_stats.no_match} no_match, {key_budget.queries} queries"
+            )
+        except StopRun as stop:
+            await session.rollback()
+            print(f"key match phase stopped cleanly ({stop.reason}); edges stay pending")
     return results
 
 
@@ -238,7 +279,8 @@ def format_report(
         lines.append(
             f"  paper {before.paper_id} {before.title!r}: {before.linked} linked; "
             f"raw: {raw or 'none'}; {before.pending_with_identifier} pending with an "
-            f"identifier; {before.web_by_current_rules} web by the current rules"
+            f"identifier; {before.pending_with_key} pending with a citation key; "
+            f"{before.web_by_current_rules} web by the current rules"
         )
         if after is not None:
             raw_after = ", ".join(

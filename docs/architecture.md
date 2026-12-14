@@ -182,7 +182,10 @@ A raw citation edge (`citations.cited_id IS NULL`) is a reference the sources di
 ingest time. Migration 0023 gives it a search status (`citations.search_status`:
 `pending` / `no_match` / `web` / `not_searchable`, plus `search_attempts` / `searched_at`, partial
 index on `pending`; NULL for linked edges and for raw edges of non-library papers stored before
-0023). Resolution runs in two places:
+0023). Migration 0024 adds the citation details of a raw reference (`citations.raw_volume` /
+`raw_first_page` / `raw_last_page`, from GROBID's `biblScope` elements; filled where NULL by
+`fill_raw_reference_fields` and wherever raw edges are created, and backfilled from the stored TEI by
+the `backfill_reference_details` devtool). Resolution runs in two places:
 
 - **The parse step** (`pipeline/reference_resolution.py: stage_raw_references`) stages the citing
   paper's raw edges at the end of a successful parse (a reprocess of `parse` re-runs it and resets
@@ -192,10 +195,12 @@ index on `pending`; NULL for linked edges and for raw edges of non-library paper
   `get_papers` batch for all remaining identifiers of the paper; an S2 record is accepted unless
   its title contradicts the written title, an id S2 does not know still links (to a reference
   created from the id plus the written fields, like the GROBID `idno` path) — and finally the
-  classification of the edges still raw: a **web reference** (`references/web.py`: the link's host
-  is not one of the scholarly domains and the path is not a PDF — blogs, GitHub, Hugging Face,
-  press) → `web`, no plausible title → `not_searchable`, else → `pending`. Linked edges get
-  `search_status = NULL`. **No S2 `search_match` and no Crossref call happen at parse time**, and
+  classification of the edges still raw (`classify_raw_edge`): a **web reference**
+  (`references/web.py`: the link's host is not one of the scholarly domains and the path is not a
+  PDF — blogs, GitHub, Hugging Face, press) → `web`, no plausible title **and no usable citation
+  key** → `not_searchable`, else → `pending` (a plausible title, or a citation key — see below).
+  Linked edges get `search_status = NULL`. **No S2 `search_match` and no Crossref call happen at
+  parse time**, and
   S2 `SourceUnavailable` in the identifier stage never fails the step (the edges stay `pending`).
 - **The `reference-search` job** (`queue/reference_search.py`): a Procrastinate task on its own
   `references` queue, periodic every minute, run by its own worker (concurrency 1) so it never
@@ -203,29 +208,70 @@ index on `pending`; NULL for linked edges and for raw edges of non-library paper
   (`pg_try_advisory_lock`, key `paperz:reference-search`) and returns at once when another worker
   holds it; with no pending edge it is one cheap query. Budget per run: ~45 s wall time
   (`REFERENCE_SEARCH_TIME_BUDGET_S`) and ~40 real source queries (`REFERENCE_SEARCH_MAX_QUERIES`;
-  cache hits are free, the identifier stage's batch is outside the search budget); the clock is
-  injectable and each decided edge is committed at once, so a stop keeps the progress. Order:
+  cache hits are free, the identifier stages' S2 batches are outside the search budget); the clock
+  is injectable and each decided edge is committed at once, so a stop keeps the progress. Order:
   library papers first, most recently added citing paper first, then edge order. Per citing
   paper: the identifier stage for its pending edges that carry an identifier, then
-  reclassification, then the title search of the rest — S2 `search/match` first (results cached in
-  `external_cache` under `refsearch:<source>:<canonical title>`, negatives included), Crossref
-  `query.bibliographic` **only when S2 answered** with no confident match. S2 or Crossref
-  `SourceUnavailable` stops the run (the edge stays `pending`, no silent Crossref fallback while S2
-  is down); a permanent `SourceError` counts as "no answer from that source". A match links with
-  the same rules as the identifier stage (one edge per cited paper, merge, skip self-citations);
-  a self-match or no match gives `no_match`, with `searched_at`/`search_attempts` updated — an edge
+  reclassification, then the search of the rest — **two searches per edge** ("broad"):
+  - the **title search** (`search_title`) for edges with a plausible title — S2 `search/match`
+    first (results cached in `external_cache` under `refsearch:<source>:<canonical title>`,
+    negatives included), Crossref `query.bibliographic` **only when S2 answered** with no
+    confident match;
+  - the **citation-key match** (`match_edges_by_key`, `references/citation_match.py`) for edges
+    with no plausible title but a usable key — and for edges whose title search ended without a
+    confident match. A raw edge has a **citation key** (`edge_citation_key`) when it carries a
+    first-author surname, a year, a venue and a volume or a first page (the `raw_*` columns).
+    The run collects all its key-match edges and sends them to NCBI **ECitMatch** in batches of 25
+    (`sources/pubmed.py: ecitmatch`, `bdata` lines `journal|year|volume|first_page|author|key|`,
+    3 req/s without an NCBI key / 10 with one — the shared `pubmed` token bucket), checks the found
+    PMIDs through one esummary batch (`citation_records`) so the acceptance rule runs on PubMed's
+    own record, and sends the misses to Crossref `query.bibliographic` with the reference as
+    written (rows 3, `sources/crossref.py: citation_candidates`) one by one, within the run's
+    budget. The **acceptance rule** decides — the first candidate in rank order that passes —
+    never a score: strict = first-author surname equal (accents/case/hyphens/apostrophes
+    normalized) AND year ±1 AND (volume equal OR first page equal, numeric part, first number of
+    a range) AND venue compatible (the written venue's tokens are in-order prefixes of the
+    candidate's full-name tokens, or equal to one of its short titles); relaxed (GROBID
+    author-order errors) = the candidate's first author is any written author AND volume AND
+    first page are both equal AND venue compatible AND year ±1. Answers are cached under readable
+    `refsearch:` keys (`refsearch:pubmed:ecit:<bdata line>`, `refsearch:pubmed:rec:<pmid>`,
+    `refsearch:crossref:bib:<canonical query>`), negatives included.
+  An accepted DOI/PMID goes through the identifier stage — **one S2 batch for all accepted ids
+  of the run** (`resolve_pairs_by_ids`; an id S2 does not know still links to a stub) — and the
+  source (`pubmed` / `crossref`) is recorded on the linked edge. Any source `SourceUnavailable`
+  (S2, Crossref, PubMed) stops the run (the edge stays `pending`, no silent fallback); a permanent
+  `SourceError` counts as "no answer from that source". Only when both searches ended without a
+  match does the edge become `no_match`, with `searched_at`/`search_attempts` updated — an edge
   reaching 5 attempts becomes `no_match` for good. The papers the run linked that still have
   `metadata_fetched_at IS NULL` then go through `fetch_papers_metadata` (best effort; a
   `SourceUnavailable` leaves them for the backfill), and each citing paper whose edges changed
-  publishes a `paper.references` event. One summary line is logged per run.
+  publishes a `paper.references` event. One summary line is logged per run, including
+  "linked by key (PubMed, Crossref)".
+
+The devtool `python -m paperz.devtools.backfill_reference_details --dry-run|--apply [--paper ID]
+[--db-url URL]` re-reads each parsed library paper's stored TEI from the blob store (**no GROBID,
+no network, no LLM**) and fills the `raw_volume` / `raw_first_page` / `raw_last_page` columns on
+the matching raw edges (the same matching the parse step uses, via `apply_grobid_references` with
+the S2 side empty and no checks recorded or superseded), creates the raw edges the old triage
+dropped (e.g. Martin 1988: "K A C Martin", 1988, "Q. J. Exp. Physiol." vol 73, pp 637–702 — kept
+since R3's triage fix), and marks `pending` the edges that gained a usable citation key. The dry
+run executes the same code in a rolled-back transaction.
 
 The devtool `python -m paperz.devtools.resolve_references --dry-run|--apply [--paper ID]
 [--limit N] [--db-url URL]` runs the same code by hand: the dry run makes **no network call** and
 reports per library paper the linked count, the raw edges by status, how many pending edges carry
-an identifier and how many raw edges are web by the current rules; `--apply` marks the NULL-status
+an identifier, how many carry a citation key, and how many raw edges are web by the current rules;
+`--apply` marks the NULL-status
 raw edges of library papers `pending` first and then runs the job's per-paper code synchronously
+(including the batched key-match phase)
 with `--limit` (default 500) as the search budget and no time budget, printing before/after counts
-per paper and stopping cleanly when S2 is unavailable.
+per paper and stopping cleanly when a source is unavailable.
+
+A title-less raw edge displays **as written**, with venue, volume and pages
+(`references/display.py`): "D. H. Hubel, T. N. Wiesel (1962). J. Physiol. 160, 106–154". The
+synthesized `raw_reference` of a title-less GROBID reference carries the same tail
+("… (1962). J. Physiol. 160, 106–154"), and a re-parse matches the existing raw edge by its
+citation key (`_match_raw_edge_by_key`) instead of duplicating it.
 
 ## External sources
 
@@ -390,7 +436,7 @@ SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
 |---|---|
 | Papers & identity | `papers` (external ids unique/nullable, `in_library`, `metadata_fetched_at`, `status`, `pdf_status`, `field_sources`, `embedding`, `search_tsv`, `last_completed_step`), `paper_aliases`, `authors`, `paper_authors`, `artifacts` |
 | Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`) |
-| Citations | `citations` (citing/cited, `raw_reference`, `raw_*` fields, `sources`, `contexts`, `search_status`/`search_attempts`/`searched_at` of the raw-edge search job, partial index on pending), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
+| Citations | `citations` (citing/cited, `raw_reference`, `raw_*` fields incl. the 0024 volume/page range, `sources`, `contexts`, `search_status`/`search_attempts`/`searched_at` of the raw-edge search job, partial index on pending), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
 | Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
 | Labels & reviews | `labels`, `label_aliases`, `paper_labels`, `paper_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` (0022 dropped `label_pools`/`paper_pool_labelings`) |
 | Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |

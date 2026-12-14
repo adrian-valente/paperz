@@ -363,3 +363,90 @@ def test_url_refs_use_their_target_not_the_line_broken_text() -> None:
     assert "https://github.com/google-research/bert" in text
     assert "https://github.com/ google-research/bert" not in text
     assert "https://github.com/tensorflow/tensor2tensor" in text  # plain footnote text unchanged
+
+
+# --- biblScope: volume and pages (R3) -------------------------------------------------------
+
+#: A PNAS-style reference list: no article titles (empty analytic titles), only authors, year,
+#: journal, volume and pages — the volume as the biblScope text, the pages as from/to attributes
+#: or as a dash-separated text.
+PNAS_STYLE_TEI = """<TEI xmlns="http://www.tei-c.org/ns/1.0">
+<teiHeader><fileDesc><titleStmt>
+  <title type="main">Citing paper</title></titleStmt></fileDesc></teiHeader>
+<text><body><div><head>1 Intro</head>
+<p><s>We cite them <ref type="bibr" target="#b0">[1]</ref>.</s></p></div></body>
+<back><listBibl>
+<biblStruct xml:id="b0">
+  <analytic><title level="a" type="main"></title>
+    <author><persName><forename type="first">D. H.</forename>
+      <surname>Hubel</surname></persName></author>
+    <author><persName><forename type="first">T. N.</forename>
+      <surname>Wiesel</surname></persName></author>
+  </analytic>
+  <monogr><title level="j">J. Physiol. (London)</title>
+    <imprint><date type="published" when="1962">1962</date>
+      <biblScope unit="volume">160</biblScope>
+      <biblScope unit="page" from="106" to="154">106-154</biblScope>
+    </imprint>
+  </monogr>
+</biblStruct>
+<biblStruct xml:id="b1">
+  <analytic><title level="a" type="main"></title>
+    <author><persName><forename type="first">K A C</forename>
+      <surname>Martin</surname></persName></author>
+  </analytic>
+  <monogr><title level="j">Q. J. Exp. Physiol.</title>
+    <imprint><date type="published" when="1988">1988</date>
+      <biblScope unit="volume">73</biblScope>
+      <biblScope unit="page">637\u2013702</biblScope>
+    </imprint>
+  </monogr>
+</biblStruct>
+<biblStruct xml:id="b2">
+  <analytic><title level="a" type="main"></title>
+    <author><persName><surname>Doe</surname></persName></author>
+  </analytic>
+  <monogr><title level="j">J. Widgets</title>
+    <imprint><date type="published" when="2020">2020</date>
+      <biblScope unit="volume">e1001</biblScope>
+      <biblScope unit="page">S12</biblScope>
+    </imprint>
+  </monogr>
+</biblStruct>
+<biblStruct xml:id="b3">
+  <analytic><title level="a" type="main">A titled reference with scopes</title>
+    <author><persName><forename>Jane</forename>
+      <surname>Roe</surname></persName></author>
+  </analytic>
+  <monogr><title level="j">Nature</title>
+    <imprint><date type="published" when="2021">2021</date>
+      <biblScope unit="volume">585</biblScope>
+      <biblScope unit="pages" from="7600" to="7603">7600-7603</biblScope>
+    </imprint>
+  </monogr>
+</biblStruct>
+</listBibl></back>
+</text></TEI>"""
+
+
+def test_pnas_style_bibl_scopes_volume_and_pages() -> None:
+    doc = parse_tei(PNAS_STYLE_TEI)
+    by_key = {r.key: r for r in doc.references}
+    assert len(by_key) == 4
+    # b0: empty analytic title stays empty (normalized to None downstream), venue from the
+    # monogr; volume from the scope text, pages from the from/to attributes
+    b0 = by_key["b0"]
+    assert not b0.title and b0.venue == "J. Physiol. (London)"
+    assert b0.authors == ["D. H. Hubel", "T. N. Wiesel"] and b0.year == 1962
+    assert b0.volume == "160" and b0.first_page == "106" and b0.last_page == "154"
+    # b1: the page range given only as text, split on the en dash
+    b1 = by_key["b1"]
+    assert b1.volume == "73" and b1.first_page == "637" and b1.last_page == "702"
+    assert b1.venue == "Q. J. Exp. Physiol." and b1.year == 1988
+    # b2: non-numeric scope values are kept as text
+    b2 = by_key["b2"]
+    assert b2.volume == "e1001" and b2.first_page == "S12" and b2.last_page == "S12"
+    # b3: a titled reference also carries its scopes; unit="pages" works too
+    b3 = by_key["b3"]
+    assert b3.title == "A titled reference with scopes"
+    assert b3.volume == "585" and b3.first_page == "7600" and b3.last_page == "7603"

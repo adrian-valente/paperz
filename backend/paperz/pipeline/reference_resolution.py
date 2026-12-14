@@ -28,11 +28,12 @@ title search at parse time**:
      existing edge, skip self-citations). S2 ``SourceUnavailable`` leaves the identifier edges raw
      and ``pending`` — the parse step never fails.
    - **classification** (:func:`classify_raw_edge`) of the edges still raw: a web reference
-     (:func:`~paperz.references.web.is_web_reference`) → ``web``; no plausible title →
-     ``not_searchable``; otherwise → ``pending`` (a re-parse sets them back to ``pending``).
-     Linked edges have ``search_status = NULL``.
+     (:func:`~paperz.references.web.is_web_reference`) → ``web``; no plausible title **but a
+     usable citation key** (first-author surname + year + venue + volume or first page,
+     :func:`edge_citation_key`) → ``pending``; a plausible title → ``pending``; otherwise →
+     ``not_searchable``. Linked edges have ``search_status = NULL``.
 
-   **No S2 ``search_match`` and no Crossref call happen here** — the title searches moved to the
+   **No S2 ``search_match`` and no Crossref call happen here** — the searches moved to the
    background job.
 3. **Title search** (:func:`search_title`), used only by the ``reference-search`` job
    (:mod:`paperz.queue.reference_search`), which works from the stored ``raw_*`` columns: S2
@@ -40,6 +41,15 @@ title search at parse time**:
    confident match (``SourceUnavailable`` stops the run instead — no silent Crossref fallback).
    Results are cached in ``external_cache`` under ``refsearch:<source>:<canonical title>``
    (including negative results); cache hits are free against the job's query budget.
+4. **Citation-key match** (:func:`match_edges_by_key`, R3), also only in the background job: a raw
+   edge with no plausible title but a usable citation key — and, "broad", also an edge whose title
+   search ended without a confident match — is matched by NCBI ECitMatch (batched) with the found
+   PMIDs checked through one esummary batch, then, for the misses, Crossref
+   ``query.bibliographic`` with the reference as written (rows 3). The acceptance rule
+   (:func:`paperz.references.citation_match.accept`: surname + year ±1 + volume-or-first-page +
+   venue compatible; a relaxed variant for author-order errors) decides — a score is never enough.
+   Accepted ids go through the identifier stage (one S2 batch per run) and are linked with the
+   source recorded on the edge (``pubmed`` / ``crossref``).
 
    A candidate is accepted only on a **confident match** (:func:`is_confident_match`): the titles
    are essentially the same title (:func:`~paperz.pipeline.references.titles_equivalent`) AND
@@ -59,7 +69,7 @@ title search at parse time**:
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -97,19 +107,31 @@ from paperz.pipeline.references import (
     titles_equivalent,
 )
 from paperz.pipeline.upsert import upsert_paper
+from paperz.references.citation_match import (
+    CitationCandidate,
+    CitationKey,
+    accept,
+    build_bibliographic_query,
+    citation_key,
+    surname_of,
+)
 from paperz.references.identifiers import extract_external_ids
 from paperz.references.web import is_web_reference
+from paperz.sources.pubmed import ECITMATCH_BATCH, EcitMatchCitation
 
 __all__ = [
     "SEARCH_TITLE_SIMILARITY",
     "SEARCH_YEAR_TOLERANCE",
     "SEARCH_YEAR_TOLERANCE_SAME_AUTHOR",
     "BudgetExhausted",
+    "CitationKey",
     "IdentifierStageStats",
+    "KeyMatch",
     "RawReferenceFields",
     "ResolutionStats",
     "SearchBudget",
     "classify_raw_edge",
+    "edge_citation_key",
     "edge_identifiers",
     "extract_url",
     "id_record_contradicts",
@@ -118,6 +140,7 @@ __all__ = [
     "link_citation_edge",
     "parse_raw_reference",
     "resolve_edges_by_identifiers",
+    "resolve_pairs_by_ids",
     "search_title",
     "stage_raw_references",
 ]
@@ -341,26 +364,54 @@ _VENUE_RE = re.compile(
 
 @dataclass(frozen=True)
 class RawReferenceFields:
-    """The fields a raw citation string yields, best-effort."""
+    """The fields a raw citation string (plus the edge's stored ``raw_*`` columns) yields,
+    best-effort."""
 
     title: str | None = None
     year: int | None = None
     first_author: str | None = None
+    authors: list[str] = field(default_factory=list)
+    """All author names recoverable from the raw string (the relaxed citation-key rule accepts
+    any of them as the candidate's first author)."""
+    venue: str | None = None
+    volume: str | None = None
+    first_page: str | None = None
+    last_page: str | None = None
 
     @property
     def surname(self) -> str | None:
         return author_surname(self.first_author) if self.first_author else None
 
+    @property
+    def surnames(self) -> tuple[str, ...]:
+        """The normalized surnames of all recovered authors (see
+        :func:`paperz.references.citation_match.surname_of`)."""
+        return tuple(s for s in (surname_of(name) for name in self.authors) if s)
+
+    @property
+    def citation_key(self) -> CitationKey | None:
+        """The usable citation key of the reference (first-author surname, year, venue, volume
+        or first page) — see :func:`paperz.references.citation_match.citation_key`."""
+        return citation_key(
+            first_author=self.first_author,
+            authors=self.authors,
+            year=self.year,
+            venue=self.venue,
+            volume=self.volume,
+            first_page=self.first_page,
+        )
+
 
 def parse_raw_reference(raw: str) -> RawReferenceFields:
-    """Extract ``(title, year, first_author)`` from a raw reference string, best-effort.
+    """Extract ``(title, year, first_author, authors)`` from a raw reference string, best-effort.
 
     Handles the shapes the resolve and parse steps write — ``"Authors. Title. (Year). Venue."``,
     ``"Doe, J. Title. Venue 1:1, 2019."``, ``"Authors (2019). Title. Venue."``: the year is the
     first parenthesized 19xx/20xx (else the last standalone one); the text is split into
     period-separated segments; the title is the longest segment that is plausible as a title
     and not an author list; the first author is the first comma-chunk of the leading
-    author-like segments. Returns all-``None`` fields when nothing usable is found.
+    author-like segments, and ``authors`` all names of that author list. Returns all-``None``
+    fields when nothing usable is found.
 
     A segment that is an **author list** (e.g. "Bradley Efron, Robert J
     Tibshirani" — see :func:`~paperz.pipeline.references.looks_like_author_list`) is never the
@@ -406,18 +457,21 @@ def parse_raw_reference(raw: str) -> RawReferenceFields:
         ):
             title, title_index, best = segment, index, len(segment)
     first_author: str | None = None
+    authors: list[str] = []
     if title_index > 0:
         # The segments before the title are the author list; its first entry names the first
         # author ("Tomas Mikolov, Kai Chen, ..." -> "Tomas Mikolov"; "Doe, J." -> "Doe").
         author_segment = next((s for s in segments[:title_index] if s), None)
         if author_segment is not None:
             first_author = author_segment.split(",")[0].strip() or None
+            authors = author_list_names(author_segment) or [author_segment]
     elif author_list_segment is not None:
         # No title at all, only an author list ("Bradley Efron, Robert J Tibshirani (1993)"):
         # keep the names as authors — the first name becomes the first author.
         names = author_list_names(author_list_segment)
         first_author = names[0] if names else author_list_segment.split(",")[0].strip() or None
-    return RawReferenceFields(title=title, year=year, first_author=first_author)
+        authors = names
+    return RawReferenceFields(title=title, year=year, first_author=first_author, authors=authors)
 
 
 #: An http(s) URL inside a raw reference string (trailing punctuation is stripped).
@@ -471,6 +525,11 @@ def _fields_for_edge(edge: Citation, doc: ParsedDocument | None) -> RawReference
                         title=ref.title,
                         year=ref.year,
                         first_author=ref.authors[0] if ref.authors else None,
+                        authors=list(ref.authors),
+                        venue=ref.venue,
+                        volume=ref.volume,
+                        first_page=ref.first_page,
+                        last_page=ref.last_page,
                     )
     return parse_raw_reference(raw)
 
@@ -594,12 +653,34 @@ def edge_title(edge: Citation) -> str | None:
 
 def edge_fields(edge: Citation) -> RawReferenceFields:
     """The search fields of a raw edge **from the stored ``raw_*`` columns only** (never a
-    re-parse): the stored title/year win, the first author is recovered from ``raw_reference``
-    when ``raw_authors`` is a display form."""
+    re-parse): the stored title/year/venue win, the authors are recovered from
+    ``raw_reference`` when possible (else from the ``raw_authors`` display form), and the
+    volume/page range come from the ``raw_volume`` / ``raw_first_page`` / ``raw_last_page``
+    columns (migration 0024, filled by the parse step and the backfill devtool)."""
     fields = parse_raw_reference(edge.raw_reference or "")
     title = edge.raw_title if edge.raw_title is not None else fields.title
     year = edge.raw_year if edge.raw_year is not None else fields.year
-    return RawReferenceFields(title=title, year=year, first_author=fields.first_author)
+    authors = fields.authors
+    if not authors and edge.raw_authors:
+        display = re.sub(r"\s*et\s+al\.?\s*$", "", edge.raw_authors, flags=re.IGNORECASE)
+        authors = [name.strip() for name in display.split(",") if name.strip()]
+    return RawReferenceFields(
+        title=title,
+        year=year,
+        first_author=fields.first_author,
+        authors=authors,
+        venue=edge.raw_venue,
+        volume=edge.raw_volume,
+        first_page=edge.raw_first_page,
+        last_page=edge.raw_last_page,
+    )
+
+
+def edge_citation_key(edge: Citation) -> CitationKey | None:
+    """The usable citation key of a raw edge (first-author surname, year, venue, and a volume
+    or a first page), built from the stored ``raw_*`` columns — ``None`` when the edge has no
+    usable key."""
+    return edge_fields(edge).citation_key
 
 
 def id_record_contradicts(written_title: str | None, record_title: str | None) -> bool:
@@ -624,15 +705,20 @@ def id_record_contradicts(written_title: str | None, record_title: str | None) -
 def classify_raw_edge(edge: Citation) -> ReferenceSearchStatus:
     """The search status of a raw edge that no stage could link: a **web reference** (its link is
     on a non-scholarly host and is not a PDF — :func:`~paperz.references.web.is_web_reference`, on
-    the stored ``raw_url`` or the URL inside ``raw_reference``) → ``web``; no plausible title →
-    ``not_searchable``; otherwise → ``pending`` (the background job title-searches it)."""
+    the stored ``raw_url`` or the URL inside ``raw_reference``) → ``web``; a plausible title →
+    ``pending`` (the background job title-searches it); no plausible title **but a usable citation
+    key** (first-author surname + year + venue + volume or first page —
+    :func:`edge_citation_key`) → ``pending`` as well (the job key-matches it); otherwise →
+    ``not_searchable`` (neither a plausible title nor a key)."""
     url = edge.raw_url or (extract_url(edge.raw_reference or "") if edge.raw_reference else None)
     if url is not None and is_web_reference(url):
         return ReferenceSearchStatus.WEB
     title = edge_title(edge)
-    if not title or not is_plausible_reference_title(title):
-        return ReferenceSearchStatus.NOT_SEARCHABLE
-    return ReferenceSearchStatus.PENDING
+    if title and is_plausible_reference_title(title):
+        return ReferenceSearchStatus.PENDING
+    if edge_citation_key(edge) is not None:
+        return ReferenceSearchStatus.PENDING
+    return ReferenceSearchStatus.NOT_SEARCHABLE
 
 
 async def link_citation_edge(
@@ -716,6 +802,8 @@ class IdentifierStageStats:
     from an unknown id either; the remaining edges stay raw and pending."""
     decided: set[UUID] = field(default_factory=set)
     """Ids of the edges this stage linked, merged or skipped (self-citation)."""
+    self_skipped_ids: set[UUID] = field(default_factory=set)
+    """Of the decided, the ids skipped as self-citations (the edge stays raw)."""
     linked_cited_ids: set[UUID] = field(default_factory=set)
     """The cited papers this stage linked to (for the caller's metadata fetch)."""
 
@@ -727,6 +815,8 @@ async def resolve_edges_by_identifiers(
     edges: list[Citation],
     clients: Mapping[SourceName, SourceClient],
     now: datetime | None = None,
+    ids_by_edge: Mapping[UUID, ExternalIds] | None = None,
+    source_by_edge: Mapping[UUID, str] | None = None,
 ) -> IdentifierStageStats:
     """The identifier stage: link raw ``edges`` whose link/text carries an identifier, without
     any title search.
@@ -746,16 +836,66 @@ async def resolve_edges_by_identifiers(
     The link/merge rules are :func:`link_citation_edge`'s. S2 ``SourceUnavailable`` (or a
     permanent ``SourceError`` on the batch) stops the stage without raising: the remaining edges
     stay raw (``pending``) for the background job, which retries the identifier stage.
+
+    ``ids_by_edge`` overrides the identifiers read from the edge's link/text (the citation-key
+    match accepted an id the edge does not carry), and ``source_by_edge`` records that source
+    (``pubmed`` / ``crossref``) on the linked edge.
     """
+    pairs: list[tuple[Paper, Citation, ExternalIds, str | None]] = []
+    for edge in edges:
+        ids = ids_by_edge.get(edge.id) if ids_by_edge is not None else edge_identifiers(edge)
+        if ids is None or ids.is_empty():
+            continue
+        pairs.append((citing, edge, ids, (source_by_edge or {}).get(edge.id)))
+    return await resolve_pairs_by_ids(session, pairs=pairs, clients=clients, now=now)
+
+
+async def resolve_pairs_by_ids(
+    session: AsyncSession,
+    *,
+    pairs: Sequence[tuple[Paper, Citation, ExternalIds, str | None]],
+    clients: Mapping[SourceName, SourceClient],
+    now: datetime | None = None,
+) -> IdentifierStageStats:
+    """Link raw edges to explicitly given identifiers — **one S2 ``get_papers`` batch for all
+    of them** (the citation-key match of a whole run hands its accepted ids over in one call).
+    Local id lookup first (no network); an S2 record is accepted unless its title contradicts the
+    written title; an id S2 does not know still links to a stub created from the id plus the
+    written fields. ``source`` (the 4th tuple element, e.g. ``"pubmed"`` / ``"crossref"``) is
+    recorded on the linked edge. The link/merge rules are :func:`link_citation_edge`'s;
+    ``SourceUnavailable`` / permanent ``SourceError`` stop the stage without raising (the edges
+    stay pending)."""
     stats = IdentifierStageStats()
     stamp = now or utcnow()
     s2 = clients.get(SourceName.S2)
-    resolved_by_cited = await _resolved_by_cited(session, citing.id)
-    remaining: list[tuple[Citation, ExternalIds]] = []
-    for edge in edges:
-        ids = edge_identifiers(edge)
-        if ids.is_empty():
-            continue
+    resolved_by_cited: dict[UUID, dict[UUID, Citation]] = {}
+
+    async def link(citing: Paper, edge: Citation, cited: Paper, source_used: str | None) -> str:
+        cache = resolved_by_cited.get(citing.id)
+        if cache is None:
+            cache = await _resolved_by_cited(session, citing.id)
+            resolved_by_cited[citing.id] = cache
+        outcome = await link_citation_edge(
+            session,
+            citing=citing,
+            edge=edge,
+            cited=cited,
+            source_used=source_used,
+            resolved_by_cited=cache,
+        )
+        if outcome == "linked":
+            stats.linked += 1
+        elif outcome == "merged":
+            stats.merged_into_existing += 1
+        else:
+            stats.self_skipped += 1
+            stats.self_skipped_ids.add(edge.id)
+        if cited.id != citing.id:
+            stats.linked_cited_ids.add(cited.id)
+        return outcome
+
+    remaining: list[tuple[Paper, Citation, ExternalIds, str | None]] = []
+    for citing, edge, ids, source in pairs:
         found: Paper | None = None
         for identifier in ids.identifiers():
             found = await find_existing(session, identifier)
@@ -763,54 +903,36 @@ async def resolve_edges_by_identifiers(
                 break
         if found is not None and not id_record_contradicts(edge_title(edge), found.title):
             stats.decided.add(edge.id)
-            if found.id != citing.id:
-                stats.linked_cited_ids.add(found.id)
-            outcome = await link_citation_edge(
-                session,
-                citing=citing,
-                edge=edge,
-                cited=found,
-                source_used=None,
-                resolved_by_cited=resolved_by_cited,
-            )
-            if outcome == "linked":
-                stats.linked += 1
-            elif outcome == "merged":
-                stats.merged_into_existing += 1
-            else:
-                stats.self_skipped += 1
+            await link(citing, edge, found, source)
             continue
-        remaining.append((edge, ids))
+        remaining.append((citing, edge, ids, source))
     if not remaining or s2 is None:
         return stats
 
     identifiers: list[Identifier] = []
-    for _edge, ids in remaining:
+    for _citing, _edge, ids, _source in remaining:
         identifiers.extend(ids.identifiers())
     try:
         batch = await s2.get_papers(identifiers)
     except SourceUnavailable:
         logger.info(
-            "reference resolution: S2 batch unavailable; %d identifier edge(s) of paper %s "
-            "stay pending",
+            "reference resolution: S2 batch unavailable; %d identifier edge(s) stay pending",
             len(remaining),
-            citing.id,
         )
         stats.s2_unavailable = True
         return stats
     except SourceError as exc:
         logger.warning(
-            "reference resolution: S2 batch failed permanently (%s); %d identifier edge(s) of "
-            "paper %s stay pending",
+            "reference resolution: S2 batch failed permanently (%s); "
+            "%d identifier edge(s) stay pending",
             exc,
             len(remaining),
-            citing.id,
         )
         stats.s2_permanent_error = True
         return stats
 
     index = 0
-    for edge, ids in remaining:
+    for citing, edge, ids, source in remaining:
         record: SourcePaper | None = None
         for _identifier in ids.identifiers():
             candidate = batch[index]
@@ -830,22 +952,7 @@ async def resolve_edges_by_identifiers(
                 cited = result.paper
                 # A record created from an S2 record has its metadata.
                 cited.metadata_fetched_at = stamp
-            outcome = await link_citation_edge(
-                session,
-                citing=citing,
-                edge=edge,
-                cited=cited,
-                source_used=record.source.value,
-                resolved_by_cited=resolved_by_cited,
-            )
-            if cited.id != citing.id:
-                stats.linked_cited_ids.add(cited.id)
-            if outcome == "linked":
-                stats.linked += 1
-            elif outcome == "merged":
-                stats.merged_into_existing += 1
-            else:
-                stats.self_skipped += 1
+            await link(citing, edge, cited, source or record.source.value)
             continue
         # An id S2 does not know: a reference created from the id plus the written fields, like
         # the GROBID idno path.
@@ -864,22 +971,7 @@ async def resolve_edges_by_identifiers(
             result = await upsert_paper(session, source_paper, discovered_from=citing.id)
             cited = result.paper
             stats.stubs_from_unknown_ids += 1
-        outcome = await link_citation_edge(
-            session,
-            citing=citing,
-            edge=edge,
-            cited=cited,
-            source_used=None,
-            resolved_by_cited=resolved_by_cited,
-        )
-        if cited.id != citing.id:
-            stats.linked_cited_ids.add(cited.id)
-        if outcome == "linked":
-            stats.linked += 1
-        elif outcome == "merged":
-            stats.merged_into_existing += 1
-        else:
-            stats.self_skipped += 1
+        await link(citing, edge, cited, source)
     return stats
 
 
@@ -1158,3 +1250,212 @@ async def search_title(
             if is_confident_match(paper, fields):
                 return paper, SourceName.CROSSREF.value, True
     return None, None, s2_answered
+
+
+# --- the citation-key match (R3): title-less refs matched by author/year/venue/vol/page ---
+#
+# The background job collects its key-match edges and hands them to :func:`match_edges_by_key`:
+# NCBI ECitMatch first (batched, one budgeted request per
+# :data:`~paperz.sources.pubmed.ECITMATCH_BATCH` citations), the found PMIDs checked through one
+# esummary batch per :data:`~paperz.sources.pubmed.ESUMMARY_BATCH`, then, for the misses,
+# Crossref
+# ``query.bibliographic`` with the reference as written, one by one, within the run's budget. The
+# acceptance rule (:func:`paperz.references.citation_match.accept`) decides; a source's score is
+# never enough. Every answer is cached under a readable ``refsearch:`` key, negatives included.
+
+
+@dataclass(frozen=True)
+class KeyMatch:
+    """One raw edge's accepted citation-key match: the candidate work and the id to link with."""
+
+    edge_id: UUID
+    key: CitationKey
+    candidate: CitationCandidate
+
+    @property
+    def source(self) -> str:
+        """``"pubmed"`` / ``"crossref"`` — recorded on the linked edge."""
+        return self.candidate.source
+
+    @property
+    def ids(self) -> ExternalIds:
+        """The identifier of the accepted candidate (PMID or DOI)."""
+        return ExternalIds(doi=self.candidate.doi, pmid=self.candidate.pmid)
+
+
+def _ecitmatch_citation(edge: Citation, key: CitationKey) -> EcitMatchCitation:
+    """The ECitMatch ``bdata`` citation of one key-match edge: the venue as journal, the year,
+    the volume, the first page, the first-author surname, and a key that echoes back."""
+    return EcitMatchCitation(
+        journal=key.venue,
+        year=str(key.year),
+        volume=key.volume or "",
+        first_page=key.first_page or "",
+        author=key.first_surname,
+        key=f"ref-{edge.id}",
+    )
+
+
+async def ecitmatch_keys(
+    items: Sequence[tuple[Citation, CitationKey]],
+    *,
+    pubmed: Any,
+    cache: CacheRepo | None,
+    budget: SearchBudget,
+) -> dict[UUID, str | None]:
+    """Send the run's key-match citations to NCBI ECitMatch in batches of
+    :data:`~paperz.sources.pubmed.ECITMATCH_BATCH` (one budgeted request per batch; cache hits
+    are free). Returns ``{edge id: pmid | None}`` — ``None`` for every miss (``NOT_FOUND``,
+    ``AMBIGUOUS``, ``INVALID_JOURNAL``). Each answer is cached under
+    ``refsearch:pubmed:ecit:<the bdata line>``, negatives included."""
+    out: dict[UUID, str | None] = {}
+    pending: list[tuple[UUID, EcitMatchCitation]] = []
+    for edge, key in items:
+        citation = _ecitmatch_citation(edge, key)
+        payload, hit = await _peek_search_cache(
+            cache, SourceName.PUBMED, f"ecit:{citation.bdata_line()}"
+        )
+        if hit:
+            out[edge.id] = None if payload is None else payload.get("pmid")
+        else:
+            pending.append((edge.id, citation))
+    for start in range(0, len(pending), ECITMATCH_BATCH):
+        batch = pending[start : start + ECITMATCH_BATCH]
+        budget.spend()
+        answers = await pubmed.ecitmatch([citation for _edge_id, citation in batch])
+        for edge_id, citation in batch:
+            pmid = answers.get(citation.key)
+            out[edge_id] = pmid
+            await _store_search_cache(
+                cache,
+                SourceName.PUBMED,
+                f"ecit:{citation.bdata_line()}",
+                json.dumps({"pmid": pmid}),
+            )
+    return out
+
+
+async def pubmed_records(
+    pmids: Sequence[str],
+    *,
+    pubmed: Any,
+    cache: CacheRepo | None,
+    budget: SearchBudget,
+) -> dict[str, CitationCandidate | None]:
+    """Check the found PMIDs through the existing esummary batch (one budgeted request per
+    :data:`~paperz.sources.pubmed.ESUMMARY_BATCH` ids), so the acceptance rule runs on PubMed's
+    own record. Returns ``{pmid: candidate | None}``; each record is cached under
+    ``refsearch:pubmed:rec:<pmid>``, unknown PMIDs included."""
+    from paperz.sources.pubmed import ESUMMARY_BATCH
+
+    out: dict[str, CitationCandidate | None] = {}
+    pending: list[str] = []
+    for pmid in pmids:
+        payload, hit = await _peek_search_cache(cache, SourceName.PUBMED, f"rec:{pmid}")
+        if hit:
+            out[pmid] = None if payload is None else CitationCandidate.model_validate(payload)
+        else:
+            pending.append(pmid)
+    for start in range(0, len(pending), ESUMMARY_BATCH):
+        batch = pending[start : start + ESUMMARY_BATCH]
+        budget.spend()
+        records = await pubmed.citation_records(batch)
+        by_pmid = {record.pmid: record for record in records if record.pmid}
+        for pmid in batch:
+            record = by_pmid.get(pmid)
+            out[pmid] = record
+            await _store_search_cache(
+                cache,
+                SourceName.PUBMED,
+                f"rec:{pmid}",
+                "null" if record is None else json.dumps(record.model_dump(mode="json")),
+            )
+    return out
+
+
+async def crossref_key_candidates(
+    query: str,
+    *,
+    crossref: Any,
+    cache: CacheRepo | None,
+    budget: SearchBudget,
+) -> list[CitationCandidate]:
+    """Crossref ``query.bibliographic`` for one key-matched reference (rows 3, the reference as
+    written with volume and pages), cached under ``refsearch:crossref:bib:<canonical query>``
+    (negatives included). One budgeted request."""
+    payload, hit = await _peek_search_cache(cache, SourceName.CROSSREF, f"bib:{query}")
+    if hit:
+        cached: list[CitationCandidate] = [
+            CitationCandidate.model_validate(item) for item in payload
+        ]
+        return cached
+    budget.spend()
+    candidates: list[CitationCandidate] = await crossref.citation_candidates(query, rows=3)
+    await _store_search_cache(
+        cache,
+        SourceName.CROSSREF,
+        f"bib:{query}",
+        json.dumps([c.model_dump(mode="json") for c in candidates]),
+    )
+    return candidates
+
+
+async def match_edges_by_key(
+    items: Sequence[tuple[Citation, CitationKey]],
+    *,
+    pubmed: Any,
+    crossref: Any,
+    cache: CacheRepo | None,
+    budget: SearchBudget,
+) -> tuple[dict[UUID, KeyMatch], bool]:
+    """The citation-key match of a run's edges: ECitMatch (batched) + the esummary record check,
+    then Crossref ``query.bibliographic`` one by one for the misses, all within ``budget``.
+
+    Returns ``(matches, definite)``: ``matches`` maps edge id → accepted :class:`KeyMatch` (the
+    first candidate in rank order that passes the acceptance rule — a score is never enough);
+    ``definite`` says whether every called source gave a definite answer (a permanent
+    ``SourceError`` counts as no answer). Raises :class:`SourceUnavailable` (the run stops, the
+    edges stay pending) and :class:`BudgetExhausted`.
+    """
+    matches: dict[UUID, KeyMatch] = {}
+    pmids = await ecitmatch_keys(items, pubmed=pubmed, cache=cache, budget=budget)
+    records = await pubmed_records(
+        [pmid for pmid in pmids.values() if pmid], pubmed=pubmed, cache=cache, budget=budget
+    )
+    misses: list[tuple[Citation, CitationKey]] = []
+    for edge, key in items:
+        pmid = pmids.get(edge.id)
+        record = records.get(pmid) if pmid else None
+        if record is not None:
+            candidate = accept(key, [record])
+            if candidate is not None:
+                matches[edge.id] = KeyMatch(edge_id=edge.id, key=key, candidate=candidate)
+                continue
+        misses.append((edge, key))
+    definite = True
+    for edge, key in misses:
+        fields = edge_fields(edge)
+        query = build_bibliographic_query(
+            authors=fields.authors or ([fields.first_author] if fields.first_author else []),
+            year=fields.year,
+            title=fields.title,
+            venue=fields.venue,
+            volume=fields.volume,
+            first_page=fields.first_page,
+            last_page=fields.last_page,
+        )
+        try:
+            candidates = await crossref_key_candidates(
+                query, crossref=crossref, cache=cache, budget=budget
+            )
+        except SourceUnavailable:
+            raise
+        except SourceError as exc:
+            # A permanent Crossref error is no answer: the edge stays pending.
+            logger.warning("reference search: Crossref key search failed permanently: %s", exc)
+            definite = False
+            continue
+        candidate = accept(key, candidates)
+        if candidate is not None:
+            matches[edge.id] = KeyMatch(edge_id=edge.id, key=key, candidate=candidate)
+    return matches, definite

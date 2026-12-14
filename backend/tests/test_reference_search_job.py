@@ -94,6 +94,10 @@ async def add_pending_edge(
     raw_title: str | None = None,
     raw_year: int | None = None,
     raw_url: str | None = None,
+    raw_venue: str | None = None,
+    raw_volume: str | None = None,
+    raw_first_page: str | None = None,
+    raw_last_page: str | None = None,
     attempts: int = 0,
 ) -> Citation:
     edge = Citation(
@@ -105,6 +109,10 @@ async def add_pending_edge(
         raw_title=raw_title,
         raw_year=raw_year,
         raw_url=raw_url,
+        raw_venue=raw_venue,
+        raw_volume=raw_volume,
+        raw_first_page=raw_first_page,
+        raw_last_page=raw_last_page,
         search_status=ReferenceSearchStatus.PENDING,
         search_attempts=attempts,
     )
@@ -113,12 +121,140 @@ async def add_pending_edge(
     return edge
 
 
+class FakePubmed(FakeSourceClient):
+    """A PubMed fake with ``ecitmatch`` and ``citation_records``: canned answers per ecitmatch
+    key, canned records per PMID."""
+
+    def __init__(
+        self,
+        *,
+        answers: dict[str, str | None] | None = None,
+        records: dict[str, Any] | None = None,
+        unavailable: bool = False,
+    ) -> None:
+        super().__init__(SourceName.PUBMED)
+        self.answers = answers or {}
+        self.records = records or {}
+        self.unavailable = unavailable
+        self.ecit_calls: list[list[str]] = []
+        self.ecit_citations: list[list[Any]] = []
+        self.record_calls: list[list[str]] = []
+
+    async def ecitmatch(self, citations: list[Any]) -> dict[str, str | None]:
+        if self.unavailable:
+            raise SourceUnavailable(SourceName.PUBMED, 60.0)
+        keys = [c.key for c in citations]
+        self.ecit_calls.append(keys)
+        self.ecit_citations.append(list(citations))
+        return {key: self.answers.get(key) for key in keys}
+
+    async def citation_records(self, pmids: list[str]) -> list[Any]:
+        if self.unavailable:
+            raise SourceUnavailable(SourceName.PUBMED, 60.0)
+        self.record_calls.append(list(pmids))
+        return [self.records[pmid] for pmid in pmids if pmid in self.records]
+
+
+class FakeCrossrefCandidates(FakeCrossref):
+    """A Crossref fake whose ``citation_candidates`` answers every query with a canned list."""
+
+    def __init__(self, candidates: list[Any] | None = None) -> None:
+        super().__init__()
+        self.candidates = candidates or []
+        self.candidate_queries: list[str] = []
+
+    async def citation_candidates(self, query: str, *, rows: int = 3) -> list[Any]:
+        self.candidate_queries.append(query)
+        return list(self.candidates)
+
+
+class UnavailableCrossrefCandidates(FakeCrossrefCandidates):
+    async def citation_candidates(self, query: str, *, rows: int = 3) -> list[Any]:
+        self.candidate_queries.append(query)
+        raise SourceUnavailable(SourceName.CROSSREF, 60.0)
+
+
+def pubmed_record(
+    pmid: str,
+    *,
+    surnames: tuple[str, ...] = ("hubel", "wiesel"),
+    year: int = 1962,
+    volume: str = "160",
+    first_page: str = "106",
+    containers: tuple[str, ...] = ("Journal of Physiology", "J Physiol"),
+    doi: str | None = None,
+) -> Any:
+    from paperz.references.citation_match import CitationCandidate
+
+    return CitationCandidate(
+        source="pubmed",
+        doi=doi,
+        pmid=pmid,
+        title="Receptive fields of single neurones in the cat's striate cortex",
+        year=year,
+        surnames=surnames,
+        volume=volume,
+        first_page=first_page,
+        containers=containers,
+    )
+
+
+def crossref_candidate(
+    doi: str, *, surnames: tuple[str, ...] = ("hubel", "wiesel"), year: int = 1962
+) -> Any:
+    from paperz.references.citation_match import CitationCandidate
+
+    return CitationCandidate(
+        source="crossref",
+        doi=doi,
+        title="Receptive fields of single neurones in the cat's striate cortex",
+        year=year,
+        surnames=surnames,
+        volume="160",
+        first_page="106",
+        containers=("Journal of Physiology", "J Physiol"),
+        score=42.0,
+    )
+
+
+HUBEL_RAW = "D H Hubel, T N Wiesel. (1962)."  # no title parseable from the raw string; the
+# venue/volume/pages live in the raw_* columns (a synthesized raw string carries the
+# venue tail, which the raw parser reads as a title fragment — that path runs the title
+# search first and falls back to the key match, see the titled test below)
+
+
+async def add_hubel_edge(
+    db_session: AsyncSession,
+    citing: Paper,
+    *,
+    raw_title: str | None = None,
+    attempts: int = 0,
+) -> Citation:
+    """A pending raw edge of the title-less Hubel & Wiesel 1962 reference, with the citation
+    details in the ``raw_*`` columns (migration 0024)."""
+    return await add_pending_edge(
+        db_session,
+        citing,
+        HUBEL_RAW,
+        raw_title=raw_title,
+        raw_year=1962,
+        raw_venue="J. Physiol.",
+        raw_volume="160",
+        raw_first_page="106",
+        raw_last_page="154",
+        attempts=attempts,
+    )
+
+
 def fake_clients(
-    s2: FakeSourceClient | None = None, crossref: FakeCrossref | None = None
+    s2: FakeSourceClient | None = None,
+    crossref: FakeCrossref | None = None,
+    pubmed: FakePubmed | None = None,
 ) -> dict[SourceName, Any]:
     return {
         SourceName.S2: s2 if s2 is not None else FakeTitleMatchSourceClient(SourceName.S2),
         SourceName.CROSSREF: crossref if crossref is not None else FakeCrossref(),
+        SourceName.PUBMED: pubmed if pubmed is not None else FakePubmed(),
     }
 
 
@@ -699,3 +835,261 @@ async def test_select_pending_edges_order(db_session: AsyncSession) -> None:
     assert titles == ["B", "C", "A", "D"]
     papers = [p.title for _e, p in rows]
     assert papers == ["The citing paper", "The citing paper", "The citing paper", "Ref"]
+
+
+# --- R3: the citation-key match (title-less edges, and the broad fallback after a title
+# search without a confident match) -----------------------------------------------------------
+
+
+async def test_titleless_key_edge_linked_by_pubmed_ecitmatch_and_esummary(
+    db_session: AsyncSession,
+) -> None:
+    citing = await make_citing(db_session)
+    edge = await add_hubel_edge(db_session, citing)
+    key = f"ref-{edge.id}"
+    s2 = FakeSourceClient(SourceName.S2)  # not a TitleMatchSource: no title search at all
+    s2.add(
+        SourcePaper(
+            source=SourceName.S2,
+            ids=ExternalIds(pmid="14449617", s2_id="ab" * 20),
+            title="Receptive fields of single neurones in the cat's striate cortex",
+            year=1962,
+        )
+    )
+    pubmed = FakePubmed(answers={key: "14449617"}, records={"14449617": pubmed_record("14449617")})
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(s2=s2, pubmed=pubmed), cache=None
+    )
+    assert stats.linked_key_pubmed == 1 and stats.linked_key_crossref == 0
+    assert stats.stop_reason is None
+    # one batched ECitMatch call carrying the citation details, one esummary call for the PMID
+    assert pubmed.ecit_calls == [[key]]
+    citation = pubmed.ecit_citations[0][0]
+    assert citation.journal == "J. Physiol." and citation.year == "1962"
+    assert citation.volume == "160" and citation.first_page == "106" and citation.author == "hubel"
+    assert pubmed.record_calls == [["14449617"]]
+    assert stats.queries == 2  # ecitmatch + esummary; the S2 identifier batch is outside the budget
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is not None and edge.search_status is None
+    assert "pubmed" in edge.sources  # the key-match source is recorded on the edge
+    stub = await db_session.get(Paper, edge.cited_id)
+    assert stub is not None and stub.pmid == "14449617"
+    assert stub.metadata_fetched_at is not None  # created from the S2 record
+
+
+async def test_key_matched_pmid_unknown_to_s2_still_links_to_a_stub(
+    db_session: AsyncSession,
+) -> None:
+    citing = await make_citing(db_session)
+    edge = await add_hubel_edge(db_session, citing)
+    key = f"ref-{edge.id}"
+    s2 = FakeSourceClient(SourceName.S2)  # knows nothing
+    pubmed = FakePubmed(answers={key: "14449617"}, records={"14449617": pubmed_record("14449617")})
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(s2=s2, pubmed=pubmed), cache=None
+    )
+    assert stats.linked_key_pubmed == 1
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is not None and "pubmed" in edge.sources
+    stub = await db_session.get(Paper, edge.cited_id)
+    assert stub is not None and stub.pmid == "14449617"  # a reference created from the id
+
+
+async def test_ecitmatch_miss_falls_back_to_crossref_candidates_one_by_one(
+    db_session: AsyncSession,
+) -> None:
+    citing = await make_citing(db_session)
+    edge = await add_hubel_edge(db_session, citing)
+    key = f"ref-{edge.id}"
+    s2 = FakeSourceClient(SourceName.S2)
+    s2.add(
+        SourcePaper(
+            source=SourceName.S2,
+            ids=ExternalIds(doi="10.1113/jphysiol.1962.sp006837", s2_id="cd" * 20),
+            title="Receptive fields of single neurones in the cat's striate cortex",
+            year=1962,
+        )
+    )
+    pubmed = FakePubmed(answers={key: None})  # NOT_FOUND
+    crossref = FakeCrossrefCandidates(
+        candidates=[crossref_candidate("10.1113/jphysiol.1962.sp006837")]
+    )
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(s2=s2, pubmed=pubmed, crossref=crossref), cache=None
+    )
+    assert stats.linked_key_crossref == 1 and stats.linked_key_pubmed == 0
+    assert len(crossref.candidate_queries) == 1
+    query = crossref.candidate_queries[0]
+    assert "J. Physiol." in query and "160, 106" in query  # the reference as written, with details
+    assert stats.queries == 2  # ecitmatch + the one Crossref bibliographic query
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is not None and "crossref" in edge.sources
+    stub = await db_session.get(Paper, edge.cited_id)
+    assert stub is not None and stub.doi == "10.1113/jphysiol.1962.sp006837"
+
+
+async def test_titled_edge_gets_the_key_match_after_title_search_without_match(
+    db_session: AsyncSession,
+) -> None:
+    """Broad scope: an edge whose S2 title search ended without a confident match is key-matched
+    in the same run (not marked no_match straight away)."""
+    citing = await make_citing(db_session)
+    # a written title close to (but not folding-equal with) the record's title: the S2
+    # title search finds no confident match, and the key-matched record does not contradict it
+    edge = await add_hubel_edge(
+        db_session,
+        citing,
+        raw_title="Receptive fields of single neurones in the cat striate cortex",
+    )
+    key = f"ref-{edge.id}"
+    s2 = FakeTitleMatchSourceClient(SourceName.S2)  # search_match -> None: answered, no match
+    s2.add(
+        SourcePaper(
+            source=SourceName.S2,
+            ids=ExternalIds(pmid="14449617", s2_id="ef" * 20),
+            title="Receptive fields of single neurones in the cat's striate cortex",
+            year=1962,
+        )
+    )
+    pubmed = FakePubmed(answers={key: "14449617"}, records={"14449617": pubmed_record("14449617")})
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(s2=s2, pubmed=pubmed), cache=None
+    )
+    assert len(s2.queries) == 1  # the title search ran (and was answered: no match)
+    assert stats.linked_s2 == 0 and stats.linked_key_pubmed == 1
+    assert stats.no_match == 0
+    # S2 search/match + Crossref title search (S2 answered, no match) + ecitmatch + esummary
+    assert stats.queries == 4
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is not None and edge.search_status is None
+    assert "pubmed" in edge.sources
+    assert edge.search_attempts == 1  # one attempt for the whole run (title + key)
+
+
+async def test_key_match_batches_ecitmatch_calls(db_session: AsyncSession) -> None:
+    citing = await make_citing(db_session)
+    edges = [await add_hubel_edge(db_session, citing) for _ in range(26)]
+    # make each edge's key distinct: different first page per edge
+    for i, edge in enumerate(edges):
+        edge.raw_first_page = str(106 + i)
+        edge.raw_last_page = str(154 + i)
+    await db_session.flush()
+    pubmed = FakePubmed()  # every answer NOT_FOUND
+    crossref = FakeCrossrefCandidates(candidates=[])  # no candidates either
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(pubmed=pubmed, crossref=crossref), cache=None
+    )
+    assert [len(call) for call in pubmed.ecit_calls] == [25, 1]  # batches of 25
+    assert stats.no_match == 26  # definite answer, no match
+    assert stats.queries == 2 + 26  # 2 ecitmatch batches + one Crossref query per miss
+    assert len(crossref.candidate_queries) == 26
+    rows = await edges_of(db_session, citing.id)
+    assert all(e.search_status == ReferenceSearchStatus.NO_MATCH for e in rows)
+    assert all(e.search_attempts == 1 for e in rows)
+
+
+async def test_pubmed_unavailable_stops_the_run_and_the_edge_stays_pending(
+    db_session: AsyncSession,
+) -> None:
+    citing = await make_citing(db_session)
+    edge = await add_hubel_edge(db_session, citing)
+    pubmed = FakePubmed(unavailable=True)
+    crossref = FakeCrossrefCandidates(candidates=[crossref_candidate("10.1113/x")])
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(pubmed=pubmed, crossref=crossref), cache=None
+    )
+    assert stats.stop_reason == "pubmed"
+    assert crossref.candidate_queries == []  # no Crossref call after the stop
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is None and edge.search_status == ReferenceSearchStatus.PENDING
+    assert edge.search_attempts == 0  # no decision was made
+
+
+async def test_budget_stops_the_key_phase_and_edges_stay_pending(db_session: AsyncSession) -> None:
+    citing = await make_citing(db_session)
+    await add_hubel_edge(db_session, citing)
+    pubmed = FakePubmed()  # NOT_FOUND: one ecitmatch query
+    crossref = FakeCrossrefCandidates(candidates=[crossref_candidate("10.1113/x")])
+    stats = await run_reference_search(
+        db_session,
+        clients=fake_clients(pubmed=pubmed, crossref=crossref),
+        cache=None,
+        max_queries=1,  # the ecitmatch call spends it; the Crossref fallback cannot
+    )
+    assert stats.stop_reason == "budget"
+    assert len(pubmed.ecit_calls) == 1 and crossref.candidate_queries == []
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is None and edge.search_status == ReferenceSearchStatus.PENDING
+    assert edge.search_attempts == 0
+
+
+async def test_key_answers_are_cached_and_reused(db_session: AsyncSession) -> None:
+    """The refsearch: cache (negatives included) makes a re-run free for the cached answers:
+    run 1 stops on Crossref unavailable after ECitMatch answered; run 2 serves ECitMatch from the
+    cache and links through Crossref."""
+    citing = await make_citing(db_session)
+    edge = await add_hubel_edge(db_session, citing)
+    key = f"ref-{edge.id}"
+    h = Harness()
+    s2 = FakeSourceClient(SourceName.S2)
+    s2.add(
+        SourcePaper(
+            source=SourceName.S2,
+            ids=ExternalIds(doi="10.1113/jphysiol.1962.sp006837", s2_id="ab" * 20),
+            title="Receptive fields of single neurones in the cat's striate cortex",
+            year=1962,
+        )
+    )
+    pubmed = FakePubmed(answers={key: None})  # NOT_FOUND, cached as a negative
+    crossref_down = UnavailableCrossrefCandidates()
+    stats1 = await run_reference_search(
+        db_session,
+        clients=fake_clients(s2=s2, pubmed=pubmed, crossref=crossref_down),
+        cache=h.cache,
+    )
+    assert stats1.stop_reason == "crossref"
+    assert pubmed.ecit_calls == [[key]]  # run 1 asked ECitMatch
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.search_status == ReferenceSearchStatus.PENDING and edge.search_attempts == 0
+
+    # run 2: ECitMatch served from the cache (no call), Crossref now answers with a candidate
+    pubmed2 = FakePubmed()
+    crossref2 = FakeCrossrefCandidates(
+        candidates=[crossref_candidate("10.1113/jphysiol.1962.sp006837")]
+    )
+    stats2 = await run_reference_search(
+        db_session,
+        clients=fake_clients(s2=s2, pubmed=pubmed2, crossref=crossref2),
+        cache=h.cache,
+    )
+    assert stats2.stop_reason is None
+    assert pubmed2.ecit_calls == []  # cache hit: free
+    assert len(crossref2.candidate_queries) == 1
+    assert stats2.queries == 1
+    assert stats2.linked_key_crossref == 1
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.cited_id is not None and edge.search_status is None
+    await h.aclose()
+
+
+async def test_rejected_pmid_record_goes_to_crossref_and_no_match(
+    db_session: AsyncSession,
+) -> None:
+    """An ECitMatch PMID whose esummary record fails the acceptance rule (wrong year) is a miss:
+    it goes to Crossref, and with no candidate there the edge becomes no_match."""
+    citing = await make_citing(db_session)
+    edge = await add_hubel_edge(db_session, citing)
+    key = f"ref-{edge.id}"
+    pubmed = FakePubmed(
+        answers={key: "14449617"},
+        records={"14449617": pubmed_record("14449617", year=1990)},  # |1962-1990| > 1
+    )
+    crossref = FakeCrossrefCandidates(candidates=[])
+    stats = await run_reference_search(
+        db_session, clients=fake_clients(pubmed=pubmed, crossref=crossref), cache=None
+    )
+    assert stats.linked_key_pubmed == 0 and stats.linked_key_crossref == 0
+    assert stats.no_match == 1
+    (edge,) = await edges_of(db_session, citing.id)
+    assert edge.search_status == ReferenceSearchStatus.NO_MATCH and edge.cited_id is None
+    assert edge.search_attempts == 1

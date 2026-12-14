@@ -192,3 +192,34 @@ async def test_apply_stops_cleanly_when_s2_is_unavailable(
     edges = await edges_of(db_session, lib.id)
     assert len(edges) == 1 and edges[0].cited_id is None
     assert edges[0].search_status == ReferenceSearchStatus.PENDING
+
+
+async def test_dry_run_reports_pending_edges_with_a_citation_key(
+    db_session: AsyncSession,
+) -> None:
+    """R3: the dry-run report counts the pending edges that carry a usable citation key (the
+    key match resolves those), next to the pending-with-identifier count."""
+    lib = await _library_paper(db_session)
+    keyed = await add_pending_edge(
+        db_session,
+        lib,
+        "D H Hubel, T N Wiesel. (1962).",
+        raw_year=1962,
+        raw_venue="J. Physiol.",
+        raw_volume="160",
+        raw_first_page="106",
+        raw_last_page="154",
+    )
+    keyed.search_status = ReferenceSearchStatus.PENDING
+    plain = await add_pending_edge(
+        db_session, lib, "Some title. (2020).", raw_title="Some title", raw_year=2020
+    )
+    plain.search_status = ReferenceSearchStatus.PENDING
+    await db_session.flush()
+
+    reports = await dry_run_report(db_session)
+    (report,) = reports
+    assert report.pending_with_identifier == 0
+    assert report.pending_with_key == 1
+    text = format_report([(report, None, None)], applied=False)
+    assert "1 pending with a citation key" in text

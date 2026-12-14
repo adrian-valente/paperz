@@ -44,6 +44,15 @@ class ParsedReference(BaseModel):
     authors: list[str] = Field(default_factory=list)
     year: int | None = None
     venue: str | None = None
+    volume: str | None = None
+    """``biblScope unit="volume"`` text, as written (``"73"``; non-numeric values such as
+    ``"e1001"`` or ``"S12"`` are kept as text)."""
+    first_page: str | None = None
+    """First page of the reference: the ``from`` attribute of ``biblScope unit="page"``, else
+    the first number of the scope's text split on a dash."""
+    last_page: str | None = None
+    """Last page: the ``to`` attribute of ``biblScope unit="page"``, else the last number of
+    the scope's text split on a dash."""
     doi: str | None = None
     arxiv_id: str | None = None
     pmid: str | None = None

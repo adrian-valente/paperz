@@ -5,8 +5,10 @@ Extends the table-fragment rule. Live failures found while building this: result
 ``Llava-Hr-X-13b ( Luo``), appendix prompt text ("Do not mention DataAgentBench…", "Keep the
 instruction block between 120 and 450 words"), section text ("4 Controlled Ablations and the
 Crutch-to-Cage Interaction Test…") and author-contribution lists ("Yiyou Sun 1 , Xinyang Han 1
-, …"). Genuine references whose title GROBID lost are kept - authors + year, or an arXiv id, or
-a URL.
+, …"). Genuine references whose title GROBID lost are kept - several authors, or one
+name-shaped author plus a year and a venue (the Martin 1988 case: "K A C Martin", 1988,
+"Q. J. Exp. Physiol." — the four-token initial list fails :func:`person_like_author`, so the
+year+venue rule uses the looser :func:`loose_person_like_author`), or an arXiv id, or a URL.
 
 :func:`triage_grobid_reference` returns a deterministic decision: ``DROP`` for clear artifacts,
 ``GRAY`` for borderline entries (routed to the LLM check by the caller), ``KEEP`` otherwise. A
@@ -48,6 +50,7 @@ __all__ = [
     "artifact_titled",
     "looks_like_contribution_list",
     "looks_like_instruction_text",
+    "loose_person_like_author",
     "person_like_author",
     "triage_grobid_reference",
 ]
@@ -108,6 +111,30 @@ def person_like_author(name: str) -> bool:
     single-token name - at least 3 characters (``Pi``, ``A`` are table cells, not names)."""
     tokens = name.split()
     if not 1 <= len(tokens) <= 3:
+        return False
+    for token in tokens:
+        if _BAD_NAME_TOKEN_RE.search(token) or _TAG_TOKEN_RE.match(token):
+            return False
+        if _INITIALS_RE.match(token) or _NAME_WORD_RE.match(token):
+            continue
+        if token.lower() in _NAME_PARTICLES:
+            continue
+        return False
+    return not (len(tokens) == 1 and len(tokens[0]) < 3)
+
+
+#: How many tokens a looser name-shape check accepts: a full initial list plus surname
+#: ("K A C Martin" has four tokens but is a person, unlike a table cell).
+_MAX_LOOSE_NAME_TOKENS = 5
+
+
+def loose_person_like_author(name: str) -> bool:
+    """A looser person-name check used by the year+venue triage rule: up to
+    :data:`_MAX_LOOSE_NAME_TOKENS` tokens (an initial list such as ``K A C`` plus the surname
+    ``Martin``), each an initial, a capitalized name word or a name particle, with no digits or
+    other symbols. ``"K A C Martin"`` passes; ``"† Codex"``, ``"+5"``, ``"C-Radiov"`` do not."""
+    tokens = name.split()
+    if not 1 <= len(tokens) <= _MAX_LOOSE_NAME_TOKENS:
         return False
     for token in tokens:
         if _BAD_NAME_TOKEN_RE.search(token) or _TAG_TOKEN_RE.match(token):
@@ -241,7 +268,14 @@ def triage_grobid_reference(ref: ParsedReference) -> ArtifactDecision:
             return ArtifactDecision.KEEP
         if len(person_authors) >= 2:
             return ArtifactDecision.KEEP
-        if has_year and person_authors and (ref.venue or "").strip():
+        if (
+            has_year
+            and (ref.venue or "").strip()
+            and any(loose_person_like_author(a) for a in authors)
+        ):
+            # A year and a venue with a name-shaped author: a real reference whose single
+            # author is an initial list ("K A C Martin", 1988, "Q. J. Exp. Physiol." vol 73 —
+            # four tokens fail person_like_author) — not a table row.
             return ArtifactDecision.KEEP
         return ArtifactDecision.DROP
 
