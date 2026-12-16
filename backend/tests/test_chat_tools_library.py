@@ -1076,7 +1076,7 @@ async def test_get_paper_caps_the_author_list(
     )
     async with seeded(session_factory) as session:
         for i in range(1500):
-            await add_author(session, paper, f"Author {i}")
+            await add_author(session, paper, f"Author {i}", position=i)
     ctx = _ctx(session_factory, user.id)
     result = await _execute(ctx, "get_paper", {"paper": "devlin2019bert"})
     assert result.error is None

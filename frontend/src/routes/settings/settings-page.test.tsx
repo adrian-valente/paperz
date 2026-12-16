@@ -146,6 +146,29 @@ describe("SettingsPage — API tokens", () => {
     await user.click(row);
     expect(await screen.findByText(/No tokens yet\. Create one/)).toBeInTheDocument();
   });
+
+  it("shows the Connect an agent hint: the MCP URL with a copy button, the Bearer line and the README pointer", async () => {
+    renderAt("/settings");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "API tokens" }));
+    const mcpUrl = `${window.location.origin}/api/v1/mcp`;
+    const hint = await screen.findByRole("group", { name: "Connect an agent" });
+    const urlInput = within(hint).getByLabelText("MCP server URL");
+    expect(urlInput).toHaveValue(mcpUrl);
+    expect(within(hint).getByText(/Authorization: Bearer/)).toBeInTheDocument();
+    // the host-name note for deployments on another host, and the README pointer (no external link:
+    // the public repository is published separately)
+    expect(within(hint).getByText(/PAPERZ_MCP_ALLOWED_HOSTS/)).toBeInTheDocument();
+    expect(
+      within(hint).getByText(/Use paperz from an agent.* in the README/i),
+    ).toBeInTheDocument();
+    expect(within(hint).queryByRole("link")).not.toBeInTheDocument();
+
+    await user.click(within(hint).getByRole("button", { name: "Copy" }));
+    expect(await navigator.clipboard.readText()).toBe(mcpUrl);
+    expect(await within(hint).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+  });
 });
 
 describe("SettingsPage — admin sections", () => {

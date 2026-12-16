@@ -84,10 +84,49 @@ users sign up through invite links (Settings → People).
 | `PAPERZ_MISTRAL_API_KEY` | yes for LLM features | Mistral API key for classification, summaries, labels, reviews and embeddings. Models per task are chosen in the app (Settings → Administration → Models) |
 | `PAPERZ_S2_API_KEY` | recommended | Semantic Scholar Graph API key. The S2 license forbids sharing it outside your deployment; without a key the shared unauthenticated limits apply (paperz never falls back to keyless requests when a key is set) |
 | `PAPERZ_NCBI_API_KEY` | optional | NCBI E-utilities key, raises PubMed lookups from 3 to 10 requests/s |
+| `PAPERZ_MCP_ALLOWED_HOSTS` | optional | JSON list of hosts allowed on the MCP endpoint `/api/v1/mcp` (DNS-rebinding protection; `"host"` or `"host:*"` for any port). Defaults to `["localhost:*","127.0.0.1:*","[::1]:*"]` — set your public host in production |
 
 `PAPERZ_DATABASE_URL`, `PAPERZ_BLOB_DIR`, `PAPERZ_GROBID_URL` have compose defaults and only need to
 be set for custom layouts. `PAPERZ_DB_PORT` / `PAPERZ_WEB_PORT` change the host ports (default
 5432 / 8080).
+
+## Use paperz from an agent
+
+paperz runs an [MCP](https://modelcontextprotocol.io) server at `POST /api/v1/mcp` (Streamable
+HTTP): the same read-only tools the in-app chat uses over your library — `search_library`,
+`get_paper`, `get_outline`, `read_paper`, `get_references`, `get_citing`, `get_my_notes`,
+`get_my_annotations` — each returning bounded, paginated results. Authentication is a personal
+API token (Settings → You → API tokens) sent as a Bearer header; the session cookie is not accepted
+on this endpoint. Writes are not exposed over MCP (`propose_note` stays in the app, where you
+confirm it). The rate limit is 120 tool calls per minute **per user** — all of a user's tokens
+share it — and per API process. The hosts allowed on the endpoint come from
+`PAPERZ_MCP_ALLOWED_HOSTS` (see above).
+
+**Mistral Vibe** — `~/.vibe/config.toml`:
+
+```toml
+[[mcp_servers]]
+name = "paperz"
+transport = "streamable-http"
+url = "http://localhost:8080/api/v1/mcp"
+
+[mcp_servers.auth]
+type = "static"
+api_key_env = "PAPERZ_API_TOKEN"
+api_key_header = "Authorization"
+api_key_format = "Bearer {token}"
+```
+
+with `PAPERZ_API_TOKEN` set to your token in the environment (a legacy `headers` key, e.g.
+`headers = { "Authorization" = "Bearer <your-token>" }`, also works).
+
+Any other MCP client that supports streamable HTTP with a static `Authorization` header can
+connect the same way — check your client's documentation for its configuration format.
+
+Replace `http://localhost:8080` with your paperz origin, and `<your-token>` with a token created in
+Settings → You → API tokens (the Settings page shows the MCP URL with a copy button under
+"Connect an agent"). The server speaks standard Streamable HTTP with a static
+`Authorization: Bearer <token>` header.
 
 ## Development
 

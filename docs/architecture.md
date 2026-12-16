@@ -50,6 +50,7 @@ All under `backend/paperz/`.
 | `contracts` | Frozen cross-task interfaces (domain types, source/LLM/GROBID/pipeline protocols, repos, events) plus in-memory fakes used by tests | `contracts/*.py`, `contracts/fakes.py` |
 | `models` / `schemas` | SQLAlchemy 2 models (`Base` with the naming convention in `models/__init__.py`) and Pydantic v2 API schemas. The schemas **are** the API contract | `models/*.py`, `schemas/*.py` |
 | `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
+| `mcp` | The MCP server at `/api/v1/mcp`: the tool-registry projection, the Bearer-token auth wrapper, transport security, the per-user rate limit | `mcp/server.py`, `mcp/auth.py`, `mcp/rate_limit.py` |
 | `auth` | argon2id password hashes, HTTP-only session cookies + double-submit CSRF on mutating requests, invites, hashed personal API tokens, login throttling, an advisory lock guarding the admin set | `auth/service.py`, `auth/sessions.py`, `auth/csrf.py`, `auth/passwords.py`, `auth/throttle.py` |
 | `sources` | Six external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
 | `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, raw-citation staging (junk filter, local dedup, identifier stage, classification) and the job's title search, regex artifact pass, chunking, citation keys, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `references`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
@@ -481,6 +482,52 @@ REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all r
 write `backend/openapi.json` and then `openapi-typescript` to regenerate
 `frontend/src/api/schema.d.ts`. CI's `api-contract` job runs `make openapi-check` and fails on
 drift. The frontend client is `openapi-fetch` over that schema (`frontend/src/api/client.ts`).
+
+## The MCP server
+
+`POST /api/v1/mcp` (Streamable HTTP, stateless) exposes the chat tool registry to external agents
+(Mistral Vibe, Claude Desktop) — the same tools the in-app chat harness calls, each defined once in
+`chat/tools/` and projected twice (chat and MCP; harness rule 1). Caddy already proxies `/api/*`
+unbuffered, so the endpoint works through the web port, and the Settings page's API-tokens section
+shows the URL with a copy button ("Connect an agent").
+
+- **Projection** (`mcp/server.py`): one MCP tool per `registry.specs(ToolSurface.MCP)`, with the
+  same **flat** input schema the chat sends (`registry.chat_tools(ToolSurface.MCP)`) and read-only
+  annotations (`readOnlyHint`, `destructiveHint=false`, `idempotentHint`, `openWorldHint=false`).
+  `MCPServer.add_tool` cannot take a ready JSON Schema, so the tools are registered through the
+  low-level server's `tools/list`/`tools/call` handlers — nothing is defined twice. Every call runs
+  `registry.execute(ctx, name, arguments_json)` with a `ToolContext` for the authenticated user,
+  library scope, surface `MCP`, no conversation and `propose=None`: the user id comes from the
+  authentication, never from the arguments (rule 2). A result is returned as JSON text plus
+  `structuredContent`; a `ToolResult.error` becomes an `isError` result carrying
+  `{code, message, hint}`, so the agent can correct itself. `propose_note` is chat-only: it is not
+  listed, and a direct call is refused (`unknown_tool`).
+- **Authentication** (`mcp/auth.py`): personal API tokens only, `Authorization: Bearer <token>`,
+  looked up by SHA-256 digest (`encode_api_token`) with `api_tokens.last_used_at` touched
+  best-effort on its own session — the same lookup `auth/deps.py` does for the REST API, reused
+  rather than duplicated. The session cookie is never accepted on this endpoint. A missing,
+  malformed or unknown token (or a token whose user was deleted) answers 401 with
+  `WWW-Authenticate: Bearer`. The SDK's OAuth `TokenVerifier` is deliberately not used: static
+  Bearer tokens are what desktop clients send, and a self-hosted paperz has no issuer URL.
+- **Transport security**: the SDK's `TransportSecuritySettings` with DNS-rebinding protection
+  on: the allowed Hosts come from `PAPERZ_MCP_ALLOWED_HOSTS` (default the bare local hosts and
+  any port: `localhost`, `localhost:*`, `127.0.0.1`, `127.0.0.1:*`, `[::1]`, `[::1]:*` — local
+  development only; set the public host in production), and a request with an `Origin` must
+  match one of them. The SDK's 4 MiB request-body limit stays on (413). After authentication only
+  POST is served (405, `Allow: POST`): in stateless mode a GET would open an SSE stream that
+  never ends.
+- **Rate limit** (`mcp/rate_limit.py`): 120 tool calls per minute **per user** (all of a user's
+  tokens share the bucket) and per API process, an in-process token bucket keyed by user id;
+  over the limit the call returns a `rate_limited` tool error with a retry hint, not a crash.
+- **Lifespan and mount**: the MCP app is mounted as raw Starlette routes (a `Mount` would redirect
+  `/api/v1/mcp` to `/api/v1/mcp/`); a mounted sub-app's lifespan does not run under FastAPI, so
+  `main.py`'s own lifespan runs the SDK's `server.session_manager.run()` in a dedicated task for
+  the app's lifetime (an anyio task group must be exited in the task that entered it). A
+  session-manager failure at startup fails the app's startup promptly with that error, and a
+  crash after startup is logged (MCP requests then fail until restart).
+
+Not exposed over MCP: `propose_note` (the only write is a proposal the user confirms in the app),
+resources, prompts and OAuth discovery.
 
 ## Live events (SSE)
 

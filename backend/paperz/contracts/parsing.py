@@ -9,7 +9,7 @@ The parse step stores the raw TEI in the blob store and the ``ParsedDocument`` i
 database, never this object.
 """
 
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -75,6 +75,41 @@ class CitationMention(BaseModel):
     page: int | None = None
 
 
+class ParsedFigureBBox(BaseModel):
+    """The bounding box of a figure's **caption** on one page (GROBID gives no coordinates on
+    ``figure`` itself — paperz asks for ``s``/``ref``/``head`` only): the union of the caption
+    sentences' boxes on that page, ``{page, x, y, w, h}`` in PDF points, origin top-left."""
+
+    model_config = ConfigDict(frozen=True)
+
+    page: int
+    x: float
+    y: float
+    w: float
+    h: float
+
+
+class ParsedFigure(BaseModel):
+    """One ``<figure>`` (or ``<figure type="table">``) of the document, in document order.
+
+    ``label`` is the ``<label>`` text, else the number in the ``<head>`` (``"Figure 3 :"`` ->
+    ``"3"``); ``None`` when neither carries one. ``caption`` is the whitespace-normalized
+    ``figDesc`` text (kept as is when it repeats the head, ``"Figure 1: …"``). ``page`` is the
+    first page of the caption sentences' coords, ``bbox`` their union on that page — both
+    ``None`` when the caption has no coordinates. Noise entries (neither a label nor a caption)
+    are skipped by the parser and never appear here.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    ordinal: int
+    kind: Literal["figure", "table"]
+    label: str | None = None
+    caption: str | None = None
+    page: int | None = None
+    bbox: ParsedFigureBBox | None = None
+
+
 class ParsedDocument(BaseModel):
     """Everything the parse step needs from one GROBID run."""
 
@@ -85,6 +120,8 @@ class ParsedDocument(BaseModel):
     sections: list[ParsedSection] = Field(default_factory=list)
     references: list[ParsedReference] = Field(default_factory=list)
     mentions: list[CitationMention] = Field(default_factory=list)
+    figures: list[ParsedFigure] = Field(default_factory=list)
+    """Figures and tables with their captions, in document order (sprint 7, lane F1)."""
     grobid_version: str | None = None
 
 

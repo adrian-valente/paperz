@@ -35,6 +35,16 @@ shape GROBID produces with ``segmentSentences=1`` and ``teiCoordinates=[s, ref, 
   sentence is the enclosing ``<s>`` (or ``<p>`` when GROBID did not segment), the section is the
   nearest ancestor ``<div>``, the page is the first page of the ref's own coords, falling back to
   the sentence's.
+- Figures and tables: every ``<figure>`` (``<figure type="table">`` for tables) becomes one
+  :class:`ParsedFigure` in document order — the label from ``<label>``, else the label written
+  in the ``<head>`` after Figure/Fig./Table/Supplementary ("Table S1" -> "S1"), the caption the
+  ``figDesc`` sentences joined with a space (kept as is when it repeats the head). paperz asks
+  GROBID for coordinates on ``s``/``ref``/``head`` only, so a figure has none of its own: the
+  page and the bbox come from the caption sentences' ``coords`` (the bbox is the union of the
+  caption boxes on that page — the caption's box, not the figure's or the head's). A figure with
+  neither a label nor a caption, or whose only content is a bare-digit head, is noise and
+  skipped. Duplicates — same kind, caption and page, and one label ``None`` or equal labels —
+  collapse into one entry, the labelled one winning.
 
 **Numeric ranges.** ``target="#b3 #b4 #b5"`` (GROBID expanded ``[3-5]`` itself) yields one mention
 per key. When GROBID leaves the range unexpanded in the text (``[3-5]``, with hyphen, en dash or
@@ -46,9 +56,10 @@ convention. Keys that do not exist in the reference list are dropped. Expansion 
 (:data:`MAX_RANGE_EXPANSION`) so a pathological "[1-999]" cannot blow up the contexts list.
 """
 
+import math
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Literal
 
 from lxml import etree
 
@@ -56,6 +67,8 @@ from paperz.contracts.domain import SectionKind
 from paperz.contracts.parsing import (
     CitationMention,
     ParsedDocument,
+    ParsedFigure,
+    ParsedFigureBBox,
     ParsedReference,
     ParsedSection,
 )
@@ -64,7 +77,14 @@ from paperz.parsing.sections import classify_heading, is_fragment_head, parse_nu
 from paperz.pipeline.identifiers import InvalidIdentifier, parse_identifier
 from paperz.references.identifiers import normalize_arxiv_value, normalize_doi_value
 
-__all__ = ["coords_pages", "expand_targets", "first_page", "looks_like_table_row", "parse_tei"]
+__all__ = [
+    "coords_boxes",
+    "coords_pages",
+    "expand_targets",
+    "first_page",
+    "looks_like_table_row",
+    "parse_tei",
+]
 
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 
@@ -87,6 +107,12 @@ _ARXIV_PREFIX_RE = re.compile(r"^\s*(?:arxiv|corr)\s*[:,]?\s*(?:abs/)?", re.IGNO
 _ARXIV_CATEGORY_RE = re.compile(r"\[[A-Za-z0-9.\-]+\]\s*$")
 _ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}$|^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z]{2})?/\d{7}$")
 _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
+#: The word introducing a figure/table label in a head ("Figure", "Fig.", "Table",
+#: "Supplementary").
+_HEAD_KEYWORD_RE = re.compile(r"figure|fig\.?|table|supplementary", re.IGNORECASE)
+#: The label itself after that word: up to two uppercase prefix letters, digits, an optional
+#: lowercase suffix — "S1", "A1", "3", "3a" ("Table S1" -> "S1", "Figure A1" -> "A1").
+_HEAD_LABEL_RE = re.compile(r"\b([A-Z]{0,2}\d+[a-z]?)\b")
 
 MAX_RANGE_EXPANSION = 50
 
@@ -187,6 +213,28 @@ def coords_pages(coords: str | None) -> list[int]:
 def first_page(coords: str | None) -> int | None:
     pages = coords_pages(coords)
     return pages[0] if pages else None
+
+
+def coords_boxes(coords: str | None) -> list[tuple[int, float, float, float, float]]:
+    """The ``(page, x, y, w, h)`` boxes of a ``coords="page,x,y,w,h;page,..."`` attribute, in
+    order. Parts that are not five numeric fields are skipped, and so are non-finite boxes
+    (``nan``/``inf`` parse as floats but would break the jsonb write of ``paper_figures.bbox``)."""
+    boxes: list[tuple[int, float, float, float, float]] = []
+    if not coords:
+        return boxes
+    for part in coords.split(";"):
+        fields = [field.strip() for field in part.split(",")]
+        if len(fields) != 5 or not fields[0].isdigit():
+            continue
+        try:
+            page = int(fields[0])
+            x, y, w, h = (float(value) for value in fields[1:])
+        except ValueError:
+            continue
+        if not all(math.isfinite(value) for value in (x, y, w, h)):
+            continue
+        boxes.append((page, x, y, w, h))
+    return boxes
 
 
 def _numbers_in(text: str) -> list[int]:
@@ -533,6 +581,80 @@ def _parse_reference(t: _Tei, bibl: etree._Element, index: int) -> ParsedReferen
     )
 
 
+def _head_label(head_text: str) -> str | None:
+    """The label written in a figure/table head, when the figure carries no ``<label>``: the
+    text after the word Figure/Fig./Table/Supplementary, matched as up to two uppercase prefix
+    letters + digits + an optional lowercase suffix — "Table S1" -> "S1", "Figure A1" -> "A1",
+    "Supplementary Figure 3" -> "3". A head without the word is searched whole ("2 ." -> "2")."""
+    keyword = _HEAD_KEYWORD_RE.search(head_text)
+    rest = head_text[keyword.end() :] if keyword is not None else head_text
+    match = _HEAD_LABEL_RE.search(rest)
+    return match.group(1) if match else None
+
+
+def _parse_figure(t: _Tei, figure: etree._Element) -> ParsedFigure | None:
+    """One ``<figure>`` (``<figure type="table">`` for a table) as a :class:`ParsedFigure`, or
+    ``None`` when it is noise.
+
+    Noise: neither a label nor a caption (e.g. ``<figure><head>[</head></figure>``), or no
+    caption and a head that is only a bare digit (``<head>2</head>`` — the number alone carries
+    no caption). A figure with a label but no caption is kept.
+
+    The caption is the figDesc's sentences joined with a space (like section texts), or its
+    ``<p>`` texts when segmentation is off; it is kept as is when it repeats the head. The page
+    and the bbox come from the caption sentences' coords only (a figure has no coords of its
+    own, and the head's coords are not the caption's): the page is the first page of those
+    coords, the bbox the union of the caption boxes on that page. When the caption carries no
+    coords, both are ``None``.
+    """
+    head = figure.find(t.tag("head"))
+    head_text = _norm_text(head) if head is not None else ""
+    label_el = figure.find(t.tag("label"))
+    label: str | None = _norm_text(label_el) if label_el is not None else ""
+    if not label:
+        label = _head_label(head_text)
+
+    fig_desc = figure.find(t.tag("figDesc"))
+    caption_elements = list(fig_desc.iter(t.tag("s"))) if fig_desc is not None else []
+    if not caption_elements and fig_desc is not None:
+        caption_elements = list(fig_desc.iter(t.tag("p")))  # segmentation off
+    if caption_elements:
+        caption = " ".join(text for el in caption_elements if (text := _norm_text(el))) or None
+    else:
+        caption = _norm_text(fig_desc) if fig_desc is not None else ""
+        caption = caption or None
+
+    if label is None and caption is None:
+        return None  # noise: no label, no caption
+    if caption is None and head_text.isdigit():
+        return None  # noise: the head is a bare digit and there is no caption
+
+    kind: Literal["figure", "table"] = (
+        "table" if (figure.get("type") or "") == "table" else "figure"
+    )
+
+    boxes = [box for el in caption_elements for box in coords_boxes(el.get("coords"))]
+    page = boxes[0][0] if boxes else None
+    bbox: ParsedFigureBBox | None = None
+    if page is not None:
+        on_page = [box for box in boxes if box[0] == page]
+        if on_page:
+            x0 = min(box[1] for box in on_page)
+            y0 = min(box[2] for box in on_page)
+            x1 = max(box[1] + box[3] for box in on_page)
+            y1 = max(box[2] + box[4] for box in on_page)
+            bbox = ParsedFigureBBox(page=page, x=x0, y=y0, w=x1 - x0, h=y1 - y0)
+
+    return ParsedFigure(
+        ordinal=0,  # assigned by the caller, in document order
+        kind=kind,
+        label=label,
+        caption=caption,
+        page=page,
+        bbox=bbox,
+    )
+
+
 def parse_tei(tei: str) -> ParsedDocument:
     """Parse GROBID TEI XML into a :class:`ParsedDocument`.
 
@@ -760,11 +882,49 @@ def parse_tei(tei: str) -> ParsedDocument:
                 )
             )
 
+    # --- figures and tables: every <figure> in the document, in document order ---------------
+    # GROBID emits duplicates (the same caption and coords twice, the second without a label).
+    # Two kept items are duplicates when their (kind, caption, page) match AND one label is None
+    # or the labels are equal — so "Figure 3 (continued)" and "Figure 4 (continued)" on one page
+    # are both kept (different labels), a figure and a table with the same caption are both kept
+    # (different kinds), and a later Figure 9 with the caption/page of an earlier Figure 1 is
+    # kept. Among duplicates the labelled one wins.
+    figures: list[ParsedFigure] = []
+    seen: dict[tuple[str, str, int | None], list[int]] = {}  # (kind, caption, page) -> indexes
+    for figure in t.iter("figure"):
+        parsed = _parse_figure(t, figure)
+        if parsed is None:
+            continue
+        if parsed.caption is not None:
+            dup_key = (parsed.kind, parsed.caption, parsed.page)
+            duplicate = next(
+                (
+                    index
+                    for index in seen.get(dup_key, [])
+                    if (
+                        parsed.label is None
+                        or figures[index].label is None
+                        or figures[index].label == parsed.label
+                    )
+                ),
+                None,
+            )
+            if duplicate is not None:
+                if parsed.label is not None and figures[duplicate].label is None:
+                    # the duplicate carries the label: keep the labelled one, in its place
+                    figures[duplicate] = parsed.model_copy(
+                        update={"ordinal": figures[duplicate].ordinal}
+                    )
+                continue
+            seen.setdefault(dup_key, []).append(len(figures))
+        figures.append(parsed.model_copy(update={"ordinal": len(figures)}))
+
     return ParsedDocument(
         title=title or None,
         abstract=abstract_text or None,
         sections=sections,
         references=references,
         mentions=mentions,
+        figures=figures,
         grobid_version=grobid_version,
     )

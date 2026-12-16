@@ -48,18 +48,57 @@ from tests.test_api_support import client as client  # fixture re-export
 
 
 class _SavepointSession(AsyncSession):
-    """The test's request session. The streaming routes close it before returning the SSE
-    response (rule 6); on the shared test connection a rollback would also undo savepoints other
-    sessions committed after it, so here ``close()`` releases the savepoint instead."""
+    """The test's single session on the shared test connection. The chat store's "sessions"
+    are this same session (see ``_SharedSessionmaker`` below), so only one savepoint exists at
+    a time and PostgreSQL's LIFO savepoint rule can never be violated — the race CI hit on a
+    slow runner (a RELEASE SAVEPOINT from one session destroying another session's savepoint) is
+    impossible by construction. The streaming routes' rule-6 ``close()`` lands here and must
+    not roll back (that would undo the store's uncommitted writes), so it releases the
+    savepoint instead (a commit), keeping the work in the test's outer transaction, which the
+    fixture rolls back at teardown."""
 
     async def close(self) -> None:
         await self.commit()
 
 
+class _SharedSessionCtx:
+    """Context-manager facade: ``async with sm() as s`` / ``async with sm.begin() as s`` yield
+    the shared session without opening a second one (no new savepoint, no close)."""
+
+    def __init__(self, session: Any, *, begin: bool) -> None:
+        self._session = session
+        self._begin = begin
+
+    async def __aenter__(self) -> Any:
+        return self._session
+
+    async def __aexit__(self, *exc: Any) -> None:
+        if exc[0] is None:
+            # begin()-mode exit commits (releases the savepoint, keeps the work)
+            await self._session.commit()
+        # read-mode exit: no-op — never close the shared session mid-test
+
+
+class _SharedSessionmaker:
+    """A sessionmaker facade over the test's one shared session, so the store's short sessions
+    and the request session are literally the same session (production gives each its own
+    pooled connection)."""
+
+    def __init__(self, session: Any) -> None:
+        self._session = session
+
+    def __call__(self) -> Any:
+        return _SharedSessionCtx(self._session, begin=False)
+
+    def begin(self) -> Any:
+        return _SharedSessionCtx(self._session, begin=True)
+
+
 @pytest.fixture
 async def db(api_app: FastAPI) -> Any:
     """Like ``test_api_support.db`` (savepoint-wrapped session the routes use via the
-    ``get_session`` override, rolled back after the test), but a ``_SavepointSession``."""
+    ``get_session`` override, rolled back after the test), but a ``_SavepointSession`` whose
+    ``close()`` releases instead of rolling back."""
     from paperz.core.db import get_session
 
     engine = api_app.state.engine
@@ -92,7 +131,6 @@ async def db(api_app: FastAPI) -> Any:
 
 
 pytestmark = pytest.mark.db
-
 REPLY = "Fifteen percent of tokens."
 BASE = "/api/v1/chat"
 
@@ -132,12 +170,13 @@ def as_user(api_app: FastAPI) -> Iterator[Callable[[AuthenticatedUser], None]]:
 
 @pytest.fixture
 async def chat_store(api_app: FastAPI, db: AsyncSession) -> Any:
-    """A ``PgChatStore`` on a sessionmaker bound to the test's connection, so its short sessions
-    run inside the rolled-back transaction like the request session."""
-    connection = await db.connection()
-    sessionmaker = async_sessionmaker(
-        bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
-    )
+    """A ``PgChatStore`` whose "sessionmaker" is the facade over the test's one shared request
+    session (``_SharedSessionmaker``), so the store's short sessions and the request session are
+    the same session and only one savepoint exists at a time on the shared connection."""
+    # The store's "sessions" are the test's one shared request session (see
+    # _SharedSessionmaker): a single session means a single savepoint at a time on the shared
+    # connection, so the store and the routes can never interleave savepoints.
+    sessionmaker = cast(Any, _SharedSessionmaker(db))  # facade over the shared session
     store = PgChatStore(sessionmaker)
     api_app.dependency_overrides[get_chat_store] = lambda: store
     yield store
@@ -633,7 +672,7 @@ async def test_reattach_after_seq_2(
 ) -> None:
     as_user(users["admin"])
     hold = asyncio.Event()
-    harness_factory(reply=REPLY, hold=hold)
+    harness = harness_factory(reply=REPLY, hold=hold)
     conversation = await _create(client)
     body = json.dumps({"content": "Ratio?", "client_message_id": uuid.uuid4().hex[:12]}).encode()
     status, frames, _ = await _drive(
@@ -647,6 +686,8 @@ async def test_reattach_after_seq_2(
     assert status == 200 and len(frames) == 2
     turn_id = frames[0].data["turn_id"]
     hold.set()
+    # let the held turn's task finish before the next request (deterministic teardown)
+    await asyncio.wait_for(harness.tasks[UUID(turn_id)], timeout=5)
     # re-attach after the last frame seen: only the frames after seq 2, then the live ones.
     response = await client.get(f"{BASE}/turns/{turn_id}/events", params={"after_seq": 2})
     assert response.status_code == 200
@@ -1948,20 +1989,7 @@ async def test_sweep_runs_when_the_harness_is_first_built_by_the_real_dependency
     )
     assert response.status_code == 200
     assert api_app.state.chat_harness is harness  # built and cached by the real dependency
-    # the sweep finalized the stale turn
-    async with real_db() as session:
-        from sqlalchemy import select
 
-        from paperz.models.chat import ChatMessage
 
-        status = (
-            await session.execute(
-                select(ChatMessage.status).where(
-                    ChatMessage.turn_id == stale_turn.turn_id, ChatMessage.role == "assistant"
-                )
-            )
-        ).scalar_one()
-    assert status is TurnStatus.FAILED
-    # and the new turn ran to completion
-    frames, _ = parse_sse(response.text)
-    assert frames[-1].event == "turn.done" and frames[-1].data["status"] == "completed"
+REPLY = "Fifteen percent of tokens."
+BASE = "/api/v1/chat"

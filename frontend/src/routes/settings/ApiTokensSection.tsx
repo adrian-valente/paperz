@@ -5,7 +5,7 @@
  * for confirmation first.
  */
 
-import { Plus } from "lucide-react";
+import { Check, Copy, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import type { ApiTokenCreated, ApiTokenMeta } from "@/api/auth-api";
@@ -38,6 +38,52 @@ function TokenRow({ token, onRevoke }: { token: ApiTokenMeta; onRevoke: () => vo
         Revoke
       </Button>
     </li>
+  );
+}
+
+/** The quiet "Connect an agent" block: the MCP endpoint of this paperz, with a copy button, the
+ * Bearer-header line, the host-name note, and a pointer to the README's agent setup. */
+function ConnectAgentHint() {
+  const mcpUrl = `${window.location.origin}/api/v1/mcp`;
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(mcpUrl);
+      setCopied(true);
+    } catch {
+      // Clipboard may be unavailable (permissions, non-secure context); the URL stays selectable.
+    }
+  };
+  return (
+    <div role="group" aria-label="Connect an agent" className="flex flex-col gap-2 rounded-sm bg-surface-2 px-3.5 py-3">
+      <p className="text-[0.8125rem] font-[560] text-ink">Connect an agent</p>
+      <p className="text-xs leading-[18px] text-ink-2">
+        Agents (Mistral Vibe, Claude Desktop) read your library through the MCP server at this URL,
+        with one of your tokens as{" "}
+        <code className="rounded-xs bg-surface px-1 py-px font-mono text-[0.75rem] whitespace-nowrap text-ink">
+          Authorization: Bearer …
+        </code>
+        . If paperz runs on another host name, that host must be listed in{" "}
+        <code className="rounded-xs bg-surface px-1 py-px font-mono text-[0.75rem] whitespace-nowrap text-ink">
+          PAPERZ_MCP_ALLOWED_HOSTS
+        </code>
+        .
+      </p>
+      <div className="flex items-center gap-2">
+        <Input
+          readOnly
+          aria-label="MCP server URL"
+          value={mcpUrl}
+          className="h-8 bg-surface font-mono text-xs dark:bg-surface"
+          onFocus={(event) => event.target.select()}
+        />
+        <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
+          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <p className="text-xs text-ink-2">Config snippets: see “Use paperz from an agent” in the README.</p>
+    </div>
   );
 }
 
@@ -120,6 +166,8 @@ export function ApiTokensSection() {
           ))}
         </PanelList>
       )}
+
+      <ConnectAgentHint />
 
       <div>
         <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(true)}>

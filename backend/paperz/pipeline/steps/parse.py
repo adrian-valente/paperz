@@ -20,7 +20,9 @@ For a paper with a stored PDF the step:
    continues into ``analyze`` restricted to the ``embed`` sub-step
    (``queue_items.analysis_substeps = [..., embed]``): the embed sub-step then runs **in the same
    queue item** and no chunk stays without an embedding. A normal pipeline run chains
-   parse → analyze anyway, so nothing is scheduled there.
+   parse → analyze anyway, so nothing is scheduled there. The parsed document's **figures and
+   tables** (``ParsedDocument.figures``) are likewise replaced in ``paper_figures``, in the same
+   transaction (:func:`replace_figures`).
 5. matches the parsed references to the paper's citations and merges the in-text mentions into
    ``citations.contexts`` (:mod:`paperz.pipeline.references`);
 6. runs the regex artifact pass (:mod:`paperz.pipeline.artifacts_regex`);
@@ -58,7 +60,7 @@ build always builds one from ``settings.grobid_url``); without one it keeps the
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -68,11 +70,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.blobstore import BlobNotFound, BlobStore
 from paperz.contracts.domain import ArtifactKind, SourceName
-from paperz.contracts.parsing import GrobidClient, GrobidRejected, ParsedDocument
+from paperz.contracts.parsing import GrobidClient, GrobidRejected, ParsedDocument, ParsedFigure
 from paperz.contracts.pipeline import StepContext, StepName, StepResult
 from paperz.contracts.repos import CacheRepo
 from paperz.contracts.sources import SourceClient
 from paperz.models.analysis import Chunk, PaperSection, PaperText
+from paperz.models.figures import PaperFigure
 from paperz.models.papers import Artifact, Paper
 from paperz.models.queue import QueueItem
 from paperz.parsing.tei import parse_tei
@@ -90,6 +93,7 @@ __all__ = [
     "TEI_NAMESPACE",
     "ParseStep",
     "fill_abstract_from_parse",
+    "replace_figures",
     "select_pdf_artifact",
 ]
 
@@ -141,6 +145,33 @@ async def select_pdf_artifact(session: AsyncSession, paper_id: UUID) -> Artifact
 #: A parsed abstract shorter than this is not copied to ``papers.abstract`` (GROBID sometimes
 #: returns a fragment or a stray heading there).
 PARSED_ABSTRACT_MIN_CHARS = 100
+
+
+async def replace_figures(
+    session: AsyncSession, paper_id: UUID, figures: Sequence[ParsedFigure]
+) -> int:
+    """REPLACE the paper's ``paper_figures`` rows with ``figures`` (idempotent re-parse: the
+    old rows go first, in the caller's transaction). Returns the number of rows written.
+
+    Shared by the parse step and the ``backfill_figures`` devtool (which re-reads the stored TEI),
+    so both write the same rows.
+    """
+    await session.execute(delete(PaperFigure).where(PaperFigure.paper_id == paper_id))
+    await session.flush()
+    for figure in figures:
+        session.add(
+            PaperFigure(
+                paper_id=paper_id,
+                ordinal=figure.ordinal,
+                kind=figure.kind,
+                label=figure.label,
+                caption=figure.caption,
+                page=figure.page,
+                bbox=figure.bbox.model_dump() if figure.bbox is not None else None,
+            )
+        )
+    await session.flush()
+    return len(figures)
 
 
 def fill_abstract_from_parse(paper: Paper, parsed_abstract: str | None) -> bool:
@@ -233,6 +264,7 @@ class ParseStep:
             session, paper.id, tei_blob.key, result.grobid_version or doc.grobid_version
         )
         section_ids = await self._replace_sections(session, paper.id, doc)
+        n_figures = await replace_figures(session, paper.id, doc.figures)
         fill_abstract_from_parse(paper, doc.abstract)
         chunks = build_chunks(doc.sections, mentions=doc.mentions)
         n_chunks = await store_chunks(session, paper.id, section_ids, chunks)
@@ -263,7 +295,7 @@ class ParseStep:
         await session.flush()
 
         logger.info(
-            "parse step: paper %s parsed with GROBID %s: %d sections, %d chunks, "
+            "parse step: paper %s parsed with GROBID %s: %d sections, %d chunks, %d figures, "
             "%d references (%d matched, %d edges created, %d stubs, %d raw, %d artifacts dropped, "
             "%d checks), s2 side: %d merged, %d noise dropped, %d checks, "
             "%d regex artifacts, "
@@ -273,6 +305,7 @@ class ParseStep:
             result.grobid_version or doc.grobid_version,
             len(doc.sections),
             n_chunks,
+            n_figures,
             ref_stats.references,
             ref_stats.matched_edges,
             ref_stats.edges_created,

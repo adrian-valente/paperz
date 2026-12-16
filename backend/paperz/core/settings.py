@@ -4,12 +4,25 @@ Runtime-tunable settings (queue concurrency, LLM models, ...) live in the ``sett
 database table instead; see ``paperz.contracts.domain.SettingKey``.
 """
 
+import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+#: Default allowed Hosts of the MCP endpoint (``/api/v1/mcp``): local development only —
+#: both the bare host and any port. A deployment on another host name must list it in
+#: ``PAPERZ_MCP_ALLOWED_HOSTS``.
+DEFAULT_MCP_ALLOWED_HOSTS: list[str] = [
+    "localhost:*",
+    "localhost",
+    "127.0.0.1:*",
+    "127.0.0.1",
+    "[::1]:*",
+    "[::1]",
+]
 
 
 class Settings(BaseSettings):
@@ -47,6 +60,36 @@ class Settings(BaseSettings):
     # Dev/E2E only: OpenAI/Mistral-compatible base URL that replaces the provider's, e.g.
     # ``http://mock:8099/llm/v1``. Never set it in production.
     llm_api_base: str | None = None
+
+    # The MCP server (POST /api/v1/mcp): the Host values allowed on that endpoint (DNS-rebinding
+    # protection), each "host" or "host:*" (any port). Browsers are not expected there, but an
+    # Origin header, when present, must match one of these hosts too. The default allows local
+    # development only; set the public host in production, e.g. ``["paperz.example.com"]``.
+    # The env value is not JSON-decoded (NoDecode): an empty value means the default, a
+    # comma-separated list ("paperz.example.com, localhost:*") and a JSON list
+    # (``["paperz.example.com"]``) are both accepted.
+    mcp_allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(DEFAULT_MCP_ALLOWED_HOSTS)
+    )
+
+    @field_validator("mcp_allowed_hosts", mode="before")
+    @classmethod
+    def _parse_mcp_allowed_hosts(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if not text:
+            return list(DEFAULT_MCP_ALLOWED_HOSTS)
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, list):
+                # an empty JSON list would 421 every MCP request: treat it like an empty value
+                return parsed or list(DEFAULT_MCP_ALLOWED_HOSTS)
+        hosts = [part.strip() for part in text.split(",") if part.strip()]
+        return hosts or list(DEFAULT_MCP_ALLOWED_HOSTS)
 
 
 @lru_cache
