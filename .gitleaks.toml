@@ -53,10 +53,21 @@ keywords = ["ncbi", "api_key="]
 
 [[allowlists]]
 description = """BibTeX-style citation keys (author + year + word, e.g. devlin2019bert) assigned to \
-citation_key / citing_key / citationKey / data-key in tests, mockups and screenshot fixtures: \
-generic-api-key reads them as keys. Not secrets."""
+citation_key / citing_key / citationKey / paper_key / data-key, or written after a "citation key:" \
+label (the chat prompt's paper header and the E2E mock model's tests), in tests, mockups and \
+screenshot fixtures: generic-api-key reads them as keys. Not secrets."""
 targetRules = ["generic-api-key"]
 regexTarget = "match"
 regexes = [
-  '''(?i)(?:citation_?key|citing_?key|data-key)["']?\s*(?:===?|[:=])\s*["'][a-z][a-z-]*[0-9]{4}[a-z0-9]*["']?''',
+  '''(?i)(?:citation[_ ]?key|citing_?key|paper_?key|data-key)["']?\s*(?:===?|[:=])\s*["']?@?[a-z][a-z-]*[0-9]{4}[a-z0-9]*\.?["']?''',
+]
+
+[[allowlists]]
+description = """The same citation keys after a "Citation key:" label written with a space: \
+generic-api-key's match then starts at "Key", so the label is only visible on the whole line. \
+Not secrets."""
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+regexes = [
+  '''(?i)citation key:\s*@?[a-z][a-z-]*[0-9]{4}[a-z0-9]*''',
 ]
