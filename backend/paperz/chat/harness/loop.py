@@ -69,6 +69,7 @@ from paperz.contracts.llm import (
     ChatTurnMessage,
     LlmError,
     LlmUnavailable,
+    LlmUsage,
     PromptRepo,
     StreamEnd,
     TextDelta,
@@ -168,6 +169,16 @@ async def _events(
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await nxt
             raise _StreamDeadline
+
+
+def _sum_usages(usages: list[LlmUsage]) -> LlmUsage:
+    """The summed usage of one step's reports (a retried call reports once per recorded attempt)."""
+    return LlmUsage(
+        model=usages[0].model,
+        input_tokens=sum(u.input_tokens for u in usages),
+        output_tokens=sum(u.output_tokens for u in usages),
+        cost_usd=sum(u.cost_usd or 0.0 for u in usages),
+    )
 
 
 def _interrupted_record(registry: ToolRegistry, call: ChatToolCall) -> ToolCallRecord:
@@ -452,15 +463,36 @@ async def run_turn(
             step_text = ""  # with the blank-line separator (frames and answer)
             step_raw = ""  # as the model produced it (the step record)
             calls: list[ChatToolCall] = []
-            step_usage: StreamEnd | None = None
+            step_usage: LlmUsage | None = None  # the step's accounted usage (sum of on_usage)
+            stream_end_usage: LlmUsage | None = None
             step_interrupted: str | None = None  # "cut" (wall-clock budget) or "cancelled" (Stop)
             step_deadline = monotonic() + FINAL_CALL_TIMEOUT_S if final_call else deadline
+            step_usages: list[LlmUsage] = []
+            step_open = [True]  # closed once the step's usage is accounted
+
+            def _on_usage(
+                usage: LlmUsage,
+                estimated: bool,
+                _box: list[LlmUsage] = step_usages,
+                _open: list[bool] = step_open,
+            ) -> None:
+                # The contract: on_usage fires before the iteration ends, before an exception
+                # reaches us, or before aclose() returns. It only appends to the step's list here;
+                # the step is accounted once, at its end. A report after that is logged and ignored.
+                if not _open[0]:
+                    logger.warning(
+                        "chat turn %s: on_usage reported after the step ended; ignored", turn_id
+                    )
+                    return
+                _box.append(usage)
+
             stream = llm.stream_chat(
                 task=LlmTask.CHAT,
                 messages=messages,
                 tools=tools,
                 tool_choice="none" if final_call else "auto",
                 paper_id=scope_paper_id,
+                on_usage=_on_usage,
             )
             try:
                 async for event in _events(stream, cancel_event, step_deadline):
@@ -473,7 +505,7 @@ async def run_turn(
                     elif isinstance(event, ToolCallRequest):
                         calls.append(event.call)
                     elif isinstance(event, StreamEnd):
-                        step_usage = event
+                        stream_end_usage = event.usage
             except (LlmUnavailable, LlmError):
                 logger.warning("chat turn %s: the model failed", turn_id, exc_info=True)
                 status = TurnStatus.FAILED
@@ -484,17 +516,48 @@ async def run_turn(
                 step_interrupted = "cancelled"
             finally:
                 await _aclose_stream(stream)
+            # account the step's usage exactly once, at its end: the sum of what on_usage
+            # reported (a retried call reports once per recorded attempt), or StreamEnd's usage
+            # when the client never calls on_usage
+            if step_usages:
+                step_usage = _sum_usages(step_usages)
+            elif stream_end_usage is not None:
+                step_usage = stream_end_usage
+            step_open[0] = False  # the step is closed: a late on_usage is logged and ignored
+            if step_usage is not None:
+                cost += step_usage.cost_usd or 0.0
+                input_tokens += step_usage.input_tokens
+                output_tokens += step_usage.output_tokens
+                if model is None:
+                    model = step_usage.model
             if status is not None:
+                if status is TurnStatus.FAILED and (step_raw or calls or step_usage is not None):
+                    # record the failed step (partial text, its calls never ran, its usage)
+                    await store.record_step(
+                        turn_id=turn_id,
+                        step=StepRecord(
+                            step=steps_done,
+                            text=step_raw,
+                            tool_calls=[_interrupted_record(registry, call) for call in calls],
+                            input_tokens=step_usage.input_tokens if step_usage else 0,
+                            output_tokens=step_usage.output_tokens if step_usage else 0,
+                            cost_usd=(step_usage.cost_usd or 0.0) if step_usage else 0.0,
+                        ),
+                    )
+                    await store.save_partial(turn_id=turn_id, content_md=answer)
                 break
             if step_interrupted is not None:
-                # record the interrupted step: the calls it collected never ran, so they get
-                # "cancelled" error records and the step number does not skip
+                # record the interrupted step (with its partial usage): the calls it collected
+                # never ran, so they get "cancelled" error records and no step number skips
                 await store.record_step(
                     turn_id=turn_id,
                     step=StepRecord(
                         step=steps_done,
                         text=step_raw,
                         tool_calls=[_interrupted_record(registry, call) for call in calls],
+                        input_tokens=step_usage.input_tokens if step_usage else 0,
+                        output_tokens=step_usage.output_tokens if step_usage else 0,
+                        cost_usd=(step_usage.cost_usd or 0.0) if step_usage else 0.0,
                     ),
                 )
                 await store.save_partial(turn_id=turn_id, content_md=answer)
@@ -507,17 +570,10 @@ async def run_turn(
                     status = TurnStatus.BUDGET_EXHAUSTED
                     break
                 continue
-            if step_usage is not None:
-                cost += step_usage.usage.cost_usd or 0.0
-                input_tokens += step_usage.usage.input_tokens
-                output_tokens += step_usage.usage.output_tokens
-                model = step_usage.usage.model
             builder.append_assistant(step_text, tuple(calls))
-            step_input = step_usage.usage.input_tokens if step_usage is not None else 0
-            step_output = step_usage.usage.output_tokens if step_usage is not None else 0
-            step_cost = 0.0
-            if step_usage is not None:
-                step_cost = step_usage.usage.cost_usd or 0.0
+            step_input = step_usage.input_tokens if step_usage is not None else 0
+            step_output = step_usage.output_tokens if step_usage is not None else 0
+            step_cost = (step_usage.cost_usd or 0.0) if step_usage is not None else 0.0
             if not calls or final_call:
                 await store.record_step(
                     turn_id=turn_id,

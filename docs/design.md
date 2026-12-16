@@ -19,7 +19,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 - **Auto-labelling.** Papers are labelled into user-defined label pools. The LLM may create new labels, with deduplication. **Superseded by the 2026-12-14 follow-up round (migration 0022): pools are removed** — labels form one library-wide vocabulary, labelled by one LLM call per paper (see §6.5c).
 - **Live literature reviews.** Every label has a review page that an LLM maintains on a schedule.
 - **Artifacts.** URLs, PDFs (open access or uploaded), dataset links, and code links.
-- **Reading and writing support.** PDF reader with shared annotations, hybrid search — built; **not built yet**: chat with the library, BibTeX/CSL export.
+- **Reading and writing support.** PDF reader with shared annotations, hybrid search, chat with the library (sprint 7) — built; **not built yet**: BibTeX/CSL export.
 
 ## 2. Decisions so far
 
@@ -189,7 +189,7 @@ user_paper_state(user_id, paper_id, starred, read_status: unread|skimmed|read, n
 
 annotations(id, paper_id, artifact_id, user_id, page, rects jsonb, quote, note_md, color, created_at)
 
-chat_sessions(id, user_id, scope jsonb, created_at)    -- scope: whole library | label | selection
+chat_sessions(id, user_id, scope jsonb, created_at)    -- [superseded by sprint 7: chat_conversations + chat_messages of migration 0026, see §8 below]
 chat_messages(id, session_id, role, content, citations jsonb, created_at)
 
 exploration_runs(id, seed_paper_id, max_depth, state: active|paused|cancelled|done, started_at, counts jsonb)  [dropped by sprint 6, migration 0020]
@@ -400,7 +400,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 - **estimated remaining LLM cost**, computed as pending items × observed OA rate × median cost per processed paper from `llm_usage`. This is shown only; it never blocks;
 - an ordered list of the next N items, with an audit trail of who enqueued what (user or which seed's exploration). [the audit trail is now user/system only]
 
-**Other work.** Review page builds and bulk reprocessing of stale outputs run as Procrastinate jobs in a separate `maintenance` lane, also with concurrency 1; bulk reprocessing goes through `queue_items` (kind `reprocess`), so it obeys the same one-at-a-time rule. **Superseded**: there is no periodic global-graph-layout or re-embedding job — re-embedding is the admin backfill endpoint (`POST /admin/search/embeddings`) plus reprocessing; the worker's maintenance lane runs daily cache eviction, on-demand `review-build` jobs, and the optional periodic PDF re-search (T48, off by default). Chat is interactive and does not use the queue — **chat is not built yet**.
+**Other work.** Review page builds and bulk reprocessing of stale outputs run as Procrastinate jobs in a separate `maintenance` lane, also with concurrency 1; bulk reprocessing goes through `queue_items` (kind `reprocess`), so it obeys the same one-at-a-time rule. **Superseded**: there is no periodic global-graph-layout or re-embedding job — re-embedding is the admin backfill endpoint (`POST /admin/search/embeddings`) plus reprocessing; the worker's maintenance lane runs daily cache eviction, on-demand `review-build` jobs, and the optional periodic PDF re-search (T48, off by default). Chat is interactive and does not use the queue — **superseded by sprint 7**: chat is built (see §8 below and `docs/architecture.md` → "Chat"), and it indeed does not use the queue.
 
 ### 6.8 Live literature review pages
 
@@ -421,16 +421,42 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 
 ## 8. Chat with the library
 
-**Not built yet.** (Planned scope below.)
+> **Superseded by sprint 7 (chat as an agent harness)**: the code as built is documented in
+> [`docs/architecture.md` → "Chat (the agent harness)"](architecture.md#chat-the-agent-harness). The
+> original plan below stays for the record; the differences that matter:
+> - The scope is **one paper or the whole library** — not a label or a manual selection (out of
+>   scope for this sprint).
+> - The model reaches the library **only through tools** (`search_library`, `get_paper`,
+>   `get_outline`, `read_paper`, `get_references`, `get_citing`, `get_my_notes`,
+>   `get_my_annotations`, `get_figures`, plus `propose_note` in the app only) — not the planned
+>   `search_papers`/`get_citations`/`get_summary` trio; the same registry is projected over MCP
+>   at `/api/v1/mcp`.
+> - Citations are checked against the evidence the tools returned: `[@key, p. N]` links to the
+>   reader at that page only when a tool returned that page (`verified`); a known paper's
+>   unreturned page links to the paper marked "page not verified"; an unknown key is shown as an
+>   unverified citation, never a link. Claims from the model's own knowledge go in a `> [!GENERAL]`
+>   block, rendered as a "General knowledge, not from your papers" callout.
+> - Answers stream over SSE as frames (`turn.started`, `text.delta`, `tool.started`/`finished`,
+>   `proposal`, `citations`, `turn.done`/`turn.error`); the turn runs as a task in the API
+>   process, re-attaches on reload, and Stop keeps the partial answer as `cancelled`.
+> - Conversations are kept and listed per user (on `/chat` and in the side panel, a paper's
+>   conversations on that paper), can be reopened, continued, renamed and deleted. The only write is
+>   a note **proposal** the user confirms (or edits, then confirms) — `propose_note` is not exposed
+>   over MCP.
 
-- The scope is the whole library, a label, or a manual selection.
+(Original plan below, superseded as marked.)
+
+- The scope is the whole library, a label, or a manual selection. [superseded: one paper or the library]
 - Retrieval uses hybrid search over chunks and summaries within the scope. Answers stream over SSE.
+  [superseded: retrieval is a tool (`search_library`), not an implicit pre-step; answers stream as SSE frames]
 - Answers must cite `[@citation_key, p. N]`, and citations link to the reader at that page.
+  [superseded: citations are verified against the tools' evidence first — see above]
 - Chat also has tool calls for structured questions, which the LLM can invoke via function calling:
-  - `search_papers(filters)`
-  - `get_citations(paper, types, direction)`
-  - `get_summary(paper)`
-- Sessions are private to each user.
+  - `search_papers(filters)` [superseded: `search_library` with bounded, paginated passages]
+  - `get_citations(paper, types, direction)` [superseded: `get_references` / `get_citing`]
+  - `get_summary(paper)` [superseded: `get_paper` (record, TL;DR, labels) and `read_paper`]
+- Sessions are private to each user. [built as planned: conversations are per user, plus the side
+  panel + `/chat` page, and the same tools over MCP]
 
 ## 9. Frontend
 
@@ -444,7 +470,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 ├── Graph            local (Cytoscape) and global (Sigma) modes
 ├── Labels           one vocabulary → labels → live review page (view/edit/history)   (pools superseded by 0022)
 ├── Search           hybrid search
-├── Queue            running item + current step, upcoming items, pause/resume,   (chat: not built yet)
+├── Queue            running item + current step, upcoming items, pause/resume,   (chat: built by sprint 7, see §8 below — interactive, not queued)
 │                    bump/drop, per-exploration-run progress, ETA, est. cost  [exploration-run progress superseded by sprint 6]
 ├── Inbox            Needs-PDF queue, failed jobs, recently created labels
 └── Admin            users/invites, taxonomies (paper types, citation types),
@@ -515,7 +541,7 @@ GET    /label-pools, /labels, POST /labels/{id}/merge, PATCH /labels/{id}   -- S
 GET    /labels/{id}/review, PUT /labels/{id}/review, GET /labels/{id}/review/revisions
 POST   /labels/{id}/review/rebuild
 GET    /search?q=…&mode=hybrid
-POST   /chat/sessions, POST /chat/sessions/{id}/messages (SSE)   (not built yet)
+POST   /chat/sessions, POST /chat/sessions/{id}/messages (SSE)   [superseded by sprint 7: the /chat routes of §8 below]
 GET    /annotations?paper=…, POST/PATCH/DELETE /annotations
 GET    /export?format=bibtex&label=…   (not built yet)
 GET    /queue                       state, running item, counts, ETA, est. cost, next N items
@@ -628,8 +654,9 @@ paperz/
 
 ## 16. Milestones
 
-**Status (2026-12-09):** milestones 1–5 are built (5 minus chat), plus the sprint-5 interface
-redesign; milestones 6 (capture/export/extension) and 7 (global graph) are not started.
+**Status (2026-12-09, updated 2026-12-16):** milestones 1–5 are built (chat of milestone 5 by
+sprint 7, see §8 below), plus the sprint-5 interface redesign; milestones 6
+(capture/export/extension) and 7 (global graph) are not started.
 
 1. **Foundation.** Compose stack, auth, papers CRUD, DOI/arXiv/URL ingestion, S2/Crossref/arXiv resolution, OA PDF fetch, blob store, library UI.
 2. **Parsing, queue and graph.** GROBID parsing, citation contexts, paper queue + dispatcher + queue view, reference exploration (default depth 1), Needs-PDF inbox, local graph view.

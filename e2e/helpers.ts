@@ -616,3 +616,131 @@ export class InvariantWatch {
     this.stopped = true;
   }
 }
+
+// --- Chat (sprint 7) ---------------------------------------------------------------------------
+
+export interface ChatCitationView {
+  citation_key: string;
+  paper_id: string | null;
+  page_from: number | null;
+  page_to: number | null;
+  status: "verified" | "page_unverified" | "unknown";
+}
+
+export interface ToolActivityView {
+  call_id: string;
+  name: string;
+  label: string;
+  summary: string;
+  is_error: boolean;
+  duration_ms: number;
+}
+
+export interface ChatMessageView {
+  id: string;
+  turn_id: string;
+  role: "user" | "assistant";
+  content_md: string;
+  status: "running" | "completed" | "cancelled" | "budget_exhausted" | "failed" | null;
+  citations: Record<string, ChatCitationView>;
+  tool_activity: ToolActivityView[];
+  cost_usd: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  created_at: string;
+}
+
+export interface ChatProposalView {
+  id: string;
+  paper: PaperListItem;
+  mode: "append" | "replace";
+  text: string;
+  status: "pending" | "confirmed" | "rejected";
+  created_at: string;
+}
+
+export interface ChatConversationView {
+  id: string;
+  scope: "paper" | "library";
+  paper: PaperListItem | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  last_message_preview: string | null;
+  total_cost_usd: number;
+  message_count: number;
+}
+
+export interface ChatConversationDetailView {
+  conversation: ChatConversationView;
+  messages: ChatMessageView[];
+  pending_proposals: ChatProposalView[];
+  running_turn_id: string | null;
+}
+
+/** `GET /api/v1/chat/conversations?limit=100[&scope=…&paper_id=…]`. */
+export async function listChatConversations(
+  page: Page,
+  extraQuery = "",
+): Promise<{ items: ChatConversationView[]; next_cursor: string | null }> {
+  const response = await page.request.get(`/api/v1/chat/conversations?limit=100${extraQuery}`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/chat/conversations -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as { items: ChatConversationView[]; next_cursor: string | null };
+}
+
+/** `GET /api/v1/chat/conversations/{id}` — the messages, pending proposals, running turn. */
+export async function getChatConversation(page: Page, id: string): Promise<ChatConversationDetailView> {
+  const response = await page.request.get(`/api/v1/chat/conversations/${id}`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/chat/conversations/${id} -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as ChatConversationDetailView;
+}
+
+/** `GET /api/v1/papers/{id}/notes` — the caller's own note on the paper. */
+export async function getPaperNote(
+  page: Page,
+  paperId: string,
+): Promise<{ note_md: string | null; updated_at: string | null }> {
+  const response = await page.request.get(`/api/v1/papers/${paperId}/notes`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/v1/papers/${paperId}/notes -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as { note_md: string | null; updated_at: string | null };
+}
+
+/**
+ * `POST /api/v1/auth/tokens` — a personal API token; returns its id and the full secret (shown
+ * once). Revoke it with `revokeApiToken` when the test is done.
+ */
+export async function createApiToken(
+  page: Page,
+  name: string,
+): Promise<{ id: string; token: string }> {
+  const response = await page.request.post("/api/v1/auth/tokens", {
+    data: { name },
+    headers: await csrfHeaders(page),
+  });
+  if (!response.ok()) {
+    throw new Error(`POST /api/v1/auth/tokens -> HTTP ${response.status()}`);
+  }
+  return (await response.json()) as { id: string; token: string };
+}
+
+/** `DELETE /api/v1/auth/tokens/{token_id}` — revoke a personal API token (204). */
+export async function revokeApiToken(page: Page, tokenId: string): Promise<void> {
+  const response = await page.request.delete(`/api/v1/auth/tokens/${tokenId}`, {
+    headers: await csrfHeaders(page),
+  });
+  if (response.status() !== 204) {
+    throw new Error(`DELETE /api/v1/auth/tokens/${tokenId} -> HTTP ${response.status()}`);
+  }
+}
+
+/** A session-authenticated write echoes the CSRF cookie (double submit). */
+export async function csrfHeaders(page: Page): Promise<Record<string, string>> {
+  const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "csrftoken")?.value ?? "";
+  return { "X-CSRF-Token": csrf };
+}

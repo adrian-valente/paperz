@@ -416,7 +416,17 @@ class FakeLlmClient:
         tools: Sequence[ChatTool],
         tool_choice: Literal["auto", "none"] = "auto",
         paper_id: UUID | None = None,
+        on_usage: Callable[[LlmUsage, bool], None] | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
+        """Scripted streaming (see :meth:`script_chat`). ``on_usage`` is called exactly once per
+        call: before yielding the ``StreamEnd`` (scripted or auto-appended) with its usage when
+        the script completes - like the real client, so a Stop in the same tick as StreamEnd
+        still reports the scripted usage - and with a deterministic partial usage when the
+        consumer closes early or the script raises, whenever the scripted step has started:
+        input tokens from the request messages (4 chars/token, as below), output tokens from
+        the events already yielded, cost ``cost_per_call`` (a call bills as a whole),
+        ``estimated=True``.
+        """
         self.chat_calls.append(ChatCall(task, list(messages), list(tools), tool_choice, paper_id))
         if self.unavailable > 0:
             self.unavailable -= 1
@@ -424,34 +434,65 @@ class FakeLlmClient:
         if not self.chat_script:
             raise LlmError("FakeLlmClient: no scripted chat step left")
         step = self.chat_script.pop(0)
+        step_started = True  # the call "got a response": a partial is reported on close/failure
+        input_chars = sum(len(m.content) for m in messages)
         ended = False
         asked_tools = False
         output_chars = 0
-        for item in step:
-            if isinstance(item, BaseException):
-                raise item
-            if isinstance(item, int | float):
-                await asyncio.sleep(item)
-                continue
-            if isinstance(item, StreamEnd):
-                ended = True
-            elif isinstance(item, ToolCallRequest):
-                asked_tools = True
-                output_chars += len(item.call.arguments_json)
-            elif isinstance(item, TextDelta):
-                output_chars += len(item.text)
-            yield item
-        if not ended:
-            input_chars = sum(len(m.content) for m in messages)
-            yield StreamEnd(
-                finish_reason="tool_calls" if asked_tools else "stop",
-                usage=LlmUsage(
+        reported = False
+
+        def _report(usage: LlmUsage, estimated: bool) -> None:
+            nonlocal reported
+            if on_usage is not None and not reported:
+                reported = True
+                on_usage(usage, estimated)
+
+        try:
+            for item in step:
+                if isinstance(item, BaseException):
+                    raise item
+                if isinstance(item, int | float):
+                    await asyncio.sleep(item)
+                    continue
+                if isinstance(item, StreamEnd):
+                    ended = True
+                    # report before yielding StreamEnd, like the real client (a Stop in the
+                    # same tick as StreamEnd must still report the scripted usage)
+                    _report(item.usage, item.usage_estimated)
+                    yield item
+                    continue
+                if isinstance(item, ToolCallRequest):
+                    asked_tools = True
+                    output_chars += len(item.call.arguments_json)
+                elif isinstance(item, TextDelta):
+                    output_chars += len(item.text)
+                yield item
+            if not ended:
+                end_usage = LlmUsage(
                     model=self.model,
                     input_tokens=max(1, input_chars // 4),
                     output_tokens=max(1, output_chars // 4),
                     cost_usd=self.cost_per_call,
-                ),
-            )
+                )
+                _report(end_usage, False)
+                yield StreamEnd(
+                    finish_reason="tool_calls" if asked_tools else "stop",
+                    usage=end_usage,
+                )
+        finally:
+            # Early close (aclose/GeneratorExit) or a failure: report the partial usage of what
+            # was produced whenever the scripted step has started, like the real client's finally
+            # (which records the input tokens once a response arrived).
+            if step_started and not reported:
+                _report(
+                    LlmUsage(
+                        model=self.model,
+                        input_tokens=max(1, input_chars // 4),
+                        output_tokens=max(1, output_chars // 4),
+                        cost_usd=self.cost_per_call,
+                    ),
+                    True,
+                )
 
     async def complete_structured[OutputT: BaseModel](
         self,

@@ -56,6 +56,10 @@ References), the queue with ETA and estimated LLM cost, and per-source API usage
   notes.
 - **Search**: hybrid full-text + vector search over papers, PDF passages and annotations, with
   filters and scopes.
+- **Chat**: ask questions about your library — the model reaches your papers only through
+  read-only tools, answers with citations checked against what the tools actually returned, shows
+  its cost per answer, and can propose a note for you to confirm. The same tools are exposed to
+  external agents over MCP (below).
 - **Operations**: the queue is a first-class object — priorities, pause/resume, run-next/drop,
   retries with backoff, ETA and cost estimates, per-source rate limiting with a shared cache and
   circuit breakers, usage dashboards, live updates over SSE. Local accounts with invites;
@@ -128,6 +132,37 @@ Settings → You → API tokens (the Settings page shows the MCP URL with a copy
 "Connect an agent"). The server speaks standard Streamable HTTP with a static
 `Authorization: Bearer <token>` header.
 
+## Chat with your library
+
+Ask questions about your papers: **Ask** on a paper's page (or in its reader) opens the chat about
+that one paper; the **Chat** entry in the sidebar opens the panel in the current page's scope — that
+paper on a paper or reader page, the whole library elsewhere. Both open a side panel, and
+**Open in full page** (or `/chat`) gives the Chat page with all your conversations — reopen and
+continue them, rename or delete them.
+
+The model reaches your library **only through tools** — search, read a paper's sections or pages,
+its references and citers, your own notes and annotations, its figures and tables. Answers stream
+in, and each citation `[@key, p. N]` is checked against what those tools actually returned and
+rendered in one of three states: **verified** (the page was returned — the chip opens the reader at
+that page), **page not verified** (a paper paperz knows — including a reference that is not in your
+library — but no tool returned that page: links to the paper, marked), and **unknown** (a key
+paperz does not know at all — shown unverified, never a link). Anything from the model's own
+knowledge is visibly marked as a "General knowledge, not from your papers" callout.
+
+| | |
+|---|---|
+| ![Chat panel on a paper, with a verified citation, the tool activity line, the cost and a note proposal, light](docs/screenshots/chat-panel-light.png) | ![The Chat page with the conversation list, light](docs/screenshots/chat-page-light.png) |
+
+Under each answer: the tools it used (one quiet, expandable line), and its cost — LLM usage also
+appears under the `chat` task on the Activity page. **Stop** keeps the partial answer (marked
+"Stopped"). When you ask the chat to save something, it proposes text for the paper's note as a
+card: nothing is written until you **Confirm** (or edit the text, then confirm) or **Dismiss** it —
+and a note you changed meanwhile is never overwritten. Per answer there are budgets (steps, tool
+calls, cost, time); when one is hit, the answer says it was cut short.
+
+The same read-only tools are what the [MCP server](#use-paperz-from-an-agent) above exposes to
+external agents — `propose_note` stays in the app, where you confirm it.
+
 ## Development
 
 ```bash
@@ -182,9 +217,10 @@ Sprints 1–5 are complete: foundation, parsing/queue/graph, LLM analysis, label
 pages, reader/annotations/search, and the Reading Room interface redesign. Sprint 6 replaced
 automatic exploration with the library model (only added papers are processed; references get
 reference pages).
-CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Not (yet)
-built: chat with the library, BibTeX/Zotero import and export, the browser extension, and the
-global WebGL graph — `docs/design.md` §16 lists the original milestones.
+CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Sprint 7
+added chat (in-app agent harness + the MCP server). Not (yet) built: BibTeX/Zotero import and
+export, the browser extension, and the global WebGL graph — `docs/design.md` §16 lists the
+original milestones.
 
 ## License
 

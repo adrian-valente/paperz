@@ -2,6 +2,7 @@
 store, the fake tool registry and the scripted harness (no database, no network)."""
 
 import asyncio
+import contextlib
 import uuid
 from typing import Any
 
@@ -36,6 +37,8 @@ from paperz.contracts.llm import (
     ChatToolCall,
     ChatTurnMessage,
     LlmError,
+    LlmUnavailable,
+    LlmUsage,
     StreamEnd,
     TextDelta,
     ToolCallRequest,
@@ -222,3 +225,118 @@ def test_chat_event_union_discriminates_on_type() -> None:
         {"type": "text.delta", "seq": 3, "turn_id": str(turn), "text": "hi"}
     )
     assert isinstance(frame, TextDeltaFrame) and frame.seq == 3
+
+
+# --- the on_usage callback of stream_chat -------------------------------------------------
+
+
+async def test_fake_reports_on_usage_once_on_completion_with_the_end_usage() -> None:
+    llm = FakeLlmClient()
+    usage = LlmUsage(model=llm.model, input_tokens=10, output_tokens=4, cost_usd=0.01)
+    llm.script_chat(
+        [TextDelta("hi"), StreamEnd(finish_reason="stop", usage=usage, usage_estimated=True)]
+    )
+    seen: list[tuple[LlmUsage, bool]] = []
+    async for _event in llm.stream_chat(
+        task=LlmTask.CHAT,
+        messages=[ChatTurnMessage(role="user", content="q")],
+        tools=[],
+        on_usage=lambda u, est: seen.append((u, est)),
+    ):
+        pass
+    assert seen == [(usage, True)]
+
+
+async def test_fake_reports_a_deterministic_partial_usage_once_on_early_close() -> None:
+    llm = FakeLlmClient(cost_per_call=0.005)
+    llm.script_chat([TextDelta("partial "), 5.0, TextDelta("more")])
+    seen: list[tuple[LlmUsage, bool]] = []
+    stream: Any = llm.stream_chat(
+        task=LlmTask.CHAT,
+        messages=[ChatTurnMessage(role="user", content="12345678")],
+        tools=[],
+        on_usage=lambda u, est: seen.append((u, est)),
+    )
+    first = await stream.__anext__()
+    assert isinstance(first, TextDelta) and first.text == "partial "
+    await stream.aclose()  # the consumer stops early
+    assert len(seen) == 1
+    usage, estimated = seen[0]
+    assert estimated is True
+    assert usage.input_tokens == 2  # 8 request chars // 4
+    assert usage.output_tokens == 2  # the 8 chars of "partial " yielded so far // 4
+    assert usage.cost_usd == 0.005  # a call bills as a whole
+    assert usage.model == llm.model
+
+
+async def test_fake_reports_partial_usage_once_on_a_scripted_mid_stream_error() -> None:
+    llm = FakeLlmClient()
+    llm.script_chat([TextDelta("partial "), LlmError("boom")])
+    seen: list[tuple[LlmUsage, bool]] = []
+    with pytest.raises(LlmError):
+        async for _event in llm.stream_chat(
+            task=LlmTask.CHAT,
+            messages=[ChatTurnMessage(role="user", content="12345678")],
+            tools=[],
+            on_usage=lambda u, est: seen.append((u, est)),
+        ):
+            pass
+    assert len(seen) == 1 and seen[0][1] is True and seen[0][0].output_tokens == 2
+
+
+async def test_fake_does_not_report_usage_when_no_event_was_yielded() -> None:
+    llm = FakeLlmClient()
+    llm.unavailable = 1
+    seen: list[tuple[LlmUsage, bool]] = []
+    with pytest.raises(LlmUnavailable):
+        async for _event in llm.stream_chat(
+            task=LlmTask.CHAT,
+            messages=[ChatTurnMessage(role="user", content="q")],
+            tools=[],
+            on_usage=lambda u, est: seen.append((u, est)),
+        ):
+            pass
+    assert seen == []
+
+
+async def test_fake_reports_on_usage_before_yielding_stream_end() -> None:
+    # like the real client: a Stop in the same tick as StreamEnd must still report the
+    # scripted usage, not an estimated partial
+    llm = FakeLlmClient()
+    usage = LlmUsage(model=llm.model, input_tokens=10, output_tokens=4, cost_usd=0.01)
+    llm.script_chat([TextDelta("hi"), StreamEnd(finish_reason="stop", usage=usage)])
+    order: list[str] = []
+    async for _event in llm.stream_chat(
+        task=LlmTask.CHAT,
+        messages=[ChatTurnMessage(role="user", content="q")],
+        tools=[],
+        on_usage=lambda u, est: order.append("usage"),
+    ):
+        order.append("event")
+    assert order == ["event", "usage", "event"]  # the usage report precedes the StreamEnd event
+
+
+async def test_fake_reports_partial_usage_when_a_started_step_is_closed_before_any_event() -> None:
+    # the real client records the input tokens once a response arrived, even if no chunk was
+    # yielded yet: a started scripted step reports a partial on close/failure
+    llm = FakeLlmClient()
+    llm.script_chat([5.0])  # the step starts (script popped) but yields nothing yet
+    seen: list[tuple[LlmUsage, bool]] = []
+    stream: Any = llm.stream_chat(
+        task=LlmTask.CHAT,
+        messages=[ChatTurnMessage(role="user", content="12345678")],
+        tools=[],
+        on_usage=lambda u, est: seen.append((u, est)),
+    )
+    pending = asyncio.create_task(stream.__anext__())
+    await asyncio.sleep(0.05)  # the step has started
+    pending.cancel()
+    with contextlib.suppress(BaseException):
+        await pending
+    await stream.aclose()
+    assert len(seen) == 1
+    usage, estimated = seen[0]
+    assert estimated is True
+    assert usage.input_tokens == 2  # 8 request chars // 4
+    assert usage.output_tokens == 1  # max(1, 0 // 4): nothing produced yet
+    assert usage.cost_usd == llm.cost_per_call

@@ -22,7 +22,7 @@ final :class:`StreamEnd` with the usage, and it records that usage even when the
 reading (cancellation). Retries happen only before the first event is yielded.
 """
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypedDict
 from uuid import UUID
@@ -183,13 +183,24 @@ class ChatLlmClient(LlmClient, Protocol):
         tools: Sequence[ChatTool],
         tool_choice: Literal["auto", "none"] = "auto",
         paper_id: UUID | None = None,
+        on_usage: Callable[[LlmUsage, bool], None] | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
         """One streamed model step: ``TextDelta``/``ToolCallRequest`` events, then exactly one
         ``StreamEnd``. Never cached. Goes through the provider throttle and the secret scrubber;
         records one ``llm_usage`` row (``task``, ``paper_id``), also when the consumer stops
         early (the tokens already produced are counted). Raises ``LlmUnavailable`` (after
         retries) or ``LlmError`` **before the first event**; a failure after the first event
-        raises ``LlmError`` with a scrubbed message and is never retried."""
+        raises ``LlmError`` with a scrubbed message and is never retried.
+
+        ``on_usage`` (usage, estimated) is called exactly once per recorded ``llm_usage`` row,
+        with the usage the client records - also when the consumer closes the stream early or
+        the call fails after a response - so a caller can account a step's tokens and cost even
+        without the ``StreamEnd``. It is never allowed to raise into the client, and it fires
+        before the iteration ends, before an exception reaches the consumer, or before
+        ``aclose()`` returns. For a retried call, each attempt records at most one row and the
+        callback fires once per recorded attempt, so the summed callback usage equals the total
+        cost of the ``llm_usage`` rows.
+        """
         ...
 
 

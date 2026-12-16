@@ -23,6 +23,7 @@ from paperz.contracts.llm import (
     ChatTurnMessage,
     LlmError,
     LlmUnavailable,
+    LlmUsage,
     StreamEnd,
     TextDelta,
     ToolCallRequest,
@@ -935,3 +936,128 @@ async def test_thinking_blocks_only_reasoning_is_counted(router: MockRouter) -> 
         model="mistral/mistral-large-4", text="block reasoning " * 30
     )
     assert end.usage.output_tokens >= blocks_tokens, "thinking_blocks count as billed output"
+
+
+# --- the on_usage callback ------------------------------------------------------------------------
+
+
+async def test_on_usage_called_once_on_completion_and_matches_the_recorded_row(
+    router: MockRouter,
+) -> None:
+    router.post(CHAT_URL).mock(
+        return_value=sse_response(
+            chunk({"content": "hi"}), chunk({}, finish_reason="stop"), usage_chunk(10, 4)
+        )
+    )
+    harness = Harness()
+    seen: list[tuple[LlmUsage, bool]] = []
+    events = await harness.collect(on_usage=lambda u, est: seen.append((u, est)))
+    assert len(seen) == 1
+    usage, estimated = seen[0]
+    assert estimated is False
+    assert usage.input_tokens == 10 and usage.output_tokens == 4
+    assert isinstance(events[-1], StreamEnd) and events[-1].usage == usage
+    assert len(harness.usage.records) == 1 and harness.usage.records[0].usage == usage
+    assert usage.cost_usd == harness.usage.records[0].usage.cost_usd
+
+
+async def test_on_usage_called_once_on_early_close_with_the_partial_row(router: MockRouter) -> None:
+    router.post(CHAT_URL).mock(
+        return_value=sse_response(
+            chunk({"content": "first "}),
+            chunk({"content": "second "}),
+            chunk({}, finish_reason="stop"),
+            usage_chunk(50, 8),
+        )
+    )
+    harness = Harness()
+    seen: list[tuple[LlmUsage, bool]] = []
+    stream = harness.stream(on_usage=lambda u, est: seen.append((u, est)))
+    first = await stream.__anext__()
+    assert isinstance(first, TextDelta)
+    await stream.aclose()  # the consumer stops before the usage chunk
+    assert len(seen) == 1
+    usage, estimated = seen[0]
+    assert estimated is True  # the provider usage never arrived: counted locally
+    assert usage.output_tokens > 0
+    assert len(harness.usage.records) == 1 and harness.usage.records[0].usage == usage
+
+
+async def test_on_usage_called_once_on_mid_stream_failure(router: MockRouter) -> None:
+    body = (
+        sse_body(chunk({"content": "partial "}))
+        + b"data: "
+        + json.dumps({"error": {"message": "stream broken"}}).encode()
+        + b"\n\n"
+        + b"data: [DONE]\n\n"
+    )
+    router.post(CHAT_URL).mock(
+        return_value=httpx.Response(
+            200, headers={"Content-Type": "text/event-stream"}, content=body
+        )
+    )
+    harness = Harness(max_attempts=4)
+    seen: list[tuple[LlmUsage, bool]] = []
+    with pytest.raises(LlmError):
+        async for _event in harness.stream(on_usage=lambda u, est: seen.append((u, est))):
+            pass
+    assert len(seen) == 1
+    usage, estimated = seen[0]
+    assert estimated is True and usage.output_tokens > 0
+    assert len(harness.usage.records) == 1 and harness.usage.records[0].usage == usage
+
+
+async def test_on_usage_fires_per_recorded_attempt_of_a_retry_and_totals_match(
+    router: MockRouter,
+) -> None:
+    call = tool_call_fragment(0, "abc123def", "search_library", '{"query": "x"}')
+    router.post(CHAT_URL).mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                content=_error_sse(chunk({"tool_calls": [call]})),
+            ),
+            sse_response(
+                chunk({"tool_calls": [call]}),
+                chunk({}, finish_reason="tool_calls"),
+                usage_chunk(30, 20),
+            ),
+        ]
+    )
+    harness = Harness(max_attempts=3)
+    seen: list[tuple[LlmUsage, bool]] = []
+    await harness.collect(on_usage=lambda u, est: seen.append((u, est)))
+    assert len(harness.usage.records) == 2  # the failed partial attempt and the success
+    assert len(seen) == 2  # once per recorded attempt
+    assert [u for u, _ in seen] == [record.usage for record in harness.usage.records]
+    assert sum(u.cost_usd or 0.0 for u, _ in seen) == pytest.approx(
+        sum(record.usage.cost_usd or 0.0 for record in harness.usage.records)
+    )
+
+
+async def test_on_usage_not_called_when_no_response_was_received(router: MockRouter) -> None:
+    router.post(CHAT_URL).mock(
+        return_value=httpx.Response(429, json={"error": {"message": "rate limited"}})
+    )
+    harness = Harness(max_attempts=2)
+    seen: list[tuple[LlmUsage, bool]] = []
+    with pytest.raises(LlmUnavailable):
+        await harness.collect(on_usage=lambda u, est: seen.append((u, est)))
+    assert seen == [] and harness.usage.records == []
+
+
+async def test_on_usage_never_raises_into_the_client(router: MockRouter) -> None:
+    router.post(CHAT_URL).mock(
+        return_value=sse_response(
+            chunk({"content": "hi"}), chunk({}, finish_reason="stop"), usage_chunk(10, 4)
+        )
+    )
+
+    def broken_callback(usage: LlmUsage, estimated: bool) -> None:
+        raise RuntimeError("callback boom")
+
+    harness = Harness()
+    events = await harness.collect(on_usage=broken_callback)  # must not break the stream
+    assert isinstance(events[-1], StreamEnd)
+    assert len(harness.usage.records) == 1

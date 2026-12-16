@@ -72,7 +72,10 @@ export function ToolActivityLine({ items }: { items: readonly ActivityItem[] }) 
         <span className="truncate">{collapsedActivityLine(items)}</span>
       </button>
       {open && (
-        <ul className="mt-1.5 flex flex-col gap-1 border-l border-line pl-3">
+        <ul
+          className="mt-1.5 flex flex-col gap-1 border-l border-line pl-3"
+          data-testid="tool-activity-list"
+        >
           {items.map((item, index) => (
             <li key={`${item.label}-${index}`} className="flex flex-wrap items-baseline gap-x-2">
               <span className={cn(item.isError && "text-danger")}>

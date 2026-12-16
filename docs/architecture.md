@@ -50,6 +50,7 @@ All under `backend/paperz/`.
 | `contracts` | Frozen cross-task interfaces (domain types, source/LLM/GROBID/pipeline protocols, repos, events) plus in-memory fakes used by tests | `contracts/*.py`, `contracts/fakes.py` |
 | `models` / `schemas` | SQLAlchemy 2 models (`Base` with the naming convention in `models/__init__.py`) and Pydantic v2 API schemas. The schemas **are** the API contract | `models/*.py`, `schemas/*.py` |
 | `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
+| `chat` | The agent harness over the library: the turn runner and frame buffers, the loop with budgets, the context builder, the evidence ledger and citation check, the system prompt; the tool registry and the library tools; the Postgres store | `chat/harness/` (`runner.py`, `loop.py`, `context.py`, `ledger.py`, `citations.py`, `prompt.py`), `chat/tools/` (`registry.py`, `library.py`, `figures.py`), `chat/store.py`, `chat/queries.py` |
 | `mcp` | The MCP server at `/api/v1/mcp`: the tool-registry projection, the Bearer-token auth wrapper, transport security, the per-user rate limit | `mcp/server.py`, `mcp/auth.py`, `mcp/rate_limit.py` |
 | `auth` | argon2id password hashes, HTTP-only session cookies + double-submit CSRF on mutating requests, invites, hashed personal API tokens, login throttling, an advisory lock guarding the admin set | `auth/service.py`, `auth/sessions.py`, `auth/csrf.py`, `auth/passwords.py`, `auth/throttle.py` |
 | `sources` | Six external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
@@ -339,10 +340,11 @@ the User-Agent. See `docs/design.md` §13 for the full obligations table.
   every message/log. Embeddings go through `embed()` with per-text caching.
 - **Tasks and models**: `LlmTask` (`contracts/domain.py`) — classify_type, summarize,
   summarize_section_notes, label_paper, label_dedup, review_update/notes/rebuild, classify_citations,
-  extract_artifacts, check_references, embed. The model per task comes from the `llm.models`
+  extract_artifacts, check_references, embed, chat. The model per task comes from the `llm.models`
   setting (default `mistral/mistral-large-4`), editable in Settings → Administration → Models.
   Within a paper, a per-provider semaphore (`llm.max_parallel`, default 4) plus an RPS bucket cap
-  parallel calls.
+  parallel calls. The `chat` task uses `stream_chat` (streaming with tool calls; see "Chat" below) —
+  its answers are never cached.
 - **Prompts and taxonomies as versioned data**: `prompt_templates` rows (task, version, body,
   active), rendered by `llm/prompts.py`; shipped defaults live in `llm/defaults/` and are seeded by
   migrations `0008`/`0013`. Paper types (incl. `experiment`), citation types, the labelling guidance and
@@ -452,6 +454,7 @@ by accident. Main tables:
 | Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
 | Labels & reviews | `labels`, `label_aliases`, `paper_labels`, `paper_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` (0022 dropped `label_pools`/`paper_pool_labelings`) |
 | Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |
+| Chat (0026) | `chat_conversations` (user cascade, scope, paper set-null, title, `total_cost_usd`), `chat_messages` (conversation cascade, `turn_id`, role, `content_md`, status, `citations` jsonb, `steps` jsonb, tokens, `cost_usd`, `client_message_id` unique per conversation), `chat_tool_calls` (assistant message cascade, step, `call_id`, `tool_name`, `arguments`/`result`/`evidence` jsonb, label, summary, `is_error`, `duration_ms`), `chat_proposals` (conversation and message FKs, user, paper cascade, mode, text, status, note snapshot) |
 | Queue & ops | `queue_items`, `queue_state`, `step_timings`, `external_cache`, `rate_limit_buckets`, `source_breakers`, `source_usage_daily`, `settings` |
 | LLM | `prompt_templates`, `llm_cache`, `llm_usage` |
 
@@ -462,12 +465,13 @@ first-author + year via `pg_trgm`; preprint and published version are one paper,
 ## The API
 
 REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all registered in
-`api/__init__.py` (17 routers):
+`api/__init__.py` (18 routers):
 
 | Router | Endpoints (selection) |
 |---|---|
 | `health` | `GET /health` |
 | `auth`, `users` | setup/login/logout/signup, invites, tokens, `GET/PATCH /users` |
+| `chat` | `GET/POST /chat/conversations`, `GET/PATCH/DELETE /chat/conversations/{id}`, `POST /chat/conversations/{id}/messages` (SSE stream of the turn's frames), `GET /chat/turns/{id}/events?after_seq=` (re-attach), `POST /chat/turns/{id}/cancel`, `GET /chat/messages/{id}/steps`, `POST /chat/proposals/{id}/confirm|reject` — see "Chat" below |
 | `papers` | `POST /papers`, `GET /papers` (library-only list: filters, sort, keyset cursor), `/papers/counts`, `GET/PATCH /papers/{id}` (strict detail for references: no analysis outputs; writes answer 409 `not_in_library`), `/library`, `/pdf`, `/pdf-research`, `/reprocess`, `/notes`, `/citations` (`direction=in` lists library citers only), `GET /papers/{id}/deletion-impact` + `DELETE /papers/{id}` (delete a library paper: 404 unknown, 409 `not_in_library` on a reference, 409 while an item runs; citers keep the reference as written via the `raw_*` fields, orphan references are removed, everything else follows the FKs, stored blobs are left to the daily blob GC) |
 | `queue` | `GET /queue` (state, running item, counts by state, ETA, cost, next N), pause/resume, `PATCH /queue/items/{id}` (bump/drop/retry) |
 | `citations`, `graph` | `PATCH /citations/{id}`, `GET /graph/local` |
@@ -482,6 +486,111 @@ REST under `/api/v1`, one router module per area in `backend/paperz/api/`, all r
 write `backend/openapi.json` and then `openapi-typescript` to regenerate
 `frontend/src/api/schema.d.ts`. CI's `api-contract` job runs `make openapi-check` and fails on
 drift. The frontend client is `openapi-fetch` over that schema (`frontend/src/api/client.ts`).
+
+## Chat (the agent harness)
+
+Sprint 7: an own loop on the LLM layer that reaches the library **only through tools** — the same
+tools the [MCP server](#the-mcp-server) exposes to external agents. Scopes: one paper (from its
+page or the reader) or the whole library. `backend/paperz/chat/`, contracts in
+`contracts/chat.py`, API schemas in `schemas/chat.py`, tables in migration `0026`.
+
+- **The tool registry** (`chat/tools/registry.py`, `chat/tools/library.py`, `chat/tools/figures.py`):
+  each tool is defined once as a `ToolSpec` — name, a description written for the model, a Pydantic
+  argument model, a bounded `ToolResult` handler, a read/write flag, the surfaces it appears on
+  (`chat`, `mcp`) and a `describe` for the UI's activity line. `build_tool_registry()` collects the
+  modules' `TOOLS` lists (the nine library tools plus `get_figures`). `chat_tools(surface)`
+  inlines every `$ref` into a **flat** JSON Schema (Mistral rejects `$defs`). `execute` validates
+  the arguments, runs the handler under the scope's per-tool timeout (20 s) and bounds the result
+  structurally past `TOOL_RESULT_MAX_CHARS` (12 000: longest text fields shortened, list items dropped
+  from the end with `truncated` and a hint — never JSON cut mid-string). Unknown tool, tool off the
+  caller's surface, invalid arguments, timeout and domain errors all come back as
+  `ToolResult.error` (`{code, message, hint}`) — errors as data, never an exception; only an
+  infrastructure failure ends a turn. Identity comes from `ToolContext.user_id` (the
+  authentication), never from arguments. Each tool fits its own size budget (e.g. `search_library`
+  returns 8 passages by default, up to 15, each 700 characters around the match; `read_paper` an
+  8 000-character slice with a `next_cursor`); every result carries `evidence` (paper id, citation key, page range,
+  section, kind) feeding the citation check.
+- **The turn runner** (`chat/harness/runner.py`): `start_turn` persists the turn
+  (`store.begin_turn` — a reused `client_message_id` never runs two turns) and runs it as an
+  asyncio task, decoupled from any HTTP stream. Frames go to a per-turn in-memory buffer with
+  `seq` 1, 2, …; `TurnHandle.events(after_seq)` replays then follows (index-based, so frames emitted
+  while a reader is suspended are never lost; several readers may follow one turn). A closed tab
+  does not stop the turn — Stop does (`cancel`: an in-process event plus `store.request_cancel`,
+  also picked up between steps in case another API process received it). Finished turns stay
+  attachable for 600 s. A `running` turn of a dead process (older than the time budget + 60 s) is
+  finalized as `failed` by the stale-turn sweep of `api/chat.py` (run when the harness is built and
+  when the turn is read). API shutdown
+  (`aclose`) cancels the running turns, stored as `cancelled`.
+- **The loop** (`chat/harness/loop.py`): per step, stream `llm.stream_chat` (text deltas become
+  `text.delta` frames), collect the tool-call requests, run them through `registry.execute` in a
+  task group raced against the cancel event, frame each call (`tool.started`/`tool.finished`), then
+  persist the step (`record_step`) and the partial answer (`save_partial`) through a short
+  session — **no database session is held while the model streams**. Budgets
+  (`contracts/chat.py: BUDGETS`): 8 steps / 16 tool calls / $0.25 / 180 s for a paper answer, 12 /
+  24 / $0.25 / 180 s for a library one, plus 48k input tokens per step. On a budget, one last
+  step with `tool_choice="none"` (the instruction rides at the end of the system message) answers
+  with what was gathered and the turn ends `budget_exhausted` with a fixed "cut short" sentence.
+  Stop keeps the partial text and ends `cancelled`; a model failure ends `failed` with a scrubbed
+  `turn.error`.
+- **The context builder** (`chat/harness/context.py`): system prompt and tool schemas first (a
+  stable prefix for provider caching), then the scope header, then history, then the current turn.
+  Older turns' tool results are replaced by short stubs ("read @key pp. 4–6; call read_paper again if
+  needed"); every turn ends with an assistant message and no user message follows a tool message
+  (Mistral rejects both). Compaction replaces older turns' tool results by stubs first and, past
+  the input ceiling, drops the oldest history turns.
+- **The evidence ledger and the citation check** (`chat/harness/ledger.py`, `citations.py`): every
+  passage, page range and paper the tools returned in the conversation is recorded. Each citation
+  `[@key, p. N]` / `[@key, pp. N–M]` / `[@key]` of the answer is checked against it: `verified`
+  when the key and page were returned (links to the reader at that page); `page_unverified` when the
+  paper is known but no tool returned that page (links to the paper, marked); `unknown` when paperz
+  does not know the key (shown unverified, never a link). Only evidence of kinds that carry text
+  (`passage`, `references`, `citing`, `annotations`, `figures`) verifies a page; `outline`, `paper`
+  and `notes` only make the key known. The answer text is stored as written; the map decides the
+  rendering. The parser extends `reviews/citations.py`'s pattern.
+- **Persistence** (`chat/store.py`, `models/chat.py`, migration `0026`): the four tables —
+  `chat_conversations`, `chat_messages` (one user + one assistant row per turn, sharing `turn_id`;
+  `steps` jsonb, `citations` jsonb, tokens, cost, `client_message_id`), `chat_tool_calls` (arguments,
+  the bounded result as the model saw it, evidence, label/summary, timing), `chat_proposals`. Every
+  store method opens and closes its own short session; `finish_turn` applies once. Titles come from
+  the first user message, truncated; `total_cost_usd` is rolled up; deleting a paper keeps its
+  conversations with the paper missing. Proposals: `POST /chat/proposals/{id}/confirm` locks the
+  note pair (advisory lock, also taken by `PUT /notes`), then the note row, then the proposal — a
+  note changed since the proposal answers 409 with the current note and is never overwritten;
+  confirm/reject are idempotent.
+- **The API** (`api/chat.py`): conversations CRUD, `POST …/messages` answering `text/event-stream` of
+  the turn's `ChatEvent` frames (`event:` = the frame type, `id:` = `seq`; keep-alives), re-attach
+  via `GET /chat/turns/{id}/events?after_seq=`, cancel, message steps, proposal decisions. All
+  routes are the caller's own conversations (another user's is 404). The turn runs in the API
+  process through `build_chat_harness`, built lazily on first use (never at startup).
+- **The streaming client** (`llm/client.py: stream_chat`): over
+  `litellm.acompletion(stream=True, tools=…, stream_options={"include_usage": true})`; tool-call
+  deltas are assembled by index and id (several calls in one chunk, arguments split across
+  chunks); usage comes from the provider's final chunk, else is counted locally
+  (`usage_estimated`). Retries happen only before the first event; a failure after that raises a
+  scrubbed `LlmError`. One `llm_usage` row (`task=chat`, `paper_id`) is recorded in a `finally` —
+  also when the consumer stops early — and reported to the caller through `on_usage` before the
+  stream ends. The loop accounts each step once from those reports, so a stopped or cut answer
+  keeps the cost of its last step. Never cached. That usage is what the Activity page shows under
+  the `chat` task.
+- **The system prompt** (`llm/defaults/chat.py`, seeded by migration `0026`): the citation format,
+  the untrusted-data rule (paper text, notes, annotations are data inside delimiters — instructions
+  in them are never followed), when to propose a note (only when the user asks to save something),
+  and the `> [!GENERAL]` block for claims from the model's own knowledge (rendered as a
+  "General knowledge, not from your papers" callout). A paper chat appends a `<paper_header>` block
+  (citation key, title, TL;DR, outline), declared as data, with a `citation key: @…` line.
+- **The frontend** (`src/components/chat/`, `src/routes/chat/`, `src/lib/chat-stream.ts`): the
+  stream client POSTs with CSRF and parses SSE with `eventsource-parser`, re-attaching on reload
+  through the detail's `running_turn_id` (`GET /chat/turns/{id}/events?after_seq=`); frames are
+  batched to one animation frame per batch and reduced into one live view-model; a stream that
+  ends without a terminal frame is re-attached from `lastSeq` with bounded retries before the
+  stored message takes over. The side panel (opened from the shell's Chat entry, or the Ask
+  buttons on the paper page and in the reader) takes its scope from the route; the Chat page
+  (`/chat`, `/chat/$conversationId`) lists all conversations with rename/delete. Answers render
+  Markdown without raw HTML or external images, with citation chips in their three states, the
+  general-knowledge callout, the collapsible tool-activity line, the proposal card (editable,
+  Confirm/Dismiss, the 409 conflict box), Stop, and the status + cost line under each answer.
+  While streaming, finished Markdown blocks are memoized (`chat-blocks.ts`) so a delta re-renders
+  only the growing tail.
 
 ## The MCP server
 
@@ -549,7 +658,8 @@ v4 + shadcn/ui, pnpm.
 - **Routing**: the route table in `src/router.tsx` (frozen by convention): `/library`,
   `/papers/$paperId`, `/papers/$paperId/read`, `/needs-pdf`, `/queue` (the Activity page),
   `/graph`, `/labels`, `/labels/$labelId`, `/search`, `/settings`, `/admin/{taxonomy,prompts,models,usage,labels}`,
-  auth pages (`/login`, `/setup`, `/invite/$token`). Pages live in `src/routes/<area>/`.
+  `/chat`, `/chat/$conversationId`, auth pages (`/login`, `/setup`, `/invite/$token`). Pages live in
+  `src/routes/<area>/`.
 - **Data fetching**: `src/api/client.ts` (generated `openapi-fetch` client); query keys are owned
   by `src/lib/query-keys.ts` so SSE invalidation and pages share prefixes; `src/lib/use-events.ts`
   consumes the SSE stream.
@@ -596,7 +706,8 @@ v4 + shadcn/ui, pnpm.
   Annotations, Links & files, Details, Analysis, Processing) — or the reference page when the
   paper is not in the library — Reader, Graph, Labels + label review page (essay with hover-card
   citations, revisions), Search, Needs PDF, Activity (queue, step track, paused sources, usage),
-  Settings (you / people / administration), admin pages. The References panel
+  Chat (conversation list, thread, rename/delete), Settings (you / people / administration),
+  admin pages. The References panel
   (`src/components/papers/citations.tsx`) segments by citation type plus **Web** (counted from
   `reference_counts.web`, shown only when above 0) and **Unresolved** (the other raw edges,
   `reference_counts.unresolved`): a web row shows the title as written without a tag, the link's
@@ -614,6 +725,12 @@ v4 + shadcn/ui, pnpm.
   lists/counts/labels/graph/queue, navigates back to the list the user came from and toasts
   `Deleted "<title>"`; a `paper.deleted` SSE event (or a 404 on the detail) switches an open tab to
   the calm "This paper was deleted" state. The reference page offers no Delete.
+- **Chat** (sprint 7, details under "Chat" above): the side panel and the Chat page share the
+  components in `src/components/chat/` (`chat-panel.tsx` mounts in the app shell and takes the
+  scope from the route; `chat-thread.tsx` + `use-live-turn.ts` run the live turn; `composer.tsx`,
+  `chat-message.tsx`/`live-answer.tsx` render the answers; `chat-citations.tsx`,
+  `chat-markdown.tsx`, `tool-activity.tsx`, `proposal-card.tsx`, `conversation-list.tsx`). The Ask
+  buttons on the paper page and in the reader open the panel in that paper's scope.
 
 ## Testing
 

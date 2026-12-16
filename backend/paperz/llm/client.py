@@ -872,6 +872,7 @@ class LiteLlmClient:
         tools: Sequence[ChatTool],
         tool_choice: Literal["auto", "none"] = "auto",
         paper_id: UUID | None = None,
+        on_usage: Callable[[LlmUsage, bool], None] | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
         """One streamed chat step with tool calls (``ChatLlmClient``): text deltas, complete
         tool-call requests and exactly one final ``StreamEnd``, over
@@ -884,6 +885,11 @@ class LiteLlmClient:
         never retried. One ``llm_usage`` row (``task``, ``paper_id``) is recorded in a ``finally``
         — also when the consumer stops early — with the usage from the provider's final chunk
         when present, else counted locally (``usage_estimated``). Never cached.
+
+        ``on_usage`` is called exactly once per recorded ``llm_usage`` row (see
+        :meth:`ChatLlmClient.stream_chat`): with the usage of a completed stream, with the partial
+        usage of an early-closed or mid-stream-failed one, and once per recorded attempt of a
+        retried call, so the summed callback usage equals the ``llm_usage`` rows' total cost.
         """
         return self._stream_chat_events(
             task=task,
@@ -891,6 +897,7 @@ class LiteLlmClient:
             tools=tools,
             tool_choice=tool_choice,
             paper_id=paper_id,
+            on_usage=on_usage,
         )
 
     async def _record_stream_usage(
@@ -901,16 +908,23 @@ class LiteLlmClient:
         usage: LlmUsage,
         estimated: bool,
         provider: str,
+        on_usage: Callable[[LlmUsage, bool], None] | None = None,
     ) -> None:
         """Record one streamed step's ``llm_usage`` row, shielded from cancellation (an
-        anyio-level cancellation — e.g. sse-starlette closing the response — must not lose it), and
-        never let a recorder failure escape into the generator."""
+        anyio-level cancellation - e.g. sse-starlette closing the response - must not lose it),
+        report it to ``on_usage`` exactly once for this row, and never let a recorder failure
+        or a callback failure escape into the generator."""
         if estimated:
             logger.info(
                 "llm stream to %s: the provider sent no usage chunk; tokens counted locally "
                 "(usage_estimated)",
                 provider,
             )
+        if on_usage is not None:
+            try:
+                on_usage(usage, estimated)
+            except Exception:
+                logger.warning("llm stream on_usage callback failed", exc_info=True)
         try:
             with anyio.CancelScope(shield=True):
                 await self._usage.record(task=task, usage=usage, paper_id=paper_id)
@@ -925,6 +939,7 @@ class LiteLlmClient:
         tools: Sequence[ChatTool],
         tool_choice: Literal["auto", "none"],
         paper_id: UUID | None,
+        on_usage: Callable[[LlmUsage, bool], None] | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
         runtime = await self._runtime()
         model = runtime.model_for(task)
@@ -1031,6 +1046,7 @@ class LiteLlmClient:
                         usage=usage,
                         estimated=estimated,
                         provider=provider,
+                        on_usage=on_usage,
                     )
                     attempt_recorded = True
                     completed = True
@@ -1067,6 +1083,7 @@ class LiteLlmClient:
                             usage=partial_usage,
                             estimated=True,
                             provider=provider,
+                            on_usage=on_usage,
                         )
                         attempt_recorded = True
                     if yielded:
@@ -1134,6 +1151,7 @@ class LiteLlmClient:
                     usage=usage,
                     estimated=estimated,
                     provider=provider,
+                    on_usage=on_usage,
                 )
 
     async def embed(self, texts: Sequence[str], *, paper_id: UUID | None = None) -> EmbeddingResult:

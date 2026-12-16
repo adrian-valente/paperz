@@ -111,11 +111,13 @@ e2e-down: ## Stop and remove the E2E stack (volumes included)
 # running stack's worker, which already has PAPERZ_MISTRAL_API_KEY from .env, and copies the
 # Markdown report to the private, non-exported eval directory (EVAL_DIR below).
 # Usage: make llm-eval PAPERS="<id> <id>" [LIBRARY=3] [LABEL=x]
+#        make llm-eval CHAT=1 YES=1 [LABEL=chat]   # sprint-7 chat eval (--chat --yes; CHAT=0 does not enable it)
 PLAN_DIR := planning
 EVAL_DIR := $(PLAN_DIR)/eval
 llm-eval: ## Opt-in: eval the real prompts on live-library papers (needs the dev stack + Mistral key)
 	docker compose exec -T worker python -m paperz.devtools.llm_eval \
 		$(foreach p,$(PAPERS),--paper $(p)) $(if $(LIBRARY),--library $(LIBRARY)) \
-		--label $(or $(LABEL),run) --out /tmp/llm-eval
+		$(if $(filter 1,$(CHAT)),--chat) $(if $(YES),--yes) \
+		--label $(if $(filter 1,$(CHAT)),$(or $(LABEL),chat),$(or $(LABEL),run)) --out /tmp/llm-eval
 	mkdir -p $(EVAL_DIR)
 	docker compose cp worker:/tmp/llm-eval/. $(EVAL_DIR)/
