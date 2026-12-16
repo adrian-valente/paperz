@@ -46,7 +46,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 | Review pages | **Opt-in, on request only**: a label gets a page when a user asks for it, and the LLM updates it only on request (no scheduled builds); humans can edit freely, **last write wins** |
 | Cost | **Tracking only** (usage dashboard), never blocks |
 | Graph viz | Rich local views (Cytoscape.js) — built; **not built yet**: the global WebGL overview (Sigma.js) |
-| Extra scope | PDF reader + annotations, semantic + full-text search, chat with the library, BibTeX/CSL/RIS export |
+| Extra scope | PDF reader + annotations, semantic + full-text search, chat with the library (sprint 7) — built; **not built yet**: BibTeX/CSL/RIS export |
 | Capture | DOI/arXiv/URL paste, PDF upload — built; **not built yet**: Zotero/BibTeX import, browser extension |
 
 ## 3. Architecture
@@ -78,7 +78,7 @@ paperz is a self-hosted research-paper database for a small team, similar to Zot
 Deployment is a single `docker compose` stack with `postgres`, `grobid`, `api`, `worker` (N replicas), `web` (static files behind Caddy, which also reverse-proxies `/api`). **Superseded**: there is no `minio` service and no browser-extension client; the worker also runs a Procrastinate `maintenance` lane next to the paper-queue dispatcher (see `docs/architecture.md`).
 
 Principles:
-- **Everything slow is a job.** API requests never call external APIs or LLMs synchronously, except chat, which streams.
+- **Everything slow is a job.** API requests never call external APIs or LLMs synchronously, except chat, which streams. **Superseded**: the search query's embedding is a second exception — one `embed()` call bounded by a timeout; hybrid search falls back to full text when it fails.
 - **Work is serialized and observable.** Papers are processed one at a time from an explicit queue that the system and the user can inspect, pause, and reorder (§6.7). Exploration never fans out faster than the dispatcher drains the queue.
 - **Idempotent, re-runnable steps.** Each pipeline step records its inputs (prompt version, model, taxonomy version), so outputs can be recomputed selectively when templates change.
 - **Human overrides win.** Any LLM-produced classification, label, or citation type that a human sets or corrects is stored with `source = human` and is never overwritten by re-processing. Review pages are the deliberate exception (last write wins).
@@ -189,7 +189,7 @@ user_paper_state(user_id, paper_id, starred, read_status: unread|skimmed|read, n
 
 annotations(id, paper_id, artifact_id, user_id, page, rects jsonb, quote, note_md, color, created_at)
 
-chat_sessions(id, user_id, scope jsonb, created_at)    -- [superseded by sprint 7: chat_conversations + chat_messages of migration 0026, see §8 below]
+chat_sessions(id, user_id, scope jsonb, created_at)    -- [superseded by sprint 7: chat_conversations, chat_messages, chat_tool_calls, chat_proposals of migration 0026, see §8 below]
 chat_messages(id, session_id, role, content, citations jsonb, created_at)
 
 exploration_runs(id, seed_paper_id, max_depth, state: active|paused|cancelled|done, started_at, counts jsonb)  [dropped by sprint 6, migration 0020]
@@ -470,7 +470,7 @@ Within equal priority, the order is breadth-first by depth and then FIFO, so dep
 ├── Graph            local (Cytoscape) and global (Sigma) modes
 ├── Labels           one vocabulary → labels → live review page (view/edit/history)   (pools superseded by 0022)
 ├── Search           hybrid search
-├── Queue            running item + current step, upcoming items, pause/resume,   (chat: built by sprint 7, see §8 below — interactive, not queued)
+├── Queue            running item + current step, upcoming items, pause/resume,   (chat: built by sprint 7, see §8 above — interactive, not queued)
 │                    bump/drop, per-exploration-run progress, ETA, est. cost  [exploration-run progress superseded by sprint 6]
 ├── Inbox            Needs-PDF queue, failed jobs, recently created labels
 └── Admin            users/invites, taxonomies (paper types, citation types),
@@ -541,7 +541,7 @@ GET    /label-pools, /labels, POST /labels/{id}/merge, PATCH /labels/{id}   -- S
 GET    /labels/{id}/review, PUT /labels/{id}/review, GET /labels/{id}/review/revisions
 POST   /labels/{id}/review/rebuild
 GET    /search?q=…&mode=hybrid
-POST   /chat/sessions, POST /chat/sessions/{id}/messages (SSE)   [superseded by sprint 7: the /chat routes of §8 below]
+POST   /chat/sessions, POST /chat/sessions/{id}/messages (SSE)   [superseded by sprint 7: the /chat routes of §8 above]
 GET    /annotations?paper=…, POST/PATCH/DELETE /annotations
 GET    /export?format=bibtex&label=…   (not built yet)
 GET    /queue                       state, running item, counts, ETA, est. cost, next N items
@@ -613,9 +613,11 @@ Source: [S2 API License Agreement](https://www.semanticscholar.org/product/api/l
 
 **Superseded**: the tree below is the plan. The actual layout (and the extra packages that grew:
 `queue/`, `parsing/`, `annotations/`, `notes/`, `references/`, `library/`, `admin/`, `contracts/`,
-`devtools/`) is documented in [`docs/architecture.md`](architecture.md). The `chat/`,
-`importers/`, `export/`, `jobs/` packages and `extension/` do not exist yet; the Procrastinate app
-lives in `worker.py` + `reviews/jobs.py`, and the graph is local-only (`graph/local.py`).
+`devtools/`) is documented in [`docs/architecture.md`](architecture.md). `chat/` (the agent
+harness and its tool registry, not RAG) and `mcp/` (the MCP server) were added by sprint 7 (see
+§8 above); the `importers/`, `export/`, `jobs/` packages and `extension/` do not exist yet; the
+Procrastinate app lives in `worker.py` + `reviews/jobs.py`, and the graph is local-only
+(`graph/local.py`).
 
 ```
 paperz/
@@ -655,7 +657,7 @@ paperz/
 ## 16. Milestones
 
 **Status (2026-12-09, updated 2026-12-16):** milestones 1–5 are built (chat of milestone 5 by
-sprint 7, see §8 below), plus the sprint-5 interface redesign; milestones 6
+sprint 7, see §8 above), plus the sprint-5 interface redesign; milestones 6
 (capture/export/extension) and 7 (global graph) are not started.
 
 1. **Foundation.** Compose stack, auth, papers CRUD, DOI/arXiv/URL ingestion, S2/Crossref/arXiv resolution, OA PDF fetch, blob store, library UI.

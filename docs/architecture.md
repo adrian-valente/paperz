@@ -29,16 +29,19 @@ Browser ──► web (Caddy :80, published on 127.0.0.1:8080)
                     └─ pdf_research (daily 05:00 UTC, off by default)
               │
               ├─► GROBID (grobid:8070, not published)  — TEI full text
-              ├─► sources: S2 / Crossref / arXiv / bioRxiv / PubMed / Unpaywall
+              ├─► sources: S2 / Crossref / arXiv / bioRxiv / PubMed / Unpaywall / DataCite
               │     one shared httpx client: cache → rate limit → retry → circuit breaker
-              ├─► LLM providers via LiteLLM (Mistral)  — analysis, labels, reviews, embeddings
+              ├─► LLM providers via LiteLLM (Mistral)  — analysis, labels, reviews, embeddings;
+              │     from the api: chat turns and the search query's embedding
               └─► blob store: local volume `blobs` (/data/blobs) — PDFs, TEI
 ```
 
 Two processes share one database and one blob volume: the **api** serves requests (and runs
-Alembic migrations on startup) and never calls external services synchronously; the **worker**
-runs everything slow. Deployment is the single `docker-compose.yml` stack; `docker-compose.e2e.yml`
-is a separate, isolated stack for tests.
+Alembic migrations on startup) and calls an external service in only two places — the search
+query's embedding (one `embed()` call bounded by a timeout, also made by the `search_library`
+tool of the chat and MCP) and the chat turns, which stream from the LLM in a task of the API
+process; the **worker** runs everything slow. Deployment is the single `docker-compose.yml`
+stack; `docker-compose.e2e.yml` is a separate, isolated stack for tests.
 
 ## Backend packages
 
@@ -49,14 +52,14 @@ All under `backend/paperz/`.
 | `core` | Process config from `PAPERZ_*` env vars (`.env`), SQLAlchemy engine/session, local blob store (+ its garbage collector), the shared HTTP layer for sources (cache, rate limit, retry, circuit breaker, usage), Postgres-backed repos for those | `core/settings.py`, `core/db.py`, `core/blobstore.py`, `core/blob_gc.py`, `core/http.py`, `core/ratelimit.py`, `core/source_repos.py`, `core/source_usage.py` |
 | `contracts` | Frozen cross-task interfaces (domain types, source/LLM/GROBID/pipeline protocols, repos, events) plus in-memory fakes used by tests | `contracts/*.py`, `contracts/fakes.py` |
 | `models` / `schemas` | SQLAlchemy 2 models (`Base` with the naming convention in `models/__init__.py`) and Pydantic v2 API schemas. The schemas **are** the API contract | `models/*.py`, `schemas/*.py` |
-| `api` | 17 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
+| `api` | 18 FastAPI routers, all pre-registered in `api/__init__.py`, mounted under `/api/v1` by `main.py` | see "The API" below |
 | `chat` | The agent harness over the library: the turn runner and frame buffers, the loop with budgets, the context builder, the evidence ledger and citation check, the system prompt; the tool registry and the library tools; the Postgres store | `chat/harness/` (`runner.py`, `loop.py`, `context.py`, `ledger.py`, `citations.py`, `prompt.py`), `chat/tools/` (`registry.py`, `library.py`, `figures.py`), `chat/store.py`, `chat/queries.py` |
 | `mcp` | The MCP server at `/api/v1/mcp`: the tool-registry projection, the Bearer-token auth wrapper, transport security, the per-user rate limit | `mcp/server.py`, `mcp/auth.py`, `mcp/rate_limit.py` |
 | `auth` | argon2id password hashes, HTTP-only session cookies + double-submit CSRF on mutating requests, invites, hashed personal API tokens, login throttling, an advisory lock guarding the admin set | `auth/service.py`, `auth/sessions.py`, `auth/csrf.py`, `auth/passwords.py`, `auth/throttle.py` |
-| `sources` | Six external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
+| `sources` | Seven external metadata clients on one shared `httpx.AsyncClient`, plus the OA-PDF candidate provider | `sources/semantic_scholar.py`, `crossref.py`, `arxiv.py`, `biorxiv.py`, `pubmed.py`, `unpaywall.py`, `datacite.py`, `pdf_candidates.py`, `build_sources()` in `sources/__init__.py` |
 | `pipeline` | Identifier normalization/URL resolution, dedup & upsert, PDF fetch/research, raw-citation staging (junk filter, local dedup, identifier stage, classification) and the job's title search, regex artifact pass, chunking, citation keys, and the five queue steps | `pipeline/steps/` (`resolve`, `pdf_search`, `parse`, `analyze`, `references`), `pipeline/base.py` (the `Pipeline` runner), `pipeline/dedup.py`, `pipeline/upsert.py`, … |
 | `queue` | The paper queue: atomic enqueue (upsert), the dispatcher loop, the overview/ETA service, Postgres NOTIFY event publishing, and the periodic `reference-search` job | `queue/dispatcher.py`, `queue/enqueue.py`, `queue/service.py`, `queue/events.py`, `queue/registry.py`, `queue/reference_search.py` |
-| `parsing` | GROBID client and the TEI parser: sections (with `kind` heuristics), references, in-text citation contexts | `parsing/client.py`, `parsing/tei.py`, `parsing/sections.py` |
+| `parsing` | GROBID client and the TEI parser: sections (with `kind` heuristics), references, in-text citation contexts, figure and table captions | `parsing/client.py`, `parsing/tei.py`, `parsing/sections.py` |
 | `llm` | LiteLLM-backed client with structured outputs, cache, single-flight, repair retry, key scrubbing; cost from LiteLLM's price map; usage rows; versioned prompt rendering; shipped default taxonomies/templates as data; Postgres repos; per-provider throttle | `llm/client.py`, `llm/cache.py`, `llm/cost.py`, `llm/prompts.py`, `llm/defaults/`, `llm/pg_repos.py`, `llm/throttle.py`, `llm/redaction.py` |
 | `labels` | One-vocabulary labelling application, the candidate union for large vocabularies, new-label dedup (embedding + LLM), the `labels.labelling` settings, merge/rename/aliases, effective labels | `labels/service.py`, `labels/settings.py`, `labels/apply.py`, `labels/candidates.py`, `labels/dedup.py`, `labels/effective.py` |
 | `reviews` | On-demand review-page builds (incremental update / full rebuild), greedy embedding clustering for rebuilds, `[@citation_key]` validation, revisions, the Procrastinate task | `reviews/engine.py`, `reviews/jobs.py`, `reviews/cluster.py`, `reviews/citations.py`, `reviews/store.py` |
@@ -66,7 +69,7 @@ All under `backend/paperz/`.
 | `library` | The library list: filters, sort orders, keyset cursor paging, counts | `library/query.py`, `library/sort.py`, `library/counts.py` |
 | `references` | Reference pairing/reconciliation between S2, Crossref and GROBID, the R6 LLM check of ambiguous items, identifier extraction from raw references, web-reference classification, the citation-key matcher (author, year, venue, volume, page), display helpers | `references/*.py` (`identifiers.py`, `web.py`, `citation_match.py`, `pairing.py`, …) |
 | `admin` | Taxonomy/prompt/model administration, staleness recomputation, bulk reprocess (estimate + enqueue, library papers only), source-usage and LLM-usage dashboards | `admin/taxonomy.py`, `admin/staleness.py`, `admin/reprocess.py`, `admin/usage.py`, `admin/source_usage.py` |
-| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `backfill_reference_details`, `prune_labels`, `resolve_references`, and the older reference tools `rederive_refs`, `rekey_citations`, `reference_eval`), the fixture recorders (`record_fixtures`, `record_grobid`, `derive_batch_fixtures`), the opt-in `make llm-eval` harness | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
+| `devtools` | Mock sources/GROBID/LLM used by the E2E stack (synthetic mode), hand-run tools (`reapply_reference_checks`, `reconcile_refs`, `backfill_reference_metadata`, `backfill_reference_details`, `backfill_figures`, `prune_labels`, `resolve_references`, and the older reference tools `rederive_refs`, `rekey_citations`, `reference_eval`), the fixture recorders (`record_fixtures`, `record_grobid`, `derive_batch_fixtures`), the opt-in `make llm-eval` harness (`llm_eval`; `--chat`: the chat eval) | `devtools/mock_sources.py`, `devtools/mock_grobid.py`, `devtools/mock_llm.py`, `devtools/backfill_reference_metadata.py`, `devtools/llm_eval.py` |
 | `worker.py`, `main.py`, `openapi.py` | Entry points: `python -m paperz.worker`, `uvicorn paperz.main:app`, and `python -m paperz.openapi` (dumps the committed OpenAPI schema) | |
 
 ## Paper lifecycle and pipeline
@@ -84,7 +87,8 @@ whole pipeline for a library paper end-to-end (`pipeline/base.py`):
 queued → resolve → pdf_search ──no OA PDF──► parked (needs_pdf)
               │            ▲                    │ PDF uploaded → resume_after_pdf (starts at parse)
               │ found      │                    ▼
-              ▼            └────────────── parse (GROBID → TEI → sections, refs, contexts, chunks)
+              ▼            └────────────── parse (GROBID → TEI → sections, refs, contexts, chunks,
+                                                  figures)
            analyze: classify_type → summarize → label → check_references
                     → classify_citations → extract_artifacts → embed
               → references: fetch the linked references' metadata + abstract
@@ -441,20 +445,20 @@ to authenticated users. One shared library; per-user state lives in `user_paper_
 ## Data model
 
 SQLAlchemy models in `backend/paperz/models/`, UUID primary keys, migrations in
-`backend/alembic/versions/` (`0001_T0_extensions` … `0024_R3_reference_details`, named
-`<rev>_<task-id>_<slug>.py`). `alembic/env.py` takes the URL from `PAPERZ_DATABASE_URL` and
+`backend/alembic/versions/` (`0001_T0_extensions` … `0027_F1_paper_figures`, named
+`<rev>_<short-id>_<slug>.py`). `alembic/env.py` takes the URL from `PAPERZ_DATABASE_URL` and
 refuses to run when it is not set, so a migration never lands on the settings' default database
 by accident. Main tables:
 
 | Area | Tables |
 |---|---|
 | Papers & identity | `papers` (external ids unique/nullable, `in_library`, `metadata_fetched_at`, `status`, `pdf_status`, `field_sources`, `embedding`, `search_tsv`, `last_completed_step`), `paper_aliases`, `authors`, `paper_authors`, `artifacts` |
-| Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`) |
+| Full text | `paper_texts` (TEI blob key), `paper_sections`, `chunks` (text, pages, `embedding`, `tsv`), `paper_figures` (0027: ordinal, kind, label, caption, page, caption `bbox`) |
 | Citations | `citations` (citing/cited, `raw_reference`, `raw_*` fields incl. the 0024 volume/page range, `sources`, `contexts`, `search_status`/`search_attempts`/`searched_at` of the raw-edge search job, partial index on pending), `citation_types` (versioned taxonomy), `citation_classifications`, `reference_checks` |
 | Analysis | `paper_types`, `paper_classifications`, `summaries`, `annotations` |
 | Labels & reviews | `labels`, `label_aliases`, `paper_labels`, `paper_labelings`, `review_pages`, `review_page_revisions`, `review_build_runs` (0022 dropped `label_pools`/`paper_pool_labelings`) |
 | Users & state | `users`, `invites`, `api_tokens`, `user_sessions`, `user_paper_state` |
-| Chat (0026) | `chat_conversations` (user cascade, scope, paper set-null, title, `total_cost_usd`), `chat_messages` (conversation cascade, `turn_id`, role, `content_md`, status, `citations` jsonb, `steps` jsonb, tokens, `cost_usd`, `client_message_id` unique per conversation), `chat_tool_calls` (assistant message cascade, step, `call_id`, `tool_name`, `arguments`/`result`/`evidence` jsonb, label, summary, `is_error`, `duration_ms`), `chat_proposals` (conversation and message FKs, user, paper cascade, mode, text, status, note snapshot) |
+| Chat (0025, 0026) | 0025 adds the `chat` value of the `llm_task` enum; 0026 the tables: `chat_conversations` (user cascade, scope, paper set-null, title, `total_cost_usd`), `chat_messages` (conversation cascade, `turn_id`, role, `content_md`, status, `citations` jsonb, `steps` jsonb, tokens, `cost_usd`, `client_message_id` unique per conversation), `chat_tool_calls` (assistant message cascade, step, `call_id`, `tool_name`, `arguments`/`result`/`evidence` jsonb, label, summary, `is_error`, `duration_ms`), `chat_proposals` (conversation and message FKs, user, paper cascade, mode, text, status, note snapshot) |
 | Queue & ops | `queue_items`, `queue_state`, `step_timings`, `external_cache`, `rate_limit_buckets`, `source_breakers`, `source_usage_daily`, `settings` |
 | LLM | `prompt_templates`, `llm_cache`, `llm_usage` |
 
@@ -510,6 +514,22 @@ page or the reader) or the whole library. `backend/paperz/chat/`, contracts in
   returns 8 passages by default, up to 15, each 700 characters around the match; `read_paper` an
   8 000-character slice with a `next_cursor`); every result carries `evidence` (paper id, citation key, page range,
   section, kind) feeding the citation check.
+- **Figures and tables** (`paper_figures`, migration `0027`, `models/figures.py`): `parsing/tei.py`
+  turns every `<figure>` and `<figure type="table">` into one row — `ordinal` (document order),
+  `kind` (`figure`/`table`), `label` (the `<label>`, else the number in the head, e.g. `3` or
+  `S1`), the `figDesc` caption, `page` and the caption's `bbox`. GROBID's duplicates (same kind,
+  caption and page, one label missing or both equal) and noise (neither label nor caption, or a
+  bare-digit head without a caption) are dropped. paperz asks GROBID for coordinates on
+  sentences, refs and heads only, so the page and box come from the caption sentences'
+  coordinates (the union of the caption boxes on that page).
+  The parse step replaces a paper's rows in the same transaction as its sections
+  (`pipeline/steps/parse.py: replace_figures`), so a re-parse is idempotent.
+  `python -m paperz.devtools.backfill_figures [--apply] [--paper ID] [--db-url URL]` refills them
+  for the parsed library papers from the stored TEI (**no GROBID, no network, no LLM**): a dry run
+  by default (the same code in rolled-back transactions), `--apply` commits per paper, and a paper
+  whose rows already match is left untouched. `get_figures` (chat and MCP) lists them in document
+  order, paged with `offset` / `next_offset`, captions capped at 600 characters (marked
+  `truncated`); its evidence has kind `figures` with the item's page, so it verifies a page.
 - **The turn runner** (`chat/harness/runner.py`): `start_turn` persists the turn
   (`store.begin_turn` — a reused `client_message_id` never runs two turns) and runs it as an
   asyncio task, decoupled from any HTTP stream. Frames go to a per-turn in-memory buffer with
@@ -596,7 +616,7 @@ page or the reader) or the whole library. `backend/paperz/chat/`, contracts in
 
 `POST /api/v1/mcp` (Streamable HTTP, stateless) exposes the chat tool registry to external agents
 (Mistral Vibe, Claude Desktop) — the same tools the in-app chat harness calls, each defined once in
-`chat/tools/` and projected twice (chat and MCP; harness rule 1). Caddy already proxies `/api/*`
+`chat/tools/` and projected twice (chat and MCP). Caddy already proxies `/api/*`
 unbuffered, so the endpoint works through the web port, and the Settings page's API-tokens section
 shows the URL with a copy button ("Connect an agent").
 
@@ -607,10 +627,10 @@ shows the URL with a copy button ("Connect an agent").
   low-level server's `tools/list`/`tools/call` handlers — nothing is defined twice. Every call runs
   `registry.execute(ctx, name, arguments_json)` with a `ToolContext` for the authenticated user,
   library scope, surface `MCP`, no conversation and `propose=None`: the user id comes from the
-  authentication, never from the arguments (rule 2). A result is returned as JSON text plus
-  `structuredContent`; a `ToolResult.error` becomes an `isError` result carrying
-  `{code, message, hint}`, so the agent can correct itself. `propose_note` is chat-only: it is not
-  listed, and a direct call is refused (`unknown_tool`).
+  authentication, never from the arguments (harness rule 1 in `contracts/chat.py`). A result is
+  returned as JSON text plus `structuredContent`; a `ToolResult.error` becomes an `isError`
+  result carrying `{code, message, hint}`, so the agent can correct itself. `propose_note` is
+  chat-only: it is not listed, and a direct call is refused (`unknown_tool`).
 - **Authentication** (`mcp/auth.py`): personal API tokens only, `Authorization: Bearer <token>`,
   looked up by SHA-256 digest (`encode_api_token`) with `api_tokens.last_used_at` touched
   best-effort on its own session — the same lookup `auth/deps.py` does for the REST API, reused
@@ -746,7 +766,9 @@ v4 + shadcn/ui, pnpm.
 - **E2E** (`e2e/`): `make e2e` builds the isolated stack `docker-compose.e2e.yml` (own compose
   project `paperz-e2e`, web on 127.0.0.1:18080, mock sources in synthetic mode at `mock:8099`
   answering every outbound request via `PAPERZ_HTTP_MOCK_URL`, GROBID and LLM mocked the same way,
-  2 worker replicas to prove the one-paper-at-a-time invariant) and runs the Playwright specs in `e2e/specs/sprint1…6.spec.ts`.
+  2 worker replicas to prove the one-paper-at-a-time invariant) and runs the Playwright specs in
+  `e2e/specs/` (`sprint1…7`: `sprint1.spec.ts` … `sprint6.spec.ts`, `sprint6-references.spec.ts`,
+  `sprint7-chat.spec.ts`).
 - **Screenshot harness** (`frontend/scripts/shots/`): serves the real frontend with Vite and
   answers every `/api/v1/*` from typed fixtures (validated against `schema.d.ts`), in light and
   dark at any width, with the clock frozen — `node frontend/scripts/shots/shoot.mjs --port <free>
@@ -766,9 +788,16 @@ published, 5 GB limit, JVM heap 1.5 GB + pdfalto cap 1.5 GB via the mounted
 reverse-proxies `/api/*` with unbuffered SSE; published on 127.0.0.1:${PAPERZ_WEB_PORT:-8080}).
 Configuration is env-only: `.env` (git-ignored, from `.env.example`) → `PAPERZ_*` variables read by
 `core/settings.py` (`PAPERZ_DATABASE_URL`, `PAPERZ_BLOB_DIR`, `PAPERZ_GROBID_URL`,
-`PAPERZ_CONTACT_EMAIL`, `PAPERZ_S2_API_KEY`, `PAPERZ_NCBI_API_KEY`, `PAPERZ_MISTRAL_API_KEY`, plus
-dev/E2E-only `PAPERZ_HTTP_MOCK_URL`, `PAPERZ_LLM_API_BASE`, `PAPERZ_ENV`); runtime-tunable values
-(concurrency, models, schedules) live in the `settings` DB table, edited in the UI.
+`PAPERZ_CONTACT_EMAIL`, `PAPERZ_S2_API_KEY`, `PAPERZ_NCBI_API_KEY`, `PAPERZ_MISTRAL_API_KEY`,
+`PAPERZ_MCP_ALLOWED_HOSTS`, `PAPERZ_LOG_LEVEL` (the API's and the worker's logging level, default
+`INFO`), plus dev/E2E-only `PAPERZ_HTTP_MOCK_URL`, `PAPERZ_LLM_API_BASE`); `docker-compose.yml`
+sets the first three for the `api` and `worker` containers, over any value in `.env`.
+`PAPERZ_ENV` (`dev`/`test`/`prod`, default `dev`) is still accepted by the settings, but nothing
+reads it — the cookies' `Secure` flag follows the request scheme instead. Docker Compose itself
+reads `PAPERZ_DB_PASSWORD` (the Postgres password, also used in the containers' database URL;
+empty means the development default), `PAPERZ_DB_PORT` and `PAPERZ_WEB_PORT` (the host ports)
+from `.env`. Runtime-tunable values (concurrency, models, schedules) live in the `settings` DB
+table, edited in the UI.
 Runtime expects Colima (VZ + Rosetta) on macOS, not Docker Desktop; all images have linux/arm64
 builds. `docker-compose.e2e.yml` and `docker-compose.test.yml` are separate projects and never
 collide with the dev stack.
@@ -786,5 +815,5 @@ collide with the dev stack.
 5. A new screen: fixtures in `frontend/scripts/shots/fixtures/`, a route in
    `frontend/scripts/shots/routes.ts`, shoot it, then build the page in `src/routes/<area>/` with
    primitives from `src/components/primitives/` and query keys from `src/lib/query-keys.ts`.
-6. Before handing off: `make lint test`, `make leaks`, and the screenshot harness for any touched
-   screen. Conventions: `CONTRIBUTING.md`.
+6. Before opening a pull request: `make lint test`, `make leaks`, and the screenshot harness for
+   any touched screen. Conventions: `CONTRIBUTING.md`.

@@ -3,7 +3,7 @@ server both project — ``search_library``, ``get_paper``, ``get_outline``, ``re
 ``get_references``, ``get_citing``, ``get_my_notes``, ``get_my_annotations`` (chat and MCP) and
 ``propose_note`` (chat only).
 
-Rules they follow (the harness rules of the sprint plan):
+Rules they follow (the harness rules documented in ``paperz.contracts.chat``):
 
 - every tool takes the calling user's identity from the context, never from its arguments;
 - each handler opens its own short session from ``ctx.sessionmaker`` — and no session is open

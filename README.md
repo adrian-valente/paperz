@@ -19,6 +19,7 @@ LLM provider you configure.
 | ![Paper page, light](docs/screenshots/paper-light.png) | ![Paper page, dark](docs/screenshots/paper-dark.png) |
 | ![Reader with margin notes, light](docs/screenshots/reader-light.png) | ![Citation graph around BERT, dark](docs/screenshots/graph-dark.png) |
 | ![Label review page, light](docs/screenshots/label-review-light.png) | ![Activity (queue and usage), light](docs/screenshots/activity-light.png) |
+| ![Chat beside the reader: an answer about BERT with checked citations, light](docs/screenshots/chat-reader-light.png) | ![The chat panel on a paper page, dark](docs/screenshots/chat-panel-dark.png) |
 
 The paper page shows the TL;DR, labels and disclosure rows (summary, references with their
 citation types, notes, annotations, artifacts, analysis state); a paper that is only a reference
@@ -27,7 +28,9 @@ and an "Add to library" button. The reader renders the PDF with pdf.js and share
 The graph is the local ego graph (Cytoscape) with reference nodes faded. The review page is
 an LLM-maintained Markdown essay per label with hover-card citations and full revision history.
 Activity shows the running item as a step track (Resolve, Find PDF, Parse, Analyze,
-References), the queue with ETA and estimated LLM cost, and per-source API usage.
+References), the queue with ETA and estimated LLM cost, and per-source API usage. The chat
+answers from your papers through tools, beside the reader or on any page, with each citation
+checked against what the tools returned ([Chat with your library](#chat-with-your-library)).
 
 ## Features
 
@@ -56,10 +59,11 @@ References), the queue with ETA and estimated LLM cost, and per-source API usage
   notes.
 - **Search**: hybrid full-text + vector search over papers, PDF passages and annotations, with
   filters and scopes.
-- **Chat**: ask questions about your library — the model reaches your papers only through
-  read-only tools, answers with citations checked against what the tools actually returned, shows
-  its cost per answer, and can propose a note for you to confirm. The same tools are exposed to
-  external agents over MCP (below).
+- **Chat**: ask questions about your library — the model reaches your papers (their text,
+  references, figure and table captions, your notes and annotations) only through read-only
+  tools, answers with citations checked against what the tools actually returned, shows its cost
+  per answer, and can propose a note for you to confirm. The same tools are exposed to external
+  agents over MCP (below).
 - **Operations**: the queue is a first-class object — priorities, pause/resume, run-next/drop,
   retries with backoff, ETA and cost estimates, per-source rate limiting with a shared cache and
   circuit breakers, usage dashboards, live updates over SSE. Local accounts with invites;
@@ -85,25 +89,42 @@ users sign up through invite links (Settings → People).
 | Key | Required? | What it is for |
 |---|---|---|
 | `PAPERZ_CONTACT_EMAIL` | yes in practice | Contact email sent to Crossref (polite pool), Unpaywall and NCBI, and included in the User-Agent |
-| `PAPERZ_MISTRAL_API_KEY` | yes for LLM features | Mistral API key for classification, summaries, labels, reviews and embeddings. Models per task are chosen in the app (Settings → Administration → Models) |
+| `PAPERZ_MISTRAL_API_KEY` | yes for LLM features | Mistral API key for classification, summaries, labels, reviews, embeddings and chat. Models per task are chosen in the app (Settings → Administration → Models) |
 | `PAPERZ_S2_API_KEY` | recommended | Semantic Scholar Graph API key. The S2 license forbids sharing it outside your deployment; without a key the shared unauthenticated limits apply (paperz never falls back to keyless requests when a key is set) |
 | `PAPERZ_NCBI_API_KEY` | optional | NCBI E-utilities key, raises PubMed lookups from 3 to 10 requests/s |
-| `PAPERZ_MCP_ALLOWED_HOSTS` | optional | JSON list of hosts allowed on the MCP endpoint `/api/v1/mcp` (DNS-rebinding protection; `"host"` or `"host:*"` for any port). Defaults to `["localhost:*","127.0.0.1:*","[::1]:*"]` — set your public host in production |
+| `PAPERZ_MCP_ALLOWED_HOSTS` | optional | Hosts allowed on the MCP endpoint `/api/v1/mcp` (DNS-rebinding protection): a JSON or comma-separated list of `"host"` or `"host:*"` (any port). Default: `localhost`, `127.0.0.1`, `[::1]`, any port. A value replaces the default: list your host name to reach paperz under another name (plus the local hosts if you still need them) |
+| `PAPERZ_DB_PASSWORD` | optional | Password of the stack's Postgres; empty means the development default. Set it before the first start: Postgres applies it only when its data volume is created (to change it later, run `ALTER USER paperz PASSWORD '…'` in the database, then update `.env`) |
 
-`PAPERZ_DATABASE_URL`, `PAPERZ_BLOB_DIR`, `PAPERZ_GROBID_URL` have compose defaults and only need to
-be set for custom layouts. `PAPERZ_DB_PORT` / `PAPERZ_WEB_PORT` change the host ports (default
-5432 / 8080).
+`PAPERZ_DB_PORT` / `PAPERZ_WEB_PORT` change the host ports Postgres and the web app are published
+on (on 127.0.0.1, default 5432 / 8080), and `PAPERZ_LOG_LEVEL` sets the API and worker log level
+(default `INFO`). `docker-compose.yml` sets `PAPERZ_DATABASE_URL` (built from
+`PAPERZ_DB_PASSWORD`), `PAPERZ_BLOB_DIR` and `PAPERZ_GROBID_URL` for its containers, so setting
+these three in `.env` does not change the Docker stack; they only matter when the backend runs
+outside Docker.
+
+### Upgrading
+
+Run `make dev` again after pulling a new version: the `api` container applies the database
+migrations when it starts. Papers parsed before figure and table extraction existed have no
+figure or table captions yet; fill them in from the stored TEI (no GROBID, network or LLM calls)
+with:
+
+```bash
+docker compose exec worker python -m paperz.devtools.backfill_figures --apply
+```
+
+Without `--apply` it is a dry run: it prints what it would change and writes nothing.
 
 ## Use paperz from an agent
 
 paperz runs an [MCP](https://modelcontextprotocol.io) server at `POST /api/v1/mcp` (Streamable
 HTTP): the same read-only tools the in-app chat uses over your library — `search_library`,
 `get_paper`, `get_outline`, `read_paper`, `get_references`, `get_citing`, `get_my_notes`,
-`get_my_annotations` — each returning bounded, paginated results. Authentication is a personal
-API token (Settings → You → API tokens) sent as a Bearer header; the session cookie is not accepted
-on this endpoint. Writes are not exposed over MCP (`propose_note` stays in the app, where you
-confirm it). The rate limit is 120 tool calls per minute **per user** — all of a user's tokens
-share it — and per API process. The hosts allowed on the endpoint come from
+`get_my_annotations`, `get_figures` — each returning bounded, paginated results. Authentication is
+a personal API token (Settings → You → API tokens) sent as a Bearer header; the session cookie is
+not accepted on this endpoint. Writes are not exposed over MCP (`propose_note` stays in the app,
+where you confirm it). The rate limit is 120 tool calls per minute **per user** — all of a user's
+tokens share it — and per API process. The hosts allowed on the endpoint come from
 `PAPERZ_MCP_ALLOWED_HOSTS` (see above).
 
 **Mistral Vibe** — `~/.vibe/config.toml`:
@@ -149,9 +170,7 @@ library — but no tool returned that page: links to the paper, marked), and **u
 paperz does not know at all — shown unverified, never a link). Anything from the model's own
 knowledge is visibly marked as a "General knowledge, not from your papers" callout.
 
-| | |
-|---|---|
-| ![Chat panel on a paper, with a verified citation, the tool activity line, the cost and a note proposal, light](docs/screenshots/chat-panel-light.png) | ![The Chat page with the conversation list, light](docs/screenshots/chat-page-light.png) |
+![A conversation on the Chat page: a verified citation, a page not verified (marked) and an unknown key (struck through), the general-knowledge callout, the tool activity line, the cost and a note proposal, light](docs/screenshots/chat-conversation-light.png)
 
 Under each answer: the tools it used (one quiet, expandable line), and its cost — LLM usage also
 appears under the `chat` task on the Activity page. **Stop** keeps the partial answer (marked
@@ -191,9 +210,9 @@ conventions; `docs/architecture.md` is the reference for the code as built.
 
 `docs/architecture.md` is the reference: the component diagram, backend packages, the paper
 lifecycle and queue, external sources (rate limiting, cache, circuit breakers, usage), the LLM
-layer, search, labels/reviews, annotations, auth, the data model, the API contract, SSE events,
-the frontend, testing and deployment. `docs/design.md` is the original pre-implementation design
-and is marked where the implementation superseded it.
+layer, search, labels/reviews, annotations, auth, the data model, the API contract, the chat
+harness and the MCP server, SSE events, the frontend, testing and deployment. `docs/design.md` is
+the original pre-implementation design and is marked where the implementation superseded it.
 
 ## Data sources and attribution
 
@@ -213,14 +232,14 @@ also fills it from the page's own metadata). PDF parsing uses
 
 ## Project status
 
-Sprints 1–5 are complete: foundation, parsing/queue/graph, LLM analysis, labels and review
-pages, reader/annotations/search, and the Reading Room interface redesign. Sprint 6 replaced
-automatic exploration with the library model (only added papers are processed; references get
-reference pages).
-CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Sprint 7
-added chat (in-app agent harness + the MCP server). Not (yet) built: BibTeX/Zotero import and
-export, the browser extension, and the global WebGL graph — `docs/design.md` §16 lists the
-original milestones.
+Sprints 1–7 are complete: foundation, parsing/queue/graph, LLM analysis, labels and review
+pages, reader/annotations/search, and the Reading Room interface redesign (sprints 1–5); sprint 6
+replaced automatic exploration with the library model (only added papers are processed;
+references get reference pages); sprint 7 added chat over the library — the in-app agent harness
+with checked citations, the MCP server for external agents, and figure and table captions.
+CI (backend, frontend, API-contract drift, leak checks, E2E) is green on every merge. Not (yet)
+built: BibTeX/Zotero import and export, the browser extension, and the global WebGL graph —
+`docs/design.md` §16 lists the original milestones.
 
 ## License
 

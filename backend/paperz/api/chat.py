@@ -1,16 +1,15 @@
 """Chat (sprint 7): conversations with one paper or the library, streamed turns, note proposals.
 
-The routes and their models are the frozen contract of sprint 7 (``planning`` C0); lane C3
-implements them on top of ``paperz.chat`` (store, queries, harness). All routes act on the
-caller's own conversations (another user's: 404). A turn runs as a task decoupled from the HTTP
-stream: ``POST .../messages`` streams its frames, ``GET /chat/turns/{id}/events?after_seq=``
-re-attaches, ``POST /chat/turns/{id}/cancel`` stops it.
+The routes and their models are the chat API contract, implemented on top of ``paperz.chat``
+(store, queries, harness). All routes act on the caller's own conversations (another user's:
+404). A turn runs as a task decoupled from the HTTP stream: ``POST .../messages`` streams its
+frames, ``GET /chat/turns/{id}/events?after_seq=`` re-attaches, ``POST /chat/turns/{id}/cancel``
+stops it.
 
 Wiring: :func:`get_chat_store` and :func:`get_chat_harness` build lazily on first use and cache
-on ``app.state`` (the :func:`paperz.api.search.get_llm_client` pattern) — the harness and
-registry factories raise ``NotImplementedError`` until lanes C1/C2 merge, so they are never built
-at app startup. Tests override both dependencies (``InMemoryChatStore`` / ``FakeChatHarness``,
-or a ``PgChatStore`` on the test connection).
+on ``app.state`` (the :func:`paperz.api.search.get_llm_client` pattern), never at app startup:
+an app that never chats builds no LLM client or tool registry. Tests override both dependencies
+(``InMemoryChatStore`` / ``FakeChatHarness``, or a ``PgChatStore`` on the test connection).
 
 Rule 6 (no session while streaming): the two streaming routes take the request session, do their
 ownership checks (and the stale-turn sweep) with it, then ``await session.close()`` **before**
@@ -118,8 +117,7 @@ async def get_chat_store(request: Request) -> ChatStore:
 async def get_chat_harness(
     request: Request, store: Annotated[ChatStore, Depends(get_chat_store)]
 ) -> ChatHarness:
-    """The app's chat harness, built once per app and cached on ``app.state`` — never at startup:
-    the registry/harness factories raise ``NotImplementedError`` until lanes C1/C2 merge. It gets
+    """The app's chat harness, built once per app on first use and cached on ``app.state``. It gets
     the store, :func:`paperz.chat.tools.build_tool_registry`, the app's LLM client as a
     ``ChatLlmClient`` and a :class:`paperz.llm.pg_repos.PgPromptRepo`. Once built, one sweep
     finalizes the turns a crashed process left running. Tests override this dependency with

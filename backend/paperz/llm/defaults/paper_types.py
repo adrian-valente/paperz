@@ -6,8 +6,8 @@ Seven types ship active at version 1: the six of design §6.5a (seeded by migrat
 is the current seven). Each row has:
 
 - ``description`` — rendered into the ``classify_type`` prompt; written as a precise definition
-  plus the decision rules for the borderline cases the sprint plan calls out (a method paper with a
-  new dataset, a review that proposes a framework, a benchmark paper);
+  plus the decision rules for the borderline cases (a method paper with a new dataset, a review
+  that proposes a framework, a benchmark paper);
 - ``summary_schema`` — a JSON schema object whose ``properties`` carry per-field ``description``s.
   The frontend renders the summary fields in schema order with these descriptions as
   labels/tooltips; the LLM output model is built from the same schema

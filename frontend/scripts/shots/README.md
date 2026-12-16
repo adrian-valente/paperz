@@ -64,13 +64,14 @@ One module per area, each exporting `routes: FixtureRoute[]` (plus overrides), c
 |---|---|
 | `auth.ts` | `/auth/me` (admin Jane Doe), setup-required, tokens, invites, users; overrides `signedOut`, `setupOpen`, `signedInAsMember`, `noTokensOrInvites`, `wrongPassword`, `setupAlreadyDone`, `inviteLinks` |
 | `library.ts` | `GET /papers` over the 30 real sample rows with the list filters, sort and cursor paging, `/papers/counts`; overrides `libraryWithLive`, `emptyLibrary`, `largeLibrary` (452 rows, for scale) |
-| `papers.ts` | `BERT_ID` (ready, no labels, stale citation types), `FREEHAND_ID` (seed, labels, note, annotations, unresolved refs), every library row; citations both ways, notes, annotations, PATCH, reprocess, Make seed; override `analyzingBert` |
-| `labels.ts` | label pools (Topics, Methods, My labels), labels, recent, label detail, review pages and revisions, review status; override `failedRun` |
+| `papers.ts` | `BERT_ID` (ready, no labels, stale citation types), `FREEHAND_ID` (labelled, a note, two annotations, unresolved and web references), `NO_PDF_ID` (waiting for its PDF), `REFERENCE_ID` (a reference: the strict reference page), a plain detail for every library row; citations both ways, notes, annotations, PATCH, reprocess, deletion impact and DELETE (Freehand), Add to library; override `analyzingBert` (with `ANALYZING_BERT_EVENTS`) |
+| `labels.ts` | the one label vocabulary (`/labels` with search, sort by name or usage, paging), the recent feed, label detail with its papers, review pages and revisions, rebuild (estimate and start), review status, the labelling settings and backfill (`/labelling`, `/labelling/label-papers`); override `failedRun`, action `scheduleReviewBuild` (a build in flight or failed) |
 | `queue.ts` | idle queue; overrides `busyQueue` (running item + waiting list), `pausedQueue`; external API usage (`/usage/sources`, 30 days per source), override `emptySourceUsage` |
 | `search.ts` | `/search` results with highlighted passages |
 | `graph.ts` | `/graph/local` nodes and typed edges; override `GRAPH_SELECTED_FIXTURES` |
 | `reader.ts` | `/files/{id}`: a generated PDF per paper (Freehand 30 pages, BERT 8; pdf.js renders real text); overrides `readerAnnotations` (Freehand's 20 annotations placed on that text), `scannedFreehand`, `brokenFreehand` |
 | `admin.ts` | taxonomy, prompts, models, usage, bulk reprocess; overrides `emptyUsage`, `modelsWithWarning`, `promptSaveRejected` |
+| `chat.ts` | `/chat/conversations` (a BERT paper conversation and a library one; create, rename, delete); the BERT conversation's detail, served first with its turn running so the panel re-attaches through `GET /chat/turns/{id}/events` and streams the answer — tool activity, verified / page-not-verified / unknown citations, the general-knowledge callout, the cost and a note proposal (the same frames answer `POST …/messages`); cancel, the message's steps, proposal confirm/reject |
 | `sample-data.ts` | the real library sample of 2026-12-07, trimmed (BERT, Freehand, 30 rows, vocabularies) |
 
 A handler is typed by its path in the API contract (`src/api/schema.d.ts`): the path must exist,

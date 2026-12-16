@@ -142,7 +142,7 @@ class Evidence(BaseModel):
     """Which item of a droppable top-level list (``passages``, ``sections``, ``references``,
     ``citing``, ``annotations``) this evidence belongs to, so the registry's size shrinker drops
     exactly the evidence of the items it drops or mangles. ``None`` for standalone evidence
-    (a paper record, a read slice). Added in lane C1's review round 2 (integrator-approved)."""
+    (a paper record, a read slice)."""
 
 
 class ToolError(BaseModel):

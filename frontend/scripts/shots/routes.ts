@@ -97,6 +97,18 @@ const ifPresent =
     for (const action of then) await action(page);
   };
 
+/** Scrolls the chat panel's thread back to its top (it follows the streamed answer down), so
+ * the shot starts at the question. */
+const scrollChatThreadToTop: Action = async (page) => {
+  await page
+    .getByRole("dialog", { name: "Chat" })
+    .locator('[data-testid="chat-thread"] > div.overflow-y-auto')
+    .evaluate((element) => {
+      element.scrollTop = 0;
+    });
+  await page.waitForTimeout(100);
+};
+
 /** The paper page has loaded (its loading state has an off-screen "Paper" heading). */
 const PAPER_READY = '[data-testid="paper-stack"]';
 
@@ -1120,6 +1132,22 @@ export const ROUTES: ShotRoute[] = [
       click('role=button[name=/What masking ratio does BERT use/]'),
       waitFor("text=15%"),
       waitFor('role=link[name="@devlin2019bert, p. 4"]'),
+      scrollChatThreadToTop,
+    ],
+  },
+  {
+    name: "chat-panel-reader",
+    path: `/papers/${BERT_ID}/read`,
+    description: "Chat beside the reader: the panel opened with Ask in BERT's reader, the conversation from its top",
+    ready: READER_READY,
+    actions: [
+      waitFor(READER_TEXT),
+      click('[data-testid="ask-chat-button"]'),
+      waitFor('role=dialog[name="Chat"]'),
+      click('role=button[name=/What masking ratio does BERT use/]'),
+      waitFor("text=15%"),
+      waitFor('role=link[name="@devlin2019bert, p. 4"]'),
+      scrollChatThreadToTop,
     ],
   },
   {

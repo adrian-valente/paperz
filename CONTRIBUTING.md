@@ -22,6 +22,59 @@ cp .env.example .env   # only needed to run the stack; fill in your keys (see RE
 Never run `uv` or `pip` directly — always through the `make` targets, so the lockfiles stay
 portable (the Makefile forces `UV_DEFAULT_INDEX=https://pypi.org/simple`).
 
+## Repository layout
+
+```text
+backend/                Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, uv
+  paperz/
+    api/                routers, one module per area, registered in api/__init__.py
+    contracts/          shared interfaces (domain types, protocols) and their in-memory fakes
+                        (contracts/fakes.py)
+    core/               settings, database session, blob store, the shared HTTP layer, rate limits
+    models/             SQLAlchemy models
+    schemas/            Pydantic API schemas: the API contract
+    sources/            metadata clients: S2, Crossref, arXiv, bioRxiv, PubMed, Unpaywall, DataCite
+    pipeline/           identifiers, dedup/upsert, PDF fetch; pipeline/steps/ = the queue steps
+    queue/              the paper queue and its dispatcher, the reference-search job
+    parsing/            GROBID client and TEI parser: sections, references, figure/table captions
+    llm/                LiteLLM client, cache, usage, prompt rendering; llm/defaults/ = the
+                        shipped taxonomies and prompt templates
+    labels/, reviews/   the label vocabulary; on-demand review pages
+    search/             hybrid full-text + pgvector search
+    graph/              local graph queries
+    annotations/        shared PDF annotations (notes/ = private per-paper notes)
+    references/         reference pairing, identifiers in raw references, web references,
+                        citation-key matching
+    library/            the library list: filters, sort, cursor paging, counts
+    chat/               tools/ = the tool registry and the library tools (one definition for chat
+                        and MCP); harness/ = turn runner, loop, budgets, context, citation check;
+                        store.py, queries.py = persistence and API reads
+    mcp/                the MCP server at /api/v1/mcp: the registry's read-only tools, Bearer
+                        tokens
+    admin/              taxonomy, prompts, models, staleness, bulk reprocess, usage
+    devtools/           E2E mocks (sources, GROBID, LLM), fixture recorders, backfills, llm_eval
+    worker.py, main.py  entry points: python -m paperz.worker, uvicorn paperz.main:app
+    openapi.py          python -m paperz.openapi writes the OpenAPI schema
+  alembic/versions/     migrations
+  openapi.json          the committed API contract (generated)
+  tests/                pytest; fixtures/<source>/ = recorded HTTP responses, fixtures/grobid/ =
+                        recorded GROBID TEI
+frontend/               React 19 + TypeScript, Vite, TanStack Router/Query, Tailwind v4 + shadcn/ui
+  src/router.tsx        the route table
+  src/routes/<area>/    pages: library, papers, reader, graph, labels, search, needs-pdf,
+                        queue (Activity), settings, admin, auth, chat
+  src/api/              the generated schema.d.ts and the openapi-fetch client (client.ts)
+  src/components/       ui/ = shadcn components, primitives/ = the app's own building blocks,
+                        chat/ = the side panel's and Chat page's components, one folder per
+                        other area
+  src/lib/              query keys, SSE events, theme, the pdf.js entry point, the chat stream
+  scripts/shots/        screenshot harness (see its README)
+e2e/                    Playwright specs (sprint1-7), run by make e2e
+docs/                   architecture.md, design.md, design/2026-12-07-reading-room/ (the interface
+                        design), screenshots/
+scripts/check_leaks.sh  the leak check (make leaks)
+```
+
 ## Make targets
 
 | Command | What it does |
@@ -41,7 +94,7 @@ portable (the Makefile forces `UV_DEFAULT_INDEX=https://pypi.org/simple`).
 | `make e2e` | build the isolated E2E stack (`docker-compose.e2e.yml`, web on 127.0.0.1:18080, mock sources) and run the Playwright suite in `e2e/` |
 | `make e2e-down` | stop and remove the E2E stack (volumes included) |
 | `make leaks` | leak check of the tracked files (`scripts/check_leaks.sh`) |
-| `make llm-eval` | opt-in, costs real money: run the real prompts on live-library papers (needs the dev stack + a Mistral key) |
+| `make llm-eval` | opt-in, costs real money: run the real prompts on live-library papers (needs the dev stack + a Mistral key); `make llm-eval CHAT=1 YES=1` runs the chat eval instead. The reports contain your library's text: never commit them |
 
 ## Tests
 
@@ -59,10 +112,24 @@ portable (the Makefile forces `UV_DEFAULT_INDEX=https://pypi.org/simple`).
   responses.
 - **Public/private fixtures rule:** everything under `backend/tests/fixtures/` must be
   redistributable — never add an API response, full text or user data there without a licence
-  that allows redistribution. `backend/tests/fixtures_private/` exists only in the maintainer's
-  repository (the public export leaves it out); tests that use it are marked
-  `@pytest.mark.private_fixtures` and skip when the directory is absent, and every behaviour
-  they check must also be checked on a public fixture.
+  that allows redistribution; full texts only under CC BY or CC0, credited in `NOTICE`.
+  `backend/tests/fixtures_private/` exists only in the maintainer's repository (the public
+  export leaves it out); tests that use it are marked `@pytest.mark.private_fixtures` and skip
+  when the directory is absent, and every behaviour they check must also be checked on a public
+  fixture.
+- **Chat and MCP:** test the harness with `FakeLlmClient.script_chat` (scripted streaming steps,
+  tool calls, usage through `on_usage`), `FakeToolRegistry` and `InMemoryChatStore` from
+  `paperz.contracts.fakes`; the streaming client with `respx` against synthetic Mistral-shaped
+  chunks; E2E with the mock LLM's scenarios, picked by a marker in the question (`[e2e:read]`,
+  `[e2e:general]`, `[e2e:note]`, `[e2e:slow]`; `paperz/devtools/mock_llm.py`).
+  `backend/tests/test_chat_wiring.py` runs a whole turn with the real registry, harness and
+  store. A store and its in-memory fake go through the same parametrized tests. The shared
+  vocabulary is in `paperz.contracts.chat`.
+- **A test must be able to fail.** Check every test that guards a fix or a rule by reverting the
+  fix and watching it fail. Races, idempotency, locks and stream buffers get tests that force
+  the interleaving (barriers, a store that pauses, slow readers), not sequential calls. Test
+  through the entry point that actually runs (the route, the devtool's `main`), not only an
+  inner function. Run a new E2E spec twice in a row on the same stack.
 - Frontend tests run in vitest/jsdom, which has no canvas: mock `react-pdf` (or `@/lib/pdfjs`)
   in component tests — `frontend/src/components/reader/pdfjs-fake.tsx` is the ready-made fake —
   and import pdf.js only through `src/lib/pdfjs.ts`. Real PDF rendering is covered by the
@@ -70,7 +137,7 @@ portable (the Makefile forces `UV_DEFAULT_INDEX=https://pypi.org/simple`).
 - E2E: `make e2e` builds the isolated stack (own compose project `paperz-e2e`, web on
   127.0.0.1:18080, mock sources/GROBID/LLM in synthetic mode, two worker replicas) and runs the
   specs in `e2e/specs/` against it; `make e2e-down` tears it down. Run it for anything that
-  touches the pipeline, queue or reader.
+  touches the pipeline, queue, reader or chat.
 
 ## The API contract
 
@@ -84,7 +151,8 @@ under `backend/paperz/api/` and register them in `api/__init__.py`; schemas live
 
 ## Migrations
 
-Add a new file in `backend/alembic/versions/` named `<rev>_<task-id>_<slug>.py`. Never edit an
+Add a new file in `backend/alembic/versions/` named `<rev>_<short-id>_<slug>.py` (e.g.
+`0027_F1_paper_figures.py`), with `down_revision` set to the current head. Never edit an
 already-merged migration — write a new one instead.
 
 Alembic refuses to run without an explicit `PAPERZ_DATABASE_URL`: it never falls back to the
@@ -150,4 +218,4 @@ When a check fires:
 2. If you changed an API route or schema: `make openapi`, and commit both
    `backend/openapi.json` and `frontend/src/api/schema.d.ts`.
 3. `make leaks` passes (run it before pushing; CI runs it too).
-4. For changes to the pipeline, queue, reader or any screen: `make e2e` passes.
+4. For changes to the pipeline, queue, reader, chat or any screen: `make e2e` passes.
