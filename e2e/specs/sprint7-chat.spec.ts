@@ -96,7 +96,9 @@ async function openPaperChatPanel(page: Page): Promise<void> {
   await page.getByTestId("ask-chat-button").click();
   const panel = page.getByTestId("chat-panel");
   await expect(panel).toBeVisible({ timeout: 15_000 });
-  await expect(panel.getByTestId("scope-chip")).toHaveAttribute("data-scope", "paper");
+  // The header's chip comes first; the panel's conversation rows (from earlier tests) carry
+  // scope chips too.
+  await expect(panel.getByTestId("scope-chip").first()).toHaveAttribute("data-scope", "paper");
 }
 
 /** Click the panel's New button (going back to the list view first when a thread is shown) and
@@ -229,7 +231,7 @@ test("sprint 7 library chat from the shell's Chat button, and the [e2e:general] 
   await page.getByRole("button", { name: "Chat", exact: true }).click();
   const panel = page.getByTestId("chat-panel");
   await expect(panel).toBeVisible({ timeout: 15_000 });
-  await expect(panel.getByTestId("scope-chip")).toHaveAttribute("data-scope", "library");
+  await expect(panel.getByTestId("scope-chip").first()).toHaveAttribute("data-scope", "library");
 
   const conversationId = await createConversation(page, "library");
   await sendMessage(page, QUESTION);
