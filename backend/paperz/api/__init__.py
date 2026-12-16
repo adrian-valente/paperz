@@ -9,6 +9,7 @@ from paperz.api import (
     admin_taxonomy,
     annotations,
     auth,
+    chat,
     citations,
     events,
     files,
@@ -41,3 +42,4 @@ api_router.include_router(labels.router)
 api_router.include_router(reviews.router)
 api_router.include_router(search.router)
 api_router.include_router(annotations.router)
+api_router.include_router(chat.router)

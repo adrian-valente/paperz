@@ -39,9 +39,9 @@ import asyncio
 import json
 import logging
 import random
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
-from typing import Any, TypeVar, cast
+from typing import Any, Literal, TypeVar, cast
 from uuid import UUID
 
 import litellm
@@ -60,6 +60,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from paperz.contracts.domain import LlmTask
 from paperz.contracts.llm import (
     EMBEDDING_DIM,
+    ChatStreamEvent,
+    ChatTool,
+    ChatTurnMessage,
     EmbeddingResult,
     LlmCacheRepo,
     LlmError,
@@ -607,6 +610,20 @@ class LiteLlmClient:
             usage=usage,
         )
         return LlmResult(output=output, usage=usage)
+
+    def stream_chat(
+        self,
+        *,
+        task: LlmTask,
+        messages: Sequence[ChatTurnMessage],
+        tools: Sequence[ChatTool],
+        tool_choice: Literal["auto", "none"] = "auto",
+        paper_id: UUID | None = None,
+    ) -> AsyncIterator[ChatStreamEvent]:
+        """One streamed chat step with tool calls (``ChatLlmClient``). Sprint 7, lane C1
+        implements it over ``litellm.acompletion(stream=True, tools=...)``; until then it is not
+        available."""
+        raise NotImplementedError("stream_chat is implemented by sprint 7 lane C1")
 
     async def embed(self, texts: Sequence[str], *, paper_id: UUID | None = None) -> EmbeddingResult:
         runtime = await self._runtime()

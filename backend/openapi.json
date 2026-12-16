@@ -735,6 +735,548 @@
         "title": "BulkReprocessResponse",
         "type": "object"
       },
+      "ChatCitationOut": {
+        "description": "How the UI renders one ``[@key, p. N]`` of an answer (rule: checked against the evidence\nthe tools returned).",
+        "properties": {
+          "citation_key": {
+            "title": "Citation Key",
+            "type": "string"
+          },
+          "page_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page From"
+          },
+          "page_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page To"
+          },
+          "paper_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CitationStatus"
+          }
+        },
+        "required": [
+          "citation_key",
+          "status"
+        ],
+        "title": "ChatCitationOut",
+        "type": "object"
+      },
+      "ChatConversationCreate": {
+        "description": "``POST /chat/conversations``: ``paper_id`` is required for the ``paper`` scope and must be\na library paper; it must be absent for ``library``.",
+        "properties": {
+          "paper_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Id"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ChatScope"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "ChatConversationCreate",
+        "type": "object"
+      },
+      "ChatConversationDetail": {
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/ChatConversationOut"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "pending_proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ChatProposalOut"
+            },
+            "title": "Pending Proposals",
+            "type": "array"
+          },
+          "running_turn_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running Turn Id"
+          }
+        },
+        "required": [
+          "conversation",
+          "messages"
+        ],
+        "title": "ChatConversationDetail",
+        "type": "object"
+      },
+      "ChatConversationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatConversationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ChatConversationListResponse",
+        "type": "object"
+      },
+      "ChatConversationOut": {
+        "description": "A conversation of the caller, as listed.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_message_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Preview"
+          },
+          "message_count": {
+            "default": 0,
+            "title": "Message Count",
+            "type": "integer"
+          },
+          "paper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperListItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The paper of a ``paper`` conversation (``None`` for the library, or once deleted)."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ChatScope"
+          },
+          "title": {
+            "description": "The first user message, truncated (no model call).",
+            "title": "Title",
+            "type": "string"
+          },
+          "total_cost_usd": {
+            "default": 0.0,
+            "title": "Total Cost Usd",
+            "type": "number"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ChatConversationOut",
+        "type": "object"
+      },
+      "ChatConversationUpdate": {
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ChatConversationUpdate",
+        "type": "object"
+      },
+      "ChatEventEnvelope": {
+        "description": "One SSE frame of a turn's stream: ``event:`` is ``data.type``, ``id:`` is ``data.seq``.",
+        "properties": {
+          "data": {
+            "discriminator": {
+              "mapping": {
+                "citations": "#/components/schemas/CitationsFrame",
+                "proposal": "#/components/schemas/ProposalFrame",
+                "text.delta": "#/components/schemas/TextDeltaFrame",
+                "tool.finished": "#/components/schemas/ToolFinished",
+                "tool.started": "#/components/schemas/ToolStarted",
+                "turn.done": "#/components/schemas/TurnDone",
+                "turn.error": "#/components/schemas/TurnErrorFrame",
+                "turn.started": "#/components/schemas/TurnStarted"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TurnStarted"
+              },
+              {
+                "$ref": "#/components/schemas/TextDeltaFrame"
+              },
+              {
+                "$ref": "#/components/schemas/ToolStarted"
+              },
+              {
+                "$ref": "#/components/schemas/ToolFinished"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalFrame"
+              },
+              {
+                "$ref": "#/components/schemas/CitationsFrame"
+              },
+              {
+                "$ref": "#/components/schemas/TurnDone"
+              },
+              {
+                "$ref": "#/components/schemas/TurnErrorFrame"
+              }
+            ],
+            "title": "Data"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "data"
+        ],
+        "title": "ChatEventEnvelope",
+        "type": "object"
+      },
+      "ChatMessageCreate": {
+        "properties": {
+          "client_message_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Client Message Id",
+            "type": "string"
+          },
+          "content": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "client_message_id"
+        ],
+        "title": "ChatMessageCreate",
+        "type": "object"
+      },
+      "ChatMessageOut": {
+        "properties": {
+          "citations": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChatCitationOut"
+            },
+            "description": "Keyed by the citation as written (``\"@devlin2019bert, p. 4\"``).",
+            "title": "Citations",
+            "type": "object"
+          },
+          "content_md": {
+            "title": "Content Md",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "role": {
+            "description": "``user`` or ``assistant``.",
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn's status, on assistant messages."
+          },
+          "tool_activity": {
+            "items": {
+              "$ref": "#/components/schemas/ToolActivityOut"
+            },
+            "title": "Tool Activity",
+            "type": "array"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "turn_id",
+          "role",
+          "content_md",
+          "created_at"
+        ],
+        "title": "ChatMessageOut",
+        "type": "object"
+      },
+      "ChatProposalDecision": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/ChatProposalOut"
+          }
+        },
+        "required": [
+          "proposal"
+        ],
+        "title": "ChatProposalDecision",
+        "type": "object"
+      },
+      "ChatProposalOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ProposalMode"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperListItem"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "paper",
+          "mode",
+          "text",
+          "status",
+          "created_at"
+        ],
+        "title": "ChatProposalOut",
+        "type": "object"
+      },
+      "ChatScope": {
+        "enum": [
+          "paper",
+          "library"
+        ],
+        "title": "ChatScope",
+        "type": "string"
+      },
+      "ChatStepsResponse": {
+        "properties": {
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ChatToolCallOut"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "message_id",
+          "tool_calls"
+        ],
+        "title": "ChatStepsResponse",
+        "type": "object"
+      },
+      "ChatToolCallOut": {
+        "description": "One tool call with its arguments and the bounded result the model saw (``/steps``).",
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "is_error": {
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "call_id",
+          "name",
+          "arguments",
+          "result",
+          "is_error",
+          "duration_ms"
+        ],
+        "title": "ChatToolCallOut",
+        "type": "object"
+      },
       "CitationContext": {
         "description": "One in-text citation context of an edge (``citations.contexts`` jsonb, design \u00a74.3):\nthe sentence, the section kind it occurs in, and the PDF page.",
         "properties": {
@@ -974,6 +1516,66 @@
         "title": "CitationPatchRequest",
         "type": "object"
       },
+      "CitationRecord": {
+        "properties": {
+          "citation_key": {
+            "title": "Citation Key",
+            "type": "string"
+          },
+          "page_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page From"
+          },
+          "page_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page To"
+          },
+          "paper_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CitationStatus"
+          }
+        },
+        "required": [
+          "citation_key",
+          "status"
+        ],
+        "title": "CitationRecord",
+        "type": "object"
+      },
+      "CitationStatus": {
+        "enum": [
+          "verified",
+          "page_unverified",
+          "unknown"
+        ],
+        "title": "CitationStatus",
+        "type": "string"
+      },
       "CitationTargetKind": {
         "enum": [
           "library",
@@ -1137,6 +1739,39 @@
           }
         },
         "title": "CitationTypeUpdate",
+        "type": "object"
+      },
+      "CitationsFrame": {
+        "properties": {
+          "citations": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CitationRecord"
+            },
+            "title": "Citations",
+            "type": "object"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "citations",
+            "default": "citations",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "citations"
+        ],
+        "title": "CitationsFrame",
         "type": "object"
       },
       "CitationsResponse": {
@@ -2107,7 +2742,8 @@
           "review_update",
           "review_notes",
           "review_rebuild",
-          "check_references"
+          "check_references",
+          "chat"
         ],
         "title": "LlmTask",
         "type": "string"
@@ -3693,6 +4329,88 @@
         ],
         "title": "PromptVersionListResponse",
         "type": "object"
+      },
+      "ProposalConfirm": {
+        "description": "``POST /chat/proposals/{id}/confirm``: ``text`` replaces the proposed text (the user's\nedit) when given.",
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "ProposalConfirm",
+        "type": "object"
+      },
+      "ProposalFrame": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/ProposalMode"
+          },
+          "paper_id": {
+            "format": "uuid",
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "proposal",
+            "default": "proposal",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "proposal_id",
+          "paper_id",
+          "mode",
+          "text"
+        ],
+        "title": "ProposalFrame",
+        "type": "object"
+      },
+      "ProposalMode": {
+        "enum": [
+          "append",
+          "replace"
+        ],
+        "title": "ProposalMode",
+        "type": "string"
+      },
+      "ProposalStatus": {
+        "enum": [
+          "pending",
+          "confirmed",
+          "rejected"
+        ],
+        "title": "ProposalStatus",
+        "type": "string"
       },
       "QueueCounts": {
         "description": "Item counts for the queue view (design \u00a76.7).\n\n``by_state`` counts items in **every** state, including terminal ones (the UI shows the\nfailed/done counts too).",
@@ -5878,6 +6596,303 @@
         "title": "SummaryOut",
         "type": "object"
       },
+      "TextDeltaFrame": {
+        "properties": {
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "text.delta",
+            "default": "text.delta",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "text"
+        ],
+        "title": "TextDeltaFrame",
+        "type": "object"
+      },
+      "ToolActivityOut": {
+        "description": "One tool call of an answer, as a short human line.",
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "default": 0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "is_error": {
+            "default": false,
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "label",
+          "summary"
+        ],
+        "title": "ToolActivityOut",
+        "type": "object"
+      },
+      "ToolFinished": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "is_error": {
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "tool.finished",
+            "default": "tool.finished",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "call_id",
+          "name",
+          "summary",
+          "is_error",
+          "duration_ms"
+        ],
+        "title": "ToolFinished",
+        "type": "object"
+      },
+      "ToolStarted": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "tool.started",
+            "default": "tool.started",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "call_id",
+          "name",
+          "label"
+        ],
+        "title": "ToolStarted",
+        "type": "object"
+      },
+      "TurnDone": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TurnStatus"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "title": "Tool Calls",
+            "type": "integer"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "turn.done",
+            "default": "turn.done",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "status",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "steps",
+          "tool_calls"
+        ],
+        "title": "TurnDone",
+        "type": "object"
+      },
+      "TurnErrorFrame": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "turn.error",
+            "default": "turn.error",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "message"
+        ],
+        "title": "TurnErrorFrame",
+        "type": "object"
+      },
+      "TurnStarted": {
+        "properties": {
+          "assistant_message_id": {
+            "format": "uuid",
+            "title": "Assistant Message Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "turn.started",
+            "default": "turn.started",
+            "title": "Type",
+            "type": "string"
+          },
+          "user_message_id": {
+            "format": "uuid",
+            "title": "User Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "turn_id",
+          "conversation_id",
+          "user_message_id",
+          "assistant_message_id"
+        ],
+        "title": "TurnStarted",
+        "type": "object"
+      },
+      "TurnStatus": {
+        "enum": [
+          "running",
+          "completed",
+          "cancelled",
+          "budget_exhausted",
+          "failed"
+        ],
+        "title": "TurnStatus",
+        "type": "string"
+      },
       "TypeRef": {
         "description": "A reference to a taxonomy row (``paper_types`` / ``citation_types``): the stable ``key``\nplus the display ``name`` of the version the output was produced with.",
         "properties": {
@@ -7389,6 +8404,559 @@
         "summary": "Revoke Token",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations": {
+      "get": {
+        "description": "The caller's conversations, most recently updated first (filter by scope or paper).",
+        "operationId": "list_conversations_api_v1_chat_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChatScope"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          },
+          {
+            "in": "query",
+            "name": "paper_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Paper Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversationListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversations",
+        "tags": [
+          "chat"
+        ]
+      },
+      "post": {
+        "operationId": "create_conversation_api_v1_chat_conversations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatConversationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Conversation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{conversation_id}": {
+      "delete": {
+        "operationId": "delete_conversation_api_v1_chat_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Conversation",
+        "tags": [
+          "chat"
+        ]
+      },
+      "get": {
+        "operationId": "get_conversation_api_v1_chat_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Conversation",
+        "tags": [
+          "chat"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_conversation_api_v1_chat_conversations__conversation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatConversationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Conversation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{conversation_id}/messages": {
+      "post": {
+        "description": "Start a turn (or re-attach to the turn of a reused ``client_message_id``) and stream\nits frames.",
+        "operationId": "send_message_api_v1_chat_conversations__conversation_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatMessageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEventEnvelope"
+                }
+              }
+            },
+            "description": "Server-sent events (`text/event-stream`). Each frame is a `ChatEventEnvelope`: `event:` is `data.type`, `id:` is `data.seq`; the last frame is `turn.done` or `turn.error`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Message",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/messages/{message_id}/steps": {
+      "get": {
+        "description": "The tool calls of an assistant message, with arguments and the bounded results.",
+        "operationId": "message_steps_api_v1_chat_messages__message_id__steps_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStepsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Message Steps",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/proposals/{proposal_id}/confirm": {
+      "post": {
+        "description": "Write the proposed (or edited) text to the caller's note on the paper. 409 when the note\nchanged since the proposal was made (the note is never overwritten silently).",
+        "operationId": "confirm_proposal_api_v1_chat_proposals__proposal_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatProposalDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Proposal",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/proposals/{proposal_id}/reject": {
+      "post": {
+        "operationId": "reject_proposal_api_v1_chat_proposals__proposal_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatProposalDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Proposal",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/turns/{turn_id}/cancel": {
+      "post": {
+        "operationId": "cancel_turn_api_v1_chat_turns__turn_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Turn",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/turns/{turn_id}/events": {
+      "get": {
+        "description": "Re-attach to a running turn: the frames after ``after_seq``, then the live ones.",
+        "operationId": "turn_events_api_v1_chat_turns__turn_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After Seq",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEventEnvelope"
+                }
+              }
+            },
+            "description": "Server-sent events (`text/event-stream`). Each frame is a `ChatEventEnvelope`: `event:` is `data.type`, `id:` is `data.seq`; the last frame is `turn.done` or `turn.error`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn Events",
+        "tags": [
+          "chat"
         ]
       }
     },

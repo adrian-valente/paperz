@@ -174,3 +174,7 @@ class LlmTask(StrEnum):
     CHECK_REFERENCES = "check_references"
     """Decide the ambiguous reference items of one paper (same work / different work / not a
     reference); the deterministic layer already handled the clear cases."""
+    # Chat with a paper or the library (sprint 7): one model call per harness step, streamed,
+    # with tool calls (``paperz.contracts.llm.ChatLlmClient.stream_chat``).
+    CHAT = "chat"
+    """One step of a chat turn: the model answers or asks for library tools."""

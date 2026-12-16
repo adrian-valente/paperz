@@ -20,6 +20,7 @@ import { AdminUsagePage } from "@/routes/admin/AdminUsagePage";
 import { InvitePage } from "@/routes/auth/InvitePage";
 import { LoginPage } from "@/routes/auth/LoginPage";
 import { SetupPage } from "@/routes/auth/SetupPage";
+import { ChatPage } from "@/routes/chat/ChatPage";
 import { GraphPage } from "@/routes/graph/GraphPage";
 import { LabelPage } from "@/routes/labels/LabelPage";
 import { LabelsPage } from "@/routes/labels/LabelsPage";
@@ -85,6 +86,12 @@ const readerRoute = createRoute({
   component: ReaderPage,
   validateSearch: validateReaderSearch,
 });
+const chatRoute = createRoute({ getParentRoute, path: "/chat", component: ChatPage });
+const chatConversationRoute = createRoute({
+  getParentRoute,
+  path: "/chat/$conversationId",
+  component: ChatPage,
+});
 const searchRoute = createRoute({
   getParentRoute,
   path: "/search",
@@ -112,6 +119,8 @@ export const routeTree = rootRoute.addChildren([
   adminLabelsRoute,
   readerRoute,
   searchRoute,
+  chatRoute,
+  chatConversationRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

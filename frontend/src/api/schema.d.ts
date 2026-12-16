@@ -611,6 +611,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conversations
+         * @description The caller's conversations, most recently updated first (filter by scope or paper).
+         */
+        get: operations["list_conversations_api_v1_chat_conversations_get"];
+        put?: never;
+        /** Create Conversation */
+        post: operations["create_conversation_api_v1_chat_conversations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversation */
+        get: operations["get_conversation_api_v1_chat_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Conversation */
+        delete: operations["delete_conversation_api_v1_chat_conversations__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Conversation */
+        patch: operations["rename_conversation_api_v1_chat_conversations__conversation_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/chat/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Message
+         * @description Start a turn (or re-attach to the turn of a reused ``client_message_id``) and stream
+         *     its frames.
+         */
+        post: operations["send_message_api_v1_chat_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/messages/{message_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Message Steps
+         * @description The tool calls of an assistant message, with arguments and the bounded results.
+         */
+        get: operations["message_steps_api_v1_chat_messages__message_id__steps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/proposals/{proposal_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Proposal
+         * @description Write the proposed (or edited) text to the caller's note on the paper. 409 when the note
+         *     changed since the proposal was made (the note is never overwritten silently).
+         */
+        post: operations["confirm_proposal_api_v1_chat_proposals__proposal_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/proposals/{proposal_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Proposal */
+        post: operations["reject_proposal_api_v1_chat_proposals__proposal_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/turns/{turn_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Turn */
+        post: operations["cancel_turn_api_v1_chat_turns__turn_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/turns/{turn_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Turn Events
+         * @description Re-attach to a running turn: the frames after ``after_seq``, then the live ones.
+         */
+        get: operations["turn_events_api_v1_chat_turns__turn_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/citations/{citation_id}": {
         parameters: {
             query?: never;
@@ -2012,6 +2168,218 @@ export interface components {
             filter: components["schemas"]["ReprocessFilter"];
         };
         /**
+         * ChatCitationOut
+         * @description How the UI renders one ``[@key, p. N]`` of an answer (rule: checked against the evidence
+         *     the tools returned).
+         */
+        ChatCitationOut: {
+            /** Citation Key */
+            citation_key: string;
+            /** Page From */
+            page_from?: number | null;
+            /** Page To */
+            page_to?: number | null;
+            /** Paper Id */
+            paper_id?: string | null;
+            status: components["schemas"]["CitationStatus"];
+        };
+        /**
+         * ChatConversationCreate
+         * @description ``POST /chat/conversations``: ``paper_id`` is required for the ``paper`` scope and must be
+         *     a library paper; it must be absent for ``library``.
+         */
+        ChatConversationCreate: {
+            /** Paper Id */
+            paper_id?: string | null;
+            scope: components["schemas"]["ChatScope"];
+        };
+        /** ChatConversationDetail */
+        ChatConversationDetail: {
+            conversation: components["schemas"]["ChatConversationOut"];
+            /** Messages */
+            messages: components["schemas"]["ChatMessageOut"][];
+            /** Pending Proposals */
+            pending_proposals?: components["schemas"]["ChatProposalOut"][];
+            /** Running Turn Id */
+            running_turn_id?: string | null;
+        };
+        /** ChatConversationListResponse */
+        ChatConversationListResponse: {
+            /** Items */
+            items: components["schemas"]["ChatConversationOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * ChatConversationOut
+         * @description A conversation of the caller, as listed.
+         */
+        ChatConversationOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Message Preview */
+            last_message_preview?: string | null;
+            /**
+             * Message Count
+             * @default 0
+             */
+            message_count: number;
+            /** @description The paper of a ``paper`` conversation (``None`` for the library, or once deleted). */
+            paper?: components["schemas"]["PaperListItem"] | null;
+            scope: components["schemas"]["ChatScope"];
+            /**
+             * Title
+             * @description The first user message, truncated (no model call).
+             */
+            title: string;
+            /**
+             * Total Cost Usd
+             * @default 0
+             */
+            total_cost_usd: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ChatConversationUpdate */
+        ChatConversationUpdate: {
+            /** Title */
+            title: string;
+        };
+        /**
+         * ChatEventEnvelope
+         * @description One SSE frame of a turn's stream: ``event:`` is ``data.type``, ``id:`` is ``data.seq``.
+         */
+        ChatEventEnvelope: {
+            /** Data */
+            data: components["schemas"]["TurnStarted"] | components["schemas"]["TextDeltaFrame"] | components["schemas"]["ToolStarted"] | components["schemas"]["ToolFinished"] | components["schemas"]["ProposalFrame"] | components["schemas"]["CitationsFrame"] | components["schemas"]["TurnDone"] | components["schemas"]["TurnErrorFrame"];
+            /** Event */
+            event: string;
+            /** Id */
+            id: string;
+        };
+        /** ChatMessageCreate */
+        ChatMessageCreate: {
+            /** Client Message Id */
+            client_message_id: string;
+            /** Content */
+            content: string;
+        };
+        /** ChatMessageOut */
+        ChatMessageOut: {
+            /**
+             * Citations
+             * @description Keyed by the citation as written (``"@devlin2019bert, p. 4"``).
+             */
+            citations?: {
+                [key: string]: components["schemas"]["ChatCitationOut"];
+            };
+            /** Content Md */
+            content_md: string;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /**
+             * Role
+             * @description ``user`` or ``assistant``.
+             */
+            role: string;
+            /** @description The turn's status, on assistant messages. */
+            status?: components["schemas"]["TurnStatus"] | null;
+            /** Tool Activity */
+            tool_activity?: components["schemas"]["ToolActivityOut"][];
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+        };
+        /** ChatProposalDecision */
+        ChatProposalDecision: {
+            note?: components["schemas"]["PaperNote"] | null;
+            proposal: components["schemas"]["ChatProposalOut"];
+        };
+        /** ChatProposalOut */
+        ChatProposalOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            mode: components["schemas"]["ProposalMode"];
+            paper: components["schemas"]["PaperListItem"];
+            status: components["schemas"]["ProposalStatus"];
+            /** Text */
+            text: string;
+        };
+        /**
+         * ChatScope
+         * @enum {string}
+         */
+        ChatScope: "paper" | "library";
+        /** ChatStepsResponse */
+        ChatStepsResponse: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /** Tool Calls */
+            tool_calls: components["schemas"]["ChatToolCallOut"][];
+        };
+        /**
+         * ChatToolCallOut
+         * @description One tool call with its arguments and the bounded result the model saw (``/steps``).
+         */
+        ChatToolCallOut: {
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Call Id */
+            call_id: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Is Error */
+            is_error: boolean;
+            /** Name */
+            name: string;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            };
+            /** Step */
+            step: number;
+        };
+        /**
          * CitationContext
          * @description One in-text citation context of an edge (``citations.contexts`` jsonb, design §4.3):
          *     the sentence, the section kind it occurs in, and the PDF page.
@@ -2090,6 +2458,23 @@ export interface components {
              */
             types: string[];
         };
+        /** CitationRecord */
+        CitationRecord: {
+            /** Citation Key */
+            citation_key: string;
+            /** Page From */
+            page_from?: number | null;
+            /** Page To */
+            page_to?: number | null;
+            /** Paper Id */
+            paper_id?: string | null;
+            status: components["schemas"]["CitationStatus"];
+        };
+        /**
+         * CitationStatus
+         * @enum {string}
+         */
+        CitationStatus: "verified" | "page_unverified" | "unknown";
         /**
          * CitationTargetKind
          * @enum {string}
@@ -2154,6 +2539,25 @@ export interface components {
             name?: string | null;
             /** Prompt Hint */
             prompt_hint?: string | null;
+        };
+        /** CitationsFrame */
+        CitationsFrame: {
+            /** Citations */
+            citations: {
+                [key: string]: components["schemas"]["CitationRecord"];
+            };
+            /** Seq */
+            seq: number;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "citations";
         };
         /** CitationsResponse */
         CitationsResponse: {
@@ -2595,7 +2999,7 @@ export interface components {
          *     ``llm_usage.task``.
          * @enum {string}
          */
-        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed" | "label_paper" | "label_dedup" | "review_update" | "review_notes" | "review_rebuild" | "check_references";
+        LlmTask: "classify_type" | "summarize" | "summarize_section_notes" | "classify_citations" | "extract_artifacts" | "embed" | "label_paper" | "label_dedup" | "review_update" | "review_notes" | "review_rebuild" | "check_references" | "chat";
         /**
          * LocalGraphResponse
          * @description ``GET /graph/local`` response: compact nodes and edges plus the truncation flag.
@@ -3278,6 +3682,53 @@ export interface components {
             /** Items */
             items: components["schemas"]["PromptTemplateOut"][];
         };
+        /**
+         * ProposalConfirm
+         * @description ``POST /chat/proposals/{id}/confirm``: ``text`` replaces the proposed text (the user's
+         *     edit) when given.
+         */
+        ProposalConfirm: {
+            /** Text */
+            text?: string | null;
+        };
+        /** ProposalFrame */
+        ProposalFrame: {
+            mode: components["schemas"]["ProposalMode"];
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Seq */
+            seq: number;
+            /** Text */
+            text: string;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "proposal";
+        };
+        /**
+         * ProposalMode
+         * @enum {string}
+         */
+        ProposalMode: "append" | "replace";
+        /**
+         * ProposalStatus
+         * @enum {string}
+         */
+        ProposalStatus: "pending" | "confirmed" | "rejected";
         /**
          * QueueCounts
          * @description Item counts for the queue view (design §6.7).
@@ -4353,6 +4804,171 @@ export interface components {
              */
             version: number;
         };
+        /** TextDeltaFrame */
+        TextDeltaFrame: {
+            /** Seq */
+            seq: number;
+            /** Text */
+            text: string;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text.delta";
+        };
+        /**
+         * ToolActivityOut
+         * @description One tool call of an answer, as a short human line.
+         */
+        ToolActivityOut: {
+            /** Call Id */
+            call_id: string;
+            /**
+             * Duration Ms
+             * @default 0
+             */
+            duration_ms: number;
+            /**
+             * Is Error
+             * @default false
+             */
+            is_error: boolean;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Summary */
+            summary: string;
+        };
+        /** ToolFinished */
+        ToolFinished: {
+            /** Call Id */
+            call_id: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Is Error */
+            is_error: boolean;
+            /** Name */
+            name: string;
+            /** Seq */
+            seq: number;
+            /** Summary */
+            summary: string;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool.finished";
+        };
+        /** ToolStarted */
+        ToolStarted: {
+            /** Call Id */
+            call_id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool.started";
+        };
+        /** TurnDone */
+        TurnDone: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Seq */
+            seq: number;
+            status: components["schemas"]["TurnStatus"];
+            /** Steps */
+            steps: number;
+            /** Tool Calls */
+            tool_calls: number;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "turn.done";
+        };
+        /** TurnErrorFrame */
+        TurnErrorFrame: {
+            /** Message */
+            message: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "turn.error";
+        };
+        /** TurnStarted */
+        TurnStarted: {
+            /**
+             * Assistant Message Id
+             * Format: uuid
+             */
+            assistant_message_id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Turn Id
+             * Format: uuid
+             */
+            turn_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "turn.started";
+            /**
+             * User Message Id
+             * Format: uuid
+             */
+            user_message_id: string;
+        };
+        /**
+         * TurnStatus
+         * @enum {string}
+         */
+        TurnStatus: "running" | "completed" | "cancelled" | "budget_exhausted" | "failed";
         /**
          * TypeRef
          * @description A reference to a taxonomy row (``paper_types`` / ``citation_types``): the stable ``key``
@@ -5370,6 +5986,364 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_conversations_api_v1_chat_conversations_get: {
+        parameters: {
+            query?: {
+                scope?: components["schemas"]["ChatScope"] | null;
+                paper_id?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatConversationListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_conversation_api_v1_chat_conversations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatConversationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatConversationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conversation_api_v1_chat_conversations__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatConversationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_conversation_api_v1_chat_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_conversation_api_v1_chat_conversations__conversation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatConversationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatConversationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_v1_chat_conversations__conversation_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Server-sent events (`text/event-stream`). Each frame is a `ChatEventEnvelope`: `event:` is `data.type`, `id:` is `data.seq`; the last frame is `turn.done` or `turn.error`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatEventEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    message_steps_api_v1_chat_messages__message_id__steps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatStepsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_proposal_api_v1_chat_proposals__proposal_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatProposalDecision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_proposal_api_v1_chat_proposals__proposal_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatProposalDecision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_turn_api_v1_chat_turns__turn_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    turn_events_api_v1_chat_turns__turn_id__events_get: {
+        parameters: {
+            query?: {
+                after_seq?: number;
+            };
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events (`text/event-stream`). Each frame is a `ChatEventEnvelope`: `event:` is `data.type`, `id:` is `data.seq`; the last frame is `turn.done` or `turn.error`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatEventEnvelope"];
+                };
             };
             /** @description Validation Error */
             422: {

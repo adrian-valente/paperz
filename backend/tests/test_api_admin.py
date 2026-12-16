@@ -280,7 +280,7 @@ async def test_prompt_versioning_and_stale(
 
     # embed has no template; invalid task -> 422
     assert (await client.get("/api/v1/admin/prompts/embed/versions")).status_code == 404
-    assert (await client.get("/api/v1/admin/prompts/chat/versions")).status_code == 422
+    assert (await client.get("/api/v1/admin/prompts/nope/versions")).status_code == 422
     assert (
         await client.post("/api/v1/admin/prompts/summarize/activate", json={"version": 42})
     ).status_code == 404

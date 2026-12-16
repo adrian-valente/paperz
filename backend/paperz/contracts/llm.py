@@ -15,11 +15,16 @@ Rules:
   ``usage.cached = True`` and costs nothing.
 - Every call (cache hits included) is recorded through ``UsageRecorder``.
 - Tests never call a real provider: use ``paperz.contracts.fakes.FakeLlmClient``.
+
+Chat (sprint 7) adds **one streamed call with tool calls** on :class:`ChatLlmClient`
+(``stream_chat``): it is never cached, it yields text deltas, complete tool-call requests and a
+final :class:`StreamEnd` with the usage, and it records that usage even when the caller stops
+reading (cancellation). Retries happen only before the first event is yielded.
 """
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, TypedDict
+from typing import Any, Literal, Protocol, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -99,6 +104,92 @@ class LlmClient(Protocol):
 
     async def embed(self, texts: Sequence[str], *, paper_id: UUID | None = None) -> EmbeddingResult:
         """Embeds ``texts`` with the ``embed`` task's model (batched inside)."""
+        ...
+
+
+class ChatTool(BaseModel):
+    """A tool offered to the model in a chat step (OpenAI/Mistral function-calling shape).
+    ``parameters`` is a **flat** JSON Schema (no ``$ref``/``$defs``: Mistral rejects them)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+class ChatToolCall(BaseModel):
+    """One tool call the model asked for, its arguments complete (all deltas assembled)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    call_id: str
+    name: str
+    arguments_json: str
+
+
+class ChatTurnMessage(BaseModel):
+    """One message of a chat step's context. ``assistant`` messages may carry ``tool_calls``;
+    each ``tool`` message answers one call (``tool_call_id``) with the tool's JSON result."""
+
+    model_config = ConfigDict(frozen=True)
+
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    tool_calls: tuple[ChatToolCall, ...] = ()
+    tool_call_id: str | None = None
+    name: str | None = None
+    """The tool's name, on ``tool`` messages."""
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    """A piece of the assistant's answer text, in order."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolCallRequest:
+    """A tool call, emitted once its argument deltas are complete (calls are emitted in the
+    order the model made them; several may arrive in one step)."""
+
+    call: ChatToolCall
+
+
+@dataclass(frozen=True)
+class StreamEnd:
+    """The last event of a step. ``usage.cost_usd`` is the step's cost; ``usage_estimated``
+    is ``True`` when the provider sent no usage and the tokens were counted locally."""
+
+    finish_reason: str
+    """``stop``, ``tool_calls``, ``length``, or the provider's value."""
+    usage: LlmUsage
+    usage_estimated: bool = False
+
+
+ChatStreamEvent = TextDelta | ToolCallRequest | StreamEnd
+"""One event of :meth:`ChatLlmClient.stream_chat`."""
+
+
+class ChatLlmClient(LlmClient, Protocol):
+    """An ``LlmClient`` that can also stream a chat step with tool calls (the chat harness)."""
+
+    def stream_chat(
+        self,
+        *,
+        task: LlmTask,
+        messages: Sequence[ChatTurnMessage],
+        tools: Sequence[ChatTool],
+        tool_choice: Literal["auto", "none"] = "auto",
+        paper_id: UUID | None = None,
+    ) -> AsyncIterator[ChatStreamEvent]:
+        """One streamed model step: ``TextDelta``/``ToolCallRequest`` events, then exactly one
+        ``StreamEnd``. Never cached. Goes through the provider throttle and the secret scrubber;
+        records one ``llm_usage`` row (``task``, ``paper_id``), also when the consumer stops
+        early (the tokens already produced are counted). Raises ``LlmUnavailable`` (after
+        retries) or ``LlmError`` **before the first event**; a failure after the first event
+        raises ``LlmError`` with a scrubbed message and is never retried."""
         ...
 
 
