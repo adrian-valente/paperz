@@ -37,6 +37,14 @@ export function shortTitle(title: string | null | undefined): string {
 }
 
 /**
+ * The display label of an LLM task in the usage breakdown: the chat task reads "Chat"; the
+ * other tasks keep their key (they have always been listed raw).
+ */
+export function llmTaskLabel(task: string): string {
+  return task === "chat" ? "Chat" : task;
+}
+
+/**
  * Who put the item in the queue (design §6.7 audit trail): you, another user, or the system.
  */
 export function enqueuedByLabel(

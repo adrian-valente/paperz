@@ -29,6 +29,15 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler;
 }
 
+/**
+ * Invoke the registered 401 handler when `response` is a 401 from a non-auth endpoint (the same
+ * rule `authFetch` applies), so raw `fetch` calls outside openapi-fetch (the chat stream) send
+ * the user to `/login` too.
+ */
+export function notifyUnauthorized(response: Response): void {
+  if (response.status === 401 && !isAuthPath(response.url)) unauthorizedHandler?.(response);
+}
+
 function isAuthPath(url: string): boolean {
   try {
     return new URL(url, window.location.origin).pathname.startsWith(AUTH_PATH_PREFIX);

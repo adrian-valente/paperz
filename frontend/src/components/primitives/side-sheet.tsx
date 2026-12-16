@@ -53,6 +53,9 @@ export interface SideSheetProps {
   /** Radix: the sheet is about to focus its content; `preventDefault()` leaves the focus where it
    * is. */
   onOpenAutoFocus?: ComponentProps<typeof SheetContent>["onOpenAutoFocus"];
+  /** Radix: Escape while the sheet is the top layer; `preventDefault()` keeps it open. Radix calls
+   * it only for the topmost layer and does not stop propagation. */
+  onEscapeKeyDown?: ComponentProps<typeof SheetContent>["onEscapeKeyDown"];
   /** On the sheet's content, in the capture phase (e.g. to note which link was clicked). */
   onClickCapture?: MouseEventHandler<HTMLDivElement>;
   /** `data-testid` of the sheet's content. */
@@ -109,6 +112,7 @@ export function SideSheet({
   closeLabel = "Close",
   onInteractOutside,
   onOpenAutoFocus,
+  onEscapeKeyDown,
   onClickCapture,
   testId,
   className,
@@ -122,6 +126,7 @@ export function SideSheet({
         {...(description === undefined ? { "aria-describedby": undefined } : {})}
         onInteractOutside={onInteractOutside}
         onOpenAutoFocus={onOpenAutoFocus}
+        onEscapeKeyDown={onEscapeKeyDown}
         onClickCapture={onClickCapture}
         data-testid={testId}
         className={cn(VARIANT_CLASS[variant], variant === "floating" && FLOATING_PLACEMENT[side], className)}

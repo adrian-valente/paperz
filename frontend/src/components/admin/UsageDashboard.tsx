@@ -18,6 +18,7 @@ import { useUsage, type UsageGroupBy, type UsageResponse } from "@/components/ad
 import { chartDays, shortDay, type UsageRange } from "@/components/admin/usage-range";
 import { SegmentedControl } from "@/components/primitives/segmented-control";
 import { SkeletonBlock } from "@/components/primitives/skeletons";
+import { llmTaskLabel } from "@/components/queue/queue-labels";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 const BREAKDOWNS: { value: UsageGroupBy; label: string }[] = [
@@ -120,7 +121,7 @@ function BucketsTable({ groupBy, buckets, palette }: { groupBy: UsageGroupBy; bu
                     style={{ backgroundColor: palette.series[index % palette.series.length] }}
                   />
                 )}
-                {bucket.key}
+                {groupBy === "task" ? llmTaskLabel(bucket.key) : bucket.key}
               </span>
             </TableCell>
             <TableCell className={`${ADMIN_TD} text-right tabular-nums`}>{formatNumber(bucket.calls)}</TableCell>

@@ -22,6 +22,7 @@ export type ShellPlace =
   | "activity"
   | "settings"
   | "search"
+  | "chat"
   | null;
 
 export interface ShellLocation {
@@ -47,6 +48,7 @@ export function shellLocation(pathname: string, search: Record<string, unknown>)
   if (pathname === "/queue") return { place: "activity", labelId: null };
   if (pathname === "/settings" || pathname.startsWith("/admin/")) return { place: "settings", labelId: null };
   if (pathname === "/search") return { place: "search", labelId: null };
+  if (pathname === "/chat" || pathname.startsWith("/chat/")) return { place: "chat", labelId: null };
   return { place: null, labelId: null };
 }
 

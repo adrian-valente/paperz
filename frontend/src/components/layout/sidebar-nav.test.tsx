@@ -7,8 +7,11 @@
  * All is the one library entry (its count: all library papers); a label's count is
  * its library papers, the busiest labels ranked by their papers.
  */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createElement } from "react";
 
 import * as authApi from "@/api/auth-api";
 import {
@@ -21,6 +24,7 @@ import {
   SHELL_MEMBER,
 } from "@/components/layout/shell-test-api";
 import { renderApp } from "@/components/layout/shell-test-render";
+import { SidebarNav } from "@/components/layout/SidebarNav";
 import { LABELS_STORAGE_KEY } from "@/components/layout/sidebar-state";
 
 vi.mock("@/lib/api", async () => {
@@ -237,6 +241,25 @@ describe("Sidebar: views, foot and admin", () => {
       await Promise.resolve();
     });
     expect(sidebar.getByRole("link", { name: "Activity" }).querySelector("[data-live-ring]")).toBeNull();
+  });
+
+  it("the Chat entry is a button that opens the panel and calls onNavigate (closes the drawer, S16)", async () => {
+    installShellBackend({ counts: COUNTS });
+    const onNavigate = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const rootRoute = createRootRoute({
+      component: () => (
+        <QueryClientProvider client={queryClient}>
+          <SidebarNav variant="drawer" onToggle={() => {}} onNavigate={onNavigate} />
+        </QueryClientProvider>
+      ),
+    });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => null });
+    const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+    render(createElement(RouterProvider, { router }));
+    const chat = await screen.findByRole("button", { name: "Chat" });
+    await userEvent.click(chat);
+    expect(onNavigate).toHaveBeenCalledTimes(1); // the drawer closes under the chat sheet
   });
 
   it("shows members the same places", async () => {

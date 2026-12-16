@@ -24,6 +24,7 @@ import {
 } from "react";
 
 import { AppFooter } from "@/components/layout/AppFooter";
+import { ChatPanelProvider } from "@/components/chat/chat-panel";
 import { KeyboardHelp } from "@/components/layout/KeyboardHelp";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { ShellContext, type ShellContextValue } from "@/components/layout/shell-context";
@@ -188,13 +189,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div
-        className={cn("flex bg-bg text-ink", fullBleed ? "h-dvh overflow-hidden" : "min-h-dvh")}
-        data-shell-mode={mode}
-        data-shell-layout={layout}
-        // An open disclosure row's header sticks under the narrow window's top bar.
-        style={stickyTopBar ? ({ "--disclosure-sticky-top": `${TOP_BAR_HEIGHT}px` } as CSSProperties) : undefined}
-      >
+      <ChatPanelProvider>
+        <div
+          className={cn("flex bg-bg text-ink", fullBleed ? "h-dvh overflow-hidden" : "min-h-dvh")}
+          data-shell-mode={mode}
+          data-shell-layout={layout}
+          // An open disclosure row's header sticks under the narrow window's top bar.
+          style={stickyTopBar ? ({ "--disclosure-sticky-top": `${TOP_BAR_HEIGHT}px` } as CSSProperties) : undefined}
+        >
         <a
           href="#main-content"
           className="sr-only rounded-sm bg-surface px-3 py-2 text-sm shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50"
@@ -277,8 +279,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             // Aligned with the page: 32 px sides in the narrow window, 24 px beside the rail.
             <AppFooter compact={fullBleed} className={mode === "drawer" ? "px-8" : undefined} />
           )}
+          </div>
         </div>
-      </div>
+      </ChatPanelProvider>
       <KeyboardHelp open={helpOpen} onOpenChange={setHelpOpen} />
     </ShellContext.Provider>
   );

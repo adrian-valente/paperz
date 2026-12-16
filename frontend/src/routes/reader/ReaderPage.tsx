@@ -20,6 +20,7 @@ import { ExternalLinkIcon } from "lucide-react";
 
 import { AnnotationPopover } from "@/components/annotations/annotation-popover";
 import { useReaderAnnotations } from "@/components/annotations/reader-annotations";
+import { AskChatButton } from "@/components/chat/chat-panel";
 import { externalIdLinks } from "@/components/papers/meta";
 import { ApiRequestError, usePaper, type PaperDetail } from "@/components/papers/use-papers";
 import { readerArtifact, readerFileUrl } from "@/components/reader/pdf-source";
@@ -99,8 +100,14 @@ export function ReaderPage() {
     return () => clearTimeout(timer);
   }, [currentPage, paperId, navigate]);
 
-  // The way back, at the start of the toolbar.
-  const back = detail != null ? <BackToPaper paperId={paperId} title={detail.title} /> : null;
+  // The way back, at the start of the toolbar, with the chat entry point (paper scope).
+  const back =
+    detail != null ? (
+      <div className="flex min-w-0 items-center gap-1">
+        <BackToPaper paperId={paperId} title={detail.title} />
+        <AskChatButton paperId={paperId} className="h-7 px-2 text-[0.78125rem] shadow-none" />
+      </div>
+    ) : null;
 
   let body;
   if (paper.isError && detail == null) {

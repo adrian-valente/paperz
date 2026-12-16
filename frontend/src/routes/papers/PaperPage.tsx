@@ -26,6 +26,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useRouter } from "@tanstack/react-router";
 
+import { AskChatButton } from "@/components/chat/chat-panel";
 import { BACK_LINK_CLASS, BackLinkLabel, PageBackBar } from "@/components/layout/back-link";
 import { useLiveEvent } from "@/components/layout/live-events";
 import { PaperHeader } from "@/components/papers/paper-header";
@@ -104,6 +105,8 @@ function Column({ paperId, toast, children }: { paperId: string; toast: ReactNod
     <section className="@container/paper flex flex-col" aria-label="Paper">
       <PageBackBar>
         <BackLink paperId={paperId} />
+        {/* The chat entry point of the paper page: opens the panel in this paper's scope. */}
+        <AskChatButton paperId={paperId} className="ml-2" />
       </PageBackBar>
       <div data-flip-scope className="mx-auto w-full max-w-(--width-column) pt-3 pb-16">
         {children}

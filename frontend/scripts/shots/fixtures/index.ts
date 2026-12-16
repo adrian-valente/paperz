@@ -10,6 +10,7 @@
 import type { FixtureRoute } from "../lib/fixture.ts";
 import { routes as admin } from "./admin.ts";
 import { routes as auth } from "./auth.ts";
+import { routes as chat } from "./chat.ts";
 import { routes as graph } from "./graph.ts";
 import { routes as labels } from "./labels.ts";
 import { routes as library } from "./library.ts";
@@ -28,4 +29,5 @@ export const BASE_FIXTURES: readonly FixtureRoute[] = [
   ...graph,
   ...reader,
   ...admin,
+  ...chat,
 ];

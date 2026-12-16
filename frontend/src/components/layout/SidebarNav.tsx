@@ -16,16 +16,18 @@ import {
   BookOpen,
   FileExclamationPoint,
   Library,
+  MessagesSquare,
   PanelLeft,
   Settings,
   Waypoints,
 } from "lucide-react";
 import { useId, type ReactNode, type Ref } from "react";
 
+import { useChatPanel } from "@/components/chat/chat-panel";
 import { Attribution } from "@/components/layout/AppFooter";
 import { LiveRing } from "@/components/layout/live-ring";
 import { NavItem, type NavCount } from "@/components/layout/nav-item";
-import { NAV_SECTION_CLASS } from "@/components/layout/nav-styles";
+import { NAV_ROW_ACTIVE_CLASS, NAV_ROW_CLASS, NAV_SECTION_CLASS } from "@/components/layout/nav-styles";
 import { useShellLocation } from "@/components/layout/shell-place";
 import { SidebarLabels } from "@/components/layout/sidebar-labels";
 import { SessionUserMenu } from "@/components/layout/UserMenu";
@@ -90,6 +92,7 @@ export interface SidebarNavProps {
 
 export function SidebarNav({ variant = "sidebar", onToggle, onNavigate, searchInputRef, className }: SidebarNavProps) {
   const { place, labelId } = useShellLocation();
+  const chat = useChatPanel();
   const counts = useLibraryCounts();
   const activity = useQueueActivity();
   const busy = activity.data?.busy ?? false;
@@ -172,6 +175,25 @@ export function SidebarNav({ variant = "sidebar", onToggle, onNavigate, searchIn
             trailing={busy ? <LiveRing className="ml-auto" /> : undefined}
             onNavigate={onNavigate}
           />
+          {/* The chat opens the side panel, not a page: it is a button, not a link. */}
+          <button
+            type="button"
+            onClick={() => {
+              chat.openPanel();
+              onNavigate?.(); // on a narrow window, close the drawer under the chat sheet
+            }}
+            aria-label="Chat"
+            aria-current={chat.open || place === "chat" ? "page" : undefined}
+            className={cn(NAV_ROW_CLASS, (chat.open || place === "chat") && NAV_ROW_ACTIVE_CLASS)}
+            data-testid="nav-chat"
+          >
+            <MessagesSquare
+              aria-hidden
+              className={cn("size-4 shrink-0", chat.open || place === "chat" ? "text-accent-text" : "text-ink-2")}
+              strokeWidth={1.6}
+            />
+            <span className="min-w-0 truncate">Chat</span>
+          </button>
         </NavSection>
       </nav>
 

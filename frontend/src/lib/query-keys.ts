@@ -53,4 +53,10 @@ export const queryKeys = {
     all: ["search"] as const,
     results: (params: Record<string, unknown>) => ["search", "results", params] as const,
   },
+  /** Chat conversations (sprint 7): lists per filter, details per conversation. */
+  chat: {
+    all: ["chat"] as const,
+    conversations: (params: Record<string, unknown>) => ["chat", "conversations", params] as const,
+    detail: (conversationId: string) => ["chat", "detail", conversationId] as const,
+  },
 };

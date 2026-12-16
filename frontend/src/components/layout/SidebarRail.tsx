@@ -11,6 +11,7 @@ import {
   FileExclamationPoint,
   Hash,
   Library,
+  MessagesSquare,
   PanelLeft,
   Search,
   Settings,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
+import { useChatPanel } from "@/components/chat/chat-panel";
 import { LiveRing } from "@/components/layout/live-ring";
 import type { NavTarget } from "@/components/layout/nav-item";
 import { useShellLocation, type ShellPlace } from "@/components/layout/shell-place";
@@ -82,6 +84,7 @@ export interface SidebarRailProps {
 
 export function SidebarRail({ onExpand, searchOpen, onSearchOpenChange, searchInputRef }: SidebarRailProps) {
   const { place } = useShellLocation();
+  const chat = useChatPanel();
   const activity = useQueueActivity();
   const busy = activity.data?.busy ?? false;
 
@@ -125,6 +128,17 @@ export function SidebarRail({ onExpand, searchOpen, onSearchOpenChange, searchIn
           active={place === "activity"}
           badge={busy ? <LiveRing size={10} className="absolute top-1 right-1" /> : undefined}
         />
+        <button
+          type="button"
+          onClick={() => chat.openPanel()}
+          aria-label="Chat"
+          title="Chat"
+          aria-current={chat.open || place === "chat" ? "page" : undefined}
+          className={cn(RAIL_ITEM_CLASS, (chat.open || place === "chat") && RAIL_ITEM_ACTIVE_CLASS)}
+          data-testid="rail-chat"
+        >
+          <MessagesSquare aria-hidden className="size-[18px]" strokeWidth={1.6} />
+        </button>
       </nav>
       <span className="flex-1" />
       <RailLink to="/settings" icon={Settings} label="Settings" active={place === "settings"} />

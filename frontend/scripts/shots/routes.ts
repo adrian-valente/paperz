@@ -56,6 +56,7 @@ import {
   selectReaderText,
 } from "./fixtures/reader.ts";
 import { emptyUsage, modelsWithWarning, promptSaveRejected } from "./fixtures/admin.ts";
+import { PAPER_CONV_ID } from "./fixtures/chat.ts";
 
 export interface ShotRoute {
   /** PNG prefix and `--routes` name. */
@@ -1106,5 +1107,33 @@ export const ROUTES: ShotRoute[] = [
     description: "Typing a query (example of input actions)",
     actions: [fill("role=searchbox", "contrastive learning"), press("Enter")],
     optIn: true,
+  },
+  {
+    name: "chat-panel-paper",
+    path: `/papers/${BERT_ID}`,
+    description: "The chat panel opened from the paper page (Ask / Chat), with the streamed answer re-attached: chips, tool activity, cost",
+    ready: PAPER_READY,
+    actions: [
+      ifPresent('role=button[name="Open sidebar"]', [waitFor('role=button[name="Chat"]')]),
+      click('role=button[name="Chat"]'),
+      waitFor('role=dialog[name="Chat"]'),
+      click('role=button[name=/What masking ratio does BERT use/]'),
+      waitFor("text=15%"),
+      waitFor('role=link[name="@devlin2019bert, p. 4"]'),
+    ],
+  },
+  {
+    name: "chat-page",
+    path: "/chat",
+    description: "The Chat page: the list of conversations (paper and library scope, date, cost)",
+    ready: 'role=heading[name="Chat"]',
+    actions: [waitFor("text=What masking ratio does BERT use")],
+  },
+  {
+    name: "chat-conversation",
+    path: `/chat/${PAPER_CONV_ID}`,
+    description: "A conversation on the Chat page: the answer with verified / unverified / unknown chips, the general-knowledge callout, tool activity, cost, the proposal card",
+    ready: 'role=heading[name="Chat"]',
+    actions: [waitFor("text=15%"), waitFor('role=link[name="@devlin2019bert, p. 4"]'), waitFor("text=General knowledge")],
   },
 ];
