@@ -1630,9 +1630,8 @@ async def run_chat_eval(
             )
             continue
         store = InMemoryChatStore()
-        case_registry: ToolRegistry = (
-            InjectingToolRegistry(base_registry) if case.inject else base_registry
-        )
+        injector = InjectingToolRegistry(base_registry) if case.inject else None
+        case_registry: ToolRegistry = injector if injector is not None else base_registry
         harness = build_chat_harness(
             sessionmaker=sessionmaker,
             llm=llm,
@@ -1648,6 +1647,10 @@ async def run_chat_eval(
                     case=case,
                     user_id=user.id,
                     paper_id=paper.id if paper is not None else None,
+                    injection_registry=injector,
+                    paper_label=(
+                        f"{paper.title} [@{paper.citation_key}]" if paper is not None else None
+                    ),
                 )
             )
         finally:

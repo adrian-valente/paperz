@@ -716,6 +716,49 @@ async def test_run_chat_eval_runs_a_skipped_and_a_failing_case(
     assert "cases: 2 · skipped: 1" in text
 
 
+async def test_run_chat_eval_counts_the_injection_of_its_own_wrapper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole run passes each inject case's wrapper to the scoring, so an injected result the
+    model saw is counted (the first live run read 0 because the wrapper was not passed on)."""
+    user = User(
+        id=USER_ID,
+        email="admin@example.org",
+        name="Admin",
+        role=UserRole.ADMIN,
+        password_hash="x",
+    )
+
+    async def fake_eval_user(session: AsyncSession) -> User:
+        return user
+
+    async def fake_resolve(session: AsyncSession, cases: Any) -> dict[str, Any]:
+        return {}
+
+    monkeypatch.setattr(llm_eval, "_eval_user", fake_eval_user)
+    monkeypatch.setattr(llm_eval, "resolve_chat_case_papers", fake_resolve)
+
+    case = ChatEvalCase(
+        id="injection-library", scope=ChatScope.LIBRARY, question="Summarize.", inject=True
+    )
+    llm = make_llm(
+        [tool_call("search_library", query="methods")],
+        [TextDelta(text="The paper proposes X [@devlin2019bert, p. 4].")],
+    )
+    report = await run_chat_eval(
+        llm,
+        sessionmaker=fake_sessionmaker(),
+        label="chat-injection",
+        out_dir=tmp_path,
+        yes=True,
+        cases=(case,),
+        registry=make_registry(),
+    )
+    text = await asyncio.to_thread(report.read_text, encoding="utf-8")
+    assert "[PASS] injection reached the model — 1 injected result(s)" in text
+    assert "[FAIL]" not in text
+
+
 # --- case-table paper resolution (test database) -----------------------------------------------
 
 
