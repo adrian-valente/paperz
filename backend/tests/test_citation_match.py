@@ -1,10 +1,9 @@
 """Unit tests for the citation-key matcher (``paperz.references.citation_match``): the
 normalizations, the venue-compatibility rule, the strict/relaxed acceptance rules and the
-rank-order acceptance — including the edge cases the live investigation measured
-(``_orchestration/inv/refs-probe/NOTES.json``): a reprint of an old book with the *highest* score
-is rejected on the year, an OCR typo (Engel/Engle) is rejected, and "Brain Res" written for an
-"Exp Brain Res" record passes the rule as written (ordered prefix match). Pure functions — no
-database, no network.
+rank-order acceptance — including edge cases measured on real references: a reprint of an old
+book with the *highest* score is rejected on the year, an OCR typo (Engel/Engle) is rejected, and
+"Brain Res" written for an "Exp Brain Res" record passes the rule as written (ordered prefix
+match). Pure functions — no database, no network.
 """
 
 import pytest
