@@ -40,10 +40,12 @@ import json
 import logging
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, TypeVar, cast
 from uuid import UUID
 
+import anyio
 import litellm
 from litellm.exceptions import (
     APIConnectionError,
@@ -62,6 +64,7 @@ from paperz.contracts.llm import (
     EMBEDDING_DIM,
     ChatStreamEvent,
     ChatTool,
+    ChatToolCall,
     ChatTurnMessage,
     EmbeddingResult,
     LlmCacheRepo,
@@ -71,6 +74,9 @@ from paperz.contracts.llm import (
     LlmUnavailable,
     LlmUsage,
     PromptRepo,
+    StreamEnd,
+    TextDelta,
+    ToolCallRequest,
     UsageRecorder,
 )
 from paperz.core.db import create_engine, create_sessionmaker
@@ -84,6 +90,7 @@ from paperz.llm.settings import (
     DEFAULT_EMBED_BATCH_SIZE,
     DbSettingsReader,
     LlmRuntimeSettings,
+    ModelPrice,
     SettingsReader,
 )
 from paperz.llm.throttle import LlmThrottle, provider_of
@@ -258,6 +265,252 @@ def _retrieve_future_exception(future: "asyncio.Future[Any]") -> None:
     creating call fails with no waiters; waiters still receive it via ``await``."""
     if not future.cancelled():
         future.exception()
+
+
+# --- streaming chat (sprint 7) ---------------------------------------------------------------
+
+
+def _chat_messages_for_litellm(messages: Sequence[ChatTurnMessage]) -> list[dict[str, Any]]:
+    """The provider message list for one chat step: ``ChatTurnMessage`` -> the OpenAI shape
+    (assistant ``tool_calls`` as function calls, ``tool`` messages with ``tool_call_id``)."""
+    out: list[dict[str, Any]] = []
+    for message in messages:
+        if message.role == "assistant" and message.tool_calls:
+            out.append(
+                {
+                    "role": "assistant",
+                    "content": message.content,
+                    "tool_calls": [
+                        {
+                            "id": call.call_id,
+                            "type": "function",
+                            "function": {"name": call.name, "arguments": call.arguments_json},
+                        }
+                        for call in message.tool_calls
+                    ],
+                }
+            )
+        elif message.role == "tool":
+            out.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": message.tool_call_id or "",
+                    "name": message.name or "",
+                    "content": message.content,
+                }
+            )
+        else:
+            out.append({"role": message.role, "content": message.content})
+    return out
+
+
+def _chat_tools_for_litellm(tools: Sequence[ChatTool]) -> list[dict[str, Any]]:
+    """The provider tool list: ``ChatTool`` -> the OpenAI function-calling shape."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.parameters,
+            },
+        }
+        for tool in tools
+    ]
+
+
+@dataclass
+class _CallAssembly:
+    """One tool call being assembled from its delta fragments, keyed by ``index``."""
+
+    index: int
+    call_id: str = ""
+    name: str = ""
+    arguments: list[str] = field(default_factory=list)
+
+    def build(self) -> ChatToolCall:
+        arguments = "".join(self.arguments).strip()
+        return ChatToolCall(
+            call_id=self.call_id or f"call_{self.index}",
+            name=self.name,
+            arguments_json=arguments if arguments else "{}",
+        )
+
+
+def _emit_ready_calls(calls: dict[int, _CallAssembly], emitted: set[int]) -> list[ToolCallRequest]:
+    """The ``ToolCallRequest`` events of every assembled call not emitted yet, in index order.
+    Calls are emitted only when the stream has ended: until then a provider may still send
+    fragments for an earlier index, so no index is declared complete mid-stream."""
+    indexes = sorted(i for i in calls if i not in emitted)
+    events = [ToolCallRequest(call=calls[i].build()) for i in indexes]
+    emitted.update(indexes)
+    return events
+
+
+def _absorb_tool_call_fragment(calls: dict[int, _CallAssembly], fragment: Any) -> None:
+    """Absorb one ``delta.tool_calls`` entry into ``calls``: ``id`` and ``name`` from the first
+    fragment, argument strings concatenated.
+
+    The fragment's ``index`` keys the call, but a fragment without an index — or one whose
+    ``id`` differs from the call already at that index — starts a **new** slot instead of being
+    merged into it (two complete calls must never concatenate into one)."""
+    index = getattr(fragment, "index", None)
+    if not isinstance(index, int) or isinstance(index, bool):
+        index = None
+    call_id = getattr(fragment, "id", None)
+    call_id = call_id if isinstance(call_id, str) and call_id else None
+    if (
+        index is not None
+        and index in calls
+        and call_id is not None
+        and calls[index].call_id
+        and calls[index].call_id != call_id
+    ):
+        index = None  # a new call id at a used index: a new call starts
+    if index is None:
+        # reuse the slot of the same call id when there is one, else take a fresh index
+        index = next(
+            (i for i, a in calls.items() if call_id is not None and a.call_id == call_id), None
+        )
+        if index is None:
+            index = max(calls) + 1 if calls else 0
+    assembly = calls.get(index)
+    if assembly is None:
+        assembly = _CallAssembly(index=index)
+        calls[index] = assembly
+    if call_id is not None:
+        assembly.call_id = call_id
+    function = getattr(fragment, "function", None)
+    if function is not None:
+        name = getattr(function, "name", None)
+        if isinstance(name, str) and name:
+            assembly.name = name
+        arguments = getattr(function, "arguments", None)
+        if isinstance(arguments, str):
+            assembly.arguments.append(arguments)
+        elif arguments:
+            assembly.arguments.append(json.dumps(arguments))
+
+
+def _count_tokens_locally(
+    model: str,
+    request_messages: Sequence[Mapping[str, Any]],
+    produced_text: str,
+    *,
+    tools: Sequence[Mapping[str, Any]] | None = None,
+    tool_choice: str | None = None,
+) -> tuple[int, int]:
+    """``(input_tokens, output_tokens)`` counted with LiteLLM's token counter (the fallback when
+    the provider sends no usage chunk), with a chars/4 floor if the counter itself fails.
+
+    The tool schemas count towards the input tokens (``tools=``/``tool_choice=``), and
+    ``produced_text`` includes the reasoning text the provider billed but we never yield."""
+    tool_kwargs: dict[str, Any] = {}
+    if tools:
+        tool_kwargs["tools"] = list(tools)
+        if tool_choice is not None:
+            tool_kwargs["tool_choice"] = tool_choice
+    try:
+        input_tokens = litellm.token_counter(
+            model=model, messages=list(request_messages), **tool_kwargs
+        )
+    except Exception:
+        input_tokens = max(1, sum(len(str(m.get("content", ""))) for m in request_messages) // 4)
+    try:
+        output_tokens = litellm.token_counter(model=model, text=produced_text)
+    except Exception:
+        output_tokens = max(1, len(produced_text) // 4)
+    return int(input_tokens), int(output_tokens)
+
+
+def _stream_usage(
+    *,
+    model: str,
+    request_messages: Sequence[Mapping[str, Any]],
+    produced_text: str,
+    request_tools: Sequence[dict[str, Any]],
+    tool_choice: str,
+    provider_usage: tuple[int, int] | None,
+    prices: Mapping[str, ModelPrice],
+) -> tuple[LlmUsage, bool]:
+    """The usage of one streamed step and whether it was estimated (counted locally because the
+    provider sent no usage chunk)."""
+    if provider_usage is not None:
+        input_tokens, output_tokens = provider_usage
+        estimated = False
+    else:
+        input_tokens, output_tokens = _count_tokens_locally(
+            model,
+            request_messages,
+            produced_text,
+            tools=request_tools,
+            tool_choice=tool_choice,
+        )
+        estimated = True
+    return (
+        LlmUsage(
+            model=model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=cost_usd(
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                prices=prices,
+            ),
+            cached=False,
+        ),
+        estimated,
+    )
+
+
+async def _aclose_stream(stream: Any) -> None:
+    """Close the provider stream (``CustomStreamWrapper.aclose``) so an early-closed consumer
+    does not leave the HTTP response open with the provider still generating."""
+    aclose = getattr(stream, "aclose", None)
+    if aclose is None:
+        return
+    try:
+        await aclose()
+    except Exception:
+        logger.debug("closing the provider stream failed", exc_info=True)
+
+
+def _reported_usage_of_stream(stream: Any) -> tuple[int, int] | None:
+    """The ``(prompt, completion)`` tokens the **provider** reported in its usage chunks, or
+    ``None`` when it sent none. When several chunks carry usage (cumulative usage), the **last**
+    one wins.
+
+    LiteLLM strips ``usage`` from the chunks it yields to the consumer and records the raw chunks
+    on the stream wrapper (``stream.chunks``), then appends a final chunk whose usage is the
+    assembled one — the provider's when it sent one, else computed locally by LiteLLM. So the
+    provider-reported usage is read from the recorded chunks, not from the yielded ones."""
+    reported: tuple[int, int] | None = None
+    for recorded in getattr(stream, "chunks", None) or []:
+        usage = getattr(recorded, "usage", None)
+        if usage is not None and getattr(usage, "prompt_tokens", None) is not None:
+            reported = (
+                _token_count(usage, "prompt_tokens"),
+                _token_count(usage, "completion_tokens"),
+            )
+    return reported
+
+
+def _scrub_stream_exception(exc: BaseException, scrubber: SecretScrubber) -> None:
+    """Scrub a streaming failure's whole chain, including LiteLLM's ``original_exception``
+    attribute: ``MidStreamFallbackError`` keeps the wrapped provider exception there, outside
+    the ``__cause__``/``__context__`` chain :func:`scrub_exception` walks, and renders it in
+    ``str()``."""
+    scrub_exception(exc, scrubber)
+    seen = {id(exc)}
+    stack = [exc]
+    while stack:
+        current = stack.pop()
+        original = getattr(current, "original_exception", None)
+        if isinstance(original, BaseException) and id(original) not in seen:
+            seen.add(id(original))
+            scrub_exception(original, scrubber)
+            stack.append(original)
 
 
 class LiteLlmClient:
@@ -620,10 +873,268 @@ class LiteLlmClient:
         tool_choice: Literal["auto", "none"] = "auto",
         paper_id: UUID | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
-        """One streamed chat step with tool calls (``ChatLlmClient``). Sprint 7, lane C1
-        implements it over ``litellm.acompletion(stream=True, tools=...)``; until then it is not
-        available."""
-        raise NotImplementedError("stream_chat is implemented by sprint 7 lane C1")
+        """One streamed chat step with tool calls (``ChatLlmClient``): text deltas, complete
+        tool-call requests and exactly one final ``StreamEnd``, over
+        ``litellm.acompletion(stream=True, tools=...)`` with
+        ``stream_options={"include_usage": True}``.
+
+        The provider throttle slot is held for the whole stream. Retries (the same transient
+        detection and backoff as :meth:`complete_structured`) happen only before the first event
+        is yielded; a failure after that raises :class:`LlmError` with a scrubbed message and is
+        never retried. One ``llm_usage`` row (``task``, ``paper_id``) is recorded in a ``finally``
+        — also when the consumer stops early — with the usage from the provider's final chunk
+        when present, else counted locally (``usage_estimated``). Never cached.
+        """
+        return self._stream_chat_events(
+            task=task,
+            messages=messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            paper_id=paper_id,
+        )
+
+    async def _record_stream_usage(
+        self,
+        *,
+        task: LlmTask,
+        paper_id: UUID | None,
+        usage: LlmUsage,
+        estimated: bool,
+        provider: str,
+    ) -> None:
+        """Record one streamed step's ``llm_usage`` row, shielded from cancellation (an
+        anyio-level cancellation — e.g. sse-starlette closing the response — must not lose it), and
+        never let a recorder failure escape into the generator."""
+        if estimated:
+            logger.info(
+                "llm stream to %s: the provider sent no usage chunk; tokens counted locally "
+                "(usage_estimated)",
+                provider,
+            )
+        try:
+            with anyio.CancelScope(shield=True):
+                await self._usage.record(task=task, usage=usage, paper_id=paper_id)
+        except Exception:
+            logger.warning("llm stream usage recording failed", exc_info=True)
+
+    async def _stream_chat_events(
+        self,
+        *,
+        task: LlmTask,
+        messages: Sequence[ChatTurnMessage],
+        tools: Sequence[ChatTool],
+        tool_choice: Literal["auto", "none"],
+        paper_id: UUID | None,
+    ) -> AsyncIterator[ChatStreamEvent]:
+        runtime = await self._runtime()
+        model = runtime.model_for(task)
+        provider = provider_of(model)
+        api_key, api_base = self._credentials()
+        request_messages = _chat_messages_for_litellm(messages)
+        request_tools = _chat_tools_for_litellm(tools)
+        request: dict[str, Any] = {
+            "model": model,
+            "messages": request_messages,
+            "tools": request_tools,
+            "tool_choice": tool_choice,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "api_key": api_key,
+            "api_base": api_base,
+            "num_retries": 0,  # one retry policy: ours
+            "timeout": self._chat_timeout_s,
+            **self._reasoning_kwargs(model),
+        }
+        scrubber = self._scrubber_for_call()
+        got_response = False
+        try:
+            last_error = ""
+            last_retry_after: float | None = None
+            completed = False
+            for attempt in range(1, self._max_attempts + 1):
+                # Per-attempt state: a retry after a partial stream must not reuse it, and the
+                # finally below must judge only the last attempt (no phantom usage row).
+                got_response = False
+                text_parts: list[str] = []
+                reasoning_parts: list[str] = []
+                calls: dict[int, _CallAssembly] = {}
+                emitted: set[int] = set()
+                finish_reason: str | None = None
+                provider_usage: tuple[int, int] | None = None
+                attempt_got_response = False
+                attempt_recorded = False
+                yielded = False
+                try:
+                    # The throttle slot is held while the provider streams, and released
+                    # before the trailing events are yielded.
+                    async with self._throttle.slot(
+                        provider,
+                        max_parallel=runtime.max_parallel,
+                        requests_per_s=runtime.requests_per_s,
+                    ):
+                        stream = await litellm.acompletion(**request)
+                        attempt_got_response = True
+                        got_response = True
+                        try:
+                            async for chunk in stream:
+                                choices = getattr(chunk, "choices", None) or []
+                                if choices:
+                                    choice = choices[0]
+                                    reason = getattr(choice, "finish_reason", None)
+                                    if isinstance(reason, str) and reason:
+                                        finish_reason = reason
+                                    delta = getattr(choice, "delta", None)
+                                    if delta is not None:
+                                        content = getattr(delta, "content", None)
+                                        if isinstance(content, str) and content:
+                                            text_parts.append(content)
+                                            yielded = True
+                                            yield TextDelta(text=content)
+                                        reasoning = getattr(delta, "reasoning_content", None)
+                                        if isinstance(reasoning, str) and reasoning:
+                                            # billed as output, never yielded nor stored
+                                            reasoning_parts.append(reasoning)
+                                        blocks = getattr(delta, "thinking_blocks", None) or []
+                                        for block in blocks:
+                                            block_text = getattr(block, "thinking", None)
+                                            if block_text is None and isinstance(block, dict):
+                                                block_text = block.get("thinking")
+                                            if isinstance(block_text, str) and block_text:
+                                                reasoning_parts.append(block_text)
+                                        fragments = getattr(delta, "tool_calls", None) or []
+                                        for fragment in fragments:
+                                            _absorb_tool_call_fragment(calls, fragment)
+                        finally:
+                            # An early-closed consumer must not leave the provider stream open.
+                            await _aclose_stream(stream)
+                    # The slot is released here: the trailing events and the usage recording
+                    # happen outside it, so a consumer stopping after StreamEnd without
+                    # closing holds nothing.
+                    provider_usage = _reported_usage_of_stream(stream)
+                    produced = (
+                        "".join(text_parts)
+                        + "".join(reasoning_parts)
+                        + "".join("".join(assembly.arguments) for assembly in calls.values())
+                    )
+                    usage, estimated = _stream_usage(
+                        model=model,
+                        request_messages=request_messages,
+                        produced_text=produced,
+                        request_tools=request_tools,
+                        tool_choice=tool_choice,
+                        provider_usage=provider_usage,
+                        prices=runtime.prices,
+                    )
+                    await self._record_stream_usage(
+                        task=task,
+                        paper_id=paper_id,
+                        usage=usage,
+                        estimated=estimated,
+                        provider=provider,
+                    )
+                    attempt_recorded = True
+                    completed = True
+                    # Tool calls are emitted only once the stream has ended, in index order.
+                    for event in _emit_ready_calls(calls, emitted):
+                        yield event
+                    yield StreamEnd(
+                        finish_reason=finish_reason or "stop",
+                        usage=usage,
+                        usage_estimated=estimated,
+                    )
+                    break
+                except Exception as exc:
+                    _scrub_stream_exception(exc, scrubber)
+                    if attempt_got_response and not attempt_recorded:
+                        # The provider bills a partial stream: record what it produced (estimated).
+                        partial = (
+                            "".join(text_parts)
+                            + "".join(reasoning_parts)
+                            + "".join("".join(assembly.arguments) for assembly in calls.values())
+                        )
+                        partial_usage, _estimated = _stream_usage(
+                            model=model,
+                            request_messages=request_messages,
+                            produced_text=partial,
+                            request_tools=request_tools,
+                            tool_choice=tool_choice,
+                            provider_usage=None,
+                            prices=runtime.prices,
+                        )
+                        await self._record_stream_usage(
+                            task=task,
+                            paper_id=paper_id,
+                            usage=partial_usage,
+                            estimated=True,
+                            provider=provider,
+                        )
+                        attempt_recorded = True
+                    if yielded:
+                        # Past the first event: never retried, scrubbed message only.
+                        raise LlmError(
+                            self._scrub(
+                                f"llm stream to {provider} failed after the first event: "
+                                f"{type(exc).__name__}: {exc}"
+                            )
+                        ) from exc
+                    if not _is_transient(exc):
+                        raise LlmError(
+                            self._scrub(
+                                f"llm call to {provider} failed: {type(exc).__name__}: {exc}"
+                            )
+                        ) from exc
+                    last_error = self._scrub(f"{type(exc).__name__}: {exc}")
+                    retry_after = _retry_after_s(exc, self._clock())
+                    if retry_after is not None:
+                        last_retry_after = max(last_retry_after or 0.0, retry_after)
+                    if attempt == self._max_attempts:
+                        break
+                    delay = backoff_delay(attempt, self._rng)
+                    if last_retry_after is not None and last_retry_after > delay:
+                        delay = last_retry_after
+                    logger.info(
+                        "llm %s stream attempt %d/%d failed (%s), retrying in %.1fs",
+                        provider,
+                        attempt,
+                        self._max_attempts,
+                        last_error,
+                        delay,
+                    )
+                    await self._sleep(delay)
+            if not completed:
+                retry_after_s = max(MIN_UNAVAILABLE_RETRY_AFTER_S, last_retry_after or 0.0)
+                raise LlmUnavailable(
+                    retry_after_s,
+                    self._scrub(
+                        f"llm provider {provider} unavailable after {self._max_attempts} "
+                        f"attempts ({last_error})"
+                    ),
+                )
+        finally:
+            # Also record when the consumer stops early (generator close or cancellation) before
+            # the stream ended; the last attempt's state is in scope.
+            if got_response and not attempt_recorded:
+                produced = (
+                    "".join(text_parts)
+                    + "".join(reasoning_parts)
+                    + "".join("".join(assembly.arguments) for assembly in calls.values())
+                )
+                usage, estimated = _stream_usage(
+                    model=model,
+                    request_messages=request_messages,
+                    produced_text=produced,
+                    request_tools=request_tools,
+                    tool_choice=tool_choice,
+                    provider_usage=provider_usage,
+                    prices=runtime.prices,
+                )
+                await self._record_stream_usage(
+                    task=task,
+                    paper_id=paper_id,
+                    usage=usage,
+                    estimated=estimated,
+                    provider=provider,
+                )
 
     async def embed(self, texts: Sequence[str], *, paper_id: UUID | None = None) -> EmbeddingResult:
         runtime = await self._runtime()

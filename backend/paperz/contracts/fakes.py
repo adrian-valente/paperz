@@ -661,10 +661,16 @@ class InMemoryChatStore:
         return out
 
     async def record_step(self, *, turn_id: UUID, step: StepRecord) -> None:
-        self.turns[turn_id].steps.append(step)
+        turn = self.turns[turn_id]
+        if turn.status is not TurnStatus.RUNNING:
+            return  # the turn already finished: a late step is a no-op
+        turn.steps.append(step)
 
     async def save_partial(self, *, turn_id: UUID, content_md: str) -> None:
-        self.turns[turn_id].content_md = content_md
+        turn = self.turns[turn_id]
+        if turn.status is not TurnStatus.RUNNING:
+            return  # the turn already finished: a late partial is a no-op
+        turn.content_md = content_md
 
     async def create_proposal(
         self, *, turn_id: UUID, user_id: UUID, paper_id: UUID, mode: ProposalMode, text: str
@@ -686,6 +692,8 @@ class InMemoryChatStore:
 
     async def finish_turn(self, *, turn_id: UUID, outcome: TurnOutcome) -> None:
         turn = self.turns[turn_id]
+        if turn.status is not TurnStatus.RUNNING:
+            return  # applies once: later calls are ignored
         turn.status = outcome.status
         turn.content_md = outcome.content_md
         turn.outcome = outcome

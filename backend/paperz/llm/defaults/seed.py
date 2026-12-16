@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paperz.contracts.domain import LlmTask
 from paperz.contracts.llm import PromptTemplate
+from paperz.llm.defaults.chat import CHAT_TEMPLATES
 from paperz.llm.defaults.citation_types import DEFAULT_CITATION_TYPES
 from paperz.llm.defaults.labels import ACTIVE_LABEL_TEMPLATES, LABEL_TEMPLATES
 from paperz.llm.defaults.paper_types import DEFAULT_PAPER_TYPES_V1, EXPERIMENT, PaperTypeDefault
@@ -123,6 +124,10 @@ REFERENCE_SEED_TEMPLATES: tuple[PromptTemplate, ...] = REFERENCE_TEMPLATES
 """The ``check_references`` task template at version 2 — the row migration
 ``0018`` seeds."""
 
+CHAT_SEED_TEMPLATES: tuple[PromptTemplate, ...] = CHAT_TEMPLATES
+"""The ``chat`` task template at version 1 — the row migration ``0026`` (sprint 7, lane C3)
+seeds."""
+
 
 def label_review_seed_rows() -> list[dict[str, Any]]:
     """The version-1 active ``prompt_templates`` insert rows for the label/review tasks
@@ -140,6 +145,12 @@ def reference_seed_rows() -> list[dict[str, Any]]:
     """The active ``prompt_templates`` insert rows for the reference-check task (version 2,
     binding column names) — the row migration ``0018`` inserts."""
     return [prompt_template_row(t) for t in REFERENCE_SEED_TEMPLATES]
+
+
+def chat_seed_rows() -> list[dict[str, Any]]:
+    """The active version-1 ``prompt_templates`` insert row for the ``chat`` task (binding
+    column names) — the row migration ``0026`` inserts."""
+    return [prompt_template_row(t) for t in CHAT_SEED_TEMPLATES]
 
 
 def default_seed_rows() -> SeedRows:
@@ -335,4 +346,6 @@ async def ensure_defaults(session: AsyncSession) -> None:
         await session.execute(prompt_templates_table.insert().values(**row))
     await _ensure_label_paper_v2(session)
     for row in await _missing_rows(session, prompt_templates_table, "task", reference_seed_rows()):
+        await session.execute(prompt_templates_table.insert().values(**row))
+    for row in await _missing_rows(session, prompt_templates_table, "task", chat_seed_rows()):
         await session.execute(prompt_templates_table.insert().values(**row))

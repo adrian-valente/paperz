@@ -56,19 +56,47 @@ Embeddings
 :func:`paperz.contracts.fakes.fake_embedding` (the same function the contract fake uses, so
 mock-LLM embeddings and fake-client embeddings agree), with ``index`` per item.
 
+Streaming chat (sprint 7)
+-------------------------
+
+A request with ``"stream": true`` (the chat harness's ``stream_chat`` sends
+``stream_options={"include_usage": true}``) is answered with OpenAI-style **SSE chunks in the
+shape of C0's live recording**: tool calls arrive complete in one chunk (each with its ``index``,
+a 9-character alphanumeric ``id``, its ``name`` and its full ``arguments``), ``finish_reason``
+on the last content chunk, and a final chunk with ``usage``. The stream is **stateless**: the next
+step is decided from the request's messages only — the scenario marker in the **last user
+message**, and how many ``tool`` results the request already carries.
+
+Scenarios (chosen by a marker in the last user message; lane C6's E2E specs drive them):
+
+- **default** — one ``search_library`` call (``query`` = the user's question), then an answer
+  citing the first returned passage as ``[@key, p. N]`` (parsed from the tool result in the
+  request, so the citation matches what the tools actually returned);
+- ``[e2e:read]`` — ``get_outline`` on the scope paper, then ``read_paper``, then an answer citing
+  the read pages;
+- ``[e2e:general]`` — no tool call; an answer whose general-knowledge part is a
+  ``> [!GENERAL]`` block;
+- ``[e2e:note]`` — a ``propose_note`` on the scope paper (its citation key is read from the system
+  message's ``citation key: @...`` line), then an answer saying the proposal awaits confirmation;
+- ``[e2e:slow]`` — no tool call; the answer streams slowly (about 20 deltas, 300 ms apart) so
+  Stop can be tested mid-answer.
+
+The non-streaming behaviour above is unchanged.
+
 This module is a dev tool: it is only mounted by :mod:`paperz.devtools.mock_sources`.
 """
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from paperz.contracts.fakes import fake_embedding
 
@@ -78,7 +106,10 @@ __all__ = [
     "INVENTED_CITATION_KEY",
     "LLM_CHAT_PATHS",
     "LLM_EMBEDDING_PATHS",
+    "SCENARIO_MARKERS",
     "SCHEMA_ANSWERERS",
+    "SLOW_DELTA_COUNT",
+    "SLOW_DELTA_DELAY_S",
     "attach_llm_routes",
     "check_references_answer",
     "complete_from_request",
@@ -89,6 +120,7 @@ __all__ = [
     "label_paper_answer",
     "review_notes_answer",
     "review_page_answer",
+    "stream_chunks_from_request",
 ]
 
 #: Every path spelling under which the mock serves the chat endpoint (base with/without ``/v1``,
@@ -937,6 +969,327 @@ async def _read_json_body(request: Request) -> dict[str, Any] | JSONResponse:
     return body
 
 
+# --- streaming chat (sprint 7) -------------------------------------------------------------------
+#
+# See the module docstring for the scenarios. The mock is stateless: everything it needs is in
+# the request (the marker in the last user message, the tool results already in the messages,
+# the scope paper's key in the system message).
+
+#: The scenario markers recognized in the last user message (see the module docstring).
+SCENARIO_MARKERS = ("[e2e:read]", "[e2e:general]", "[e2e:note]", "[e2e:slow]")
+
+#: ``[e2e:slow]``: how many text deltas the answer streams in, and the delay between them.
+SLOW_DELTA_COUNT = 20
+SLOW_DELTA_DELAY_S = 0.3
+
+#: The scope paper's citation key, from a ``citation key: @<key>`` line in any message (the
+#: harness's system message keeps it inside a paper-header block; the ``@`` is optional and
+#: the match is case-insensitive).
+_SCOPE_KEY_RE = re.compile(r"citation\s+key:\s*@?([A-Za-z0-9_.\-]+)", re.IGNORECASE)
+
+
+def _last_user_text(messages: Sequence[Any]) -> str:
+    """The content of the last ``user`` message (markers included)."""
+    for message in reversed(list(messages)):
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, str):
+                return content
+    return ""
+
+
+def _last_user_index(messages: Sequence[Any]) -> int:
+    """The index of the last ``user`` message, or ``-1``."""
+    for index in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[index], dict) and messages[index].get("role") == "user":
+            return index
+    return -1
+
+
+def _tool_result_count(messages: Sequence[Any]) -> int:
+    """How many ``tool`` messages (tool results) the request carries **after the last user
+    message** — earlier turns' stubs do not count as this turn's tool calls."""
+    last_user = _last_user_index(messages)
+    return sum(
+        1
+        for index, m in enumerate(messages)
+        if index > last_user and isinstance(m, dict) and m.get("role") == "tool"
+    )
+
+
+def _scope_paper_key(messages: Sequence[Any]) -> str | None:
+    """The scope paper's citation key, or ``None`` when there is none.
+
+    The key is read from a ``citation key: @<key>`` line (case-insensitive, the ``@`` optional,
+    trailing punctuation stripped). In a **library-scope** conversation the system message has no
+    paper header, and then only a system message's header line counts — a key mentioned in a user
+    message of a library chat is not a scope paper. Without any system message, all messages
+    are searched."""
+    system_contents = [
+        str(m.get("content"))
+        for m in messages
+        if isinstance(m, dict) and m.get("role") == "system" and isinstance(m.get("content"), str)
+    ]
+    search_in = (
+        system_contents
+        if system_contents
+        else [
+            str(m.get("content"))
+            for m in messages
+            if isinstance(m, dict) and isinstance(m.get("content"), str)
+        ]
+    )
+    for content in search_in:
+        match = _SCOPE_KEY_RE.search(content)
+        if match is not None:
+            return match.group(1).rstrip(".,;:!?)")
+    if system_contents:
+        return None  # a system message exists but has no paper header: library scope
+    return None
+
+
+def _last_tool_result(messages: Sequence[Any]) -> Any:
+    """The parsed JSON content of the last ``tool`` message, or ``None``."""
+    for message in reversed(list(messages)):
+        if isinstance(message, dict) and message.get("role") == "tool":
+            content = message.get("content")
+            if isinstance(content, str):
+                try:
+                    return json.loads(content)
+                except ValueError:
+                    return content
+    return None
+
+
+def _find_first_dict(node: Any, required: tuple[str, ...]) -> dict[str, Any] | None:
+    """The first dict (depth-first) that carries all of ``required`` keys with usable values."""
+    if isinstance(node, dict):
+        if all(key in node for key in required):
+            return node
+        for value in node.values():
+            found = _find_first_dict(value, required)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for value in node:
+            found = _find_first_dict(value, required)
+            if found is not None:
+                return found
+    return None
+
+
+def _stream_chunk(delta: dict[str, Any], finish_reason: str | None = None) -> dict[str, Any]:
+    return {
+        "id": "chatcmpl-mock-stream",
+        "object": "chat.completion.chunk",
+        "created": 1_700_000_000,
+        "model": "mock-llm",
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+    }
+
+
+def _stream_usage_chunk(prompt_tokens: int, completion_tokens: int) -> dict[str, Any]:
+    return {
+        "id": "chatcmpl-mock-stream",
+        "object": "chat.completion.chunk",
+        "created": 1_700_000_000,
+        "model": "mock-llm",
+        "choices": [],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
+def _tool_call_chunk(seed: str, calls: Sequence[tuple[str, str, dict[str, Any]]]) -> dict[str, Any]:
+    """One chunk carrying every tool call **complete** (the recording's shape: same chunk, each
+    with ``index``, a 9-character alphanumeric ``id``, ``name`` and the full ``arguments``)."""
+    tool_calls = []
+    for index, (name, _arg_seed, arguments) in enumerate(calls):
+        call_id = hashlib.sha256(f"{seed}:call:{index}".encode()).hexdigest()[:9]
+        tool_calls.append(
+            {
+                "index": index,
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)},
+            }
+        )
+    return _stream_chunk({"role": "assistant", "tool_calls": tool_calls})
+
+
+def _split_answer(text: str, parts: int) -> list[str]:
+    """Split ``text`` into about ``parts`` deltas (word groups); concatenating the deltas
+    reproduces the text."""
+    words = text.split(" ")
+    if len(words) <= parts:
+        return [text]
+    per = -(-len(words) // parts)  # ceil
+    out: list[str] = []
+    for start in range(0, len(words), per):
+        piece = " ".join(words[start : start + per])
+        if start + per < len(words):
+            piece += " "
+        out.append(piece)
+    return out
+
+
+def stream_chunks_from_request(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """The SSE chunks answering one streaming chat request, deterministic per request body.
+
+    The scenario comes from the marker in the last user message and the tool results already
+    in the request (see the module docstring); the last chunk carries the usage."""
+    model = str(body.get("model") or "mock-llm")
+    raw_messages = body.get("messages")
+    messages: list[Any] = list(raw_messages) if isinstance(raw_messages, list) else []
+    canonical = json.dumps({"model": model, "messages": messages}, sort_keys=True, default=str)
+    seed = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    last_user = _last_user_text(messages)
+    marker = next((m for m in SCENARIO_MARKERS if m in last_user), None)
+    question = last_user
+    for m in SCENARIO_MARKERS:
+        question = question.replace(m, "")
+    question = " ".join(question.split()) or "the question"
+    n_tools = _tool_result_count(messages)
+    paper_key = _scope_paper_key(messages)
+    # The harness's final budget call sends tool_choice="none" (or no tools): answer with
+    # text only, no tool call.
+    allow_tools = (
+        body.get("tool_choice") != "none"
+        and isinstance(body.get("tools"), list)
+        and len(body["tools"]) > 0
+    )
+
+    def answer_chunks(answer: str, parts: int = 4) -> list[dict[str, Any]]:
+        deltas = _split_answer(answer, parts)
+        chunks = [_stream_chunk({"content": piece}) for piece in deltas]
+        chunks.append(_stream_chunk({}, finish_reason="stop"))
+        return chunks
+
+    def tool_chunks(calls: Sequence[tuple[str, str, dict[str, Any]]]) -> list[dict[str, Any]]:
+        return [_tool_call_chunk(seed, calls), _stream_chunk({}, finish_reason="tool_calls")]
+
+    produced = ""
+    if marker == "[e2e:general]":
+        answer = (
+            "Backpropagation was popularized by Rumelhart, Hinton and Williams in 1986.\n\n"
+            "> [!GENERAL]\n"
+            "> This is general knowledge, not from your papers: the gradient is computed with "
+            "the chain rule.\n"
+            "> No citation applies here."
+        )
+        chunks = answer_chunks(answer)
+        produced = answer
+    elif marker == "[e2e:slow]":
+        answer = " ".join(
+            f"Delta {i + 1} of the slow mock answer streams in on its own."
+            for i in range(SLOW_DELTA_COUNT)
+        )
+        chunks = answer_chunks(answer, parts=SLOW_DELTA_COUNT)
+        produced = answer
+    elif marker == "[e2e:note]":
+        if paper_key is None:
+            answer = (
+                "I could not find the scope paper of this conversation (no `citation key:` line "
+                "in the context), so I cannot propose a note for it."
+            )
+            chunks = answer_chunks(answer)
+            produced = answer
+        elif n_tools == 0 and allow_tools:
+            chunks = tool_chunks(
+                [
+                    (
+                        "propose_note",
+                        "note",
+                        {
+                            "paper": paper_key,
+                            "text": f"Mock note about: {question}.",
+                            "mode": "append",
+                        },
+                    )
+                ]
+            )
+            produced = json.dumps({"paper": paper_key, "text": question})
+        else:
+            answer = (
+                f"I proposed a note on @{paper_key} for you to confirm or dismiss; nothing is "
+                "saved until you do."
+            )
+            chunks = answer_chunks(answer)
+            produced = answer
+    elif marker == "[e2e:read]":
+        if paper_key is None:
+            answer = (
+                "I could not find the scope paper of this conversation (no `citation key:` "
+                "line in the context), so I cannot read it."
+            )
+            chunks = answer_chunks(answer)
+            produced = answer
+        elif n_tools == 0 and allow_tools:
+            chunks = tool_chunks([("get_outline", "outline", {"paper": paper_key})])
+            produced = json.dumps({"paper": paper_key})
+        elif n_tools == 1 and allow_tools:
+            chunks = tool_chunks([("read_paper", "read", {"paper": paper_key, "pages": "1-3"})])
+            produced = json.dumps({"paper": paper_key, "pages": "1-3"})
+        else:
+            result = _last_tool_result(messages)
+            key_dict = _find_first_dict(result, ("citation_key",)) if result is not None else None
+            pages_dict = _find_first_dict(result, ("pages",)) if result is not None else None
+            key = key_dict.get("citation_key") if key_dict else None
+            page_from = None
+            if pages_dict is not None and isinstance(pages_dict.get("pages"), dict):
+                page_from = pages_dict["pages"].get("from")
+            citation = f" [@{key}, p. {page_from}]" if key and page_from else ""
+            scope_name = paper_key or "the scope paper"
+            answer = f"Here is what @{scope_name} says at the start of the paper{citation}."
+            chunks = answer_chunks(answer)
+            produced = answer
+    else:  # default: search, then answer with a verified citation
+        if n_tools == 0 and allow_tools:
+            chunks = tool_chunks([("search_library", "search", {"query": question, "limit": 8})])
+            produced = json.dumps({"query": question})
+        else:
+            result = _last_tool_result(messages)
+            passage = _find_first_dict(result, ("citation_key", "page_from")) if result else None
+            if passage is not None and passage.get("page_from") is not None:
+                citation = f" [@{passage['citation_key']}, p. {passage['page_from']}]"
+            elif passage is not None:
+                citation = f" [@{passage['citation_key']}]"
+            else:
+                citation = ""
+            answer = f'According to your library, here is the answer to "{question}"{citation}.'
+            chunks = answer_chunks(answer)
+            produced = answer
+
+    prompt_tokens = sum(
+        _approx_tokens(str(m.get("content", ""))) for m in messages if isinstance(m, dict)
+    )
+    completion_tokens = _approx_tokens(produced)
+    chunks.append(_stream_usage_chunk(prompt_tokens, completion_tokens))
+    logger.info(
+        "mock llm: stream model=%s marker=%s tool_results=%d chunks=%d seed=%s",
+        model,
+        marker or "default",
+        n_tools,
+        len(chunks),
+        seed[:12],
+    )
+    return chunks
+
+
+async def _sse_lines(
+    chunks: Sequence[dict[str, Any]], *, delay_s: float = 0.0
+) -> AsyncIterator[bytes]:
+    """The SSE body of a streaming answer: one ``data:`` line per chunk, then ``[DONE]``."""
+    for index, item in enumerate(chunks):
+        yield b"data: " + json.dumps(item).encode() + b"\n\n"
+        if delay_s and index < len(chunks) - 1:
+            await asyncio.sleep(delay_s)
+    yield b"data: [DONE]\n\n"
+
+
 def attach_llm_routes(app: FastAPI) -> None:
     """Mount the mock LLM endpoints on ``app`` (call before any catch-all route)."""
 
@@ -944,6 +1297,16 @@ def attach_llm_routes(app: FastAPI) -> None:
         body = await _read_json_body(request)
         if isinstance(body, JSONResponse):
             return body
+        if body.get("stream") is True:
+            chunks = stream_chunks_from_request(body)
+            raw_messages = body.get("messages")
+            message_list: list[Any] = list(raw_messages) if isinstance(raw_messages, list) else []
+            slow = "[e2e:slow]" in _last_user_text(message_list)
+            return StreamingResponse(
+                _sse_lines(chunks, delay_s=SLOW_DELTA_DELAY_S if slow else 0.0),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache"},
+            )
         return JSONResponse(complete_from_request(body))
 
     async def embeddings(request: Request) -> Response:

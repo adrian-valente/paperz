@@ -5,9 +5,6 @@ harness and the MCP server share. Each tool module exposes ``TOOLS: list[ToolSpe
 :mod:`paperz.chat.tools.figures` is lane F1's (figure and table captions).
 """
 
-from paperz.contracts.chat import ToolRegistry
+from paperz.chat.tools.registry import ToolRegistryImpl, build_tool_registry
 
-
-def build_tool_registry() -> ToolRegistry:
-    """The registry of every library tool. Implemented by lane C1."""
-    raise NotImplementedError("the tool registry is implemented by sprint 7 lane C1")
+__all__ = ["ToolRegistryImpl", "build_tool_registry"]

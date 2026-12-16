@@ -28,6 +28,7 @@ from paperz.admin.reprocess import enqueue_reprocess, open_item_exists
 from paperz.annotations import service as annotation_service
 from paperz.api.files import get_blob_store
 from paperz.auth.deps import AdminUser, CurrentUser
+from paperz.chat import queries as chat_queries
 from paperz.contracts.blobstore import BlobStore
 from paperz.contracts.domain import (
     ArtifactKind,
@@ -1084,6 +1085,8 @@ async def put_notes(
     ``not_in_library`` on a reference, 422 above ``MAX_NOTE_MD_CHARS`` characters (rejected by
     the schema); 401 without a session. Commits in the route."""
     try:
+        # The same note-pair advisory lock the chat confirm takes, so the two writes serialize.
+        await chat_queries.lock_note_pair(session, user.id, paper_id)
         out = await notes_service.upsert_note(session, paper_id, user.id, body)
     except NotesError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None

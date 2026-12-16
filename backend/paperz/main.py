@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from paperz.api import api_router
 from paperz.api.events import EventHub
+from paperz.contracts.chat import ChatHarness
 from paperz.core.blobstore import create_blob_store
 from paperz.core.db import create_engine, create_sessionmaker
 from paperz.core.settings import Settings, get_settings
@@ -36,8 +37,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            await hub.stop()
-            await engine.dispose()
+            # The chat harness is built lazily (never at startup); on shutdown cancel the running
+            # turns, which are stored as ``cancelled``. Always stop the hub and dispose the engine.
+            try:
+                harness: ChatHarness | None = getattr(app.state, "chat_harness", None)
+                if harness is not None:
+                    await harness.aclose()
+            finally:
+                await hub.stop()
+                await engine.dispose()
 
     app = FastAPI(title="paperz", version="0.1.0", lifespan=lifespan)
     app.include_router(api_router, prefix="/api/v1")

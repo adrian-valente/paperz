@@ -5891,7 +5891,7 @@
         "type": "object"
       },
       "SearchResult": {
-        "description": "One result: a paper (library-row shape), its fused score, why it matched and up to\n``MAX_PASSAGES_PER_PAPER`` matching passages.",
+        "description": "One result: a paper (library-row shape), its fused score, why it matched and its matching\npassages (at most ``MAX_PASSAGES_PER_PAPER`` for the REST API; the chat's paper-scope\n``search_library`` may receive up to ``SEARCH_MAX_HITS``).",
         "properties": {
           "matched_by": {
             "description": "Which lists matched the paper (``fulltext`` and/or ``semantic``).",
@@ -5906,11 +5906,11 @@
             "description": "The matching paper, in the library-row shape."
           },
           "passages": {
-            "description": "The paper's matching passages (chunks and/or annotations), best first, at most\n``MAX_PASSAGES_PER_PAPER``.",
+            "description": "The paper's matching passages (chunks and/or annotations), best first \u2014 at most\n``MAX_PASSAGES_PER_PAPER`` from the REST API, up to ``SEARCH_RESULT_PASSAGES_MAX`` for the\nchat tool (kept equal to ``paperz.contracts.chat.SEARCH_MAX_HITS``).",
             "items": {
               "$ref": "#/components/schemas/SearchPassage"
             },
-            "maxItems": 3,
+            "maxItems": 15,
             "title": "Passages",
             "type": "array"
           },

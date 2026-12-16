@@ -4489,8 +4489,9 @@ export interface components {
         };
         /**
          * SearchResult
-         * @description One result: a paper (library-row shape), its fused score, why it matched and up to
-         *     ``MAX_PASSAGES_PER_PAPER`` matching passages.
+         * @description One result: a paper (library-row shape), its fused score, why it matched and its matching
+         *     passages (at most ``MAX_PASSAGES_PER_PAPER`` for the REST API; the chat's paper-scope
+         *     ``search_library`` may receive up to ``SEARCH_MAX_HITS``).
          */
         SearchResult: {
             /**
@@ -4502,8 +4503,9 @@ export interface components {
             paper: components["schemas"]["PaperListItem"];
             /**
              * Passages
-             * @description The paper's matching passages (chunks and/or annotations), best first, at most
-             *     ``MAX_PASSAGES_PER_PAPER``.
+             * @description The paper's matching passages (chunks and/or annotations), best first — at most
+             *     ``MAX_PASSAGES_PER_PAPER`` from the REST API, up to ``SEARCH_RESULT_PASSAGES_MAX`` for the
+             *     chat tool (kept equal to ``paperz.contracts.chat.SEARCH_MAX_HITS``).
              */
             passages?: components["schemas"]["SearchPassage"][];
             /**

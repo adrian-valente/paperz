@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from paperz.contracts.annotations import AnnotationColor
 from paperz.contracts.search import (
-    MAX_PASSAGES_PER_PAPER,
     PAGE_SIZE_DEFAULT,
     PassageKind,
     SearchMatch,
@@ -49,6 +48,13 @@ class SnippetSegment(BaseModel):
     """True when this piece is part of the query match (rendered with ``<mark>``)."""
 
 
+#: Max ``passages`` per result in this response schema: the REST API returns at most
+#: ``MAX_PASSAGES_PER_PAPER`` per paper, but the chat's paper-scope ``search_library`` may
+#: receive more, so the schema bound is the chat's cap (kept equal to
+#: ``paperz.contracts.chat.SEARCH_MAX_HITS`` without importing the chat contract here).
+SEARCH_RESULT_PASSAGES_MAX = 15
+
+
 class SearchPassage(BaseModel):
     """One matching passage of a result paper: a parsed-PDF chunk (with its page range) or a
     team annotation (with its author and color)."""
@@ -74,8 +80,9 @@ class SearchPassage(BaseModel):
 
 
 class SearchResult(BaseModel):
-    """One result: a paper (library-row shape), its fused score, why it matched and up to
-    ``MAX_PASSAGES_PER_PAPER`` matching passages."""
+    """One result: a paper (library-row shape), its fused score, why it matched and its matching
+    passages (at most ``MAX_PASSAGES_PER_PAPER`` for the REST API; the chat's paper-scope
+    ``search_library`` may receive up to ``SEARCH_MAX_HITS``)."""
 
     model_config = _DOCSTRINGS_AS_DESCRIPTIONS
 
@@ -85,9 +92,12 @@ class SearchResult(BaseModel):
     """The reciprocal-rank-fusion score (``RRF_K = 60``) over the ranked lists the mode used."""
     matched_by: list[SearchMatch]
     """Which lists matched the paper (``fulltext`` and/or ``semantic``)."""
-    passages: list[SearchPassage] = Field(default_factory=list, max_length=MAX_PASSAGES_PER_PAPER)
-    """The paper's matching passages (chunks and/or annotations), best first, at most
-    ``MAX_PASSAGES_PER_PAPER``."""
+    passages: list[SearchPassage] = Field(
+        default_factory=list, max_length=SEARCH_RESULT_PASSAGES_MAX
+    )
+    """The paper's matching passages (chunks and/or annotations), best first — at most
+    ``MAX_PASSAGES_PER_PAPER`` from the REST API, up to ``SEARCH_RESULT_PASSAGES_MAX`` for the
+    chat tool (kept equal to ``paperz.contracts.chat.SEARCH_MAX_HITS``)."""
 
 
 class SearchResponse(BaseModel):

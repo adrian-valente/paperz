@@ -34,6 +34,7 @@ from paperz.llm.defaults import (
     ensure_defaults,
     merged_summary_schema,
 )
+from paperz.llm.defaults.chat import CHAT_TEMPLATE
 from paperz.llm.defaults.seed import (
     LLM_TASK_ENUM,
     citation_types_table,
@@ -76,6 +77,7 @@ SEEDED_CHAT_TASKS = [
     LlmTask.REVIEW_NOTES.value,
     LlmTask.REVIEW_REBUILD.value,
     LlmTask.CHECK_REFERENCES.value,  # R6 (0018)
+    LlmTask.CHAT.value,  # C3 (0026, sprint 7)
 ]
 
 DESIGN_PAPER_TYPE_KEYS = {
@@ -550,8 +552,8 @@ async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: Async
     assert counts == {
         "paper_types": 7,
         "citation_types": 7,
-        "prompt_templates": 13,
-    }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022)
+        "prompt_templates": 14,
+    }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022) + C3's chat v1 (0026)
 
     paper_types = (
         await db_session.execute(
@@ -594,6 +596,11 @@ async def test_migrations_0008_0011_and_0013_seed_the_defaults(db_session: Async
         [*SEEDED_CHAT_TASKS, "classify_type", "label_paper"]
     )  # classify_type v1+v2, label_paper v1+v2
     for row in templates:
+        if row[0] == "chat":
+            # 0026 seeds the chat prompt v1; compare with the imported template, never literals
+            assert (row[1], row[2]) == (1, True)
+            assert (row[3], row[4]) == (len(CHAT_TEMPLATE.system), len(CHAT_TEMPLATE.user))
+            continue
         assert row[3] > 100 and row[4] > 100
         if row[0] == "classify_type":
             # 0011 activated v2 and deactivated the shipped v1
@@ -644,8 +651,8 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     assert counts == {
         "paper_types": 7,
         "citation_types": 7,
-        "prompt_templates": 13,
-    }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022)
+        "prompt_templates": 14,
+    }  # + R6 (0018) + P1 (0022) + C3's chat v1 (0026)
 
     rows = default_seed_rows()
     stored = (
@@ -682,7 +689,7 @@ async def test_ensure_defaults_is_idempotent_and_never_reactivates(
     assert counts == {
         "paper_types": 7,
         "citation_types": 7,
-        "prompt_templates": 13,
+        "prompt_templates": 14,
     }  # + R6's check_references v3 (0018) + P1's label_paper v2 (0022)
 
     # a deactivated row stays deactivated
@@ -788,8 +795,8 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
         assert await sql("SELECT count(*) FROM prompt_templates") == [
-            (13,)
-        ]  # + R6 (0018) + P1 (0022)
+            (14,)
+        ]  # + R6 (0018) + P1 (0022) + C3 (0026)
         assert [
             tuple(r)
             for r in await sql(
@@ -824,7 +831,7 @@ async def test_migration_0008_up_down_up(settings: Settings) -> None:
         assert await sql("SELECT count(*) FROM paper_types") == [(7,)]
         assert await sql("SELECT count(*) FROM citation_types") == [(7,)]
         assert await sql("SELECT count(*) FROM prompt_templates") == [
-            (13,)
-        ]  # + R6 (0018) + P1 (0022)
+            (14,)
+        ]  # + R6 (0018) + P1 (0022) + C3 (0026)
     finally:
         await admin(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')

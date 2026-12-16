@@ -39,7 +39,6 @@ from paperz.contracts.annotations import AnnotationColor
 from paperz.contracts.errors import ServiceUnavailable
 from paperz.contracts.llm import LlmClient, LlmError
 from paperz.contracts.search import (
-    MAX_PASSAGES_PER_PAPER,
     QUERY_EMBEDDING_TIMEOUT_S,
     RANKED_LIST_DEPTH,
     RRF_K,
@@ -357,7 +356,12 @@ async def run_search(
             is_fts=True,
         )
     if qvec is not None:
-        await session.execute(text(f"SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH}"))
+        # In paper scope the vector lists are post-filtered to one paper: widen the scan budget
+        # so its chunks are found even when they are far from the query (on pgvector < 0.8 a
+        # post-filtered HNSW scan could miss them; a wide ef_search is safe on every version).
+        # (pgvector caps ef_search at 1000)
+        ef_search = HNSW_EF_SEARCH if params.paper_id is None else 1000
+        await session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
         _fuse_paper_list(SearchMatch.SEMANTIC, await _paper_vectors(session, pred, qvec))
         _fuse_passage_list(
             SearchMatch.SEMANTIC,
@@ -370,7 +374,7 @@ async def run_search(
     total = len(ordered)
     page_ids = ordered[params.offset : params.offset + params.limit]
 
-    # Passages of the page's papers, best first, capped at MAX_PASSAGES_PER_PAPER.
+    # Passages of the page's papers, best first, capped at this call's max_passages.
     passages_by_paper: dict[UUID, list[tuple[tuple[str, UUID], float]]] = defaultdict(list)
     for key, score in passage_scores.items():
         passages_by_paper[passage_hits[key].paper_id].append((key, score))
@@ -380,7 +384,7 @@ async def run_search(
             passages_by_paper.get(paper_id, []),
             key=lambda item: (-item[1], item[0][0], item[0][1]),
         )
-        selected[paper_id] = [key for key, _score in ranked[:MAX_PASSAGES_PER_PAPER]]
+        selected[paper_id] = [key for key, _score in ranked[: max(1, params.max_passages)]]
 
     # Snippets: ts_headline for full-text hits, the passage start for vector-only hits.
     chunk_headlines: dict[UUID, str] = {}

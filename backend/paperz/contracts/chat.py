@@ -138,6 +138,11 @@ class Evidence(BaseModel):
     kind: Literal[
         "passage", "paper", "outline", "references", "citing", "notes", "annotations", "figures"
     ]
+    item_index: int | None = None
+    """Which item of a droppable top-level list (``passages``, ``sections``, ``references``,
+    ``citing``, ``annotations``) this evidence belongs to, so the registry's size shrinker drops
+    exactly the evidence of the items it drops or mangles. ``None`` for standalone evidence
+    (a paper record, a read slice). Added in lane C1's review round 2 (integrator-approved)."""
 
 
 class ToolError(BaseModel):
@@ -353,7 +358,8 @@ class ChatStore(Protocol):
     ) -> ProposalRecord: ...
 
     async def finish_turn(self, *, turn_id: UUID, outcome: TurnOutcome) -> None:
-        """Final status, text, citations and usage; rolls the cost up to the conversation."""
+        """Final status, text, citations and usage; rolls the cost up to the conversation.
+        Applies once; later calls are ignored (a no-op)."""
         ...
 
     async def request_cancel(self, turn_id: UUID, *, user_id: UUID) -> bool:

@@ -23,6 +23,7 @@
 
 from paperz.contracts.domain import LlmTask
 from paperz.contracts.llm import PromptTemplate
+from paperz.llm.defaults.chat import CHAT_TEMPLATES
 from paperz.llm.defaults.citation_types import (
     CITATION_TYPES_BY_KEY,
     DEFAULT_CITATION_TYPES,
@@ -101,10 +102,14 @@ from paperz.llm.defaults.templates import (
 )
 
 ALL_DEFAULT_TEMPLATES: tuple[PromptTemplate, ...] = (
-    DEFAULT_PROMPT_TEMPLATES + ACTIVE_LABEL_TEMPLATES + REVIEW_TEMPLATES + REFERENCE_TEMPLATES
+    DEFAULT_PROMPT_TEMPLATES
+    + ACTIVE_LABEL_TEMPLATES
+    + REVIEW_TEMPLATES
+    + REFERENCE_TEMPLATES
+    + CHAT_TEMPLATES
 )
 """All shipped chat-task templates at their active versions (0008's five, the label tasks at
-their active versions since 0022, the review tasks of 0013, 0018's one)."""
+their active versions since 0022, the review tasks of 0013, 0018's one, sprint 7's ``chat``)."""
 
 ALL_DEFAULT_TEMPLATES_BY_TASK: dict[LlmTask, PromptTemplate] = {
     t.task: t for t in ALL_DEFAULT_TEMPLATES
@@ -116,6 +121,7 @@ __all__ = [
     "ACTIVE_LABEL_TEMPLATES",
     "ALL_DEFAULT_TEMPLATES",
     "ALL_DEFAULT_TEMPLATES_BY_TASK",
+    "CHAT_TEMPLATES",
     "CHECK_REFERENCES_TEMPLATE",
     "CITATION_TYPES_BY_KEY",
     "CLASSIFY_TYPE_TEMPLATE_V2",

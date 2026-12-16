@@ -25,6 +25,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from paperz.contracts.domain import ClassificationSource, PaperStatus
 from paperz.contracts.search import (
+    MAX_PASSAGES_PER_PAPER,
     PAGE_SIZE_DEFAULT,
     SearchMode,
     SearchScope,
@@ -43,7 +44,11 @@ __all__ = [
 
 @dataclass(frozen=True)
 class SearchParams:
-    """The ``GET /search`` parameter set (the API layer fills it from the query params)."""
+    """The ``GET /search`` parameter set (the API layer fills it from the query params).
+
+    ``paper_id`` (sprint 7, the chat's paper-scope ``search_library``) restricts the search to
+    one paper; ``max_passages`` lifts the per-paper passage cap for that call. Both default to
+    the previous behaviour, so the REST callers are unaffected."""
 
     q: str
     mode: SearchMode = SearchMode.HYBRID
@@ -57,6 +62,11 @@ class SearchParams:
     citation_type: str | None = None
     limit: int = PAGE_SIZE_DEFAULT
     offset: int = 0
+    paper_id: UUID | None = None
+    """Restrict every ranked list to this one paper (applied before ranking, like the other
+    filters), so the paper cannot be crowded out of a library-wide top-N."""
+    max_passages: int = MAX_PASSAGES_PER_PAPER
+    """Per-paper passage cap of this call (default ``MAX_PASSAGES_PER_PAPER``)."""
 
 
 def _cites_predicate(params: SearchParams) -> ColumnElement[bool]:
@@ -116,6 +126,8 @@ async def paper_predicate(session: AsyncSession, params: SearchParams) -> Column
         clauses.append(Paper.status == params.status)
     if params.cites is not None:
         clauses.append(_cites_predicate(params))
+    if params.paper_id is not None:
+        clauses.append(Paper.id == params.paper_id)
     if not clauses:
         return true()
     return and_(*clauses)

@@ -207,12 +207,15 @@ def test_label_review_templates_cover_exactly_the_five_new_tasks() -> None:
         assert template.version == 1
         assert len(template.system) > 100 and len(template.user) > 100
     assert len({t.task for t in LABEL_REVIEW_TEMPLATES}) == 5
-    # the 0008 seed is untouched; the combined view has all eleven chat tasks (R6 adds
-    # check_references via 0018)
+    # the 0008 seed is untouched; the combined view has all twelve chat tasks (R6 adds
+    # check_references via 0018, sprint 7 adds chat)
     assert len(DEFAULT_PROMPT_TEMPLATES) == 5
-    assert len(ALL_DEFAULT_TEMPLATES) == 11
+    assert len(ALL_DEFAULT_TEMPLATES) == 12
     assert set(ALL_DEFAULT_TEMPLATES_BY_TASK) == (
-        set(DEFAULT_TEMPLATES_BY_TASK) | set(NEW_TASKS) | {LlmTask.CHECK_REFERENCES}  # R6
+        set(DEFAULT_TEMPLATES_BY_TASK)
+        | set(NEW_TASKS)
+        | {LlmTask.CHECK_REFERENCES}  # R6
+        | {LlmTask.CHAT}  # sprint 7
     )
 
 

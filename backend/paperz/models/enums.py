@@ -30,6 +30,11 @@ re-creates it only when missing (guarded ``DO`` block) for databases migrated be
 The raw-edge search status (``reference_search_status`` from migration 0023, follow-up round
 2026-12-14) follows the same pattern: 0002 creates the type on fresh databases, and 0023
 re-creates it only when missing for databases migrated before it.
+
+The chat types (``chat_scope``, ``chat_turn_status``, ``chat_proposal_status``,
+``chat_proposal_mode`` from ``paperz.contracts.chat``, sprint 7) follow the same pattern: 0002
+creates them on fresh databases, and migration ``0026`` re-creates them only when missing for
+databases migrated before it.
 """
 
 from enum import StrEnum
@@ -38,6 +43,7 @@ import sqlalchemy as sa
 
 from paperz.contracts.analysis import AnalysisSubstepName
 from paperz.contracts.annotations import AnnotationColor
+from paperz.contracts.chat import ChatScope, ProposalMode, ProposalStatus, TurnStatus
 from paperz.contracts.domain import (
     ArtifactKind,
     ClassificationSource,
@@ -146,10 +152,17 @@ analysis_substep = pg_enum(AnalysisSubstepName, "analysis_substep")
 # 0016 re-creates it when missing.
 annotation_color = pg_enum(AnnotationColor, "annotation_color")
 
+# Chat (sprint 7, migration 0026): the four chat enums of the frozen contracts. 0002 creates
+# the types on fresh databases; 0026 re-creates them when missing.
+chat_scope = pg_enum(ChatScope, "chat_scope")
+chat_turn_status = pg_enum(TurnStatus, "chat_turn_status")
+chat_proposal_status = pg_enum(ProposalStatus, "chat_proposal_status")
+chat_proposal_mode = pg_enum(ProposalMode, "chat_proposal_mode")
+
 #: All PG enum types of the schema, name -> allowed values (in contract order).
-#: Migration 0002 creates exactly these types on a fresh database; migrations 0007, 0012 and 0016
-#: re-create the ones they introduced when missing (guarded ``DO`` block) for databases migrated
-#: before them, and 0012 adds the label/review ``llm_task`` / ``setting_key`` values with
+#: Migration 0002 creates exactly these types on a fresh database; migrations 0007, 0012, 0016,
+#: 0023 and 0026 re-create the ones they introduced when missing (guarded ``DO`` block) for
+#: databases migrated before them, and 0012/0017/0018/0025 add enum *values* with
 #: ``ALTER TYPE ... ADD VALUE IF NOT EXISTS``.
 PG_ENUMS: dict[str, list[str]] = {
     "paper_status": [member.value for member in PaperStatus],
@@ -179,4 +192,9 @@ PG_ENUMS: dict[str, list[str]] = {
     "analysis_substep": [member.value for member in AnalysisSubstepName],
     # Migration 0016: annotation highlight colors.
     "annotation_color": [member.value for member in AnnotationColor],
+    # Migration 0026 (sprint 7 chat).
+    "chat_scope": [member.value for member in ChatScope],
+    "chat_turn_status": [member.value for member in TurnStatus],
+    "chat_proposal_status": [member.value for member in ProposalStatus],
+    "chat_proposal_mode": [member.value for member in ProposalMode],
 }
